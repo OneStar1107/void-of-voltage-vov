@@ -58,10 +58,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             };
             tray::setup(app.handle(), &snapshot)?;
 
-            if std::env::var_os("VOV_SHOW_PANEL").is_some() {
-                let _ = panel::show(app.handle());
-            } else if let Some(panel) = app.get_webview_window("panel") {
-                let _ = panel.hide();
+            if let Ok(value) = std::env::var("VOV_SHOW_PANEL") {
+                let skin = if value.is_empty() || value == "1" {
+                    "void"
+                } else {
+                    value.as_str()
+                };
+                let _ = panel::show_skin(app.handle(), skin);
+            } else {
+                panel::hide_all(app.handle());
             }
 
             // M1 ships no product window. Set VOV_SHOW_DEV_WINDOW=1 to inspect
@@ -74,7 +79,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "panel" {
+            if window.label().starts_with("panel") {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();

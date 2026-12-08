@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOV · AURORA</title>
+  <link rel="stylesheet" href="aurora.css">
+</head>
+<body>
+  <div class="panel" id="panel" role="dialog" aria-modal="false" tabindex="-1" aria-label="电量面板">
+    <div class="phead">
+      <span class="pt" id="title">电量面板</span>
+      <span class="pc" id="count"></span>
+      <button class="iconbtn" id="refresh" type="button" aria-label="立即刷新" title="立即刷新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4h-4"/></svg></button>
+      <button class="iconbtn" id="close" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+
+    <div class="psearch">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+      <input id="search" type="search" autocomplete="off" spellcheck="false" aria-label="搜索设备">
+      <kbd>Ctrl K</kbd>
+    </div>
+
+    <div class="devgrid" id="list"></div>
+    <div class="pfoot"><span class="ph" id="foot"></span></div>
+  </div>
+
+  <svg class="au-defs" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="auBoltG" x1="0" y1="0" x2=".9" y2="1">
+        <stop offset="0" stop-color="#8FB4FF"/>
+        <stop offset="1" stop-color="#5E7EF5"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <script src="rp.js"></script>
+  <script src="aurora.js"></script>
+</body>
+</html>

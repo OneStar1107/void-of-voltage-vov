@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOV · PORCELAIN</title>
+  <link rel="stylesheet" href="porcelain.css">
+</head>
+<body>
+  <div class="receipt" id="panel" role="dialog" aria-label="电量收据">
+    <div class="rh">
+      <div class="rh-top"><span class="rh-logo" id="rhLogo">电量收据</span><span class="rh-no prc-stamp">09</span></div>
+      <div class="rh-meta"><span id="rhDate"></span><span id="rhTime"></span></div>
+      <div class="rh-skin" id="rhSkin"></div>
+    </div>
+    <div class="r-search">
+      <input id="search" type="search" autocomplete="off" spellcheck="false" aria-label="搜索设备">
+      <kbd>CTRL K</kbd>
+    </div>
+    <div class="r-list" id="list"></div>
+    <div class="r-foot">
+      <div class="r-tot"><span class="lb">合计 / 平均</span><span class="vv" id="avg">—</span></div>
+      <div class="r-line"><span id="pinnedShort"></span><span id="totalShort"></span></div>
+      <div class="r-acts">
+        <span class="sp"></span>
+        <button class="iconbtn" id="menuBtn" type="button" aria-label="菜单">⋯</button>
+        <button class="iconbtn" id="refresh" type="button" aria-label="立即刷新">↻</button>
+        <button class="iconbtn" id="close" type="button" aria-label="关闭">✕</button>
+      </div>
+    </div>
+    <div class="teeth"></div>
+    <div class="menu" id="menu" hidden>
+      <button type="button" id="menuRefresh">刷新快照</button>
+      <button type="button" id="menuClose">关闭面板</button>
+    </div>
+  </div>
+  <script src="rp.js"></script>
+  <script src="porcelain.js"></script>
+</body>
+</html>

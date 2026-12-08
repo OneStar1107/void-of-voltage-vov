@@ -2,7 +2,7 @@ use std::f32::consts::{PI, TAU};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::image::Image;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter};
 use vov_core::Snapshot;
@@ -21,8 +21,17 @@ pub fn setup(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<()> {
         MenuItemBuilder::with_id("only-pinned", label(snapshot, "pinnedSection")).build(app)?;
     let quit =
         MenuItemBuilder::with_id("quit", format!("{} VOV", label(snapshot, "close"))).build(app)?;
+    let void_skin = MenuItemBuilder::with_id("skin:void", "VOID").build(app)?;
+    let aurora_skin = MenuItemBuilder::with_id("skin:aurora", "AURORA").build(app)?;
+    let porcelain_skin = MenuItemBuilder::with_id("skin:porcelain", "PORCELAIN").build(app)?;
+    let skins = SubmenuBuilder::new(app, "皮肤")
+        .item(&void_skin)
+        .item(&aurora_skin)
+        .item(&porcelain_skin)
+        .build()?;
     let menu = MenuBuilder::new(app)
         .item(&open)
+        .item(&skins)
         .separator()
         .item(&all)
         .item(&pinned)
@@ -51,6 +60,9 @@ pub fn setup(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<()> {
                     eprintln!("{error}");
                 }
             }
+            "skin:void" => crate::panel::switch(app, "void"),
+            "skin:aurora" => crate::panel::switch(app, "aurora"),
+            "skin:porcelain" => crate::panel::switch(app, "porcelain"),
             "show-all" => {
                 FILTER_PINNED.store(false, Ordering::SeqCst);
                 let _ = app.emit("vov://panel-filter", false);

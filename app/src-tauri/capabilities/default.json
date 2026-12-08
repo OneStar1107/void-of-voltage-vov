@@ -4,7 +4,9 @@
   "description": "M2 shell: tray, panel and data-layer events.",
   "windows": [
     "main",
-    "panel"
+    "panel",
+    "panel-aurora",
+    "panel-porcelain"
   ],
   "permissions": [
     "core:default"

@@ -36,6 +36,40 @@
         "maximizable": false,
         "minimizable": false,
         "closable": false
+      },
+      {
+        "label": "panel-aurora",
+        "title": "Void Of Voltage · AURORA",
+        "url": "aurora.html",
+        "width": 396,
+        "height": 449,
+        "visible": false,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "maximizable": false,
+        "minimizable": false,
+        "closable": false
+      },
+      {
+        "label": "panel-porcelain",
+        "title": "Void Of Voltage · PORCELAIN",
+        "url": "porcelain.html",
+        "width": 320,
+        "height": 320,
+        "visible": false,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "maximizable": false,
+        "minimizable": false,
+        "closable": false
       }
     ],
     "security": {

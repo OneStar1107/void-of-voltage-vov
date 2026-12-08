@@ -1,10 +1,73 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
-/// Show the panel near the tray, on the monitor that holds the cursor.
+const PANELS: [(&str, &str); 3] = [
+    ("void", "panel"),
+    ("aurora", "panel-aurora"),
+    ("porcelain", "panel-porcelain"),
+];
+static CURRENT: AtomicUsize = AtomicUsize::new(0);
+
+fn panel_label(skin: &str) -> Option<&'static str> {
+    let index = match skin {
+        "void" | "panel" => 0,
+        "aurora" | "panel-aurora" => 1,
+        "porcelain" | "panel-porcelain" => 2,
+        _ => return None,
+    };
+    Some(PANELS[index].1)
+}
+
+fn current_index() -> usize {
+    CURRENT.load(Ordering::SeqCst).min(PANELS.len() - 1)
+}
+
+fn visible_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+    PANELS
+        .iter()
+        .filter_map(|(_, label)| app.get_webview_window(label))
+        .find(|window| window.is_visible().unwrap_or(false))
+}
+
+/// Switch the visible panel skin. Used by the tray submenu and dev startup.
+pub fn switch(app: &AppHandle, skin: &str) {
+    let Some(label) = panel_label(skin) else {
+        eprintln!("E_PANEL: unknown skin {skin}");
+        return;
+    };
+    let index = PANELS
+        .iter()
+        .position(|(_, panel_label)| *panel_label == label)
+        .unwrap_or(0);
+    CURRENT.store(index, Ordering::SeqCst);
+    hide_all(app);
+    if let Err(error) = show_label(app, label) {
+        eprintln!("{error}");
+    }
+}
+
+/// Show the currently selected panel near the tray.
 pub fn show(app: &AppHandle) -> Result<(), String> {
+    show_label(app, PANELS[current_index()].1)
+}
+
+/// Show a specific panel skin by name.
+pub fn show_skin(app: &AppHandle, skin: &str) -> Result<(), String> {
+    let label = panel_label(skin).ok_or_else(|| format!("E_PANEL: unknown skin {skin}"))?;
+    let index = PANELS
+        .iter()
+        .position(|(_, panel_label)| *panel_label == label)
+        .unwrap_or(0);
+    CURRENT.store(index, Ordering::SeqCst);
+    hide_all(app);
+    show_label(app, label)
+}
+
+fn show_label(app: &AppHandle, label: &str) -> Result<(), String> {
     let window = app
-        .get_webview_window("panel")
-        .ok_or_else(|| "E_PANEL: panel window is missing".to_string())?;
+        .get_webview_window(label)
+        .ok_or_else(|| format!("E_PANEL: {label} window is missing"))?;
 
     if !window.is_visible().unwrap_or(false) {
         let size = window
@@ -52,22 +115,23 @@ pub fn show(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+pub fn hide_all(app: &AppHandle) {
+    for (_, label) in PANELS {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.hide();
+        }
+    }
+}
+
 pub fn hide(app: &AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window("panel")
-        .ok_or_else(|| "E_PANEL: panel window is missing".to_string())?;
-    window
-        .hide()
-        .map_err(|error| format!("E_PANEL: cannot hide panel: {error}"))
+    hide_all(app);
+    Ok(())
 }
 
 pub fn toggle(app: &AppHandle) {
-    let visible = app
-        .get_webview_window("panel")
-        .and_then(|window| window.is_visible().ok())
-        .unwrap_or(false);
-    let result = if visible { hide(app) } else { show(app) };
-    if let Err(error) = result {
+    if visible_window(app).is_some() {
+        hide_all(app);
+    } else if let Err(error) = show(app) {
         eprintln!("{error}");
     }
 }
