@@ -9,9 +9,9 @@
 <body>
   <div class="receipt" id="panel" role="dialog" aria-label="电量收据">
     <div class="rh">
-      <div class="rh-top"><span class="rh-logo" id="rhLogo">电量收据</span><span class="rh-no prc-stamp">09</span></div>
+      <div class="rh-top"><span class="rh-logo" id="rhLogo">电量收据</span><span class="rh-no" id="rhCount" aria-live="polite"></span></div>
       <div class="rh-meta"><span id="rhDate"></span><span id="rhTime"></span></div>
-      <div class="rh-skin" id="rhSkin"></div>
+      <div class="rh-status" id="rhStatus" role="status"></div>
     </div>
     <div class="r-search">
       <input id="search" type="search" autocomplete="off" spellcheck="false" aria-label="搜索设备">

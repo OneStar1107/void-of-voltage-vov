@@ -8,7 +8,8 @@
   var rhLogo = document.getElementById('rhLogo');
   var rhDate = document.getElementById('rhDate');
   var rhTime = document.getElementById('rhTime');
-  var rhSkin = document.getElementById('rhSkin');
+  var rhCount = document.getElementById('rhCount');
+  var rhStatus = document.getElementById('rhStatus');
   var avgEl = document.getElementById('avg');
   var pinnedShort = document.getElementById('pinnedShort');
   var totalShort = document.getElementById('totalShort');
@@ -74,7 +75,7 @@
       menu.hidden = true;
       focusId = device.id;
       RP.pin(device.id, !device.pinned).catch(function (error) {
-        rhSkin.textContent = String(error && error.message ? error.message : error);
+        rhStatus.textContent = String(error && error.message ? error.message : error);
       });
     });
     return button;
@@ -82,6 +83,7 @@
 
   function render() {
     document.documentElement.lang = RP.lang;
+    rhStatus.textContent = '';
     panel.setAttribute('aria-label', t('panel'));
     var all = RP.visible();
     var shown = filtered();
@@ -91,7 +93,8 @@
     rhLogo.textContent = isEn ? 'BATTERY RECEIPT' : '电量收据';
     rhDate.textContent = dateStr();
     rhTime.textContent = RP.time();
-    rhSkin.textContent = (isEn ? 'READ-ONLY · RECEIPT · ' : '只读 · 收据 · ') + t('devicesN', { n: all.length });
+    rhCount.innerHTML = '<b>' + all.length + '</b><em>' + (isEn ? (all.length === 1 ? 'device' : 'devices') : '台') + '</em>';
+    rhCount.setAttribute('aria-label', t('devicesN', { n: all.length }));
     search.setAttribute('aria-label', t('search'));
     search.placeholder = isEn ? 'Search devices' : '搜索设备';
     avgEl.innerHTML = avg == null ? '\u2014' : avg + '<u>%</u>';
@@ -126,7 +129,7 @@
       menu.hidden = true;
       render();
     }).catch(function (error) {
-      rhSkin.textContent = String(error && error.message ? error.message : error);
+      rhStatus.textContent = String(error && error.message ? error.message : error);
     }).then(function () {
       refresh.classList.remove('busy');
     });
@@ -188,6 +191,6 @@
       render();
     }).catch(function () { render(); });
   }).catch(function (error) {
-    rhSkin.textContent = String(error && error.message ? error.message : error);
+    rhStatus.textContent = String(error && error.message ? error.message : error);
   });
 })();

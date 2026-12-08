@@ -177,12 +177,14 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0}
 @keyframes rfade{from{opacity:0}}
 .receipt.mo-panel{transform-origin:100% 100%}
 .menu.mo-panel{transform-origin:var(--mo-origin,0 0)}
-.receipt .rh{padding:9px 14px 8px;border-bottom:1px dotted var(--line2)}
-.rh-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.rh-logo{font:600 9.5px/1 var(--sans);letter-spacing:.24em}
-.rh-no{font-family:var(--serif);font-size:19px;line-height:1;letter-spacing:-.02em;color:var(--accent)}
-.rh-meta{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font:400 9px/1 var(--sans);letter-spacing:.12em;color:var(--mut)}
-.rh-skin{margin-top:6px;font:600 8px/1.5 var(--sans);letter-spacing:.2em;color:var(--accent);text-transform:uppercase}
+.receipt .rh{padding:10px 14px 9px;border-bottom:1px dotted var(--line2)}
+.rh-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.rh-logo{font:600 10px/1.15 var(--sans);letter-spacing:.22em}
+.rh-no{display:flex;align-items:baseline;gap:3px;font-family:var(--serif);font-size:24px;line-height:.9;letter-spacing:-.03em;color:var(--accent);font-variant-numeric:tabular-nums}
+.rh-no b{font-weight:400}
+.rh-no em{font:500 7.5px/1 var(--sans);letter-spacing:.12em;color:var(--mut2);font-style:normal;text-transform:uppercase}
+.rh-meta{display:flex;justify-content:flex-start;gap:0;margin-top:5px;font:400 9.5px/1 var(--sans);letter-spacing:.1em;color:var(--mut)}
+.rh-meta span+span:before{content:"·";margin:0 7px;color:var(--line2)}
 .r-search{display:flex;align-items:center;gap:7px;padding:6px 14px;border-bottom:1px solid var(--line)}
 .r-search input{flex:1;min-width:0;border:0;background:none;outline:none;font:400 10.5px/1.5 var(--sans);color:var(--ink)}
 .r-search input::placeholder{color:var(--mut2)}
@@ -1002,9 +1004,10 @@ function boltMark(d) {
     var known = all.filter(function (d) { return d.battery != null && !d.asleep; });
     var avg = known.length ? Math.round(known.reduce(function (a, d) { return a + d.battery; }, 0) / known.length) : null;
     var head = '<div class="rh">' +
-      '<div class="rh-top"><span class="rh-logo">' + (RP.lang() === 'en' ? 'BATTERY RECEIPT' : '电量收据') + '</span><span class="rh-no prc-stamp">09</span></div>' +
+      '<div class="rh-top"><span class="rh-logo">' + (RP.lang() === 'en' ? 'BATTERY RECEIPT' : '电量收据') + '</span>' +
+      '<span class="rh-no prc-stamp">' + RP.visible().length + '<em>' + (RP.lang() === 'en' ? 'devices' : '台') + '</em></span></div>' +
       '<div class="rh-meta"><span>' + dateStr() + '</span><span>' + RP.time() + '</span></div>' +
-      '<div class="rh-skin">' + esc(T('readOnlyBadge')) + ' · ' + esc(x('receipt')) + ' · ' + esc(T('devicesN', { n: all.length })) + '</div></div>';
+      '</div>';
     var search = '<div class="r-search"><input id="psearch" placeholder="' + esc(x('searchHint')) + '" value="' + esc(ui.search) + '" aria-label="' + esc(T('search')) + '"><kbd>CTRL K</kbd></div>';
     var body = list.length
       ? '<div class="r-list' + stag + '" id="rlist">' + list.map(receiptRow).join('') + '</div>'
