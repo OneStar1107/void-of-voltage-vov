@@ -1,0 +1,99 @@
+{
+  "name": "Void Of Voltage",
+  "short": "VOV",
+  "subtitle": {
+    "zh": "只读外设电量",
+    "en": "read-only peripheral battery"
+  },
+  "taglineZh": "看不见的电压，被显示出来",
+  "legacyNames": [
+    "ROG POWER",
+    "外设电量",
+    "Peripheral Power"
+  ],
+  "logo": {
+    "concept": "像素幽灵（虚空）+ 红色闪电（电压）",
+    "grid": "512×512 for full mark, 8×8 pixel language for sprites",
+    "smallSizeSwitchAt": 32,
+    "minSizePx": 16,
+    "spec": {
+      "ghostToBoltRatio": "5:2",
+      "padding": "height/8",
+      "grid": "crisp pixel rects"
+    },
+    "files": {
+      "64": "assets/logo/mark-64.svg",
+      "128": "assets/logo/mark-128.svg",
+      "256": "assets/logo/mark-256.svg",
+      "dark": "assets/logo/vov-mark.svg",
+      "light": "assets/logo/vov-mark-light.svg",
+      "small": "assets/logo/vov-mark-small.svg",
+      "32-small": "assets/logo/mark-32-small.svg",
+      "16-small": "assets/logo/mark-16-small.svg",
+      "wordmarkPixel": "assets/logo/pixel-03-vov-wordmark.svg",
+      "mascotTile": "assets/logo/vov-pet-ghost-bolt-tile.svg"
+    },
+    "donts": [
+      "不描边",
+      "不加渐变或发光",
+      "不旋转",
+      "不改闪电颜色",
+      "不重排幽灵与闪电相对位置"
+    ]
+  },
+  "palette": {
+    "brandRedDark": "#FF002C",
+    "brandRedPaper": "#E4442F",
+    "systemRedLight": "#FF3B30",
+    "accentBlue": "#6E8BFF",
+    "voidBg": "#0A0A0C",
+    "voidCard": "#101013",
+    "voidCard2": "#151518",
+    "auroraBg": "#F5F5F7",
+    "porcelainBg": "#FAFAF8",
+    "inkDark": "#F2F2F5",
+    "inkLight": "#1D1D1F",
+    "inkPaper": "#141414"
+  },
+  "typography": {
+    "systemOnly": true,
+    "void": {
+      "sans": "\"Segoe UI\", system-ui, sans-serif",
+      "mono": "\"Cascadia Mono\", Consolas, ui-monospace, monospace",
+      "display": "Bahnschrift, \"Segoe UI\", sans-serif"
+    },
+    "aurora": {
+      "sans": "\"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, -apple-system, sans-serif",
+      "display": "\"Segoe UI Variable Display\", \"Segoe UI\", \"PingFang SC\", system-ui, sans-serif"
+    },
+    "porcelain": {
+      "serif": "Georgia, \"Songti SC\", \"Times New Roman\", \"SimSun\", serif"
+    }
+  },
+  "i18nOverrides": {
+    "_comment": "应用版必须用这里覆盖 core.js 的旧品牌文案；其余 265 条 key 直接使用 app/data/i18n.json",
+    "appName": {
+      "zh": "Void Of Voltage",
+      "en": "Void Of Voltage"
+    },
+    "brandLine": {
+      "zh": "VOV · 只读外设电量",
+      "en": "Void Of Voltage · read-only peripheral battery"
+    }
+  },
+  "skins": [
+    "void",
+    "aurora",
+    "porcelain"
+  ],
+  "decided": {
+    "at": "2026-12-09",
+    "name": true,
+    "shortName": true,
+    "noChineseName": true,
+    "logoSelfDesigned": true
+  },
+  "appDisplayName": "Void Of Voltage",
+  "processName": "VOV",
+  "logoOwnership": "Project-owned original design (pixel ghost taken from the project's own pet sprite sheet). No third-party trademark licensing applies."
+}

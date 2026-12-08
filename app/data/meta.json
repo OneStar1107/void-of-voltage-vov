@@ -1,0 +1,58 @@
+{
+  "product": {
+    "name": "Void Of Voltage",
+    "short": "VOV",
+    "legacyNames": [
+      "ROG POWER",
+      "外设电量",
+      "Peripheral Power"
+    ]
+  },
+  "generatedBy": "tools/extract-data.mjs",
+  "generatedAt": "2026-12-08T21:09:26.700Z",
+  "engine": {
+    "file": "design/prototypes/core.js",
+    "bytes": 57043,
+    "sha256": "882f1acea8d559cc4170ab681fb2dd52dfa2fa95f6329021e1e0469145efcd4c",
+    "skins": [
+      "void",
+      "aurora",
+      "porcelain"
+    ]
+  },
+  "storageKeys": {
+    "prefs": "rp.prefs.v3",
+    "devs": "rp.devices.v3",
+    "wiz": "rp.wizard.v3",
+    "log": "rp.log.v3",
+    "pet": "rp.pet.v1"
+  },
+  "constraints": {
+    "readOnly": true,
+    "telemetry": true,
+    "maxTaskbarSlots": 6,
+    "unknownBatteryIsNullNotZero": true,
+    "states": [
+      "ok",
+      "low",
+      "charging",
+      "full",
+      "asleep",
+      "unknown"
+    ],
+    "skinCount": 3,
+    "settingsPages": 8,
+    "wizardSteps": 3
+  },
+  "decision": {
+    "techRoute": "B",
+    "techRouteName": "Tauri 2 (Rust backend + WebView2 frontend)",
+    "decidedAt": "2026-12-09",
+    "approvedBy": "user",
+    "rationale": "三套皮肤已用 HTML/CSS 验收通过，重写原生成本最高；B 的体积/内存在小工具可接受范围；常驻部分可后续原生化。",
+    "knownLimit": "WebView2 panel-open memory floor ~35-45MB; cannot reach native 10MB without replacing the renderer.",
+    "migrationNote": "Keep domain logic in Rust and UI behind the RP facade so the renderer can be swapped later.",
+    "productName": "Void Of Voltage",
+    "shortName": "VOV"
+  }
+}

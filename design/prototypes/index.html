@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROG POWER · 三套完整实现 · 总览</title>
+<style>
+:root{--bg:#08090C;--card:#101216;--card2:#151820;--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.16);
+--fg:#F2F3F5;--mut:#8F949D;--mut2:#666B74;--red:#FF002C;--mono:"Cascadia Mono",Consolas,monospace;--sans:"Segoe UI",system-ui,sans-serif;--disp:Bahnschrift,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:400 13.5px/1.7 var(--sans)}
+a{color:inherit;text-decoration:none}.wrap{max-width:1180px;margin:0 auto;padding:0 26px}
+.top{position:sticky;top:0;z-index:20;background:rgba(8,9,12,.9);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top .in{display:flex;align-items:center;gap:12px;height:56px}
+.slash{width:18px;height:4px;background:var(--red);transform:skewX(-22deg);display:block}
+.top b{font:600 13px/1 var(--disp);letter-spacing:.16em}
+.top .tag{font:500 9.5px/1 var(--mono);letter-spacing:.14em;color:var(--mut);border:1px solid var(--line2);padding:5px 7px;border-radius:2px}
+.top .sp{margin-left:auto}.top a.cur{font:600 11px/1 var(--mono);color:var(--fg);border-bottom:1px solid var(--red);padding-bottom:3px}
+header.hero{padding:64px 0 40px;border-bottom:1px solid var(--line)}
+.k{font:600 10px/1 var(--mono);letter-spacing:.22em;color:var(--red);margin-bottom:16px}
+h1{font:600 clamp(34px,5vw,54px)/1.05 var(--disp);letter-spacing:-.01em;margin:0 0 16px}
+h1 em{font-style:normal;color:var(--mut)}
+p.lede{max-width:70ch;color:var(--mut);font-size:14px;line-height:1.75;margin:0}
+p.lede b{color:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:34px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.card img{width:100%;aspect-ratio:16/9;object-fit:cover;object-position:top;display:block;border-bottom:1px solid var(--line);background:#000}
+.body{padding:14px 16px 16px}
+.body h2{font:600 15px/1.2 var(--sans);margin:0 0 4px}
+.body .en{font:500 9.5px/1 var(--mono);letter-spacing:.12em;color:var(--mut2)}
+.body p{margin:8px 0 12px;color:var(--mut);font-size:12px;line-height:1.6}
+.go{display:inline-flex;align-items:center;gap:6px;font:600 11px/1 var(--mono);letter-spacing:.06em;color:var(--fg);border-bottom:1px solid var(--line2);padding-bottom:3px}
+.go:hover{border-color:var(--red)}
+.note{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin:10px 0 40px;display:grid;grid-template-columns:1.3fr 1fr;gap:24px}
+.note h3{margin:0 0 8px;font:600 13px/1.3 var(--sans)}
+.note p,.note li{color:var(--mut);font-size:12px;line-height:1.7;margin:0}
+.note ul{margin:0;padding-left:16px}
+footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--mut2);font-size:11.5px}
+footer a:hover{color:var(--fg)}
+@media (max-width:900px){.grid{grid-template-columns:1fr}.note{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap in">
+  <i class="slash"></i><b>ROG POWER</b><span class="tag">3 SKINS</span>
+  <span class="sp"></span><a class="cur" href="11-design-v2.html">设计确认稿 v2 →</a>
+</div></div>
+
+<header class="hero"><div class="wrap">
+  <div class="k">总览 / INDEX · 2026-12-09</div>
+  <h1>留下三套：<br><em>深色工作台 · 浅色玻璃 · 纸白编辑</em></h1>
+  <p class="lede">原来的 PHOSPHOR / MONOLITH / NEBULA 已删除（与其它两套同构或不好看）。剩下三套都完整实现了 <b>30 项功能、8 页设置、3 步适配向导</b>，共用 <code>core.js</code> 与同一份数据。每套的任务栏都支持 <b>官方品牌矢量 logo + 数字</b>（ROG / 罗技 G / 雷蛇 / 赛睿 / 任天堂 / Xbox / PlayStation），数字环与刻度表盘按各自语言重画。<br>新接入六项能力：<b>组件四形态、迷你条、桌面宠物、分段环、精选过滤、配对主机名</b>，在各皮肤的「小组件」设置页可切换。</p>
+</div></header>
+
+<div class="wrap">
+  <div class="grid">
+    <article class="card">
+      <img src="shots/void-v3.png" alt="VOID">
+      <div class="body"><h2>01 VOID</h2><div class="en">WORKBENCH</div>
+        <p>三栏工作台：数字索引、单页文档、常驻桌面预览。设备列表改成卡片式：品牌 logo 方块 + 名称 + 品牌徽标 + 协议行 + 大数字。</p>
+        <a class="go" href="01-void.html">打开原型 →</a></div>
+    </article>
+    <article class="card">
+      <img src="shots/aurora-final.png" alt="AURORA">
+      <div class="body"><h2>02 AURORA</h2><div class="en">GLASS WINDOW</div>
+        <p>中性纸白 + 单层玻璃面板，只留一处高光；品牌 logo + 数字任务栏，数值等宽对齐。环为单色细弧，表盘为细刻度指针。</p>
+        <a class="go" href="02-aurora.html">打开原型 →</a></div>
+    </article>
+    <article class="card">
+      <img src="shots/porcelain-1.png" alt="PORCELAIN">
+      <div class="body"><h2>09 PORCELAIN</h2><div class="en">EDITORIAL</div>
+        <p>纸白黑字编辑排版：页边目录、账簿行、小票面板。环为双线同心圆，表盘为印章仪表，全部墨线绘制。</p>
+        <a class="go" href="09-porcelain.html">打开原型 →</a></div>
+    </article>
+  </div>
+
+  <div class="note">
+    <div><h3>怎么验</h3>
+      <p>每页顶栏有「演示：切换状态」：正常 / 低电 / 充电 / 充满 / 休眠 / 读不到。深链：<code>?open=panel</code> 开面板、<code>?open=wizard&amp;step=2</code> 进向导、<code>?tray=ring|dial</code> 切任务栏形态、<code>?lang=en</code> 切英文。</p></div>
+    <div><h3>已知边界</h3>
+      <ul><li>这是 HTML 原型，不是 exe；托盘/任务栏/双屏为页面内模拟</li><li>品牌 logo 为简化矢量近似，非官方素材</li><li>性能数字是设计目标，未实测</li></ul></div>
+  </div>
+</div>
+
+<footer><div class="wrap">
+  ROG POWER · 三套完整实现 · 设计确认稿 v2 · <a href="11-design-v2.html">完整对照页</a> · 参考：设计参考/ 66 张截图与 GitHub 项目
+</div></footer>
+</body>
+</html>

@@ -1,0 +1,17 @@
+[
+  {
+    "id": "void",
+    "file": "01-void.html",
+    "key": "skinVoid"
+  },
+  {
+    "id": "aurora",
+    "file": "02-aurora.html",
+    "key": "skinAurora"
+  },
+  {
+    "id": "porcelain",
+    "file": "09-porcelain.html",
+    "key": "skinPorcelain"
+  }
+]

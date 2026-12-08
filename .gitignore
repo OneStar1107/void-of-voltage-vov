@@ -1,0 +1,33 @@
+# Rust / Tauri build output
+/app/src-tauri/target/
+/app/src-tauri/gen/
+**/target/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Local state, credentials and secrets
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+credentials*
+*.log
+*.tmp
+*.bak
+
+# Local runtime state (normally lives in %APPDATA%\VOV)
+state.json
+state.json.tmp
+state.json.bak
+state.corrupt-*.json
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,258 @@
+{
+  "hosts": {
+    "d1": "ROG 幻 16",
+    "d2": "ROG 幻 16",
+    "d3": "ROG 幻 16",
+    "d4": "ROG 幻 16",
+    "d5": "Switch OLED",
+    "d6": "ROG 幻 16",
+    "d7": "ROG 幻 16",
+    "d8": "Windows 11",
+    "d9": "ROG 幻 16",
+    "d10": "ROG 幻 16"
+  },
+  "schema": {
+    "$comment": "设备对象合同。battery 为 null 表示未知（UI 必须显示 —，不得显示 0%）。",
+    "fields": {
+      "id": "string，稳定主键，不要用名称当主键",
+      "name": "{ zh, en } 本地化名称，用户可改（≤32 字）",
+      "brand": "brands.json 的 key",
+      "type": "mouse | keyboard | headset | gamepad | receiver",
+      "conn": "rf | bt | usb | multi",
+      "bt": "连接方式展示文案，例如 2.4G / Bluetooth / Lightspeed",
+      "battery": "0-100 整数，或 null = 读不到",
+      "charging": "boolean，是否正在充电",
+      "asleep": "boolean，休眠（保留旧读数并置灰、标注时间）",
+      "pinned": "boolean，是否固定到任务栏",
+      "trust": "verified | documented | estimated | unknown，读数可信度来源",
+      "drain": "number，每小时耗电百分比估计，用于剩余时间与曲线",
+      "provider": "读取实现说明：协议 + 命令，例如 HID++ 2.0 · 0x1001",
+      "vidpid": "USB VID:PID，大写十六进制",
+      "seen": "分钟数，上次成功读到的相对时间",
+      "hidden": "boolean 可选，用户隐藏的设备",
+      "host": "string 可选，已配对主机名"
+    }
+  },
+  "devices": [
+    {
+      "id": "d1",
+      "name": {
+        "zh": "战刃 3",
+        "en": "Gladius III"
+      },
+      "brand": "rog",
+      "type": "mouse",
+      "conn": "multi",
+      "bt": "2.4G",
+      "battery": 86,
+      "charging": false,
+      "asleep": false,
+      "pinned": true,
+      "trust": "verified",
+      "drain": 1.7,
+      "provider": "ASUS Omni · report 0x02",
+      "vidpid": "0B05:1ACE",
+      "seen": 0
+    },
+    {
+      "id": "d2",
+      "name": {
+        "zh": "G PRO X Superlight 2",
+        "en": "G PRO X Superlight 2"
+      },
+      "brand": "logitech",
+      "type": "mouse",
+      "conn": "rf",
+      "bt": "Lightspeed",
+      "battery": 94,
+      "charging": false,
+      "asleep": false,
+      "pinned": true,
+      "trust": "documented",
+      "drain": 1.1,
+      "provider": "HID++ 2.0 · 0x1001",
+      "vidpid": "046D:C094",
+      "seen": 0
+    },
+    {
+      "id": "d3",
+      "name": {
+        "zh": "夜魔 X",
+        "en": "Azoth X"
+      },
+      "brand": "rog",
+      "type": "keyboard",
+      "conn": "rf",
+      "bt": "2.4G",
+      "battery": 59,
+      "charging": true,
+      "asleep": false,
+      "pinned": true,
+      "trust": "verified",
+      "drain": 2.4,
+      "provider": "ASUS Omni · report 0x03",
+      "vidpid": "0B05:1ACE",
+      "seen": 0
+    },
+    {
+      "id": "d4",
+      "name": {
+        "zh": "BlackShark V3 Pro",
+        "en": "BlackShark V3 Pro"
+      },
+      "brand": "razer",
+      "type": "headset",
+      "conn": "rf",
+      "bt": "2.4G",
+      "battery": 15,
+      "charging": false,
+      "asleep": false,
+      "pinned": true,
+      "trust": "documented",
+      "drain": 3.1,
+      "provider": "Razer vendor HID · 0x1F",
+      "vidpid": "1532:0576",
+      "seen": 0
+    },
+    {
+      "id": "d5",
+      "name": {
+        "zh": "Switch Pro 手柄",
+        "en": "Switch Pro Controller"
+      },
+      "brand": "nintendo",
+      "type": "gamepad",
+      "conn": "bt",
+      "bt": "Bluetooth",
+      "battery": 42,
+      "charging": false,
+      "asleep": true,
+      "pinned": false,
+      "trust": "documented",
+      "drain": 2,
+      "provider": "Windows PnP · DEVPKEY_Bluetooth_Battery",
+      "vidpid": "057E:2009",
+      "seen": 40
+    },
+    {
+      "id": "d12",
+      "name": {
+        "zh": "西伯利亚 T7GT",
+        "en": "XIBERIA T7GT"
+      },
+      "brand": "siberia",
+      "type": "headset",
+      "conn": "rf",
+      "bt": "2.4G",
+      "battery": 78,
+      "charging": false,
+      "asleep": false,
+      "pinned": false,
+      "trust": "documented",
+      "drain": 2.6,
+      "provider": "XIBERIA vendor HID · 0x2A",
+      "vidpid": "35F0:0007",
+      "seen": 0
+    },
+    {
+      "id": "d6",
+      "name": {
+        "zh": "未知接收器",
+        "en": "Unknown receiver"
+      },
+      "brand": "unknown",
+      "type": "receiver",
+      "conn": "rf",
+      "bt": "2.4G",
+      "battery": null,
+      "charging": false,
+      "asleep": false,
+      "pinned": false,
+      "trust": "unknown",
+      "drain": 2.2,
+      "provider": "未识别 · 尚未适配",
+      "vidpid": "373B:1059",
+      "seen": 0
+    },
+    {
+      "id": "d7",
+      "name": {
+        "zh": "Apex Pro TKL",
+        "en": "Apex Pro TKL"
+      },
+      "brand": "steelseries",
+      "type": "keyboard",
+      "conn": "bt",
+      "bt": "Bluetooth",
+      "battery": 72,
+      "charging": false,
+      "asleep": false,
+      "pinned": false,
+      "trust": "documented",
+      "drain": 1.4,
+      "provider": "SteelSeries vendor HID",
+      "vidpid": "1038:1610",
+      "seen": 0
+    },
+    {
+      "id": "d8",
+      "name": {
+        "zh": "K99 v2",
+        "en": "K99 v2"
+      },
+      "brand": "mchose",
+      "type": "keyboard",
+      "conn": "rf",
+      "bt": "2.4G",
+      "battery": 34,
+      "charging": false,
+      "asleep": false,
+      "pinned": false,
+      "trust": "estimated",
+      "drain": 2.6,
+      "provider": "标准 HID Battery Strength",
+      "vidpid": "373B:1059",
+      "seen": 0
+    },
+    {
+      "id": "d9",
+      "name": {
+        "zh": "DualSense 无线",
+        "en": "DualSense Wireless"
+      },
+      "brand": "sony",
+      "type": "gamepad",
+      "conn": "bt",
+      "bt": "Bluetooth",
+      "battery": 100,
+      "charging": false,
+      "asleep": false,
+      "pinned": false,
+      "trust": "documented",
+      "drain": 4.4,
+      "provider": "HID · 电池字节",
+      "vidpid": "054C:0CE6",
+      "seen": 0
+    },
+    {
+      "id": "d10",
+      "name": {
+        "zh": "G502 X Plus",
+        "en": "G502 X Plus"
+      },
+      "brand": "logitech",
+      "type": "mouse",
+      "conn": "rf",
+      "bt": "Lightspeed",
+      "battery": 8,
+      "charging": false,
+      "asleep": false,
+      "pinned": false,
+      "trust": "documented",
+      "drain": 2.9,
+      "provider": "HID++ 2.0 · 0x1000",
+      "vidpid": "046D:C099",
+      "seen": 0
+    }
+  ]
+}

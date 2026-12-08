@@ -1,0 +1,22 @@
+{
+  "mouse": {
+    "zh": "鼠标",
+    "en": "Mouse"
+  },
+  "keyboard": {
+    "zh": "键盘",
+    "en": "Keyboard"
+  },
+  "headset": {
+    "zh": "耳机",
+    "en": "Headset"
+  },
+  "gamepad": {
+    "zh": "手柄",
+    "en": "Controller"
+  },
+  "receiver": {
+    "zh": "接收器",
+    "en": "Receiver"
+  }
+}

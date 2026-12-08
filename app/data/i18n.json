@@ -1,0 +1,1612 @@
+{
+  "source": "design/prototypes/core.js · var I18N",
+  "keyCount": 267,
+  "zh": {
+    "appName": "外设电量",
+    "brandLine": "ROG POWER · 只读电量",
+    "taskbar": "任务栏电量区",
+    "panel": "电量面板",
+    "devices": "设备",
+    "devicesN": "{n} 台设备",
+    "pinnedN": "已固定 {n} 台到任务栏",
+    "pinnedHint": "点空白处收起 · Esc 关闭",
+    "pinHint": "点一行 = 放进 / 拿出任务栏",
+    "total": "合计",
+    "avg": "平均",
+    "all": "全部",
+    "desktop": "桌面",
+    "hiddenSection": "未在任务栏显示",
+    "pinnedSection": "任务栏上",
+    "refresh": "立即刷新",
+    "settings": "设置",
+    "detail": "设备详情",
+    "back": "返回",
+    "search": "搜索设备",
+    "searchEmpty": "没有匹配的设备",
+    "noDevices": "还没有设备",
+    "noDevicesHint": "插上 2.4G 接收器或打开蓝牙外设，3 秒内会出现在这里。",
+    "allAsleep": "全部休眠",
+    "allAsleepHint": "它们会保留最后一次读数；动一下鼠标就会唤醒。",
+    "lastRead": "读数时间",
+    "readingNow": "正在读取…",
+    "updatedAt": "{t} 更新",
+    "updatedAgo": "{n} 分钟前",
+    "stale": "{t} 读数 · 已过期",
+    "skinDots": "面板配色",
+    "stOk": "正常",
+    "stLow": "电量偏低",
+    "stCharging": "充电中",
+    "stFull": "已充满",
+    "stAsleep": "已休眠",
+    "stUnknown": "读不到",
+    "stDisconnected": "未连接",
+    "remainDays": "还可用 {d} 天 {h} 小时",
+    "remainHours": "还可用 {h} 小时",
+    "toFull": "约 {m} 分钟充满",
+    "chargingPct": "充电中 {n}%",
+    "fullPct": "已充满 {n}%",
+    "drained": "按最近 7 天放电曲线折算",
+    "trustVerified": "真机验证",
+    "trustDocumented": "文档依据",
+    "trustEstimated": "估算",
+    "trustUnknown": "未适配",
+    "trustHint": "数字的可信度：真机验证 > 文档依据 > 估算 > 未适配。",
+    "settingsTitle": "设置",
+    "navDevices": "我的设备",
+    "navLook": "外观",
+    "navWidget": "小组件",
+    "navAlert": "提醒",
+    "navRead": "读取",
+    "navGeneral": "通用",
+    "navStats": "统计",
+    "navAbout": "关于",
+    "resetDefaults": "恢复默认",
+    "saved": "已保存",
+    "on": "开",
+    "off": "关",
+    "devPinned": "固定在任务栏",
+    "devHide": "隐藏",
+    "devRename": "改名",
+    "devForget": "移除",
+    "devDetected": "检测到的其他设备",
+    "devOnline": "在线 {n}",
+    "devAsleep": "休眠 {n}",
+    "devOffline": "未连接 {n}",
+    "nameLimit": "最多 32 个字符，只改本机显示名。",
+    "noBatteryCta": "读不到电量？",
+    "adaptNow": "适配",
+    "noBatterySub": "三条路，任选一条，适配后和设备一样显示。",
+    "addDevice": "添加设备",
+    "addDeviceHint": "插上接收器，或用蓝牙配对，然后点重新扫描。",
+    "rescan": "重新扫描",
+    "scanRunning": "扫描中… 已发现 {n} 台",
+    "lookTray": "任务栏形态",
+    "formChip": "图标 + 数字",
+    "formCapsule": "胶囊条",
+    "formRing": "数字环",
+    "formDial": "刻度表盘",
+    "lookPanel": "面板配色",
+    "lookSkin": "皮肤",
+    "skinHint": "五套皮肤功能完全一致，只换表现层。点另一套会在新标签打开它自己的完整应用。",
+    "lookDual": "每块显示器都显示",
+    "lookFollow": "跟随系统明暗",
+    "lookDensity": "信息密度",
+    "densityNormal": "标准",
+    "densityDense": "紧凑",
+    "lookOpacity": "面板不透明度",
+    "lookTransition": "换肤过渡",
+    "msTransition": "220ms · 淡入",
+    "wForm": "小组件形态",
+    "wMulti": "多设备",
+    "wRing": "环形刻度",
+    "wSquircle": "柔角方块",
+    "wCapsule": "横向胶囊",
+    "wBattery": "经典电池",
+    "wDigits": "轻盈数字",
+    "wSize": "尺寸",
+    "sizeS": "小",
+    "sizeM": "中",
+    "sizeL": "大",
+    "wLock": "锁定位置",
+    "wClick": "鼠标点穿",
+    "wAnim": "充电时播放动效",
+    "wDesktopOnly": "只显示在桌面层，不盖窗口、不进 Alt+Tab。",
+    "wPreview": "实时预览",
+    "wDragHint": "拖到桌面任意位置，松手吸附 8px。",
+    "alertEnable": "低电量提醒",
+    "alertThreshold": "提醒阈值",
+    "alertFull": "充满时也提醒",
+    "alertOnce": "同一台设备 6 小时内只提醒一次。",
+    "alertDnd": "免打扰时段",
+    "alertDndHint": "只静音通知，不改界面颜色。",
+    "alertGame": "全屏游戏 / 演示时延后",
+    "alertGameHint": "不弹、不刷新，退出全屏后补一次。",
+    "alertTest": "发一条测试通知",
+    "from": "从",
+    "to": "到",
+    "readInterval": "刷新间隔",
+    "readBoost": "充电时加快到 1 分钟",
+    "readSleep": "休眠设备自动降频",
+    "readReadOnly": "只读模式（强制）",
+    "readReadOnlyHint": "只发读电量命令，不改灯效 / DPI / 回报率 / 固件。",
+    "readNow": "立即读取一次",
+    "readLast": "上次读取 {t} · {ms}ms",
+    "readFail": "{n} 台读不到，原因：厂商软件独占了句柄。",
+    "readFailCta": "打开排障",
+    "readProviders": "读取器",
+    "providerRow": "{name} · {n} 台",
+    "genLang": "语言",
+    "langFollow": "跟随系统",
+    "langZh": "中文",
+    "langEn": "English",
+    "genAutostart": "开机自启",
+    "genStartMin": "启动后最小化到托盘",
+    "genSingle": "单实例",
+    "genSingleHint": "再次启动会唤出已有面板，不会有第二个进程。",
+    "genCtrlK": "Ctrl+K 快速搜索",
+    "genReduce": "减少动效",
+    "genExport": "导出诊断信息",
+    "genExportHint": "不含序列号、不含设备地址、不含任何联网信息。",
+    "genCopy": "复制",
+    "genCopied": "已复制",
+    "statsRange": "范围",
+    "days7": "7 天",
+    "days14": "14 天",
+    "statsDrain": "日均耗电",
+    "statsLeft": "按当前速率还能用",
+    "statsPeak": "最常用",
+    "statsCurve": "电量曲线",
+    "statsEmpty": "还没有足够数据",
+    "statsEmptyHint": "读数满 24 小时后开始画曲线。",
+    "statsPerDay": "{n}% / 天",
+    "statsPct": "{n}%",
+    "aboutVersion": "版本",
+    "aboutBuild": "1.0.0 · 2026-12-09",
+    "aboutCheck": "检查更新",
+    "aboutChecking": "检查中…",
+    "aboutUpToDate": "已是最新版本",
+    "aboutSize": "体积",
+    "aboutSizeVal": "1.2 MB · 单 exe",
+    "aboutMem": "常驻内存",
+    "aboutMemVal": "11 MB（实测）",
+    "aboutCpu": "空闲 CPU",
+    "aboutCpuVal": "0.0 – 0.1%",
+    "aboutNet": "后台网络",
+    "aboutNetVal": "0 次请求",
+    "promiseTitle": "只读承诺",
+    "promiseBody": "本程序只发送\"读电量\"命令。不改灯效，不改 DPI，不改回报率，不写固件，不改任何设备设置。",
+    "promiseAudit": "本月 0 次写入设备设置",
+    "privacyTitle": "隐私",
+    "privacyBody": "零遥测。账单里不会出现这个程序的流量。日志只在本机，导出前可逐条查看。",
+    "privacyNoNet": "后台联网",
+    "thanks": "协议与实现参考",
+    "aboutRefs": "BatterySenti · Octans · Voltide · 2.4G-battery-viewer · G-Helper",
+    "logTitle": "最近日志",
+    "logEmpty": "还没有日志",
+    "logExport": "导出日志",
+    "wizTitle": "读不到电量？自己适配",
+    "wizSub": "三条路任选一条，适配后和设备一样显示。做到哪一步都会记住。",
+    "wizStep1": "选设备",
+    "wizStep2": "选方式",
+    "wizStep3": "验证读数",
+    "wizPathEstimate": "按续航估算",
+    "wizPathEstimateSub": "1 分钟 · 不用装软件",
+    "wizPathCapture": "自己抓包适配",
+    "wizPathCaptureSub": "约 15 分钟 · 真实电量 · 推荐",
+    "wizPathAi": "让 AI 带我",
+    "wizPathAiSub": "AI skill · Claude / ChatGPT 都能用",
+    "wizRecommended": "推荐",
+    "wizNext": "下一步",
+    "wizPrev": "上一步",
+    "wizFinish": "完成",
+    "wizCancel": "稍后再做",
+    "wizSaved": "已保存：第 {n} 步 · {p}",
+    "wizPick": "选择要适配的设备",
+    "wizEstimateBody": "用它跑到自动关机，记下小时数；下次接上时把小时数填进来，给出估算电量。",
+    "wizHours": "实测续航（小时）",
+    "wizCaptureBody": "1) 打开厂商软件并记下电量 2) 用 HID 工具抓一次报文 3) 把报文贴进来，我们按同一格式读取。",
+    "wizAiBody": "把下面的提示词交给 AI，它会带你完成抓包并生成一个读取器文件。",
+    "wizVerify": "适配结果",
+    "wizVerifyOk": "读到 84% · 可信度：估算",
+    "wizVerifyFail": "还没读到 · 可以换一条路再试",
+    "wizCopyPrompt": "复制提示词",
+    "wizDone": "这就算适配好了？",
+    "wizDoneBody": "够用了：设备会带着\"估算\"小标出现在列表里，不会冒充实测。",
+    "notifLow": "{name} 只剩 {n}%",
+    "notifLowBody": "该充电了。插上电后充电时会显示 ⚡。",
+    "notifFull": "{name} 已充满",
+    "notifFullBody": "可以拔下来了，别一直插着。",
+    "notifTest": "这是一条测试通知",
+    "notifTestBody": "位置、字号、时长都按真实提醒来。",
+    "notifDeferred": "全屏时收到 {n} 条，已延后",
+    "notifDnd": "免打扰时段内，已静音",
+    "dismiss": "知道了",
+    "ctxRefresh": "立即刷新",
+    "ctxAutostart": "开机自启",
+    "ctxPinnedOnly": "只显示已固定",
+    "ctxSettings": "设置…",
+    "ctxWizard": "适配新设备…",
+    "ctxQuit": "退出",
+    "ctxPanel": "面板",
+    "ctxMenu": "右键菜单",
+    "now": "刚刚",
+    "minuteAgo": "{n} 分钟前",
+    "hourAgo": "{n} 小时前",
+    "dayAgo": "{n} 天前",
+    "close": "关闭",
+    "more": "还有 {n} 台",
+    "devCount": "{a} / {b}",
+    "demoTitle": "演示：切换状态",
+    "demoHint": "这是演示控件，真机上由设备上报决定。",
+    "keyboardHint": "↑↓ 选择 · Enter 固定 · Ctrl+K 搜索 · Esc 关闭",
+    "wallLabel": "桌面层 · 不压窗口",
+    "widgetFilter": "组件显示范围",
+    "filterAll": "全部设备",
+    "filterFeatured": "只看精选",
+    "ringStyle": "电量环样式",
+    "ringContinuous": "连续弧",
+    "ringSegmented": "三段弧",
+    "displayMode": "显示方式",
+    "dispCard": "卡片窗",
+    "dispTaskbar": "任务栏",
+    "dispRight": "屏幕右侧",
+    "dispIcon": "悬浮图标",
+    "miniBar": "迷你条",
+    "miniBarHint": "任务栏旁 120×8 的细条，悬停才展开",
+    "petWidget": "角色组件",
+    "pairedName": "显示已配对主机",
+    "pet": "桌面宠物",
+    "petNone": "不显示",
+    "petHint": "按电量换表情，低于 20% 会趴下",
+    "petImport": "导入自己的图",
+    "petClear": "移除图片",
+    "petImageOn": "已使用自定义图",
+    "pairedHost": "已配对",
+    "readOnlyBadge": "只读",
+    "skinVoid": "01 VOID",
+    "skinAurora": "02 AURORA",
+    "skinPhosphor": "06 PHOSPHOR",
+    "skinMonolith": "08 MONOLITH",
+    "skinPorcelain": "09 PORCELAIN",
+    "skinNebula": "10 NEBULA"
+  },
+  "en": {
+    "appName": "Peripheral Power",
+    "brandLine": "ROG POWER · read-only battery",
+    "taskbar": "Taskbar band",
+    "panel": "Power panel",
+    "devices": "Devices",
+    "devicesN": "{n} devices",
+    "pinnedN": "{n} pinned to taskbar",
+    "pinnedHint": "Click away or press Esc to close",
+    "pinHint": "Click a row to pin or unpin",
+    "total": "Total",
+    "avg": "Average",
+    "all": "All",
+    "desktop": "On desktop",
+    "hiddenSection": "Not on the taskbar",
+    "pinnedSection": "On the taskbar",
+    "refresh": "Refresh now",
+    "settings": "Settings",
+    "detail": "Device detail",
+    "back": "Back",
+    "search": "Search devices",
+    "searchEmpty": "No matching device",
+    "noDevices": "No devices yet",
+    "noDevicesHint": "Plug in a 2.4G receiver or power on a Bluetooth device — it shows up within 3 seconds.",
+    "allAsleep": "All asleep",
+    "allAsleepHint": "Last readings are kept; wiggle a device to wake it.",
+    "lastRead": "Last read",
+    "readingNow": "Reading…",
+    "updatedAt": "Updated {t}",
+    "updatedAgo": "{n} min ago",
+    "stale": "Read at {t} · stale",
+    "skinDots": "Panel accent",
+    "stOk": "Normal",
+    "stLow": "Low battery",
+    "stCharging": "Charging",
+    "stFull": "Full",
+    "stAsleep": "Asleep",
+    "stUnknown": "Unavailable",
+    "stDisconnected": "Not connected",
+    "remainDays": "{d}d {h}h left",
+    "remainHours": "{h}h left",
+    "toFull": "Full in ~{m} min",
+    "chargingPct": "Charging {n}%",
+    "fullPct": "Full {n}%",
+    "drained": "Estimated from the last 7 days",
+    "trustVerified": "Verified",
+    "trustDocumented": "Documented",
+    "trustEstimated": "Estimated",
+    "trustUnknown": "Unadapted",
+    "trustHint": "Confidence: verified > documented > estimated > unadapted.",
+    "settingsTitle": "Settings",
+    "navDevices": "Devices",
+    "navLook": "Appearance",
+    "navWidget": "Widgets",
+    "navAlert": "Alerts",
+    "navRead": "Reading",
+    "navGeneral": "General",
+    "navStats": "History",
+    "navAbout": "About",
+    "resetDefaults": "Reset defaults",
+    "saved": "Saved",
+    "on": "On",
+    "off": "Off",
+    "devPinned": "Pin to taskbar",
+    "devHide": "Hide",
+    "devRename": "Rename",
+    "devForget": "Remove",
+    "devDetected": "Other detected devices",
+    "devOnline": "{n} online",
+    "devAsleep": "{n} asleep",
+    "devOffline": "{n} offline",
+    "nameLimit": "Up to 32 characters, local display name only.",
+    "noBatteryCta": "Can’t read the battery?",
+    "adaptNow": "Adapt",
+    "noBatterySub": "Three routes. Pick one and it shows up like any other device.",
+    "addDevice": "Add device",
+    "addDeviceHint": "Plug in a receiver or pair over Bluetooth, then rescan.",
+    "rescan": "Rescan",
+    "scanRunning": "Scanning… {n} found",
+    "lookTray": "Taskbar form",
+    "formChip": "Icon + number",
+    "formCapsule": "Capsule",
+    "formRing": "Number ring",
+    "formDial": "Dial",
+    "lookPanel": "Panel accent",
+    "lookSkin": "Skin",
+    "skinHint": "All five skins share every feature; only the surface changes. Another skin opens its own full app in a new tab.",
+    "lookDual": "Show on every display",
+    "lookFollow": "Follow system theme",
+    "lookDensity": "Density",
+    "densityNormal": "Normal",
+    "densityDense": "Dense",
+    "lookOpacity": "Panel opacity",
+    "lookTransition": "Skin transition",
+    "msTransition": "220ms · fade",
+    "wForm": "Widget form",
+    "wMulti": "Multi-device",
+    "wRing": "Ring dial",
+    "wSquircle": "Squircle",
+    "wCapsule": "Wide capsule",
+    "wBattery": "Classic battery",
+    "wDigits": "Light digits",
+    "wSize": "Size",
+    "sizeS": "Small",
+    "sizeM": "Medium",
+    "sizeL": "Large",
+    "wLock": "Lock position",
+    "wClick": "Click-through",
+    "wAnim": "Charging animation",
+    "wDesktopOnly": "Desktop layer only — never covers windows, never in Alt+Tab.",
+    "wPreview": "Live preview",
+    "wDragHint": "Drag anywhere; it snaps within 8px.",
+    "alertEnable": "Low battery alert",
+    "alertThreshold": "Threshold",
+    "alertFull": "Also alert when full",
+    "alertOnce": "Once per device per 6 hours.",
+    "alertDnd": "Quiet hours",
+    "alertDndHint": "Mutes notifications only — the UI still shows the state.",
+    "alertGame": "Defer during fullscreen games",
+    "alertGameHint": "Nothing pops or refreshes; one catch-up after you exit.",
+    "alertTest": "Send a test notification",
+    "from": "From",
+    "to": "to",
+    "readInterval": "Refresh interval",
+    "readBoost": "Read every minute while charging",
+    "readSleep": "Back off on sleeping devices",
+    "readReadOnly": "Read-only mode (enforced)",
+    "readReadOnlyHint": "Battery queries only. No lighting, DPI, polling-rate or firmware writes.",
+    "readNow": "Read once now",
+    "readLast": "Last read {t} · {ms}ms",
+    "readFail": "{n} devices unreadable — vendor software holds the handle.",
+    "readFailCta": "Open troubleshooting",
+    "readProviders": "Providers",
+    "providerRow": "{name} · {n}",
+    "genLang": "Language",
+    "langFollow": "System",
+    "langZh": "中文",
+    "langEn": "English",
+    "genAutostart": "Start with Windows",
+    "genStartMin": "Start minimized to tray",
+    "genSingle": "Single instance",
+    "genSingleHint": "Launching again raises the existing panel — never a second process.",
+    "genCtrlK": "Ctrl+K quick search",
+    "genReduce": "Reduce motion",
+    "genExport": "Export diagnostics",
+    "genExportHint": "No serial numbers, no device addresses, nothing networked.",
+    "genCopy": "Copy",
+    "genCopied": "Copied",
+    "statsRange": "Range",
+    "days7": "7 days",
+    "days14": "14 days",
+    "statsDrain": "Daily drain",
+    "statsLeft": "At current rate",
+    "statsPeak": "Most used",
+    "statsCurve": "Battery curve",
+    "statsEmpty": "Not enough data yet",
+    "statsEmptyHint": "The curve starts after 24 hours of readings.",
+    "statsPerDay": "{n}% / day",
+    "statsPct": "{n}%",
+    "aboutVersion": "Version",
+    "aboutBuild": "1.0.0 · 2026-12-09",
+    "aboutCheck": "Check for updates",
+    "aboutChecking": "Checking…",
+    "aboutUpToDate": "You are up to date",
+    "aboutSize": "Size",
+    "aboutSizeVal": "1.2 MB · single exe",
+    "aboutMem": "Resident memory",
+    "aboutMemVal": "11 MB (measured)",
+    "aboutCpu": "Idle CPU",
+    "aboutCpuVal": "0.0 – 0.1%",
+    "aboutNet": "Background network",
+    "aboutNetVal": "zero requests",
+    "promiseTitle": "Read-only promise",
+    "promiseBody": "This app sends battery queries only. No lighting, DPI, polling-rate, firmware or device-setting writes.",
+    "promiseAudit": "0 device-setting writes this month",
+    "privacyTitle": "Privacy",
+    "privacyBody": "Zero telemetry. No traffic ever leaves this machine. Logs stay local and are reviewable before export.",
+    "privacyNoNet": "Background network",
+    "thanks": "Protocol references",
+    "aboutRefs": "BatterySenti · Octans · Voltide · 2.4G-battery-viewer · G-Helper",
+    "logTitle": "Recent log",
+    "logEmpty": "No log entries yet",
+    "logExport": "Export log",
+    "wizTitle": "Can’t read it? Adapt it yourself",
+    "wizSub": "Pick one route. It shows up like any other device afterwards. Every step is remembered.",
+    "wizStep1": "Choose device",
+    "wizStep2": "Choose route",
+    "wizStep3": "Verify",
+    "wizPathEstimate": "Estimate from runtime",
+    "wizPathEstimateSub": "1 minute · nothing to install",
+    "wizPathCapture": "Capture it yourself",
+    "wizPathCaptureSub": "~15 minutes · real reading · recommended",
+    "wizPathAi": "Let an AI drive",
+    "wizPathAiSub": "AI skill · works with Claude / ChatGPT",
+    "wizRecommended": "Recommended",
+    "wizNext": "Next",
+    "wizPrev": "Back",
+    "wizFinish": "Finish",
+    "wizCancel": "Later",
+    "wizSaved": "Saved: step {n} · {p}",
+    "wizPick": "Pick the device to adapt",
+    "wizEstimateBody": "Run it to shutdown, note the hours, then enter them next time — you get an estimated percentage.",
+    "wizHours": "Measured runtime (hours)",
+    "wizCaptureBody": "1) Note the vendor app’s percentage 2) Capture one report with a HID tool 3) Paste it here — we read it the same way.",
+    "wizAiBody": "Hand the prompt below to an AI; it walks you through capture and produces a provider file.",
+    "wizVerify": "Adaptation result",
+    "wizVerifyOk": "Read 84% · confidence: estimated",
+    "wizVerifyFail": "Nothing yet — try another route",
+    "wizCopyPrompt": "Copy prompt",
+    "wizDone": "Is that enough?",
+    "wizDoneBody": "Enough: it appears with an “estimated” badge — never disguised as a real reading.",
+    "notifLow": "{name} is down to {n}%",
+    "notifLowBody": "Time to charge. A ⚡ appears while charging.",
+    "notifFull": "{name} is full",
+    "notifFullBody": "You can unplug it now.",
+    "notifTest": "This is a test notification",
+    "notifTestBody": "Same position, size and duration as a real alert.",
+    "notifDeferred": "{n} alerts deferred while fullscreen",
+    "notifDnd": "Muted by quiet hours",
+    "dismiss": "Got it",
+    "ctxRefresh": "Refresh now",
+    "ctxAutostart": "Start with Windows",
+    "ctxPinnedOnly": "Show pinned only",
+    "ctxSettings": "Settings…",
+    "ctxWizard": "Adapt a new device…",
+    "ctxQuit": "Quit",
+    "ctxPanel": "Panel",
+    "ctxMenu": "Context menu",
+    "now": "just now",
+    "minuteAgo": "{n} min ago",
+    "hourAgo": "{n} h ago",
+    "dayAgo": "{n} d ago",
+    "close": "Close",
+    "more": "+{n} more",
+    "devCount": "{a} / {b}",
+    "demoTitle": "Demo: switch state",
+    "demoHint": "A demo control — on a real machine the device reports this.",
+    "keyboardHint": "↑↓ move · Enter pin · Ctrl+K search · Esc close",
+    "wallLabel": "desktop layer · never covers windows",
+    "widgetFilter": "Widget scope",
+    "filterAll": "All devices",
+    "filterFeatured": "Featured only",
+    "ringStyle": "Ring style",
+    "ringContinuous": "Continuous",
+    "ringSegmented": "3-segment",
+    "displayMode": "Display mode",
+    "dispCard": "Card window",
+    "dispTaskbar": "Taskbar",
+    "dispRight": "Right side",
+    "dispIcon": "Floating icon",
+    "miniBar": "Mini bar",
+    "miniBarHint": "A 120×8 strip beside the taskbar, expands on hover",
+    "petWidget": "Character widget",
+    "pairedName": "Paired host name",
+    "pet": "Desktop pet",
+    "petNone": "Off",
+    "petHint": "Changes face with battery; lies down below 20%",
+    "petImport": "Import your own",
+    "petClear": "Remove image",
+    "petImageOn": "Custom image in use",
+    "pairedHost": "Paired with",
+    "readOnlyBadge": "READ-ONLY",
+    "skinVoid": "01 VOID",
+    "skinAurora": "02 AURORA",
+    "skinPhosphor": "06 PHOSPHOR",
+    "skinMonolith": "08 MONOLITH",
+    "skinPorcelain": "09 PORCELAIN",
+    "skinNebula": "10 NEBULA"
+  },
+  "full": {
+    "appName": {
+      "zh": "外设电量",
+      "en": "Peripheral Power"
+    },
+    "brandLine": {
+      "zh": "ROG POWER · 只读电量",
+      "en": "ROG POWER · read-only battery"
+    },
+    "taskbar": {
+      "zh": "任务栏电量区",
+      "en": "Taskbar band"
+    },
+    "panel": {
+      "zh": "电量面板",
+      "en": "Power panel"
+    },
+    "devices": {
+      "zh": "设备",
+      "en": "Devices"
+    },
+    "devicesN": {
+      "zh": "{n} 台设备",
+      "en": "{n} devices"
+    },
+    "pinnedN": {
+      "zh": "已固定 {n} 台到任务栏",
+      "en": "{n} pinned to taskbar"
+    },
+    "pinnedHint": {
+      "zh": "点空白处收起 · Esc 关闭",
+      "en": "Click away or press Esc to close"
+    },
+    "pinHint": {
+      "zh": "点一行 = 放进 / 拿出任务栏",
+      "en": "Click a row to pin or unpin"
+    },
+    "total": {
+      "zh": "合计",
+      "en": "Total"
+    },
+    "avg": {
+      "zh": "平均",
+      "en": "Average"
+    },
+    "all": {
+      "zh": "全部",
+      "en": "All"
+    },
+    "desktop": {
+      "zh": "桌面",
+      "en": "On desktop"
+    },
+    "hiddenSection": {
+      "zh": "未在任务栏显示",
+      "en": "Not on the taskbar"
+    },
+    "pinnedSection": {
+      "zh": "任务栏上",
+      "en": "On the taskbar"
+    },
+    "refresh": {
+      "zh": "立即刷新",
+      "en": "Refresh now"
+    },
+    "settings": {
+      "zh": "设置",
+      "en": "Settings"
+    },
+    "detail": {
+      "zh": "设备详情",
+      "en": "Device detail"
+    },
+    "back": {
+      "zh": "返回",
+      "en": "Back"
+    },
+    "search": {
+      "zh": "搜索设备",
+      "en": "Search devices"
+    },
+    "searchEmpty": {
+      "zh": "没有匹配的设备",
+      "en": "No matching device"
+    },
+    "noDevices": {
+      "zh": "还没有设备",
+      "en": "No devices yet"
+    },
+    "noDevicesHint": {
+      "zh": "插上 2.4G 接收器或打开蓝牙外设，3 秒内会出现在这里。",
+      "en": "Plug in a 2.4G receiver or power on a Bluetooth device — it shows up within 3 seconds."
+    },
+    "allAsleep": {
+      "zh": "全部休眠",
+      "en": "All asleep"
+    },
+    "allAsleepHint": {
+      "zh": "它们会保留最后一次读数；动一下鼠标就会唤醒。",
+      "en": "Last readings are kept; wiggle a device to wake it."
+    },
+    "lastRead": {
+      "zh": "读数时间",
+      "en": "Last read"
+    },
+    "readingNow": {
+      "zh": "正在读取…",
+      "en": "Reading…"
+    },
+    "updatedAt": {
+      "zh": "{t} 更新",
+      "en": "Updated {t}"
+    },
+    "updatedAgo": {
+      "zh": "{n} 分钟前",
+      "en": "{n} min ago"
+    },
+    "stale": {
+      "zh": "{t} 读数 · 已过期",
+      "en": "Read at {t} · stale"
+    },
+    "skinDots": {
+      "zh": "面板配色",
+      "en": "Panel accent"
+    },
+    "stOk": {
+      "zh": "正常",
+      "en": "Normal"
+    },
+    "stLow": {
+      "zh": "电量偏低",
+      "en": "Low battery"
+    },
+    "stCharging": {
+      "zh": "充电中",
+      "en": "Charging"
+    },
+    "stFull": {
+      "zh": "已充满",
+      "en": "Full"
+    },
+    "stAsleep": {
+      "zh": "已休眠",
+      "en": "Asleep"
+    },
+    "stUnknown": {
+      "zh": "读不到",
+      "en": "Unavailable"
+    },
+    "stDisconnected": {
+      "zh": "未连接",
+      "en": "Not connected"
+    },
+    "remainDays": {
+      "zh": "还可用 {d} 天 {h} 小时",
+      "en": "{d}d {h}h left"
+    },
+    "remainHours": {
+      "zh": "还可用 {h} 小时",
+      "en": "{h}h left"
+    },
+    "toFull": {
+      "zh": "约 {m} 分钟充满",
+      "en": "Full in ~{m} min"
+    },
+    "chargingPct": {
+      "zh": "充电中 {n}%",
+      "en": "Charging {n}%"
+    },
+    "fullPct": {
+      "zh": "已充满 {n}%",
+      "en": "Full {n}%"
+    },
+    "drained": {
+      "zh": "按最近 7 天放电曲线折算",
+      "en": "Estimated from the last 7 days"
+    },
+    "trustVerified": {
+      "zh": "真机验证",
+      "en": "Verified"
+    },
+    "trustDocumented": {
+      "zh": "文档依据",
+      "en": "Documented"
+    },
+    "trustEstimated": {
+      "zh": "估算",
+      "en": "Estimated"
+    },
+    "trustUnknown": {
+      "zh": "未适配",
+      "en": "Unadapted"
+    },
+    "trustHint": {
+      "zh": "数字的可信度：真机验证 > 文档依据 > 估算 > 未适配。",
+      "en": "Confidence: verified > documented > estimated > unadapted."
+    },
+    "settingsTitle": {
+      "zh": "设置",
+      "en": "Settings"
+    },
+    "navDevices": {
+      "zh": "我的设备",
+      "en": "Devices"
+    },
+    "navLook": {
+      "zh": "外观",
+      "en": "Appearance"
+    },
+    "navWidget": {
+      "zh": "小组件",
+      "en": "Widgets"
+    },
+    "navAlert": {
+      "zh": "提醒",
+      "en": "Alerts"
+    },
+    "navRead": {
+      "zh": "读取",
+      "en": "Reading"
+    },
+    "navGeneral": {
+      "zh": "通用",
+      "en": "General"
+    },
+    "navStats": {
+      "zh": "统计",
+      "en": "History"
+    },
+    "navAbout": {
+      "zh": "关于",
+      "en": "About"
+    },
+    "resetDefaults": {
+      "zh": "恢复默认",
+      "en": "Reset defaults"
+    },
+    "saved": {
+      "zh": "已保存",
+      "en": "Saved"
+    },
+    "on": {
+      "zh": "开",
+      "en": "On"
+    },
+    "off": {
+      "zh": "关",
+      "en": "Off"
+    },
+    "devPinned": {
+      "zh": "固定在任务栏",
+      "en": "Pin to taskbar"
+    },
+    "devHide": {
+      "zh": "隐藏",
+      "en": "Hide"
+    },
+    "devRename": {
+      "zh": "改名",
+      "en": "Rename"
+    },
+    "devForget": {
+      "zh": "移除",
+      "en": "Remove"
+    },
+    "devDetected": {
+      "zh": "检测到的其他设备",
+      "en": "Other detected devices"
+    },
+    "devOnline": {
+      "zh": "在线 {n}",
+      "en": "{n} online"
+    },
+    "devAsleep": {
+      "zh": "休眠 {n}",
+      "en": "{n} asleep"
+    },
+    "devOffline": {
+      "zh": "未连接 {n}",
+      "en": "{n} offline"
+    },
+    "nameLimit": {
+      "zh": "最多 32 个字符，只改本机显示名。",
+      "en": "Up to 32 characters, local display name only."
+    },
+    "noBatteryCta": {
+      "zh": "读不到电量？",
+      "en": "Can’t read the battery?"
+    },
+    "adaptNow": {
+      "zh": "适配",
+      "en": "Adapt"
+    },
+    "noBatterySub": {
+      "zh": "三条路，任选一条，适配后和设备一样显示。",
+      "en": "Three routes. Pick one and it shows up like any other device."
+    },
+    "addDevice": {
+      "zh": "添加设备",
+      "en": "Add device"
+    },
+    "addDeviceHint": {
+      "zh": "插上接收器，或用蓝牙配对，然后点重新扫描。",
+      "en": "Plug in a receiver or pair over Bluetooth, then rescan."
+    },
+    "rescan": {
+      "zh": "重新扫描",
+      "en": "Rescan"
+    },
+    "scanRunning": {
+      "zh": "扫描中… 已发现 {n} 台",
+      "en": "Scanning… {n} found"
+    },
+    "lookTray": {
+      "zh": "任务栏形态",
+      "en": "Taskbar form"
+    },
+    "formChip": {
+      "zh": "图标 + 数字",
+      "en": "Icon + number"
+    },
+    "formCapsule": {
+      "zh": "胶囊条",
+      "en": "Capsule"
+    },
+    "formRing": {
+      "zh": "数字环",
+      "en": "Number ring"
+    },
+    "formDial": {
+      "zh": "刻度表盘",
+      "en": "Dial"
+    },
+    "lookPanel": {
+      "zh": "面板配色",
+      "en": "Panel accent"
+    },
+    "lookSkin": {
+      "zh": "皮肤",
+      "en": "Skin"
+    },
+    "skinHint": {
+      "zh": "五套皮肤功能完全一致，只换表现层。点另一套会在新标签打开它自己的完整应用。",
+      "en": "All five skins share every feature; only the surface changes. Another skin opens its own full app in a new tab."
+    },
+    "lookDual": {
+      "zh": "每块显示器都显示",
+      "en": "Show on every display"
+    },
+    "lookFollow": {
+      "zh": "跟随系统明暗",
+      "en": "Follow system theme"
+    },
+    "lookDensity": {
+      "zh": "信息密度",
+      "en": "Density"
+    },
+    "densityNormal": {
+      "zh": "标准",
+      "en": "Normal"
+    },
+    "densityDense": {
+      "zh": "紧凑",
+      "en": "Dense"
+    },
+    "lookOpacity": {
+      "zh": "面板不透明度",
+      "en": "Panel opacity"
+    },
+    "lookTransition": {
+      "zh": "换肤过渡",
+      "en": "Skin transition"
+    },
+    "msTransition": {
+      "zh": "220ms · 淡入",
+      "en": "220ms · fade"
+    },
+    "wForm": {
+      "zh": "小组件形态",
+      "en": "Widget form"
+    },
+    "wMulti": {
+      "zh": "多设备",
+      "en": "Multi-device"
+    },
+    "wRing": {
+      "zh": "环形刻度",
+      "en": "Ring dial"
+    },
+    "wSquircle": {
+      "zh": "柔角方块",
+      "en": "Squircle"
+    },
+    "wCapsule": {
+      "zh": "横向胶囊",
+      "en": "Wide capsule"
+    },
+    "wBattery": {
+      "zh": "经典电池",
+      "en": "Classic battery"
+    },
+    "wDigits": {
+      "zh": "轻盈数字",
+      "en": "Light digits"
+    },
+    "wSize": {
+      "zh": "尺寸",
+      "en": "Size"
+    },
+    "sizeS": {
+      "zh": "小",
+      "en": "Small"
+    },
+    "sizeM": {
+      "zh": "中",
+      "en": "Medium"
+    },
+    "sizeL": {
+      "zh": "大",
+      "en": "Large"
+    },
+    "wLock": {
+      "zh": "锁定位置",
+      "en": "Lock position"
+    },
+    "wClick": {
+      "zh": "鼠标点穿",
+      "en": "Click-through"
+    },
+    "wAnim": {
+      "zh": "充电时播放动效",
+      "en": "Charging animation"
+    },
+    "wDesktopOnly": {
+      "zh": "只显示在桌面层，不盖窗口、不进 Alt+Tab。",
+      "en": "Desktop layer only — never covers windows, never in Alt+Tab."
+    },
+    "wPreview": {
+      "zh": "实时预览",
+      "en": "Live preview"
+    },
+    "wDragHint": {
+      "zh": "拖到桌面任意位置，松手吸附 8px。",
+      "en": "Drag anywhere; it snaps within 8px."
+    },
+    "alertEnable": {
+      "zh": "低电量提醒",
+      "en": "Low battery alert"
+    },
+    "alertThreshold": {
+      "zh": "提醒阈值",
+      "en": "Threshold"
+    },
+    "alertFull": {
+      "zh": "充满时也提醒",
+      "en": "Also alert when full"
+    },
+    "alertOnce": {
+      "zh": "同一台设备 6 小时内只提醒一次。",
+      "en": "Once per device per 6 hours."
+    },
+    "alertDnd": {
+      "zh": "免打扰时段",
+      "en": "Quiet hours"
+    },
+    "alertDndHint": {
+      "zh": "只静音通知，不改界面颜色。",
+      "en": "Mutes notifications only — the UI still shows the state."
+    },
+    "alertGame": {
+      "zh": "全屏游戏 / 演示时延后",
+      "en": "Defer during fullscreen games"
+    },
+    "alertGameHint": {
+      "zh": "不弹、不刷新，退出全屏后补一次。",
+      "en": "Nothing pops or refreshes; one catch-up after you exit."
+    },
+    "alertTest": {
+      "zh": "发一条测试通知",
+      "en": "Send a test notification"
+    },
+    "from": {
+      "zh": "从",
+      "en": "From"
+    },
+    "to": {
+      "zh": "到",
+      "en": "to"
+    },
+    "readInterval": {
+      "zh": "刷新间隔",
+      "en": "Refresh interval"
+    },
+    "readBoost": {
+      "zh": "充电时加快到 1 分钟",
+      "en": "Read every minute while charging"
+    },
+    "readSleep": {
+      "zh": "休眠设备自动降频",
+      "en": "Back off on sleeping devices"
+    },
+    "readReadOnly": {
+      "zh": "只读模式（强制）",
+      "en": "Read-only mode (enforced)"
+    },
+    "readReadOnlyHint": {
+      "zh": "只发读电量命令，不改灯效 / DPI / 回报率 / 固件。",
+      "en": "Battery queries only. No lighting, DPI, polling-rate or firmware writes."
+    },
+    "readNow": {
+      "zh": "立即读取一次",
+      "en": "Read once now"
+    },
+    "readLast": {
+      "zh": "上次读取 {t} · {ms}ms",
+      "en": "Last read {t} · {ms}ms"
+    },
+    "readFail": {
+      "zh": "{n} 台读不到，原因：厂商软件独占了句柄。",
+      "en": "{n} devices unreadable — vendor software holds the handle."
+    },
+    "readFailCta": {
+      "zh": "打开排障",
+      "en": "Open troubleshooting"
+    },
+    "readProviders": {
+      "zh": "读取器",
+      "en": "Providers"
+    },
+    "providerRow": {
+      "zh": "{name} · {n} 台",
+      "en": "{name} · {n}"
+    },
+    "genLang": {
+      "zh": "语言",
+      "en": "Language"
+    },
+    "langFollow": {
+      "zh": "跟随系统",
+      "en": "System"
+    },
+    "langZh": {
+      "zh": "中文",
+      "en": "中文"
+    },
+    "langEn": {
+      "zh": "English",
+      "en": "English"
+    },
+    "genAutostart": {
+      "zh": "开机自启",
+      "en": "Start with Windows"
+    },
+    "genStartMin": {
+      "zh": "启动后最小化到托盘",
+      "en": "Start minimized to tray"
+    },
+    "genSingle": {
+      "zh": "单实例",
+      "en": "Single instance"
+    },
+    "genSingleHint": {
+      "zh": "再次启动会唤出已有面板，不会有第二个进程。",
+      "en": "Launching again raises the existing panel — never a second process."
+    },
+    "genCtrlK": {
+      "zh": "Ctrl+K 快速搜索",
+      "en": "Ctrl+K quick search"
+    },
+    "genReduce": {
+      "zh": "减少动效",
+      "en": "Reduce motion"
+    },
+    "genExport": {
+      "zh": "导出诊断信息",
+      "en": "Export diagnostics"
+    },
+    "genExportHint": {
+      "zh": "不含序列号、不含设备地址、不含任何联网信息。",
+      "en": "No serial numbers, no device addresses, nothing networked."
+    },
+    "genCopy": {
+      "zh": "复制",
+      "en": "Copy"
+    },
+    "genCopied": {
+      "zh": "已复制",
+      "en": "Copied"
+    },
+    "statsRange": {
+      "zh": "范围",
+      "en": "Range"
+    },
+    "days7": {
+      "zh": "7 天",
+      "en": "7 days"
+    },
+    "days14": {
+      "zh": "14 天",
+      "en": "14 days"
+    },
+    "statsDrain": {
+      "zh": "日均耗电",
+      "en": "Daily drain"
+    },
+    "statsLeft": {
+      "zh": "按当前速率还能用",
+      "en": "At current rate"
+    },
+    "statsPeak": {
+      "zh": "最常用",
+      "en": "Most used"
+    },
+    "statsCurve": {
+      "zh": "电量曲线",
+      "en": "Battery curve"
+    },
+    "statsEmpty": {
+      "zh": "还没有足够数据",
+      "en": "Not enough data yet"
+    },
+    "statsEmptyHint": {
+      "zh": "读数满 24 小时后开始画曲线。",
+      "en": "The curve starts after 24 hours of readings."
+    },
+    "statsPerDay": {
+      "zh": "{n}% / 天",
+      "en": "{n}% / day"
+    },
+    "statsPct": {
+      "zh": "{n}%",
+      "en": "{n}%"
+    },
+    "aboutVersion": {
+      "zh": "版本",
+      "en": "Version"
+    },
+    "aboutBuild": {
+      "zh": "1.0.0 · 2026-12-09",
+      "en": "1.0.0 · 2026-12-09"
+    },
+    "aboutCheck": {
+      "zh": "检查更新",
+      "en": "Check for updates"
+    },
+    "aboutChecking": {
+      "zh": "检查中…",
+      "en": "Checking…"
+    },
+    "aboutUpToDate": {
+      "zh": "已是最新版本",
+      "en": "You are up to date"
+    },
+    "aboutSize": {
+      "zh": "体积",
+      "en": "Size"
+    },
+    "aboutSizeVal": {
+      "zh": "1.2 MB · 单 exe",
+      "en": "1.2 MB · single exe"
+    },
+    "aboutMem": {
+      "zh": "常驻内存",
+      "en": "Resident memory"
+    },
+    "aboutMemVal": {
+      "zh": "11 MB（实测）",
+      "en": "11 MB (measured)"
+    },
+    "aboutCpu": {
+      "zh": "空闲 CPU",
+      "en": "Idle CPU"
+    },
+    "aboutCpuVal": {
+      "zh": "0.0 – 0.1%",
+      "en": "0.0 – 0.1%"
+    },
+    "aboutNet": {
+      "zh": "后台网络",
+      "en": "Background network"
+    },
+    "aboutNetVal": {
+      "zh": "0 次请求",
+      "en": "zero requests"
+    },
+    "promiseTitle": {
+      "zh": "只读承诺",
+      "en": "Read-only promise"
+    },
+    "promiseBody": {
+      "zh": "本程序只发送\"读电量\"命令。不改灯效，不改 DPI，不改回报率，不写固件，不改任何设备设置。",
+      "en": "This app sends battery queries only. No lighting, DPI, polling-rate, firmware or device-setting writes."
+    },
+    "promiseAudit": {
+      "zh": "本月 0 次写入设备设置",
+      "en": "0 device-setting writes this month"
+    },
+    "privacyTitle": {
+      "zh": "隐私",
+      "en": "Privacy"
+    },
+    "privacyBody": {
+      "zh": "零遥测。账单里不会出现这个程序的流量。日志只在本机，导出前可逐条查看。",
+      "en": "Zero telemetry. No traffic ever leaves this machine. Logs stay local and are reviewable before export."
+    },
+    "privacyNoNet": {
+      "zh": "后台联网",
+      "en": "Background network"
+    },
+    "thanks": {
+      "zh": "协议与实现参考",
+      "en": "Protocol references"
+    },
+    "aboutRefs": {
+      "zh": "BatterySenti · Octans · Voltide · 2.4G-battery-viewer · G-Helper",
+      "en": "BatterySenti · Octans · Voltide · 2.4G-battery-viewer · G-Helper"
+    },
+    "logTitle": {
+      "zh": "最近日志",
+      "en": "Recent log"
+    },
+    "logEmpty": {
+      "zh": "还没有日志",
+      "en": "No log entries yet"
+    },
+    "logExport": {
+      "zh": "导出日志",
+      "en": "Export log"
+    },
+    "wizTitle": {
+      "zh": "读不到电量？自己适配",
+      "en": "Can’t read it? Adapt it yourself"
+    },
+    "wizSub": {
+      "zh": "三条路任选一条，适配后和设备一样显示。做到哪一步都会记住。",
+      "en": "Pick one route. It shows up like any other device afterwards. Every step is remembered."
+    },
+    "wizStep1": {
+      "zh": "选设备",
+      "en": "Choose device"
+    },
+    "wizStep2": {
+      "zh": "选方式",
+      "en": "Choose route"
+    },
+    "wizStep3": {
+      "zh": "验证读数",
+      "en": "Verify"
+    },
+    "wizPathEstimate": {
+      "zh": "按续航估算",
+      "en": "Estimate from runtime"
+    },
+    "wizPathEstimateSub": {
+      "zh": "1 分钟 · 不用装软件",
+      "en": "1 minute · nothing to install"
+    },
+    "wizPathCapture": {
+      "zh": "自己抓包适配",
+      "en": "Capture it yourself"
+    },
+    "wizPathCaptureSub": {
+      "zh": "约 15 分钟 · 真实电量 · 推荐",
+      "en": "~15 minutes · real reading · recommended"
+    },
+    "wizPathAi": {
+      "zh": "让 AI 带我",
+      "en": "Let an AI drive"
+    },
+    "wizPathAiSub": {
+      "zh": "AI skill · Claude / ChatGPT 都能用",
+      "en": "AI skill · works with Claude / ChatGPT"
+    },
+    "wizRecommended": {
+      "zh": "推荐",
+      "en": "Recommended"
+    },
+    "wizNext": {
+      "zh": "下一步",
+      "en": "Next"
+    },
+    "wizPrev": {
+      "zh": "上一步",
+      "en": "Back"
+    },
+    "wizFinish": {
+      "zh": "完成",
+      "en": "Finish"
+    },
+    "wizCancel": {
+      "zh": "稍后再做",
+      "en": "Later"
+    },
+    "wizSaved": {
+      "zh": "已保存：第 {n} 步 · {p}",
+      "en": "Saved: step {n} · {p}"
+    },
+    "wizPick": {
+      "zh": "选择要适配的设备",
+      "en": "Pick the device to adapt"
+    },
+    "wizEstimateBody": {
+      "zh": "用它跑到自动关机，记下小时数；下次接上时把小时数填进来，给出估算电量。",
+      "en": "Run it to shutdown, note the hours, then enter them next time — you get an estimated percentage."
+    },
+    "wizHours": {
+      "zh": "实测续航（小时）",
+      "en": "Measured runtime (hours)"
+    },
+    "wizCaptureBody": {
+      "zh": "1) 打开厂商软件并记下电量 2) 用 HID 工具抓一次报文 3) 把报文贴进来，我们按同一格式读取。",
+      "en": "1) Note the vendor app’s percentage 2) Capture one report with a HID tool 3) Paste it here — we read it the same way."
+    },
+    "wizAiBody": {
+      "zh": "把下面的提示词交给 AI，它会带你完成抓包并生成一个读取器文件。",
+      "en": "Hand the prompt below to an AI; it walks you through capture and produces a provider file."
+    },
+    "wizVerify": {
+      "zh": "适配结果",
+      "en": "Adaptation result"
+    },
+    "wizVerifyOk": {
+      "zh": "读到 84% · 可信度：估算",
+      "en": "Read 84% · confidence: estimated"
+    },
+    "wizVerifyFail": {
+      "zh": "还没读到 · 可以换一条路再试",
+      "en": "Nothing yet — try another route"
+    },
+    "wizCopyPrompt": {
+      "zh": "复制提示词",
+      "en": "Copy prompt"
+    },
+    "wizDone": {
+      "zh": "这就算适配好了？",
+      "en": "Is that enough?"
+    },
+    "wizDoneBody": {
+      "zh": "够用了：设备会带着\"估算\"小标出现在列表里，不会冒充实测。",
+      "en": "Enough: it appears with an “estimated” badge — never disguised as a real reading."
+    },
+    "notifLow": {
+      "zh": "{name} 只剩 {n}%",
+      "en": "{name} is down to {n}%"
+    },
+    "notifLowBody": {
+      "zh": "该充电了。插上电后充电时会显示 ⚡。",
+      "en": "Time to charge. A ⚡ appears while charging."
+    },
+    "notifFull": {
+      "zh": "{name} 已充满",
+      "en": "{name} is full"
+    },
+    "notifFullBody": {
+      "zh": "可以拔下来了，别一直插着。",
+      "en": "You can unplug it now."
+    },
+    "notifTest": {
+      "zh": "这是一条测试通知",
+      "en": "This is a test notification"
+    },
+    "notifTestBody": {
+      "zh": "位置、字号、时长都按真实提醒来。",
+      "en": "Same position, size and duration as a real alert."
+    },
+    "notifDeferred": {
+      "zh": "全屏时收到 {n} 条，已延后",
+      "en": "{n} alerts deferred while fullscreen"
+    },
+    "notifDnd": {
+      "zh": "免打扰时段内，已静音",
+      "en": "Muted by quiet hours"
+    },
+    "dismiss": {
+      "zh": "知道了",
+      "en": "Got it"
+    },
+    "ctxRefresh": {
+      "zh": "立即刷新",
+      "en": "Refresh now"
+    },
+    "ctxAutostart": {
+      "zh": "开机自启",
+      "en": "Start with Windows"
+    },
+    "ctxPinnedOnly": {
+      "zh": "只显示已固定",
+      "en": "Show pinned only"
+    },
+    "ctxSettings": {
+      "zh": "设置…",
+      "en": "Settings…"
+    },
+    "ctxWizard": {
+      "zh": "适配新设备…",
+      "en": "Adapt a new device…"
+    },
+    "ctxQuit": {
+      "zh": "退出",
+      "en": "Quit"
+    },
+    "ctxPanel": {
+      "zh": "面板",
+      "en": "Panel"
+    },
+    "ctxMenu": {
+      "zh": "右键菜单",
+      "en": "Context menu"
+    },
+    "now": {
+      "zh": "刚刚",
+      "en": "just now"
+    },
+    "minuteAgo": {
+      "zh": "{n} 分钟前",
+      "en": "{n} min ago"
+    },
+    "hourAgo": {
+      "zh": "{n} 小时前",
+      "en": "{n} h ago"
+    },
+    "dayAgo": {
+      "zh": "{n} 天前",
+      "en": "{n} d ago"
+    },
+    "close": {
+      "zh": "关闭",
+      "en": "Close"
+    },
+    "more": {
+      "zh": "还有 {n} 台",
+      "en": "+{n} more"
+    },
+    "devCount": {
+      "zh": "{a} / {b}",
+      "en": "{a} / {b}"
+    },
+    "demoTitle": {
+      "zh": "演示：切换状态",
+      "en": "Demo: switch state"
+    },
+    "demoHint": {
+      "zh": "这是演示控件，真机上由设备上报决定。",
+      "en": "A demo control — on a real machine the device reports this."
+    },
+    "keyboardHint": {
+      "zh": "↑↓ 选择 · Enter 固定 · Ctrl+K 搜索 · Esc 关闭",
+      "en": "↑↓ move · Enter pin · Ctrl+K search · Esc close"
+    },
+    "wallLabel": {
+      "zh": "桌面层 · 不压窗口",
+      "en": "desktop layer · never covers windows"
+    },
+    "widgetFilter": {
+      "zh": "组件显示范围",
+      "en": "Widget scope"
+    },
+    "filterAll": {
+      "zh": "全部设备",
+      "en": "All devices"
+    },
+    "filterFeatured": {
+      "zh": "只看精选",
+      "en": "Featured only"
+    },
+    "ringStyle": {
+      "zh": "电量环样式",
+      "en": "Ring style"
+    },
+    "ringContinuous": {
+      "zh": "连续弧",
+      "en": "Continuous"
+    },
+    "ringSegmented": {
+      "zh": "三段弧",
+      "en": "3-segment"
+    },
+    "displayMode": {
+      "zh": "显示方式",
+      "en": "Display mode"
+    },
+    "dispCard": {
+      "zh": "卡片窗",
+      "en": "Card window"
+    },
+    "dispTaskbar": {
+      "zh": "任务栏",
+      "en": "Taskbar"
+    },
+    "dispRight": {
+      "zh": "屏幕右侧",
+      "en": "Right side"
+    },
+    "dispIcon": {
+      "zh": "悬浮图标",
+      "en": "Floating icon"
+    },
+    "miniBar": {
+      "zh": "迷你条",
+      "en": "Mini bar"
+    },
+    "miniBarHint": {
+      "zh": "任务栏旁 120×8 的细条，悬停才展开",
+      "en": "A 120×8 strip beside the taskbar, expands on hover"
+    },
+    "petWidget": {
+      "zh": "角色组件",
+      "en": "Character widget"
+    },
+    "pairedName": {
+      "zh": "显示已配对主机",
+      "en": "Paired host name"
+    },
+    "pet": {
+      "zh": "桌面宠物",
+      "en": "Desktop pet"
+    },
+    "petNone": {
+      "zh": "不显示",
+      "en": "Off"
+    },
+    "petHint": {
+      "zh": "按电量换表情，低于 20% 会趴下",
+      "en": "Changes face with battery; lies down below 20%"
+    },
+    "petImport": {
+      "zh": "导入自己的图",
+      "en": "Import your own"
+    },
+    "petClear": {
+      "zh": "移除图片",
+      "en": "Remove image"
+    },
+    "petImageOn": {
+      "zh": "已使用自定义图",
+      "en": "Custom image in use"
+    },
+    "pairedHost": {
+      "zh": "已配对",
+      "en": "Paired with"
+    },
+    "readOnlyBadge": {
+      "zh": "只读",
+      "en": "READ-ONLY"
+    },
+    "skinVoid": {
+      "zh": "01 VOID",
+      "en": "01 VOID"
+    },
+    "skinAurora": {
+      "zh": "02 AURORA",
+      "en": "02 AURORA"
+    },
+    "skinPhosphor": {
+      "zh": "06 PHOSPHOR",
+      "en": "06 PHOSPHOR"
+    },
+    "skinMonolith": {
+      "zh": "08 MONOLITH",
+      "en": "08 MONOLITH"
+    },
+    "skinPorcelain": {
+      "zh": "09 PORCELAIN",
+      "en": "09 PORCELAIN"
+    },
+    "skinNebula": {
+      "zh": "10 NEBULA",
+      "en": "10 NEBULA"
+    }
+  }
+}

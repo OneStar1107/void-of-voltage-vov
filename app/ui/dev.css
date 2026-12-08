@@ -1,0 +1,49 @@
+:root {
+  color-scheme: dark;
+  --bg: #0a0a0c;
+  --card: #101013;
+  --line: #26262c;
+  --ink: #f2f2f5;
+  --muted: #8a8a93;
+  --red: #ff002c;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 32px clamp(16px, 4vw, 48px) 64px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.6 "Segoe UI", system-ui, sans-serif;
+}
+header { max-width: 980px; margin: 0 auto 24px; }
+.kicker { margin: 0; color: var(--muted); font: 11px/1.4 "Cascadia Mono", Consolas, monospace; letter-spacing: .18em; }
+h1 { margin: 4px 0 8px; font: 600 30px/1.1 Bahnschrift, "Segoe UI", sans-serif; }
+.brand-line { margin: 0 0 8px; color: var(--muted); }
+.note { margin: 0; color: var(--muted); font-size: 12px; }
+main { max-width: 980px; margin: 0 auto; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0; }
+button {
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+button:hover { border-color: #4a4a54; }
+button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.status { color: var(--muted); font-size: 12px; }
+table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+caption { padding: 10px 12px; text-align: left; color: var(--muted); font-size: 12px; }
+th, td { padding: 10px 12px; border-top: 1px solid var(--line); text-align: left; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+td.low { color: var(--red); text-decoration: underline; }
+tr[data-state="asleep"] td { color: var(--muted); }
+tr[data-state="unknown"] td:nth-child(4) { color: var(--muted); }
+.wizard { margin-top: 28px; padding: 16px; border: 1px solid var(--line); background: var(--card); }
+.wizard h2 { margin: 0 0 6px; font-size: 15px; }
+.wizard p { margin: 0; color: var(--muted); font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+@media (max-width: 720px) {
+  table { display: block; overflow-x: auto; }
+}

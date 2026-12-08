@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOV · M1 data layer</title>
+  <link rel="stylesheet" href="dev.css">
+</head>
+<body>
+  <header>
+    <p class="kicker">M1 · DATA LAYER</p>
+    <h1>Void Of Voltage</h1>
+    <p id="brand" class="brand-line"></p>
+    <p class="note">开发验证页，不是三套皮肤中的任何一套。所有数值来自 Rust 快照。</p>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <button id="lang" type="button">中文 / English</button>
+      <button id="export" type="button">导出日志</button>
+      <button id="refresh" type="button">立即刷新（M6）</button>
+      <span id="status" class="status" role="status" aria-live="polite"></span>
+    </div>
+
+    <table>
+      <caption id="caption"></caption>
+      <thead>
+        <tr>
+          <th scope="col">设备</th>
+          <th scope="col">类型</th>
+          <th scope="col">连接</th>
+          <th scope="col">电量</th>
+          <th scope="col">状态</th>
+          <th scope="col">剩余</th>
+          <th scope="col">信任</th>
+          <th scope="col">主机</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+
+    <section class="wizard" aria-labelledby="wizard-title">
+      <h2 id="wizard-title">向导进度</h2>
+      <p id="wizard-line"></p>
+    </section>
+  </main>
+
+  <script src="rp.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      var status = document.getElementById('status');
+
+      function say(message) {
+        status.textContent = message;
+      }
+
+      function render() {
+        var app = RP.app;
+        document.documentElement.lang = RP.lang;
+        document.getElementById('brand').textContent = app ? app.name + ' · v' + app.version + ' · ' + app.brandLine : '';
+        document.getElementById('caption').textContent = RP.t('devicesN', { n: RP.visible().length }) + ' · ' + RP.t('readOnlyBadge');
+
+        var rows = document.getElementById('rows');
+        rows.textContent = '';
+        RP.visible().forEach(function (device) {
+          var row = document.createElement('tr');
+          row.dataset.state = RP.stateOf(device);
+          [
+            RP.nameOf(device),
+            RP.typeLabel(device),
+            device.bt,
+            RP.fmtPct(device) === '\u2014' ? '\u2014' : RP.fmtPct(device) + '%',
+            RP.t(RP.stateKey(device)),
+            RP.remainText(device) || '—',
+            device.trust,
+            RP.hostOf(device) || '—'
+          ].forEach(function (value, index) {
+            var cell = document.createElement('td');
+            cell.textContent = value;
+            if (index === 3 && RP.stateOf(device) === 'low') cell.className = 'low';
+            row.appendChild(cell);
+          });
+          rows.appendChild(row);
+        });
+
+        var wizard = RP.wizard;
+        document.getElementById('wizard-line').textContent =
+          'step ' + wizard.step + '/3 · ' + (wizard.path || '—') + ' · ' + wizard.hours + 'h · done=' + wizard.done;
+      }
+
+      RP.ready.then(function () {
+        render();
+        RP.on(render);
+        say('已连接 Rust 数据层');
+      }).catch(function (error) {
+        say('启动失败：' + error.message);
+      });
+
+      document.getElementById('lang').addEventListener('click', function () {
+        RP.setLang(RP.lang === 'zh' ? 'en' : 'zh').then(render).catch(function (error) { say(error.message); });
+      });
+      document.getElementById('export').addEventListener('click', function () {
+        RP.exportLog().then(function (path) { say('已写入 ' + path); }).catch(function (error) { say(error.message); });
+      });
+      document.getElementById('refresh').addEventListener('click', function () {
+        RP.refresh().then(function () { say('已刷新'); }).catch(function (error) { say(error.message); });
+      });
+    })();
+  </script>
+</body>
+</html>

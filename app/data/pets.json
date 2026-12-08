@@ -1,0 +1,26 @@
+[
+  {
+    "id": "slime",
+    "zh": "史莱姆",
+    "en": "Slime",
+    "glyph": "◕"
+  },
+  {
+    "id": "ghost",
+    "zh": "小幽灵",
+    "en": "Ghost",
+    "glyph": "ʕ"
+  },
+  {
+    "id": "cat",
+    "zh": "电量猫",
+    "en": "Cat",
+    "glyph": "ᓚ"
+  },
+  {
+    "id": "robot",
+    "zh": "小机器人",
+    "en": "Robot",
+    "glyph": "▣"
+  }
+]

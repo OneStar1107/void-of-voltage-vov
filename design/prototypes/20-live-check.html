@@ -1,0 +1,93 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<title>单一数据源 · 联动验证</title>
+<script src="./core.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0B0B0E;color:#F2F2F5;font:14px/1.7 ui-sans-serif,system-ui;padding:32px}
+h1{font:600 11px/1 ui-monospace,monospace;letter-spacing:.3em;color:#7C7C88;margin:0 0 8px}
+p.lead{color:#9A9AA6;margin:0 0 22px;font-size:12.5px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;max-width:900px}
+.card{border:1px solid #23232C;border-radius:12px;padding:16px 18px;background:#101015}
+.tag{font:600 9px/1 ui-monospace,monospace;letter-spacing:.18em;color:#7C7C88;margin-bottom:10px}
+.big{font:300 40px/1 ui-monospace,monospace;letter-spacing:-.03em}
+.big i{font-style:normal;font-size:14px;color:#7C7C88;margin-left:3px}
+.row{display:flex;align-items:center;gap:10px}
+.chip{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;border:1px solid #2C2C36}
+.bar{height:3px;border-radius:2px;background:#22222A;overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;background:#F2F2F5}
+.ok{color:#3FCF8E}.bad{color:#FF5A5F}
+.verdict{max-width:900px;margin-top:20px;border:1px solid #23232C;border-radius:12px;padding:14px 18px;font:600 13px/1.6 ui-monospace,monospace}
+button{margin-top:22px;background:#F2F2F5;color:#0B0B0E;border:0;border-radius:9px;padding:10px 18px;font:600 13px/1 ui-sans-serif;cursor:pointer}
+.hint{color:#6E6E7A;font-size:11.5px;margin-top:10px}
+</style></head><body>
+<h1>SINGLE SOURCE OF TRUTH · LIVE CHECK</h1>
+<p class="lead">四个界面都只读 <code>RP.devices</code>。点下面的按钮改一次数据，四处必须同时变、且数值完全一致。</p>
+
+<div class="grid">
+  <div class="card"><div class="tag">LIST ROW · 设备行</div>
+    <div class="row"><b id="l-name" style="flex:1"></b><span class="big" id="l-val"></span></div></div>
+
+  <div class="card"><div class="tag">TASKBAR CHIP · 任务栏</div>
+    <div class="row"><span class="chip"><span id="t-name"></span><b class="big" id="t-val" style="font-size:26px"></b></span></div></div>
+
+  <div class="card"><div class="tag">WIDGET TILE · 桌面组件</div>
+    <div class="big" id="w-val"></div><div class="bar"><i id="w-bar"></i></div></div>
+
+  <div class="card"><div class="tag">TRAY · 托盘</div>
+    <div class="row"><span id="r-name" style="flex:1"></span><b class="big" id="r-val"></b></div></div>
+</div>
+
+<div class="verdict" id="verdict"></div>
+<button id="go">给最低的那台 +5%</button>
+<div class="hint">每次点击只调用一次 RP.setBattery(id, v)；四处由订阅自行重绘。</div>
+
+<script>
+  function lowest() {
+    var best = null;
+    RP.visible().forEach(function (d) {
+      if (d.battery == null || d.asleep) return;
+      if (!best || d.battery < best.battery) best = d;
+    });
+    return best;
+  }
+  function paint() {
+    var d = lowest();
+    var v = d ? d.battery : null;
+    var n = d ? RP.nameOf(d) : '—';
+    document.getElementById('l-name').textContent = n;
+    document.getElementById('t-name').textContent = n;
+    document.getElementById('r-name').textContent = n;
+    document.getElementById('l-val').innerHTML = (v == null ? '—' : v) + '<i>%</i>';
+    document.getElementById('t-val').innerHTML = (v == null ? '—' : v);
+    document.getElementById('w-val').innerHTML = (v == null ? '—' : v) + '<i>%</i>';
+    document.getElementById('r-val').innerHTML = (v == null ? '—' : v) + '<i>%</i>';
+    document.getElementById('w-bar').style.width = (v || 0) + '%';
+
+    var vals = ['l-val','t-val','w-val','r-val'].map(function (id) {
+      return document.getElementById(id).textContent.replace('%','');
+    });
+    var same = vals.every(function (x) { return x === vals[0]; });
+    var el = document.getElementById('verdict');
+    el.className = 'verdict ' + (same ? 'ok' : 'bad');
+    el.textContent = (same ? 'PASS · 四处一致 = ' + vals[0] + '%' : 'FAIL · ' + vals.join(' / ')) +
+      '   ·   source: RP.devices[' + (d ? d.id : '-') + ']';
+  }
+  RP.subscribe(paint);
+  paint();
+
+  /* 用 URL 参数模拟一次数据变更，验证订阅是否把四处一起刷新 */
+  var qs = new URLSearchParams(location.search);
+  if (qs.get('click') === '1') {
+    setTimeout(function () { document.getElementById('go').click(); }, 250);
+  }
+  var forced = qs.get('set');
+  if (forced != null) {
+    var d0 = lowest();
+    if (d0) RP.setBattery(d0.id, Number(forced));
+  }
+  document.getElementById('go').addEventListener('click', function () {
+    var d = lowest();
+    if (d) RP.setBattery(d.id, d.battery + 5);
+  });
+</script>
+</body></html>

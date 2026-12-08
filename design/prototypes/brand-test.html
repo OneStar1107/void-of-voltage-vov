@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8">
+<script src="./core.js"></script>
+<style>
+body{margin:0;background:#0c0c0d;color:#eee;font:12px/1.4 system-ui;padding:28px}
+.row{display:flex;gap:28px;align-items:flex-end;margin-bottom:22px;padding:16px;background:#141416;border-radius:12px}
+.cell{text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;min-width:72px}
+.b{display:flex;gap:18px;align-items:center;color:#f2f2f2}
+.light{background:#f5f5f7;color:#1d1d1f;border-radius:12px;padding:16px;margin-bottom:22px}
+.light .b{color:#1d1d1f}
+h3{margin:0 0 10px;font-size:11px;letter-spacing:.12em;color:#8a8a8a;text-transform:uppercase}
+</style>
+<div id="a"></div>
+<script>
+var ids=['rog','logitech','razer','steelseries','nintendo','xbox','sony','mchose','any'];
+var sizes=[12,16,24,40];
+function block(light){ return ids.map(function(id){
+  return '<div class="cell"><div class="b">'+sizes.map(function(n){return RP.brandMark(id,n);}).join('')+'</div><span>'+id+'</span></div>';
+}).join(''); }
+document.getElementById('a').innerHTML =
+  '<h3>on light</h3><div class="light" style="display:flex;gap:20px;flex-wrap:wrap">'+block(true)+'</div>'+
+  '<h3>on dark</h3><div class="row" style="display:flex;gap:20px;flex-wrap:wrap">'+block(false)+'</div>';
+</script>

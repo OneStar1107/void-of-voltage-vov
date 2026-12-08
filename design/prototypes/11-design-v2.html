@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROG POWER · 设计确认稿 v2 · 六套结构 + 补齐项 + 微交互</title>
+<style>
+:root{
+  --paper:#F6F4EF; --paper2:#FFFFFF; --ink:#17171A; --ink2:#3B3B3E; --mut:#76736C; --mut2:#9C988F;
+  --line:#E2DED5; --line2:#CFC9BC; --red:#FF3B30; --blue:#2C5BE8; --green:#1E8E5A; --amber:#B7791F;
+  --mono:"Cascadia Mono",Consolas,ui-monospace,monospace;
+  --sans:"Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  --serif:"Iowan Old Style","Charter",Georgia,"Songti SC","SimSun",serif;
+  --r:14px; --sh:0 1px 0 rgba(23,23,26,.04),0 10px 30px -18px rgba(23,23,26,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 15px/1.65 var(--sans);
+  -webkit-font-smoothing:antialiased;background-image:radial-gradient(rgba(23,23,26,.035) 1px,transparent 1px);background-size:22px 22px}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 32px}
+/* top bar */
+.top{position:sticky;top:0;z-index:40;background:rgba(246,244,239,.86);backdrop-filter:blur(14px) saturate(120%);
+  border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:18px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font:700 12px/1 var(--mono);letter-spacing:.14em;white-space:nowrap}
+.brand i{width:9px;height:9px;background:var(--red);border-radius:50%;box-shadow:0 0 0 4px rgba(255,59,48,.14)}
+.brand b{font-weight:700}
+.brand span{color:var(--mut2);font-weight:400;letter-spacing:.06em}
+.nav{display:flex;gap:2px;margin-left:auto;flex-wrap:wrap}
+.nav a{font:500 12.5px/1 var(--sans);color:var(--mut);text-decoration:none;padding:8px 11px;border-radius:8px;white-space:nowrap}
+.nav a:hover{background:#fff;color:var(--ink);box-shadow:0 1px 0 var(--line)}
+.ver{font:600 11px/1 var(--mono);color:var(--ink2);border:1px solid var(--line2);border-radius:99px;padding:6px 10px;white-space:nowrap}
+/* hero */
+.hero{padding:64px 0 34px;border-bottom:1px solid var(--line)}
+.kick{font:600 11px/1 var(--mono);letter-spacing:.22em;color:var(--red);text-transform:uppercase;margin-bottom:18px}
+.hero h1{font:500 clamp(38px,5.4vw,68px)/1.02 var(--serif);letter-spacing:-.022em;margin:0 0 20px;max-width:15.5em}
+.hero h1 em{font-style:italic;color:var(--mut)}
+.lede{max-width:64ch;color:var(--ink2);font-size:16.5px;line-height:1.72;margin:0 0 30px}
+.lede b{font-weight:650;box-shadow:inset 0 -.5em 0 rgba(255,59,48,.13)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.stat{background:var(--paper);padding:16px 18px}
+.stat b{display:block;font:600 26px/1 var(--serif);letter-spacing:-.02em}
+.stat span{display:block;margin-top:6px;font:400 11.5px/1.4 var(--sans);color:var(--mut);letter-spacing:.02em}
+/* section shell */
+section{padding:58px 0 10px}
+.shead{display:flex;align-items:baseline;gap:16px;margin-bottom:8px}
+.snum{font:600 11px/1 var(--mono);letter-spacing:.18em;color:var(--red)}
+.shead h2{font:500 30px/1.15 var(--serif);letter-spacing:-.015em;margin:0}
+.sdesc{max-width:70ch;color:var(--mut);margin:10px 0 28px;font-size:14.5px}
+.sdesc b{color:var(--ink2);font-weight:600}
+/* skin cards */
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{background:var(--paper2);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--sh);
+  display:flex;flex-direction:column;transition:transform .35s cubic-bezier(.16,1,.3,1),box-shadow .35s}
+.card:hover{transform:translateY(-3px);box-shadow:0 1px 0 rgba(23,23,26,.05),0 22px 44px -26px rgba(23,23,26,.5)}
+.shot{position:relative;aspect-ratio:16/10;background:#0E0E10;overflow:hidden;border-bottom:1px solid var(--line)}
+.shot img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block;transition:transform .6s cubic-bezier(.16,1,.3,1)}
+.card:hover .shot img{transform:scale(1.025)}
+.shot .tag{position:absolute;left:10px;top:10px;font:600 9.5px/1 var(--mono);letter-spacing:.1em;padding:5px 8px;border-radius:99px;
+  background:rgba(10,10,12,.62);color:#fff;backdrop-filter:blur(6px)}
+.cbody{padding:16px 17px 17px;display:flex;flex-direction:column;gap:8px;flex:1}
+.crow{display:flex;align-items:baseline;gap:10px}
+.crow h3{font:600 16.5px/1.2 var(--sans);margin:0;letter-spacing:-.01em}
+.crow em{margin-left:auto;font:500 10.5px/1 var(--mono);color:var(--mut2);letter-spacing:.06em;font-style:normal}
+.cbody p{margin:0;color:var(--mut);font-size:12.8px;line-height:1.6}
+.ctags{display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+.ctags span{font:500 10.5px/1 var(--sans);color:var(--ink2);background:#F1EEE7;border:1px solid var(--line);border-radius:99px;padding:4px 8px}
+.cgo{margin-top:auto;display:flex;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--line);
+  font:600 12px/1 var(--sans);color:var(--ink);text-decoration:none}
+.cgo svg{transition:transform .3s}
+.cgo:hover svg{transform:translateX(3px)}
+/* demo blocks */
+.demo{background:var(--paper2);border:1px solid var(--line);border-radius:var(--r);padding:18px;box-shadow:var(--sh);
+  display:flex;flex-direction:column;gap:12px;min-height:0}
+.demo h4{margin:0;font:600 14px/1.3 var(--sans);display:flex;align-items:center;gap:8px}
+.demo h4 i{font:600 9.5px/1 var(--mono);font-style:normal;letter-spacing:.08em;color:var(--red);border:1px solid rgba(255,59,48,.35);
+  border-radius:99px;padding:4px 6px}
+.demo .hint{margin:0;color:var(--mut);font-size:12px;line-height:1.55}
+.stage{background:#F1EEE7;border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;align-items:center;justify-content:center;
+  gap:14px;min-height:96px;flex-wrap:wrap;position:relative;overflow:hidden}
+.stage.dark{background:#161619;border-color:#2A2A2F}
+.stage.tall{min-height:180px;align-items:flex-start;justify-content:flex-start}
+/* chips */
+.chip{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--line2);border-radius:9px;padding:6px 9px;
+  font:600 12px/1 var(--sans);position:relative;transition:transform .22s cubic-bezier(.16,1,.3,1),box-shadow .22s,border-color .22s;cursor:default}
+.chip .b{width:15px;height:15px;border-radius:4px;background:#FF2D55;color:#fff;font:700 7.5px/15px var(--mono);text-align:center;letter-spacing:-.02em}
+.chip b{font:700 13px/1 var(--mono);letter-spacing:-.02em}
+.chip small{color:var(--mut);font:500 9.5px/1 var(--sans);letter-spacing:.04em}
+.chip::after{content:"";position:absolute;left:9px;right:9px;bottom:-1px;height:1.5px;background:var(--red);transform:scaleX(0);transform-origin:left;transition:transform .32s cubic-bezier(.16,1,.3,1)}
+.chip:hover{transform:translateY(-2px);box-shadow:0 8px 16px -10px rgba(0,0,0,.45);border-color:#BDB7A8}
+.chip:hover::after{transform:scaleX(1)}
+.chip.low b{color:var(--red)}
+.chip.low{animation:breathe 2.6s ease-in-out infinite}
+@keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(255,59,48,0)}50%{box-shadow:0 0 0 3px rgba(255,59,48,.10)}}
+.chip .bolt{color:var(--red);font-size:11px;animation:flow 1.6s linear infinite}
+@keyframes flow{0%,100%{opacity:.35}50%{opacity:1}}
+/* ring */
+.ring{position:relative;width:104px;height:104px}
+.ring svg{transform:rotate(-90deg);display:block}
+.ring .v{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 26px/1 var(--mono);letter-spacing:-.04em}
+.ring .v s{text-decoration:none;font-size:11px;color:var(--mut);margin-left:1px}
+.seg{stroke-dasharray:0 1}
+/* mini bar */
+.mini{width:120px;height:8px;border-radius:99px;background:#E3DFD4;overflow:hidden;position:relative;cursor:pointer;transition:transform .3s}
+.mini i{position:absolute;inset:0;width:86%;background:linear-gradient(90deg,#2C5BE8,#1E8E5A);border-radius:99px}
+.mini b{position:absolute;left:0;top:-2px;bottom:-2px;width:2px;background:rgba(0,0,0,.4);opacity:0}
+.mini:hover{transform:scaleY(1.6)}
+/* display modes */
+.modes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%}
+.mode{border:1px solid var(--line);background:#fff;border-radius:9px;padding:9px 8px;cursor:pointer;text-align:center;
+  font:600 11px/1.3 var(--sans);color:var(--mut);transition:.2s}
+.mode:hover{border-color:#BDB7A8;color:var(--ink)}
+.mode[aria-pressed="true"]{border-color:var(--ink);color:var(--ink);box-shadow:0 0 0 1px var(--ink) inset}
+.mode em{display:block;font:400 9.5px/1 var(--mono);font-style:normal;color:var(--mut2);margin-top:4px}
+/* pet */
+.pet{width:78px;height:96px;border-radius:14px;background:#fff;border:1px solid var(--line2);display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:4px;transition:transform .3s,border-color .3s;position:relative;overflow:hidden}
+.pet .face{font:600 30px/1 var(--serif)}
+.pet .nm{font:600 9px/1 var(--mono);letter-spacing:.08em;color:var(--mut)}
+.pet.low{border-color:rgba(255,59,48,.55);transform:rotate(-4deg) translateY(4px)}
+.pet.low .face{opacity:.6}
+.pet img{width:100%;height:100%;object-fit:cover}
+.pets{display:flex;gap:8px}
+/* panel preview */
+.panel{width:100%;background:#fff;border:1px solid var(--line2);border-radius:12px;padding:10px;box-shadow:0 18px 40px -30px rgba(0,0,0,.5)}
+.prow{display:flex;align-items:center;gap:9px;padding:8px 8px;border-radius:8px;transition:background .2s}
+.prow:hover{background:#F5F2EB}
+.prow .dot{width:6px;height:6px;border-radius:50%;background:var(--green)}
+.prow .nm{font:600 12px/1.2 var(--sans)}
+.prow .host{display:block;font:400 10px/1.3 var(--mono);color:var(--mut2);margin-top:3px;letter-spacing:.02em}
+.prow b{margin-left:auto;font:700 14px/1 var(--mono)}
+/* micro interaction tiles */
+.grid4{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.mi{background:var(--paper2);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;min-height:150px}
+.mi h5{margin:0;font:600 12.5px/1.3 var(--sans);display:flex;justify-content:space-between;gap:8px;align-items:center}
+.mi h5 span{font:500 9.5px/1 var(--mono);color:var(--mut2);letter-spacing:.06em}
+.mi .mstage{flex:1;display:flex;align-items:center;justify-content:center;background:#F6F3EC;border-radius:8px;min-height:84px;position:relative;overflow:hidden}
+.replay{font:600 10px/1 var(--mono);color:var(--mut);border:1px solid var(--line2);background:#fff;border-radius:99px;padding:5px 9px;cursor:pointer}
+.replay:hover{color:var(--ink);border-color:var(--ink2)}
+/* toggle */
+.tg{width:38px;height:22px;border-radius:99px;background:#DCD7CA;position:relative;cursor:pointer;transition:background .25s;border:0;padding:0}
+.tg i{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);
+  transition:transform .32s cubic-bezier(.34,1.56,.64,1)}
+.tg[aria-checked="true"]{background:var(--green)}
+.tg[aria-checked="true"] i{transform:translateX(16px)}
+/* steps */
+.steps{display:flex;gap:6px;width:100%}
+.steps div{flex:1;height:4px;background:#D5CFC0;border-radius:99px;overflow:hidden}
+.steps div i{display:block;height:100%;width:0;background:var(--ink);transition:width .6s cubic-bezier(.16,1,.3,1)}
+/* toast */
+.toast{position:absolute;right:10px;bottom:10px;background:#17171A;color:#F6F4EF;font:500 11.5px/1.4 var(--sans);
+  border-radius:9px;padding:9px 12px;box-shadow:0 14px 30px -14px rgba(0,0,0,.7);transform:translateY(14px);opacity:0;transition:.4s cubic-bezier(.16,1,.3,1)}
+.toast.on{transform:none;opacity:1}
+/* draggable */
+.dragzone{position:relative;width:100%;height:90px;background:#F1EEE7;border-radius:8px;overflow:hidden;
+  background-image:linear-gradient(rgba(23,23,26,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(23,23,26,.05) 1px,transparent 1px);background-size:8px 8px}
+.dragzone .w{position:absolute;left:30px;top:26px;width:86px;height:38px;background:#fff;border:1px solid var(--line2);border-radius:7px;
+  display:flex;align-items:center;gap:6px;padding:0 8px;font:700 12px/1 var(--mono);cursor:grab;box-shadow:0 8px 18px -12px rgba(0,0,0,.5);
+  transition:box-shadow .2s}
+.dragzone .w:active{cursor:grabbing;box-shadow:0 14px 26px -14px rgba(0,0,0,.6)}
+.dragzone .w b{color:var(--ink)}
+/* table */
+.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
+.tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{font:600 10.5px/1.3 var(--mono);letter-spacing:.08em;color:var(--mut);text-transform:uppercase;position:sticky;top:0;background:#FBFAF6;z-index:2;box-shadow:0 1px 0 var(--line)}
+.tbl td.c,.tbl th.c{text-align:center;width:66px}
+.ok{color:var(--green);font-weight:700}
+.half{color:var(--amber);font-weight:700}
+.no{color:var(--mut2)}
+.tbl tr:hover td{background:#fff}
+.tbl code{font:500 11px/1 var(--mono);color:var(--mut);background:#F1EEE7;border-radius:4px;padding:3px 5px}
+/* stack table */
+.stack{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.kv{background:var(--paper2);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.kv div.row{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:11px 14px;border-bottom:1px solid var(--line)}
+.kv div.row:last-child{border-bottom:0}
+.kv dt{font:600 10.5px/1.5 var(--mono);letter-spacing:.08em;color:var(--mut);text-transform:uppercase;margin:0}
+.kv dd{margin:0;font-size:12.8px;line-height:1.55}
+/* milestones */
+.miles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:6px}
+.mile{background:var(--paper2);border:1px solid var(--line);border-radius:12px;padding:13px 14px;position:relative}
+.mile b{font:700 11px/1 var(--mono);letter-spacing:.08em;color:var(--red)}
+.mile h5{margin:8px 0 6px;font:600 13px/1.3 var(--sans)}
+.mile p{margin:0;color:var(--mut);font-size:11.5px;line-height:1.55}
+.mile.done{background:#101013;color:#F6F4EF;border-color:#101013}
+.mile.done p{color:#A9A6A0}
+.note{background:#101013;color:#F0EDE6;border-radius:14px;padding:22px 24px;display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin-top:18px}
+.note h4{margin:0 0 8px;font:600 15px/1.3 var(--sans)}
+.note p{margin:0;color:#A9A6A0;font-size:12.8px;line-height:1.65}
+.note ul{margin:0;padding-left:18px;color:#C9C5BD;font-size:12.4px;line-height:1.8}
+footer{padding:50px 0 60px;color:var(--mut2);font-size:12px}
+footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:20px}
+@media (max-width:980px){
+  .grid3,.grid4{grid-template-columns:1fr 1fr}
+  .stack,.note{grid-template-columns:1fr}
+  .miles{grid-template-columns:1fr 1fr}
+  .stats{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  .grid3,.grid4{grid-template-columns:1fr}
+  .nav{display:none}
+  .wrap{padding:0 18px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition-duration:.01ms!important}
+}
+
+.wire6{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.wf{margin:0;background:var(--paper2);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.wfstage{height:148px;background:#EFEBE2;padding:13px;display:flex}
+.wv{flex:1;display:flex;gap:4px;border:1px solid #17171A;border-radius:4px;padding:4px;background:#FBFAF6;overflow:hidden;font-family:var(--mono)}
+.wv s{display:block;height:3px;background:#CFC9BC;border-radius:1px;text-decoration:none}
+.wv .w60{width:60%}.wv .w70{width:70%}.wv .w76{width:76%}.wv .w80{width:80%}.wv .w86{width:86%}.wv .w88{width:88%}.wv .w90{width:90%}.wv .w94{width:94%}
+.wv .c{display:flex;flex-direction:column;gap:4px}
+.wv .idx{width:16%;border-right:1px solid #D5CFC0;padding-right:4px}
+.wv .idx u{display:block;height:5px;border-bottom:1px solid #CFC9BC}
+.wv .doc{flex:1;gap:5px;padding-top:2px}
+.wv .doc h4{font:600 7px/1 var(--sans);margin:0 0 1px;letter-spacing:.02em}
+.wv .rail{width:27%;gap:3px}
+.wv .rail .cm{flex:1;border:1px solid #CFC9BC;border-radius:2px;display:flex;align-items:center;justify-content:flex-end;padding:0 3px;background:#fff}
+.wv .rail .cm b{font:700 6.5px/1 var(--mono)}
+.wv .rail .cm.d{background:#E7E3D8;border-style:dashed}
+.wv.win{display:grid;grid-template-columns:20% 1fr 30%;grid-template-rows:9px 1fr;gap:4px;padding:5px;box-shadow:0 8px 14px -12px rgba(0,0,0,.6)}
+.wv .dots{grid-column:1/-1;display:flex;gap:2px;align-items:center}
+.wv .dots u{width:4px;height:4px;border-radius:50%;background:#D9D3C5}
+.wv .dots u:first-child{background:#FF5F57}
+.wv .wnav{display:flex;flex-direction:column;gap:3px;padding-top:2px}
+.wv .wnav s{width:100%}
+.wv .wmain{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.wv .wmain .k{border:1px solid #D5CFC0;border-radius:2px;background:#fff}
+.wv .wprev{border-left:1px solid #D5CFC0;padding-left:4px;display:flex;flex-direction:column;gap:3px;align-items:center}
+.wv .pring{width:16px;height:16px;border-radius:50%;border:2px solid #17171A;margin-top:2px;position:relative}
+.wv .pring::after{content:"";position:absolute;inset:3px;border-radius:50%;background:#17171A}
+.wv.dark{background:#101013;border-color:#101013;flex-direction:column;gap:3px;color:#9BE8AF}
+.wv .dbar{font:600 6px/1 var(--mono);color:#7CFF9B;border-bottom:1px solid #26402C;padding-bottom:3px;letter-spacing:.08em}
+.wv .drows{flex:1;display:flex;flex-direction:column;gap:3px;padding-top:1px}
+.wv .dr{display:flex;align-items:center;gap:3px;font:500 5.5px/1 var(--mono);color:#6FA97C}
+.wv .dr b{color:#4E7A57;font-weight:600;width:10px}
+.wv .dr s{background:#2C4A33;height:2px}
+.wv .dr em{font-style:normal;color:#7CFF9B;margin-left:auto}
+.wv .dfoot{border-top:1px solid #26402C;padding-top:3px;display:flex;flex-direction:column;gap:2px}
+.wv .dbar2{height:3px;background:#1E3824;border-radius:1px}
+.wv .dfoot span{font:500 5px/1 var(--mono);color:#4E7A57}
+.wv.mst{gap:5px}
+.wv .left{width:40%;display:flex;flex-direction:column;gap:3px;padding-right:4px;border-right:1px solid #D5CFC0}
+.wv .lr{flex:1;border:1px solid #D5CFC0;border-radius:2px;display:flex;align-items:center;gap:3px;padding:0 3px;background:#fff}
+.wv .lr.on{border-color:#17171A;box-shadow:0 0 0 1px #17171A inset}
+.wv .lr s{flex:1;height:2px;background:#D5CFC0}
+.wv .lr b{font:700 6px/1 var(--mono)}
+.wv .right{flex:1;display:flex;flex-direction:column;gap:4px}
+.wv .big{font:700 26px/1 var(--mono);letter-spacing:-.04em}
+.wv .big small{font-size:9px;color:#9C988F;margin-left:1px}
+.wv .bars{display:flex;gap:2px;align-items:flex-end;height:34px;margin-top:auto}
+.wv .bars i{flex:1;background:#17171A;opacity:.85;border-radius:1px}
+.wv.pp{gap:6px}
+.wv .toc{width:22%;display:flex;flex-direction:column;gap:4px;padding-top:2px;border-right:1px solid #17171A}
+.wv .toc u{display:block;height:2px;background:#CFC9BC;width:80%}
+.wv .pd{flex:1;display:flex;flex-direction:column;gap:4px}
+.wv .pd h4{font:500 10px/1 var(--serif);margin:0 0 2px;letter-spacing:-.02em}
+.wv .ledger{display:flex;align-items:center;gap:4px;border-bottom:1px solid #E2DED5;padding-bottom:2px}
+.wv .ledger i{flex:1;height:2px;background:#CFC9BC}
+.wv .ledger b{font:700 6px/1 var(--mono)}
+.wv .rcpt{width:26%;border:1px dashed #9C988F;border-radius:2px 2px 0 0;padding:3px;display:flex;flex-direction:column;gap:3px;background:#fff}
+.wv .rcpt u{display:block;height:2px;background:#CFC9BC}
+.wv.bento{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr);gap:3px;position:relative}
+.wv .bt{border:1px solid #D5CFC0;border-radius:2px;background:#fff;min-height:0;min-width:0}
+.wv .bt.ring{grid-column:span 2;grid-row:span 2;display:flex;align-items:center;justify-content:center;background:#F4F1E9}
+.wv .bt.ring span{width:30px;height:30px;border-radius:50%;border:3px solid #17171A;border-right-color:#E7E3D8;font:700 8px/24px var(--mono);text-align:center;display:block}
+.wv .bt.bar{grid-column:span 2;display:flex;align-items:center;gap:2px;padding:3px}
+.wv .bt.bar u{display:block;flex:1;height:8px;background:#E7E3D8;border-radius:1px}
+.wv .bt.box2{grid-column:span 1}
+.wv .bt.wide{grid-column:span 3;background:#E7E3D8}
+.wv .bt.box3,.wv .bt.box4{grid-column:span 1}
+.wv .dock{position:absolute;left:0;right:0;bottom:0;height:9px;background:#17171A;opacity:.9;border-radius:0 0 2px 2px}
+.wf figcaption{padding:11px 13px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:3px}
+.wf figcaption b{font:600 12.5px/1 var(--sans)}
+.wf figcaption span{font:400 11px/1.4 var(--sans);color:var(--mut)}
+</style>
+</head><body data-motion="on">
+<header class="top"><div class="wrap">
+  <div class="brand"><i></i><b>ROG POWER</b><span>设计确认稿 v2</span></div>
+  <nav class="nav">
+    <a href="#skins">三套结构</a><a href="#new">补齐项</a><a href="#motion">微交互</a>
+    <a href="#matrix">功能矩阵</a><a href="#stack">技术栈</a><a href="#plan">路线</a>
+  </nav>
+  <span class="ver">v2 · 2026-12-09</span>
+</div></header>
+
+<main class="wrap">
+  <section class="hero" style="border-bottom:1px solid var(--line)">
+    <div class="kick">设计确认稿 · 第二轮</div>
+    <h1>同一套功能，<br><em>三种</em>结构。</h1>
+    <p class="lede">这一版不再只是换色。三套皮肤各自拥有不同的信息架构：索引式工作台、浅色悬浮窗、纸白编辑排版。每套都包含 <b>30 项功能</b>、<b>8 页设置</b> 和 <b>三步适配向导</b>，共用一份引擎与同一份数据。下面这一页把差异摊开给你看，也把上一轮漏掉的能力、以及你要的品牌 logo 与动效补齐成可点的样张。</p>
+    <div class="stats">
+      <div class="stat"><b>3</b><span>独立结构 / 皮肤</span></div>
+      <div class="stat"><b>30</b><span>功能逐项对齐</span></div>
+      <div class="stat"><b>12</b><span>微交互样张（可点）</span></div>
+      <div class="stat"><b>6</b><span>本轮补上的能力</span></div>
+    </div>
+  </section>
+
+  <section id="skins">
+    <div class="shead"><span class="snum">01 / THREE SKINS</span><h2>三套结构，逐一打开</h2></div>
+    <p class="sdesc">每张卡片都是可运行的原型，不是图。点开任意一套，功能、设置、向导都在里面；共同点只有数据与引擎。</p>
+    <div class="grid3">
+      <article class="card">
+        <div class="shot"><span class="tag">01 · 深色</span><img src="shots/void-1.png" alt="VOID"></div>
+        <div class="cbody">
+          <div class="crow"><h3>VOID</h3><em>WORKBENCH</em></div>
+          <p>三栏工作台：左侧 01–08 数字索引，中间单页长文档设置，右侧 360px 常驻桌面预览。像一份可操作的规格书。</p>
+          <div class="ctags"><span>数字索引</span><span>长文档</span><span>常驻预览</span></div>
+          <a class="cgo" href="01-void.html">打开原型 <svg width="14" height="10" viewBox="0 0 14 10" fill="none"><path d="M1 5h11M8 1l4 4-4 4" stroke="currentColor" stroke-width="1.4"/></svg></a>
+        </div>
+      </article>
+      <article class="card">
+        <div class="shot"><span class="tag">02 · 浅色</span><img src="shots/aurora-final.png" alt="AURORA"></div>
+        <div class="cbody">
+          <div class="crow"><h3>AURORA</h3><em>GLASS WINDOW</em></div>
+          <p>中性纸白底 + 单层玻璃面板，只留一处高光与一层阴影。设置是「胶囊导航 + 卡片 + 实时预览」三栏，面板是 2×2 大卡。</p>
+          <div class="ctags"><span>悬浮窗</span><span>2×2 卡片</span><span>单层玻璃</span></div>
+          <a class="cgo" href="02-aurora.html">打开原型 <svg width="14" height="10" viewBox="0 0 14 10" fill="none"><path d="M1 5h11M8 1l4 4-4 4" stroke="currentColor" stroke-width="1.4"/></svg></a>
+        </div>
+      </article>
+      <article class="card">
+        <div class="shot"><span class="tag">09 · 纸白</span><img src="shots/porcelain-1.png" alt="PORCELAIN"></div>
+        <div class="cbody">
+          <div class="crow"><h3>PORCELAIN</h3><em>EDITORIAL</em></div>
+          <p>纸白黑字的编辑排版：页边目录、衬线大标题、账簿式设备行；面板是一张带锯齿边的小票。设置没有左栏，页码即导航。</p>
+          <div class="ctags"><span>页边目录</span><span>小票面板</span><span>账簿</span></div>
+          <a class="cgo" href="09-porcelain.html">打开原型 <svg width="14" height="10" viewBox="0 0 14 10" fill="none"><path d="M1 5h11M8 1l4 4-4 4" stroke="currentColor" stroke-width="1.4"/></svg></a>
+        </div>
+      </article>
+      
+</div>
+  </section>
+
+  <section id="struct">
+    <div class="shead"><span class="snum">01b / STRUCTURE</span><h2>三种骨架，不是三张贴纸</h2></div>
+    <p class="sdesc">下面不是截图，是三套布局的<b>结构示意</b>：同样的内容，被放进了三种不同的网格。这是「每套都不能一样」真正被检验的地方。</p>
+    <div class="wire6">
+      <figure class="wf"><div class="wfstage">
+        <div class="wv">
+          <div class="c idx"><u></u><u></u><u></u><u></u><u></u><u></u></div>
+          <div class="c doc"><h4>我的设备</h4><s class="w80"></s><s class="w94"></s><s class="w70"></s><s class="w86"></s><s class="w60"></s></div>
+          <div class="c rail"><div class="cm"><b>86</b></div><div class="cm"><b>94</b></div><div class="cm"><b>59</b></div><div class="cm d"></div></div>
+        </div>
+      </div><figcaption><b>VOID</b><span>数字索引 · 单页文档 · 360px 常驻预览</span></figcaption></figure>
+
+      <figure class="wf"><div class="wfstage">
+        <div class="wv win">
+          <div class="dots"><u></u><u></u><u></u></div>
+          <div class="wnav"><s></s><s></s><s></s><s></s></div>
+          <div class="wmain"><div class="k"></div><div class="k"></div><div class="k"></div><div class="k"></div></div>
+          <div class="wprev"><div class="pring"></div><s></s></div>
+        </div>
+      </div><figcaption><b>AURORA</b><span>居中玻璃窗 · 导航 / 卡片 / 预览 三栏</span></figcaption></figure>
+
+      <figure class="wf"><div class="wfstage">
+        <div class="wv pp">
+          <div class="toc"><u></u><u></u><u></u><u></u><u></u><u></u></div>
+          <div class="pd"><h4>外设电量</h4><s class="w90"></s><s class="w80"></s><div class="ledger"><i></i><b>86</b></div><div class="ledger"><i></i><b>94</b></div></div>
+          <div class="rcpt"><u></u><u></u><u></u><u></u></div>
+        </div>
+      </div><figcaption><b>PORCELAIN</b><span>页边目录 · 正文 · 锯齿小票浮层</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section id="new">
+    <div class="shead"><span class="snum">02 / GAP FIX</span><h2>补上的 6 项，都是可点的</h2></div>
+    <p class="sdesc">逐张过完参考图，确认之前漏了 <b>6 项</b>。这里先做成可交互样张；风格确认后再按三套各自的语言接进去（不是贴同一个组件）。</p>
+    <div class="grid3" style="grid-template-columns:repeat(2,1fr)">
+      <div class="demo">
+        <h4><i>NEW 01</i> 角色组件 + 导入自己的图</h4>
+        <p class="hint">参考图 C5：组件可以是角色，按电量换表情；也可以导入自己的图（PNG/GIF）。</p>
+        <div class="stage">
+          <div class="pets" id="pets"></div>
+          <div class="pet" id="petCard"><div class="face">◕</div><div class="nm">SLIME</div></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button class="replay" data-act="pet-low">切到 12% 电量</button>
+          <label class="replay" style="display:inline-flex;align-items:center;gap:6px">导入图片<input type="file" id="petFile" accept="image/*" style="display:none"></label>
+          <button class="replay" data-act="pet-clear">移除</button>
+          <span class="hint" id="petNote">未导入</span>
+        </div>
+      </div>
+
+      <div class="demo">
+        <h4><i>NEW 02</i> 电量环：连续 / 三段弧</h4>
+        <p class="hint">参考图 D11。三段弧把圆环切成三份，每段按电量点亮。</p>
+        <div class="stage">
+          <div class="ring" id="ringA"><div class="v"><span id="ringNum">86</span><s>%</s></div></div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <button class="mode" data-act="ring-cont" aria-pressed="true" style="width:130px">连续弧<em>CONTINUOUS</em></button>
+            <button class="mode" data-act="ring-seg" aria-pressed="false" style="width:130px">三段弧<em>3-SEGMENT</em></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo">
+        <h4><i>NEW 03</i> 迷你条</h4>
+        <p class="hint">参考图 C6。120×8 的细条，悬停纵向放大并展开设备。</p>
+        <div class="stage">
+          <div style="display:flex;flex-direction:column;gap:10px;align-items:center">
+            <div class="mini" id="miniBar"><i></i></div>
+            <div id="miniChips" style="display:flex;gap:6px;opacity:.55;transition:.3s">
+              <span class="chip"><span class="b" style="background:#FF2D55">ROG</span><b>86</b></span>
+              <span class="chip"><span class="b" style="background:#00B8FC">LOG</span><b>94</b></span>
+              <span class="chip low"><span class="b" style="background:#44D62C">RAZ</span><b>15</b></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo">
+        <h4><i>NEW 04</i> 显示方式</h4>
+        <p class="hint">参考图 D10。同一份数据四种落点，切换即时生效。</p>
+        <div class="stage tall" style="min-height:120px;flex-direction:column;align-items:stretch">
+          <div class="modes" id="modes">
+            <button class="mode" data-act="mode" data-mode="card" aria-pressed="true">卡片窗<em>CARD</em></button>
+            <button class="mode" data-act="mode" data-mode="taskbar" aria-pressed="false">任务栏<em>TASKBAR</em></button>
+            <button class="mode" data-act="mode" data-mode="right" aria-pressed="false">屏幕右侧<em>RIGHT</em></button>
+            <button class="mode" data-act="mode" data-mode="icon" aria-pressed="false">悬浮图标<em>ICON</em></button>
+          </div>
+          <div id="modeStage" style="margin-top:6px;font:500 11.5px/1.5 var(--mono);color:var(--mut);min-height:34px">卡片窗 · 点击托盘在鼠标位置展开 320px 卡片</div>
+        </div>
+      </div>
+
+      <div class="demo">
+        <h4><i>NEW 05</i> 组件显示范围：全部 / 精选</h4>
+        <p class="hint">参考图 C4。默认只显示已固定的设备，避免十台挤进一个小块。</p>
+        <div class="stage">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center" id="filterChips">
+            <span class="chip" data-pin="1"><span class="b">ROG</span><b>86</b></span>
+            <span class="chip" data-pin="1"><span class="b" style="background:#00B8FC">LOG</span><b>94</b></span>
+            <span class="chip" data-pin="0"><span class="b" style="background:#8B5CF6">MCH</span><b>71</b></span>
+            <span class="chip" data-pin="0"><span class="b" style="background:#E60012">NS</span><b>42</b></span>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="mode" data-act="filter" data-f="all" aria-pressed="true" style="flex:1">全部 4 台</button>
+          <button class="mode" data-act="filter" data-f="featured" aria-pressed="false" style="flex:1">精选 2 台</button>
+        </div>
+      </div>
+
+      <div class="demo">
+        <h4><i>NEW 06</i> 已配对主机名</h4>
+        <p class="hint">参考图 A7。多设备环境里能立刻分清这台连的是哪台电脑。</p>
+        <div class="stage" style="align-items:stretch;padding:10px">
+          <div class="panel" style="box-shadow:none">
+            <div class="prow"><span class="dot"></span><span><span class="nm">战刃 3</span><span class="host" data-host>已配对 · ROG 幻 16</span></span><b>86</b></div>
+            <div class="prow"><span class="dot" style="background:#EA8A00"></span><span><span class="nm">Switch Pro 手柄</span><span class="host" data-host>已配对 · Switch OLED</span></span><b>42</b></div>
+          </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut)">
+          <button class="tg" data-act="host" aria-checked="true"><i></i></button> 显示已配对主机
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <section id="motion">
+    <div class="shead"><span class="snum">03 / MICRO-MOTION</span><h2>从原设计稿挑了 12 条搬进来</h2></div>
+    <p class="sdesc">原稿有 45 个动效样张，不是全都适合。这里留下的是<b>解释状态</b>的 12 条：悬停、弹入、读数、进度、通知、吸附、开关。全部可点，右下角都能重播。</p>
+    <div class="grid4">
+      <div class="mi"><h5>任务栏 chip 悬停<span>CHIP LIFT</span></h5><div class="mstage"><span class="chip mo-under"><span class="b">ROG</span><b>86</b></span><span class="chip"><span class="b" style="background:#00B8FC">LOG</span><b>94</b></span></div><p class="hint">上浮 2px · 品牌色下划线展开 · 320ms</p></div>
+      <div class="mi"><h5>面板弹入<span>PANEL IN</span></h5><div class="mstage" id="panelStage"><button class="replay" data-act="panel-in">打开</button><div id="miniPanel" style="position:absolute;inset:8px;background:#fff;border:1px solid var(--line2);border-radius:9px;box-shadow:0 18px 34px -20px rgba(0,0,0,.55);transform:scale(.92) translateY(-6px);opacity:0;transition:.38s cubic-bezier(.16,1,.3,1);padding:8px;font:600 10.5px/1.5 var(--mono);color:var(--mut2)">PANEL · 4 台设备</div></div><p class="hint">缩放 .92→1 · 380ms · 从托盘方向</p></div>
+      <div class="mi"><h5>电量环绘制<span>RING DRAW</span></h5><div class="mstage"><div class="ring" style="width:74px;height:74px"><div class="v" style="font-size:18px"><span id="miRingNum">86</span></div></div></div><div style="display:flex;justify-content:flex-end"><button class="replay" data-act="ring-draw">重播</button></div><p class="hint">弧长与数字同时到 86 · 900ms</p></div>
+      <div class="mi"><h5>低电呼吸<span>LOW BREATH</span></h5><div class="mstage"><span class="chip low"><span class="b" style="background:#44D62C">RAZ</span><b>15</b><small>%</small></span></div><p class="hint">只有数字与下划线转红 · 2.6s 一次</p></div>
+      <div class="mi"><h5>充电闪电流动<span>CHARGE FLOW</span></h5><div class="mstage"><span class="chip"><span class="b">ROG</span><b>59</b><span class="bolt">⚡</span></span></div><p class="hint">闪电 1.6s 明暗 · 不改布局宽度</p></div>
+      <div class="mi"><h5>向导步骤推进<span>WIZ STEP</span></h5><div class="mstage" style="flex-direction:column;gap:10px;padding:12px"><div class="steps" id="wizSteps"><div><i style="width:100%"></i></div><div><i></i></div><div><i></i></div></div><button class="replay" data-act="wiz-next">下一步</button></div><p class="hint">进度条 600ms · 可回退</p></div>
+      <div class="mi"><h5>通知滑入<span>TOAST</span></h5><div class="mstage" id="toastStage"><div class="toast on" id="miToast">BlackShark V3 Pro · 剩余 15%</div></div><div style="display:flex;justify-content:flex-end"><button class="replay" data-act="toast">重播</button></div><p class="hint">滑入 400ms · 3.2s 收回 · 不抢焦点</p></div>
+      <div class="mi"><h5>拖拽吸附 8px<span>DRAG SNAP</span></h5><div class="mstage" style="padding:0;overflow:hidden"><div class="dragzone" id="dragZone"><div class="w" id="dragW"><b>86</b><span style="color:#76736C;font:500 9px/1 var(--mono)">ROG</span></div></div></div><p class="hint">松手吸附网格 · 越界回弹</p></div>
+      <div class="mi"><h5>开关弹性<span>TOGGLE</span></h5><div class="mstage"><button class="tg" data-act="tg" aria-checked="false"><i></i></button></div><p class="hint">滑块 320ms 过冲 · 键盘可用</p></div>
+      <div class="mi"><h5>搜索即时过滤<span>FILTER</span></h5><div class="mstage" style="flex-direction:column;gap:6px;padding:10px;align-items:stretch"><input id="miSearch" placeholder="输入 rog…" style="border:1px solid var(--line2);border-radius:7px;padding:6px 8px;font:500 11px/1 var(--sans);outline:none;background:#fff"><div id="miList" style="font:500 10.5px/1.9 var(--mono);color:var(--mut2)"><div data-n="战刃 3 rog">战刃 3</div><div data-n="G502 X Plus logitech">G502 X Plus</div><div data-n="夜魔 X rog">夜魔 X</div></div></div><p class="hint">输入即过滤 · 命中高亮 · 空态一句话</p></div>
+      <div class="mi"><h5>键帽下沉<span>KEYCAP</span></h5><div class="mstage"><span id="keyCap" style="font:600 11px/1 var(--mono);border:1px solid var(--line2);border-bottom-width:3px;border-radius:6px;padding:7px 12px;background:#fff;transition:.12s">Ctrl K</span></div><p class="hint">按下下移 1px · 120ms</p></div>
+      <div class="mi"><h5>减少动效<span>REDUCED</span></h5><div class="mstage"><button class="tg" data-act="motion" aria-checked="false"><i></i></button></div><p class="hint">一键关闭位移与循环 · 状态仍可见</p></div>
+    </div>
+  </section>
+
+  <section id="matrix">
+    <div class="shead"><span class="snum">04 / PARITY</span><h2>功能矩阵（三套）</h2></div>
+    <p class="sdesc">● 三套都已实现　◐ 仅有确认稿样张 / 部分实现。<b>最后七行</b>是本轮补的，合并进三套后会全部变 ●。</p>
+    <div style="overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:12px;background:var(--paper2)">
+      <table class="tbl">
+        <thead><tr><th>能力</th><th class="c">VOID</th><th class="c">AURORA</th><th class="c">PORCELAIN</th><th>参考来源</th></tr></thead>
+        <tbody>
+<tr><td>任务栏多设备并排 chip</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>A1</code></td></tr>
+<tr><td>品牌字母块 + 品牌色角标</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>A4</code></td></tr>
+<tr><td>数字 / 单位 / 剩余时间</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>A3</code></td></tr>
+<tr><td>四种托盘形态（chip/胶囊/环/表盘）</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>A2</code></td></tr>
+<tr><td>低电 / 充电 / 充满 / 休眠 / 未知 五态</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>A5</code></td></tr>
+<tr><td>最多 6 台 + +N 折叠</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>A6</code></td></tr>
+<tr><td>已配对主机名</td><td class="c half">◐</td><td class="c half">◐</td><td class="c half">◐</td><td><code>A7</code></td></tr>
+<tr><td>双屏第二任务栏</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>A8</code></td></tr>
+<tr><td>托盘环随最低电量重绘 + tooltip</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>B1 B2</code></td></tr>
+<tr><td>面板：点托盘开 / 空白关 / Esc</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>B3</code></td></tr>
+<tr><td>面板内搜索 Ctrl+K + 空态</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>B5 F8</code></td></tr>
+<tr><td>面板配色三档 + 皮肤速切</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>B4 B5</code></td></tr>
+<tr><td>右键菜单六项</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>B6</code></td></tr>
+<tr><td>组件六形态 × 三尺寸</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>C1 C3</code></td></tr>
+<tr><td>拖拽 + 8px 吸附 + 位置记住</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>C2</code></td></tr>
+<tr><td>锁定 / 点穿 / 充电动效</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>C7</code></td></tr>
+<tr><td>角色组件 + 表情随电量</td><td class="c half">◐</td><td class="c half">◐</td><td class="c half">◐</td><td><code>C5</code></td></tr>
+<tr><td>导入自己的图</td><td class="c half">◐</td><td class="c half">◐</td><td class="c half">◐</td><td><code>C5</code></td></tr>
+<tr><td>组件显示范围 全部 / 精选</td><td class="c half">◐</td><td class="c half">◐</td><td class="c half">◐</td><td><code>C4</code></td></tr>
+<tr><td>迷你条 120×8</td><td class="c half">◐</td><td class="c half">◐</td><td class="c half">◐</td><td><code>C6</code></td></tr>
+<tr><td>三步适配向导 + 三条路</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>D1–D7</code></td></tr>
+<tr><td>读不到电量就引导适配</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>D8</code></td></tr>
+<tr><td>全屏 / 游戏时延后通知</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>D9</code></td></tr>
+<tr><td>8 页设置</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>E1</code></td></tr>
+<tr><td>只读承诺 / 零遥测页</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>E4</code></td></tr>
+<tr><td>中英整页切换</td><td class="c ok">●</td><td class="c ok">●</td><td class="c ok">●</td><td><code>E6</code></td></tr>
+<tr><td>电量环样式 连续 / 三段弧</td><td class="c half">◐</td><td class="c half">◐</td><td class="c half">◐</td><td><code>D11</code></td></tr>
+<tr><td>显示方式 卡片窗 / 任务栏 / 右侧 / 图标</td><td class="c half">◐</td><td class="c half">◐</td><td class="c half">◐</td><td><code>D10</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="stack">
+    <div class="shead"><span class="snum">05 / BUILD</span><h2>这一版只做 HTML，不写程序</h2></div>
+    <p class="sdesc">你说美术风格还没定，所以这轮只交付<b>原型、结构示意、动效样张和 PRD</b>。下面这些是实现约束，先记着，等方向定了再谈写代码。</p>
+    <div class="stack">
+      <div class="kv">
+        <div class="row"><dt>技术栈（待定）</dt><dd>C++20 + Win32 + Direct2D / DirectWrite，/MT 单 exe；不用 Qt / Electron / .NET / WebView2。</dd></div>
+        <div class="row"><dt>进程</dt><dd>单进程；UI 线程 + HID IO 线程；免管理员、无服务。</dd></div>
+        <div class="row"><dt>任务栏</dt><dd>Shell_TrayWnd 子窗口，位置交给系统。</dd></div>
+        <div class="row"><dt>识别与查询</dt><dd>WM_DEVICECHANGE + 定向重扫；常开句柄 + OVERLAPPED 等事件，不轮询。</dd></div>
+        <div class="row"><dt>渲染</dt><dd>静止零帧；隐藏即停表并释放 D2D 设备。</dd></div>
+        <div class="row"><dt>皮肤</dt><dd>三套 <code>ISkin</code> 编译进代码，共用几何与字体缓存。</dd></div>
+      </div>
+      <div class="kv">
+        <div class="row"><dt>本阶段交付</dt><dd>三套 HTML 原型、结构示意、12 条动效、PRD v1.2。</dd></div>
+        <div class="row"><dt>本阶段不交付</dt><dd>exe、HID 读取、真实任务栏挂载、安装包。</dd></div>
+        <div class="row"><dt>品牌 logo</dt><dd>用简化矢量近似（ROG / 罗技 / 雷蛇 / 赛睿 / 任天堂 / Xbox / 索尼 / 迈从），正式版需换成官方素材或自绘。</dd></div>
+        <div class="row"><dt>性能</dt><dd>冷启动 &lt;300ms、空闲 CPU ≤0.1%、内存 8–16MB 是目标，未实测。</dd></div>
+        <div class="row"><dt>数据</dt><dd>只本地：设备表、偏好、向导步骤、日志；零遥测。</dd></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="plan">
+    <div class="shead"><span class="snum">06 / NEXT</span><h2>你确认风格之后，下一步</h2></div>
+    <div class="miles">
+      <div class="mile done"><b>NOW</b><h5>三套原型 + 样张</h5><p>已交付，可点可看。</p></div>
+      <div class="mile"><b>1</b><h5>定主视觉</h5><p>选 1 套主线，定字体、图标、动效强度。</p></div>
+      <div class="mile"><b>2</b><h5>合并 6 项</h5><p>按三套各自语言接角色 / 环 / 表盘 / logo。</p></div>
+      <div class="mile"><b>3</b><h5>补细节</h5><p>空态、错误、加载、极限数据压测。</p></div>
+      <div class="mile"><b>4</b><h5>PRD 定稿</h5><p>再谈 M0 骨架与 C++ 实现。</p></div>
+    </div>
+    <div class="note">
+      <div><h4>诚实边界</h4><p>这一版里桌面层、托盘、双屏都是页面内模拟，没有真机 HID，也没有挂到 Shell_TrayWnd。品牌 logo 是简化矢量近似，不是官方素材。性能数字是设计目标，不是实测。</p></div>
+      <div><h4>需要你拍板</h4><ul><li>三套里哪套做主线？</li><li>动效要不要更戏剧化？</li><li>角色组件用 emoji 还是插画？</li></ul></div>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap"><span>ROG POWER · 设计确认稿 v2 · 三套结构</span><span>只读电量 · 零遥测 · 本地数据</span></div></footer>
+
+<style>body.motion-off *{animation:none!important;transition:none!important}</style>
+<script>
+(function(){
+  'use strict';
+  var $=function(s,r){return (r||document).querySelector(s);};
+  var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s));};
+  var RING_C=2*Math.PI*44, seg=false, pct=86;
+
+  function ringSvg(p){
+    var C=RING_C;
+    if(!seg){
+      return '<svg width="104" height="104" viewBox="0 0 104 104"><circle cx="52" cy="52" r="44" fill="none" stroke="#E3DFD4" stroke-width="9"/><circle cx="52" cy="52" r="44" fill="none" stroke="#17171A" stroke-width="9" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+(C*(1-p/100))+'"/></svg>';
+    }
+    var segLen=C/3, gap=10, len=segLen-gap, out='<svg width="104" height="104" viewBox="0 0 104 104">';
+    for(var i=0;i<3;i++){
+      var f=Math.max(0,Math.min(1,(p-i*100/3)/(100/3))), rot=-90+i*120;
+      out+='<circle cx="52" cy="52" r="44" fill="none" stroke="#E3DFD4" stroke-width="9" stroke-linecap="round" stroke-dasharray="'+len+' '+(C-len)+'" transform="rotate('+rot+' 52 52)"/>';
+      out+='<circle cx="52" cy="52" r="44" fill="none" stroke="#17171A" stroke-width="9" stroke-linecap="round" stroke-dasharray="'+len+' '+(C-len)+'" stroke-dashoffset="'+(len*(1-f))+'" transform="rotate('+rot+' 52 52)"/>';
+    }
+    return out+'</svg>';
+  }
+  var ringA=$('#ringA');
+  if(ringA){ var h=document.createElement('div'); h.style.cssText='position:absolute;inset:0'; h.innerHTML=ringSvg(pct); ringA.insertBefore(h,ringA.firstChild); }
+
+  /* pet */
+  var PETS=[{id:'slime',g:'🫧',n:'SLIME'},{id:'ghost',g:'👻',n:'GHOST'},{id:'cat',g:'🐱',n:'CAT'},{id:'robot',g:'🤖',n:'ROBOT'}];
+  var pet={id:'slime',low:false,img:''};
+  function paintPet(){
+    var box=$('#petCard'); if(!box) return;
+    box.classList.toggle('low',pet.low);
+    if(pet.img){ box.innerHTML='<img src="'+pet.img+'" alt="custom">'; return; }
+    var p=PETS.filter(function(x){return x.id===pet.id;})[0]||PETS[0];
+    box.innerHTML='<div class="face" style="font-size:30px">'+(pet.low?'😵':p.g)+'</div><div class="nm">'+p.n+'</div>';
+  }
+  var petsEl=$('#pets');
+  if(petsEl){
+    PETS.forEach(function(p,idx){
+      var b=document.createElement('button'); b.className='pet'+(idx===0?' sel':'');
+      b.style.cssText='width:52px;height:64px;cursor:pointer';
+      b.innerHTML='<div class="face" style="font-size:20px">'+p.g+'</div><div class="nm">'+p.n+'</div>';
+      b.addEventListener('click',function(){ pet.id=p.id; pet.img=''; $$('#pets .pet').forEach(function(x){x.classList.remove('sel');}); b.classList.add('sel'); paintPet(); $('#petNote').textContent='未导入'; });
+      petsEl.appendChild(b);
+    });
+    paintPet();
+    $('#petFile').addEventListener('change',function(e){ var f=e.target.files&&e.target.files[0]; if(!f) return; var r=new FileReader(); r.onload=function(){ pet.img=r.result; paintPet(); $('#petNote').textContent='已导入 '+f.name; }; r.readAsDataURL(f); });
+  }
+
+  /* mini bar */
+  var mini=$('#miniBar'), mc=$('#miniChips');
+  if(mini){ mini.addEventListener('mouseenter',function(){ mc.style.opacity='1'; mini.style.transform='scaleY(2.2)'; }); mini.addEventListener('mouseleave',function(){ mc.style.opacity='.55'; mini.style.transform=''; }); }
+
+  var MODE_TXT={card:'卡片窗 · 点击托盘在鼠标位置展开 320px 卡片',taskbar:'任务栏 · 直接并进任务栏条，1–6 台 chip',right:'屏幕右侧 · 贴右边缘的窄条，常驻不挡窗口',icon:'悬浮图标 · 只有一个环，悬停才展开数字'};
+  document.addEventListener('click',function(e){
+    var t=e.target.closest('[data-act]'); if(!t) return;
+    var act=t.getAttribute('data-act');
+    if(act==='pet-low'){ pet.low=!pet.low; t.textContent=pet.low?'切回 86%':'切到 12% 电量'; paintPet(); }
+    if(act==='pet-clear'){ pet.img=''; paintPet(); $('#petNote').textContent='未导入'; }
+    if(act==='ring-cont'||act==='ring-seg'){ seg=(act==='ring-seg'); $$('[data-act^="ring-"]').forEach(function(b){ b.setAttribute('aria-pressed', b===t?'true':'false'); }); if(ringA){ ringA.firstChild.innerHTML=ringSvg(pct); } }
+    if(act==='mode'){ $$('#modes .mode').forEach(function(b){ b.setAttribute('aria-pressed', b===t?'true':'false'); }); $('#modeStage').textContent=MODE_TXT[t.getAttribute('data-mode')]||''; }
+    if(act==='filter'){ var f=t.getAttribute('data-f'); $$('#filterChips .chip').forEach(function(c){ c.style.display=(f==='featured'&&c.getAttribute('data-pin')!=='1')?'none':''; }); $$('[data-act="filter"]').forEach(function(b){ b.setAttribute('aria-pressed', b===t?'true':'false'); }); }
+    if(act==='host'){ var on=t.getAttribute('aria-checked')!=='true'; t.setAttribute('aria-checked', on?'true':'false'); $$('[data-host]').forEach(function(h){ h.style.display=on?'':'none'; }); }
+    if(act==='panel-in'){ var pn=$('#miniPanel'); pn.style.opacity='1'; pn.style.transform='none'; setTimeout(function(){ pn.style.opacity='0'; pn.style.transform='scale(.92) translateY(-6px)'; },1600); }
+    if(act==='ring-draw'){ var num=$('#miRingNum'); num.textContent='0'; var t0=performance.now(); (function tick(now){ var k=Math.min(1,(now-t0)/900); num.textContent=String(Math.round(86*(1-Math.pow(1-k,3)))); if(k<1) requestAnimationFrame(tick); })(performance.now()); }
+    if(act==='wiz-next'){ window.__w=(window.__w===undefined?0:(window.__w+1)%3); $$('#wizSteps div i').forEach(function(b,i){ b.style.width=(i<=window.__w?'100%':'0'); }); }
+    if(act==='toast'){ var tt=$('#miToast'); tt.classList.remove('on'); void tt.offsetWidth; tt.classList.add('on'); }
+    if(act==='tg'){ t.setAttribute('aria-checked', t.getAttribute('aria-checked')==='true'?'false':'true'); }
+    if(act==='motion'){ var off=t.getAttribute('aria-checked')!=='true'; t.setAttribute('aria-checked', off?'true':'false'); document.body.classList.toggle('motion-off', off); }
+    if(t.id==='keyCap'){ t.style.transform='translateY(1px)'; t.style.borderBottomWidth='1px'; setTimeout(function(){ t.style.transform=''; t.style.borderBottomWidth='3px'; },140); }
+  });
+
+  var zone=$('#dragZone'), w=$('#dragW');
+  if(zone&&w){ var on=false, ox=0, oy=0;
+    w.addEventListener('pointerdown',function(e){ on=true; w.setPointerCapture(e.pointerId); var r=w.getBoundingClientRect(); ox=e.clientX-r.left; oy=e.clientY-r.top; w.style.transition='none'; });
+    w.addEventListener('pointermove',function(e){ if(!on) return; var zr=zone.getBoundingClientRect(); var x=Math.max(0,Math.min(zr.width-w.offsetWidth,e.clientX-zr.left-ox)); var y=Math.max(0,Math.min(zr.height-w.offsetHeight,e.clientY-zr.top-oy)); w.style.left=x+'px'; w.style.top=y+'px'; });
+    w.addEventListener('pointerup',function(){ if(!on) return; on=false; var x=Math.round(parseFloat(w.style.left||'0')/8)*8, y=Math.round(parseFloat(w.style.top||'0')/8)*8; w.style.transition='left .22s cubic-bezier(.16,1,.3,1),top .22s cubic-bezier(.16,1,.3,1)'; w.style.left=x+'px'; w.style.top=y+'px'; });
+  }
+
+  var ms=$('#miSearch');
+  if(ms){ ms.addEventListener('input',function(){ var q=ms.value.trim().toLowerCase(); var any=0; $$('#miList div').forEach(function(r){ var hit=!q||r.getAttribute('data-n').toLowerCase().indexOf(q)>-1; r.style.display=hit?'':'none'; r.style.color=hit&&q?'#17171A':'#9C988F'; if(hit) any++; }); var e=$('#miEmpty'); if(!e){ e=document.createElement('div'); e.id='miEmpty'; e.textContent='没有匹配的设备'; $('#miList').appendChild(e); } e.style.display=any?'none':''; }); }
+})();
+</script>
+</body>
+</html>

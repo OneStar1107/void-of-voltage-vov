@@ -1,0 +1,222 @@
+/* ==========================================================================
+   VOV · RP facade (M1)
+   Method surface mirrors design/prototypes/core.js, but state lives in Rust.
+   Every getter is synchronous and reads the latest snapshot; every mutation
+   invokes a Tauri command and refreshes the cache from the emitted event.
+   Load this file as a classic script so the three skins can keep using RP.*.
+   ========================================================================== */
+(function (global) {
+  'use strict';
+
+  var tauri = global.__TAURI__;
+  var invoke = tauri && tauri.core && tauri.core.invoke;
+  var listen = tauri && tauri.event && tauri.event.listen;
+
+  var snapshot = null;
+  var subscribers = [];
+  var unlisten = null;
+
+  function emit(reason) {
+    subscribers.slice().forEach(function (fn) {
+      try { fn(reason || 'update'); } catch (error) { console.warn('RP subscriber failed', error); }
+    });
+  }
+
+  function apply(next) {
+    if (next) snapshot = next;
+    emit('state');
+  }
+
+  function call(command, args) {
+    if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable (open through the Tauri shell)'));
+    return invoke(command, args || {}).then(function (next) {
+      if (next && next.devices) apply(next);
+      return next;
+    });
+  }
+
+  function map() { return snapshot && snapshot.i18n ? snapshot.i18n : {}; }
+
+  var RP = {
+    ready: null,
+
+    /* ---------- data ---------- */
+    get devices() { return snapshot ? snapshot.devices : []; },
+    get prefs() { return snapshot ? snapshot.prefs : {}; },
+    get wizard() { return snapshot ? snapshot.wizard : {}; },
+    get log() { return snapshot ? snapshot.log : []; },
+    get notifs() { return snapshot ? snapshot.notifs : []; },
+    get lastRead() { return snapshot ? snapshot.lastRead : 0; },
+    get lastReadMs() { return snapshot ? snapshot.lastReadMs : 0; },
+    get lang() { return snapshot ? snapshot.lang : 'zh'; },
+    get i18n() { return map(); },
+    get app() { return snapshot ? snapshot.app : null; },
+    get BRANDS() { return snapshot ? snapshot.brands : {}; },
+    get TYPE_LABEL() { return snapshot ? snapshot.deviceTypes : {}; },
+    get SKINS() { return snapshot ? snapshot.skins : []; },
+    get PETS() { return snapshot ? snapshot.pets : []; },
+    get MAX_TASKBAR() { return snapshot && snapshot.app ? snapshot.app.maxTaskbar : 6; },
+
+    /* ---------- queries (pure reads of Rust-derived values) ---------- */
+    byId: function (id) {
+      var list = RP.devices;
+      for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+      return null;
+    },
+    stateOf: function (device) { return device && device.state ? device.state : 'unknown'; },
+    stateKey: function (device) { return device && device.stateKey ? device.stateKey : 'stUnknown'; },
+    nameOf: function (device) {
+      if (!device) return '';
+      if (device.nameText) return device.nameText;
+      if (device.name && typeof device.name === 'object') return device.name[RP.lang] || device.name.zh || '';
+      return String(device.name || '');
+    },
+    brandOf: function (device) {
+      var brands = RP.BRANDS;
+      return (device && brands[device.brand]) || brands.unknown || { zh: '', en: '', abbr: '?', color: '#8A8A93' };
+    },
+    typeLabel: function (device) { return device && device.typeLabel ? device.typeLabel : ''; },
+    pinned: function () { return RP.devices.filter(function (d) { return d.pinned && !d.hidden; }); },
+    loose: function () { return RP.devices.filter(function (d) { return !d.pinned && !d.hidden; }); },
+    visible: function () { return RP.devices.filter(function (d) { return !d.hidden; }); },
+    remaining: function (device) { return device && device.remaining ? device.remaining : null; },
+    remainText: function (device) { return device && device.remainText ? device.remainText : ''; },
+    fmtPct: function (device) {
+      if (!device) return '\u2014';
+      if (typeof device.pct === 'string') return device.pct;
+      return device.battery == null ? '\u2014' : String(device.battery);
+    },
+    hostOf: function (device) { return device && device.hostText ? device.hostText : ''; },
+    inDnd: function () { return !!(snapshot && snapshot.inDnd); },
+    petOf: function () {
+      var pet = RP.getPref('pet');
+      return RP.PETS.filter(function (item) { return item.id === pet; })[0] || null;
+    },
+    petImage: function () { return snapshot && snapshot.pet ? snapshot.pet.image : ''; },
+    petName: function () { return snapshot && snapshot.pet ? snapshot.pet.name : ''; },
+
+    /* ---------- i18n + formatting ---------- */
+    t: function (key, vars) {
+      var text = map()[key];
+      if (typeof text !== 'string') throw new Error('E_I18N: missing key "' + key + '"');
+      if (vars) {
+        Object.keys(vars).forEach(function (name) {
+          text = text.split('{' + name + '}').join(String(vars[name]));
+        });
+      }
+      return text;
+    },
+    time: function (ts) {
+      var date = new Date(ts || Date.now());
+      function pad(value) { return (value < 10 ? '0' : '') + value; }
+      return pad(date.getHours()) + ':' + pad(date.getMinutes());
+    },
+    agoText: function (ts) {
+      var minutes = Math.max(0, Math.round((Date.now() - ts) / 60000));
+      if (minutes < 1) return RP.t('now');
+      if (minutes < 60) return RP.t('minuteAgo', { n: minutes });
+      var hours = Math.floor(minutes / 60);
+      if (hours < 24) return RP.t('hourAgo', { n: hours });
+      return RP.t('dayAgo', { n: Math.floor(hours / 24) });
+    },
+    escape: function (value) {
+      return String(value == null ? '' : value).replace(/[&<>"']/g, function (char) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char];
+      });
+    },
+
+    /* ---------- events ---------- */
+    on: function (fn) {
+      if (typeof fn === 'function') subscribers.push(fn);
+      return function () {
+        subscribers = subscribers.filter(function (item) { return item !== fn; });
+      };
+    },
+    subscribe: function (fn) { return RP.on(fn); },
+    emit: emit,
+
+    /* ---------- preferences ---------- */
+    getPref: function (key) { return RP.prefs[key]; },
+    setPref: function (key, value) { return call('vov_set_pref', { key: key, value: value }); },
+    resetPrefs: function () { return call('vov_reset_prefs'); },
+    setLang: function (lang) { return call('vov_set_lang', { lang: lang === 'en' ? 'en' : 'zh' }); },
+
+    /* ---------- device mutations ---------- */
+    pin: function (id, on) { return call('vov_pin', { id: id, on: !!on }); },
+    rename: function (id, name) { return call('vov_rename', { id: id, name: String(name || '') }); },
+    hide: function (id, on) { return call('vov_hide', { id: id, on: !!on }); },
+    forget: function (id) { return call('vov_forget', { id: id }); },
+    setBattery: function (id, value) {
+      var battery = value == null || isNaN(value) ? null : Math.max(0, Math.min(100, Math.round(value)));
+      return call('vov_set_battery', { id: id, battery: battery }).then(function () { return battery; });
+    },
+    setDev: function (id, patch) { return call('vov_set_device', { id: id, patch: patch || {} }); },
+
+    /* ---------- wizard ---------- */
+    wizardSet: function (patch) { return call('vov_wizard_set', { patch: patch || {} }); },
+    wizardReset: function () { return call('vov_wizard_reset'); },
+    wizardNext: function () { return call('vov_wizard_next'); },
+    wizardBack: function () { return call('vov_wizard_back'); },
+
+    /* ---------- log / notifications ---------- */
+    addLog: function (kind, zh, en) {
+      return call('vov_add_log', { kind: String(kind || ''), zh: String(zh || ''), en: String(en || '') });
+    },
+    notify: function (kind, device) {
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return invoke('vov_notify', { kind: kind, deviceId: device ? device.id : null });
+    },
+    logText: function () {
+      if (!snapshot) return '';
+      return snapshot.log.map(function (entry) {
+        return RP.time(entry.t) + '  ' + (RP.lang === 'en' ? entry.en : entry.zh);
+      }).join('\n');
+    },
+    exportLog: function () { return call('vov_export_log'); },
+    diagText: function () {
+      if (!snapshot) return '';
+      return snapshot.diagText || '';
+    },
+    history: function (device, days) {
+      var target = typeof device === 'string' ? RP.byId(device) : device;
+      if (!target) return [];
+      var series = days === 7 ? target.history7 : target.history14;
+      return Array.isArray(series) ? series : [];
+    },
+
+    /* ---------- lifecycle ---------- */
+    init: function () { return RP.ready; },
+    reset: function () { return RP.resetPrefs(); },
+    setPet: function (id) { return RP.setPref('pet', id); },
+    setPetImage: function () {
+      return Promise.reject(new Error('E_M5: custom pet images land with the widget milestone'));
+    },
+    clearPetImage: function () {
+      return Promise.reject(new Error('E_M5: custom pet images land with the widget milestone'));
+    },
+
+    /* ---------- reads ---------- */
+    refresh: function () {
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return call('vov_refresh');
+    }
+  };
+
+  RP.ready = (function () {
+    if (!invoke) {
+      return Promise.reject(new Error('E_TAURI: open this page through the Tauri shell'));
+    }
+    return invoke('vov_bootstrap').then(function (next) {
+      apply(next);
+      if (listen) {
+        return listen('vov://state', function (event) { apply(event.payload); }).then(function (stop) {
+          unlisten = stop;
+          return RP;
+        });
+      }
+      return RP;
+    });
+  })();
+
+  global.RP = RP;
+})(window);

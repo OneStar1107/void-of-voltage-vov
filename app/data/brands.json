@@ -1,0 +1,62 @@
+{
+  "rog": {
+    "zh": "ROG",
+    "en": "ROG",
+    "abbr": "ROG",
+    "color": "#FF2D55"
+  },
+  "logitech": {
+    "zh": "罗技",
+    "en": "Logitech",
+    "abbr": "LOG",
+    "color": "#00B8FC"
+  },
+  "razer": {
+    "zh": "雷蛇",
+    "en": "Razer",
+    "abbr": "RAZ",
+    "color": "#44D62C"
+  },
+  "steelseries": {
+    "zh": "赛睿",
+    "en": "SteelSeries",
+    "abbr": "SSC",
+    "color": "#FF8C32"
+  },
+  "nintendo": {
+    "zh": "任天堂",
+    "en": "Nintendo",
+    "abbr": "NS",
+    "color": "#E60012"
+  },
+  "xbox": {
+    "zh": "Xbox",
+    "en": "Xbox",
+    "abbr": "XBX",
+    "color": "#107C10"
+  },
+  "mchose": {
+    "zh": "迈从",
+    "en": "MCHOSE",
+    "abbr": "MCH",
+    "color": "#9B8CFF"
+  },
+  "sony": {
+    "zh": "索尼",
+    "en": "Sony",
+    "abbr": "SNY",
+    "color": "#7C8CFF"
+  },
+  "siberia": {
+    "zh": "西伯利亚",
+    "en": "XIBERIA",
+    "abbr": "XIB",
+    "color": "#4F7CFF"
+  },
+  "unknown": {
+    "zh": "未知",
+    "en": "Unknown",
+    "abbr": "?",
+    "color": "#8A8A93"
+  }
+}

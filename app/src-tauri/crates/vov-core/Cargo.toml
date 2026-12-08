@@ -1,0 +1,11 @@
+[package]
+name = "vov-core"
+version = "0.1.0"
+edition = "2021"
+description = "VOV domain state: devices, six-state rules, i18n, prefs, wizard, log"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"

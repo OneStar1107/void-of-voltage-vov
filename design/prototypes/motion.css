@@ -1,0 +1,105 @@
+/* ============================================================
+   ROG POWER · shared motion (motion.css)
+   Ported and curated from 设计确认稿.html (45 specimens → 13 used).
+   Opt-in utility classes; every animation explains a state change.
+   Works from file:// — plain stylesheet, no build step.
+   ============================================================ */
+
+/* 1. underline sweep — hover affordance on taskbar chips */
+.mo-under{position:relative}
+.mo-under::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:1.5px;background:var(--mo-line,currentColor);
+  transform:scaleX(0);transform-origin:left;transition:transform .3s cubic-bezier(.16,1,.3,1)}
+.mo-under:hover::after{transform:scaleX(1)}
+
+/* 2. lightning flicker — charging only */
+@keyframes moBolt{0%,86%,100%{opacity:.42}90%,96%{opacity:1}}
+.mo-bolt{animation:moBolt 2.4s ease-in-out infinite}
+
+/* 3. badge pop — pin / verified marks */
+@keyframes moPop{0%{transform:scale(.55);opacity:0}60%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}
+.mo-pop{animation:moPop .38s cubic-bezier(.34,1.4,.64,1) both}
+
+/* 4. press feedback — buttons and rows */
+.mo-press{transition:transform .12s ease,box-shadow .12s ease}
+.mo-press:active{transform:scale(.972)}
+
+/* 5. stagger reveal — panel rows / device list on open */
+@keyframes moUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.mo-stagger>*{animation:moUp .34s cubic-bezier(.16,1,.3,1) both}
+.mo-stagger>*:nth-child(2){animation-delay:.035s}
+.mo-stagger>*:nth-child(3){animation-delay:.07s}
+.mo-stagger>*:nth-child(4){animation-delay:.105s}
+.mo-stagger>*:nth-child(5){animation-delay:.14s}
+.mo-stagger>*:nth-child(6){animation-delay:.175s}
+.mo-stagger>*:nth-child(7){animation-delay:.21s}
+.mo-stagger>*:nth-child(8){animation-delay:.245s}
+.mo-stagger>*:nth-child(9){animation-delay:.28s}
+.mo-stagger>*:nth-child(n+10){animation-delay:.31s}
+
+/* 6. check draw — pin confirmation (svg path with .mo-check) */
+.mo-check path,.mo-check polyline{stroke-dasharray:24;stroke-dashoffset:24;animation:moCheck .5s ease-out forwards}
+@keyframes moCheck{to{stroke-dashoffset:0}}
+
+/* 7. dial needle — one sweep from rest to the reading (set --deg) */
+@keyframes moNeedle{from{transform:translateX(-50%) rotate(-120deg)}}
+.mo-needle{transform-origin:50% 100%;animation:moNeedle .9s cubic-bezier(.16,1,.3,1)}
+.mo-needle-live{transition:transform .8s cubic-bezier(.16,1,.3,1)}
+
+/* 8. segmented arc — the three pieces light up in order */
+@keyframes moSeg{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+.mo-seg .seg-piece{animation:moSeg .42s ease-out both}
+.mo-seg .seg-piece:nth-child(2){animation-delay:.09s}
+.mo-seg .seg-piece:nth-child(3){animation-delay:.18s}
+
+/* 9. low-battery pulse */
+@keyframes moPulse{0%{box-shadow:0 0 0 0 var(--mo-pulse,rgba(255,59,48,.32))}70%{box-shadow:0 0 0 7px rgba(255,59,48,0)}100%{box-shadow:0 0 0 0 rgba(255,59,48,0)}}
+.mo-pulse{animation:moPulse 2.6s ease-out infinite}
+
+/* 10. toast slide-in */
+@keyframes moToast{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.mo-toast{animation:moToast .38s cubic-bezier(.16,1,.3,1) both}
+
+/* 11. skeleton sweep — only while a real read is pending */
+@keyframes moSweep{0%{transform:translateX(-110%)}55%,100%{transform:translateX(110%)}}
+.mo-sweep{position:relative;overflow:hidden}
+.mo-sweep::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.14),transparent);
+  animation:moSweep 2.4s ease-in-out infinite}
+
+/* 12. value change — number flips when the reading updates (add .mo-flip, remove on animationend) */
+@keyframes moFlip{0%{transform:translateY(38%);opacity:0}100%{transform:none;opacity:1}}
+.mo-flip{animation:moFlip .34s cubic-bezier(.16,1,.3,1)}
+
+/* 13. panel entrance — the layer moves, not the content */
+@keyframes moPanel{from{opacity:0;transform:scale(.94) translateY(-6px)}to{opacity:1;transform:none}}
+.mo-panel{animation:moPanel .34s cubic-bezier(.16,1,.3,1) both;transform-origin:var(--mo-origin,top right)}
+
+/* ---------- global switches ---------- */
+body.motion-off *,body.motion-off *::before,body.motion-off *::after{
+  animation:none!important;transition:none!important;scroll-behavior:auto!important}
+@media (prefers-reduced-motion: reduce){
+  .mo-bolt,.mo-pulse,.mo-sweep::before,.mo-stagger>*{animation:none!important}
+  .mo-needle,.mo-seg .seg-piece,.mo-toast,.mo-panel,.mo-pop,.mo-flip{animation-duration:.01ms!important}
+}
+
+/* ---------- skin signatures ----------
+   VOID    : instrument panel — scan sweep, 1px rules, numeric flip
+   AURORA  : light through glass — sheen travels across surfaces
+   PORCELAIN: printed page — rules draw in, ink settles
+*/
+@keyframes sigScan{0%{transform:translateY(-100%);opacity:0}12%{opacity:.55}100%{transform:translateY(1200%);opacity:0}}
+.sig-scan{position:relative;overflow:hidden}
+.sig-scan::after{content:"";position:absolute;left:0;right:0;top:0;height:70px;pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(255,255,255,.05),transparent);
+  animation:sigScan 5.5s cubic-bezier(.4,0,.2,1) infinite}
+
+@keyframes sigSheen{0%{transform:translateX(-120%) rotate(8deg)}60%,100%{transform:translateX(220%) rotate(8deg)}}
+.sig-sheen{position:relative;overflow:hidden}
+.sig-sheen::after{content:"";position:absolute;top:-60%;bottom:-60%;left:0;width:38%;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);
+  mix-blend-mode:screen;animation:sigSheen 6s ease-in-out infinite}
+
+@keyframes sigRule{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.sig-rule{display:block;height:1px;background:currentColor;transform-origin:left;animation:sigRule .7s cubic-bezier(.16,1,.3,1) both}
+
+@keyframes sigInk{from{opacity:0;filter:blur(2px)}to{opacity:1;filter:none}}
+.sig-ink{animation:sigInk .5s ease-out both}

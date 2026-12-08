@@ -1,0 +1,274 @@
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, State};
+
+use vov_core::{HistoryPoint, Lang, Notification, Snapshot, StateStore};
+
+use crate::AppState;
+
+type CmdResult<T> = Result<T, String>;
+
+fn lock<'a>(state: &'a State<'_, AppState>) -> CmdResult<std::sync::MutexGuard<'a, StateStore>> {
+    state
+        .store
+        .lock()
+        .map_err(|_| "E_STATE_LOCK: state lock poisoned".to_string())
+}
+
+fn finish(app: &AppHandle, store: &StateStore) -> CmdResult<Snapshot> {
+    let snapshot = store
+        .snapshot()
+        .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
+    let _ = app.emit("vov://state", &snapshot);
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub fn vov_bootstrap(state: State<'_, AppState>) -> CmdResult<Snapshot> {
+    let store = lock(&state)?;
+    store
+        .snapshot()
+        .map_err(|error| format!("E_SNAPSHOT: {error}"))
+}
+
+#[tauri::command]
+pub fn vov_snapshot(state: State<'_, AppState>) -> CmdResult<Snapshot> {
+    let store = lock(&state)?;
+    store
+        .snapshot()
+        .map_err(|error| format!("E_SNAPSHOT: {error}"))
+}
+
+#[tauri::command]
+pub fn vov_set_pref(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+    value: Value,
+) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .set_pref(&key, &value)
+        .map_err(|error| format!("E_PREF: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_reset_prefs(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .reset_prefs()
+        .map_err(|error| format!("E_PREF: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_set_lang(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    lang: String,
+) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .set_lang(&lang)
+        .map_err(|error| format!("E_PREF: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_pin(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    on: bool,
+) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .pin(&id, on)
+        .map_err(|error| format!("E_DEVICE: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_rename(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .rename(&id, &name)
+        .map_err(|error| format!("E_DEVICE: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_hide(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    on: bool,
+) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .hide(&id, on)
+        .map_err(|error| format!("E_DEVICE: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_forget(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .forget(&id)
+        .map_err(|error| format!("E_DEVICE: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_set_battery(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    battery: Option<i32>,
+) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .set_battery(&id, battery)
+        .map_err(|error| format!("E_DEVICE: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_set_device(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    patch: Value,
+) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .set_device(&id, &patch)
+        .map_err(|error| format!("E_DEVICE: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_wizard_set(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    patch: Value,
+) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .wizard_set(&patch)
+        .map_err(|error| format!("E_WIZARD: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_wizard_reset(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .wizard_reset()
+        .map_err(|error| format!("E_WIZARD: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_wizard_next(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .wizard_next()
+        .map_err(|error| format!("E_WIZARD: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_wizard_back(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .wizard_back()
+        .map_err(|error| format!("E_WIZARD: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_add_log(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+    zh: String,
+    en: String,
+) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .add_log(&kind, &zh, &en)
+        .map_err(|error| format!("E_LOG: {error}"))?;
+    finish(&app, &store)
+}
+
+#[tauri::command]
+pub fn vov_notify(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+    device_id: Option<String>,
+) -> CmdResult<Notification> {
+    let mut store = lock(&state)?;
+    let notification = store
+        .notify(&kind, device_id.as_deref())
+        .map_err(|error| format!("E_NOTIFY: {error}"))?;
+    let snapshot = store
+        .snapshot()
+        .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
+    let _ = app.emit("vov://state", &snapshot);
+    Ok(notification)
+}
+
+#[tauri::command]
+pub fn vov_refresh(state: State<'_, AppState>) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    // Protocol reads land in M6; fail with an explicit code, never fake data.
+    store
+        .refresh()
+        .map_err(|_| "E_READ_UNAVAILABLE: device reading is not available in M1".to_string())?;
+    store
+        .snapshot()
+        .map_err(|error| format!("E_SNAPSHOT: {error}"))
+}
+
+#[tauri::command]
+pub fn vov_history(
+    state: State<'_, AppState>,
+    device_id: String,
+    days: Option<usize>,
+) -> CmdResult<Vec<HistoryPoint>> {
+    let store = lock(&state)?;
+    store
+        .history(&device_id, days.unwrap_or(14))
+        .map_err(|error| format!("E_HISTORY: {error}"))
+}
+
+#[tauri::command]
+pub fn vov_log_text(state: State<'_, AppState>, lang: Option<String>) -> CmdResult<String> {
+    let store = lock(&state)?;
+    Ok(store.log_text_lang(Lang::parse(lang.as_deref().unwrap_or("zh"))))
+}
+
+#[tauri::command]
+pub fn vov_diag_text(state: State<'_, AppState>) -> CmdResult<String> {
+    let store = lock(&state)?;
+    store
+        .diag_text()
+        .map_err(|error| format!("E_DIAG: {error}"))
+}
+
+#[tauri::command]
+pub fn vov_export_log(state: State<'_, AppState>) -> CmdResult<String> {
+    let mut store = lock(&state)?;
+    store
+        .export_log()
+        .map(|path| path.display().to_string())
+        .map_err(|error| format!("E_EXPORT: {error}"))
+}

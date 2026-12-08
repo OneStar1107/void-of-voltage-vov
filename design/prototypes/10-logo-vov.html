@@ -1,0 +1,97 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>VOV · Logo 六方案</title>
+<style>
+:root{--bg:#08080A;--fg:#F2F2F5;--mut:#8A8A93;--red:#FF002C;--line:#1C1C21}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.6 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+.wrap{max-width:1320px;margin:0 auto;padding:48px 40px 72px}
+header{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:18px}
+h1{margin:0;font-size:15px;letter-spacing:.22em;font-weight:600}
+.sub{color:var(--mut);font-size:11px;letter-spacing:.12em}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);margin-top:34px;border:1px solid var(--line)}
+.cell{background:var(--bg);padding:26px 24px 22px;display:flex;flex-direction:column;gap:14px}
+.mark{height:150px;display:grid;place-items:center;border:1px solid #151519;background:#0B0B0E}
+.name{font-size:12px;letter-spacing:.16em}
+.desc{color:var(--mut);font-size:11px;line-height:1.7;min-height:56px}
+.sizes{display:flex;align-items:center;gap:16px;padding-top:10px;border-top:1px dashed #17171B;color:var(--mut);font-size:10px}
+.sizes svg{display:block}
+footer{margin-top:30px;display:flex;justify-content:space-between;color:var(--mut);font-size:10.5px;letter-spacing:.1em;border-top:1px solid var(--line);padding-top:14px}
+</style></head><body><div class="wrap">
+<header><div><h1>VOV — LOGO DIRECTIONS</h1><div class="sub">VOID OF VOLTAGE · 6 CONCEPTS · MONO + RED</div></div><div class="sub">01 / VOID</div></header>
+<div class="grid">
+
+<!-- A palindrome -->
+<div class="cell"><div class="mark">
+<svg width="120" height="120" viewBox="0 0 120 120" aria-label="A">
+<path d="M18 36 L34 88 L50 36" fill="none" stroke="#F2F2F5" stroke-width="6" stroke-linecap="square"/>
+<circle cx="60" cy="62" r="7.5" fill="none" stroke="#F2F2F5" stroke-width="6"/>
+<path d="M70 36 L86 88 L102 36" fill="none" stroke="#F2F2F5" stroke-width="6" stroke-linecap="square"/>
+<circle cx="60" cy="62" r="2" fill="#FF002C"/>
+</svg></div>
+<div class="name">A · PALINDROME</div><div class="desc">V–O–V 用同一笔画宽度构成，中心 O 是电压节点：红点即「读数」。首尾镜像，读作一个闭合回路。</div>
+<div class="sizes">28px<svg width="28" height="28" viewBox="0 0 120 120"><path d="M18 36 L34 88 L50 36" fill="none" stroke="#F2F2F5" stroke-width="9"/><circle cx="60" cy="62" r="8" fill="none" stroke="#F2F2F5" stroke-width="9"/><path d="M70 36 L86 88 L102 36" fill="none" stroke="#F2F2F5" stroke-width="9"/></svg>
+18px<svg width="18" height="18" viewBox="0 0 120 120"><path d="M16 34 L32 88 L48 34" fill="none" stroke="#F2F2F5" stroke-width="12"/><circle cx="60" cy="61" r="9" fill="none" stroke="#F2F2F5" stroke-width="12"/><path d="M72 34 L88 88 L104 34" fill="none" stroke="#F2F2F5" stroke-width="12"/></svg></div></div>
+
+<!-- B scope spike -->
+<div class="cell"><div class="mark">
+<svg width="132" height="132" viewBox="0 0 132 132">
+<rect x="14" y="14" width="104" height="104" fill="none" stroke="#2A2A30"/>
+<path d="M14 34h10M14 66h6M14 98h10M108 34h10M112 66h6M108 98h10" stroke="#2A2A30" stroke-width="1"/>
+<path d="M22 72h22l10-30 8 62 9-32h39" fill="none" stroke="#FF002C" stroke-width="3" stroke-linejoin="miter"/>
+<circle cx="62" cy="42" r="3.4" fill="none" stroke="#FF002C" stroke-width="2"/>
+</svg></div>
+<div class="name">B · SPIKE</div><div class="desc">示波器上的 VOV：一次上冲、一次下冲、回到零线；峰值处的小空心圈是「void」，红是唯一强调色。</div>
+<div class="sizes">28px<svg width="28" height="28" viewBox="0 0 132 132"><rect x="14" y="14" width="104" height="104" fill="none" stroke="#3A3A42" stroke-width="4"/><path d="M22 72h22l10-30 8 62 9-32h39" fill="none" stroke="#FF002C" stroke-width="9"/></svg>
+18px<svg width="18" height="18" viewBox="0 0 132 132"><rect x="14" y="14" width="104" height="104" fill="none" stroke="#3A3A42" stroke-width="5"/><path d="M22 72h22l10-30 8 62 9-32h39" fill="none" stroke="#FF002C" stroke-width="12"/></svg></div></div>
+
+<!-- C aperture -->
+<div class="cell"><div class="mark">
+<svg width="120" height="120" viewBox="0 0 120 120">
+<defs><mask id="cutv"><rect width="120" height="120" fill="#fff"/><path d="M28 34 L60 96 L92 34" fill="none" stroke="#000" stroke-width="16" stroke-linejoin="miter"/></mask></defs>
+<rect x="14" y="14" width="92" height="92" fill="#F2F2F5" mask="url(#cutv)"/>
+<path d="M28 34 L60 96 L92 34" fill="none" stroke="#FF002C" stroke-width="2"/>
+</svg></div>
+<div class="name">C · APERTURE</div><div class="desc">负形：实心方里挖出一条 V，V 的轮廓用 2px 红线勾出。「void 本身就是标记」，最贴名字的一版。</div>
+<div class="sizes">28px<svg width="28" height="28" viewBox="0 0 120 120"><rect x="14" y="14" width="92" height="92" fill="#F2F2F5"/><path d="M28 34 L60 96 L92 34" fill="none" stroke="#08080A" stroke-width="16"/></svg>
+18px<svg width="18" height="18" viewBox="0 0 120 120"><rect x="14" y="14" width="92" height="92" fill="#F2F2F5"/><path d="M28 34 L60 96 L92 34" fill="none" stroke="#08080A" stroke-width="17"/></svg></div></div>
+
+<!-- D code bars -->
+<div class="cell"><div class="mark">
+<svg width="126" height="126" viewBox="0 0 126 126" aria-label="D">
+<g fill="#F2F2F5">
+<rect x="18" y="46" width="6" height="34"/><rect x="28" y="34" width="6" height="58"/><rect x="38" y="46" width="6" height="34"/>
+<rect x="52" y="38" width="6" height="50"/><rect x="62" y="52" width="6" height="22"/><rect x="72" y="38" width="6" height="50"/>
+<rect x="86" y="46" width="6" height="34"/><rect x="96" y="34" width="6" height="58"/><rect x="106" y="46" width="6" height="34"/>
+</g>
+<rect x="62" y="86" width="6" height="6" fill="#FF002C"/>
+</svg></div>
+<div class="name">D · CODE BARS</div><div class="desc">把 VOV 拆成条码：左右各三根对称短柱组成两个 V，中间三根围出 O 的空隙；红点是一个校验位。</div>
+<div class="sizes">28px<svg width="28" height="28" viewBox="0 0 126 126"><g fill="#F2F2F5"><rect x="18" y="46" width="7" height="34"/><rect x="28" y="34" width="7" height="58"/><rect x="38" y="46" width="7" height="34"/><rect x="52" y="38" width="7" height="50"/><rect x="62" y="52" width="7" height="22"/><rect x="72" y="38" width="7" height="50"/><rect x="86" y="46" width="7" height="34"/><rect x="96" y="34" width="7" height="58"/><rect x="106" y="46" width="7" height="34"/></g></svg>
+18px<svg width="18" height="18" viewBox="0 0 126 126"><g fill="#F2F2F5"><rect x="18" y="46" width="9" height="34"/><rect x="28" y="30" width="9" height="66"/><rect x="38" y="46" width="9" height="34"/><rect x="52" y="36" width="9" height="54"/><rect x="72" y="36" width="9" height="54"/><rect x="86" y="46" width="9" height="34"/><rect x="96" y="30" width="9" height="66"/><rect x="106" y="46" width="9" height="34"/></g></svg></div></div>
+
+<!-- E filament -->
+<div class="cell"><div class="mark">
+<svg width="128" height="128" viewBox="0 0 128 128">
+<defs><radialGradient id="glow"><stop offset="0" stop-color="#FF002C" stop-opacity=".55"/><stop offset="1" stop-color="#FF002C" stop-opacity="0"/></radialGradient></defs>
+<circle cx="64" cy="64" r="30" fill="url(#glow)"/>
+<path d="M22 38 L40 90 L58 38" fill="none" stroke="#F2F2F5" stroke-width="5" stroke-linecap="square"/>
+<path d="M70 38 L88 90 L106 38" fill="none" stroke="#F2F2F5" stroke-width="5" stroke-linecap="square"/>
+<circle cx="64" cy="64" r="13" fill="none" stroke="#FF002C" stroke-width="5"/>
+</svg></div>
+<div class="name">E · FILAMENT</div><div class="desc">灯丝：两侧 V 是冷白，中间 O 被点燃成红色圆环，带极轻外发光。适合做开机/充电态的应用图标。</div>
+<div class="sizes">28px<svg width="28" height="28" viewBox="0 0 128 128"><path d="M22 38 L40 90 L58 38" fill="none" stroke="#F2F2F5" stroke-width="8"/><path d="M70 38 L88 90 L106 38" fill="none" stroke="#F2F2F5" stroke-width="8"/><circle cx="64" cy="64" r="13" fill="none" stroke="#FF002C" stroke-width="8"/></svg>
+18px<svg width="18" height="18" viewBox="0 0 128 128"><path d="M22 38 L40 90 L58 38" fill="none" stroke="#F2F2F5" stroke-width="11"/><path d="M70 38 L88 90 L106 38" fill="none" stroke="#F2F2F5" stroke-width="11"/><circle cx="64" cy="64" r="14" fill="#FF002C"/></svg></div></div>
+
+<!-- F block -->
+<div class="cell"><div class="mark">
+<svg width="120" height="120" viewBox="0 0 120 120">
+<rect x="12" y="12" width="96" height="96" fill="#FF002C"/>
+<text x="60" y="75" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="36" font-weight="700" letter-spacing="1" fill="#08080A">VOV</text>
+<rect x="82" y="70" width="10" height="3" fill="#08080A"/>
+</svg></div>
+<div class="name">F · BLOCK</div><div class="desc">最硬的一版：整块红直接做底，字反白（此处为深底），右下角一条细横线当电流标记。缩到 16px 依然清楚。</div>
+<div class="sizes">28px<svg width="28" height="28" viewBox="0 0 120 120"><rect x="8" y="8" width="104" height="104" fill="#FF002C"/><text x="60" y="79" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="52" font-weight="700" fill="#08080A">VOV</text></svg>
+18px<svg width="18" height="18" viewBox="0 0 120 120"><rect x="6" y="6" width="108" height="108" fill="#FF002C"/><path d="M20 40 L44 82 L56 40" fill="none" stroke="#08080A" stroke-width="12"/><circle cx="60" cy="61" r="9" fill="#08080A"/><path d="M64 40 L76 82 L100 40" fill="none" stroke="#08080A" stroke-width="12"/></svg></div></div>
+
+</div>
+<footer><span>ALL MARKS DRAWN AS INLINE SVG · 1–2 COLORS · NO GRADIENTS EXCEPT E</span><span>VOV / 2026</span></footer>
+</div></body></html>
