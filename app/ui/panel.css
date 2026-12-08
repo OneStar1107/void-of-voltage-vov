@@ -81,6 +81,8 @@ input { font: inherit; color: inherit; }
 .iconbtn:hover { background: rgba(255, 255, 255, .08); color: var(--fg); }
 .iconbtn:focus-visible { outline: 1px solid var(--fg); outline-offset: -1px; }
 .iconbtn:disabled { opacity: .4; cursor: default; }
+#refresh.busy { animation: spin .6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 .psearch {
   padding: 7px 10px;

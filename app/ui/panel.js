@@ -120,6 +120,8 @@
 
     var min = minPct();
     count.textContent = (min === null ? '\u2014' : min + '%') + ' · ' + t('devicesN', { n: RP.visible().length });
+    count.title = 'M2 种子快照 · M6 接入真实 HID 读数';
+    count.setAttribute('aria-label', count.textContent + ' · M2 种子快照');
 
     tabs.forEach(function (tab) {
       var on = tab.dataset.filter === filter;
@@ -174,8 +176,11 @@
     tab.addEventListener('click', function () { setFilter(tab.dataset.filter); });
   });
   refresh.addEventListener('click', function () {
+    refresh.classList.add('busy');
     RP.reload().then(render).catch(function (error) {
       count.textContent = String(error && error.message ? error.message : error);
+    }).then(function () {
+      refresh.classList.remove('busy');
     });
   });
 
