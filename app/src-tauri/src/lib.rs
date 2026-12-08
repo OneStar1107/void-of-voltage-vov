@@ -1,4 +1,6 @@
 mod commands;
+mod panel;
+mod tray;
 
 use std::sync::Mutex;
 
@@ -39,9 +41,29 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_log_text,
             commands::vov_diag_text,
             commands::vov_export_log,
+            commands::vov_panel_show,
+            commands::vov_panel_hide,
+            commands::vov_panel_filter,
         ])
         .setup(|app| {
             use tauri::Manager;
+
+            let snapshot = {
+                let state = app.state::<AppState>();
+                let store = state
+                    .store
+                    .lock()
+                    .map_err(|_| std::io::Error::other("state lock poisoned"))?;
+                store.snapshot()?
+            };
+            tray::setup(app.handle(), &snapshot)?;
+
+            if std::env::var_os("VOV_SHOW_PANEL").is_some() {
+                let _ = panel::show(app.handle());
+            } else if let Some(panel) = app.get_webview_window("panel") {
+                let _ = panel.hide();
+            }
+
             // M1 ships no product window. Set VOV_SHOW_DEV_WINDOW=1 to inspect
             // the data-layer harness at app/ui/index.html.
             if std::env::var_os("VOV_SHOW_DEV_WINDOW").is_some() {
@@ -50,6 +72,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "panel" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .run(tauri::generate_context!())?;
     Ok(())

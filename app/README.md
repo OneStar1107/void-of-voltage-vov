@@ -1,4 +1,4 @@
-# app/ —— 应用目录（M1 已建立）
+# app/ —— 应用目录（M1 / M2 已建立）
 
 > 本目录包含数据事实（`data/`）、M1 数据层（`src-tauri/`）与 RP 门面（`ui/`）。
 > 不要在这里放原型 HTML——原型在 `design/prototypes/`，是只读验收基线。
@@ -14,7 +14,7 @@ app/
 │  ├─ Cargo.toml               workspace；cargo test 同时覆盖外壳与 vov-core
 │  ├─ tauri.conf.json          Tauri 2 配置；M1 默认不显示窗口
 │  ├─ capabilities/default.json
-│  ├─ src/                     Tauri 外壳：lib.rs / main.rs / commands.rs
+│  ├─ src/                     Tauri 外壳：lib.rs / main.rs / commands.rs / tray.rs / panel.rs
 │  └─ crates/vov-core/         领域层（无 Tauri 依赖，可独立测试）
 │     ├─ src/data.rs           读取并校验 app/data/*.json（编译期内嵌）
 │     ├─ src/model.rs          设备 / 向导 / 日志 / 通知 / 六态模型
@@ -26,7 +26,10 @@ app/
 └─ ui/
    ├─ rp.js                    RP 门面（方法签名对齐 design/prototypes/core.js）
    ├─ index.html               M1 开发验证页（不是三套皮肤）
-   └─ dev.css
+   ├─ dev.css
+   ├─ panel.html               M2 托盘弹出面板
+   ├─ panel.css
+   └─ panel.js
 ```
 
 ### 运行测试
@@ -74,6 +77,28 @@ Tauri 外壳在 M1 不显示窗口；需要查看开发验证页时设置 `VOV_S
 6. **RP 变更方法返回 Promise**（`setPref` / `pin` / `rename` / `wizardSet` …），读取仍是同步快照；
    移植皮肤时在 `await` 后渲染或用 `RP.on(render)` 接收 Rust 事件。
    `RP.exportLog()` 也返回 Promise（成功值为日志文件路径），不是 core.js 的布尔值。
+
+---
+
+## M2 · 托盘 + 面板（2026-12-09 建立）
+
+- 托盘图标按最低电量重绘：环形进度；低电红、充电/充满绿、休眠/未知灰、正常白。
+- 悬停提示：设备名 · 电量 · 状态 · 读数时间；没有真实读数时明确显示 `—`。
+- 右键菜单：打开面板、全部设备、只看已固定、退出 VOV。
+- 左键托盘开关面板；面板内点空白、Esc、右上角 ×、再点托盘都能关闭。
+- 键盘：↑/↓ 移动，Enter 固定/取消固定，Esc 关闭，Ctrl+K 聚焦搜索。
+- 面板数据仍来自快照；M6 之前没有真实 HID 读数，面板顶部会显示
+  `— 读数 · 已过期`，不把种子数据伪装成真读数。
+
+开发时可用 `VOV_SHOW_PANEL=1` 直接打开面板；正常使用从托盘左键打开。
+
+尚未接入（按里程碑延后，不在 M2 冒充完成）：
+
+- 立即刷新 / 真实 HID 读取：M6。
+- 设置页：M4。
+- 自启与单实例：M7。
+- 适配新设备：M4/M6。
+- 三套皮肤速切与完整三套面板：后续皮肤里程碑；M2 先落一套 VOID 面板。
 
 ---
 

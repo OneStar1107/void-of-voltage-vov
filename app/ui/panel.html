@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOV</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <div id="backdrop" aria-hidden="true"></div>
+  <section id="sheet" class="sheet" role="dialog" aria-modal="false">
+    <header class="phead">
+      <span class="pmark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="14" height="14" focusable="false">
+          <g fill="currentColor">
+            <rect x="2" y="3" width="5" height="5"></rect>
+            <rect x="9" y="3" width="5" height="5"></rect>
+            <rect x="16" y="3" width="5" height="5"></rect>
+            <rect x="2" y="10" width="5" height="5"></rect>
+            <rect x="16" y="10" width="5" height="5"></rect>
+            <rect x="9" y="17" width="5" height="5"></rect>
+          </g>
+        </svg>
+      </span>
+      <span id="title" class="ttl"></span>
+      <span id="count" class="cnt"></span>
+      <button id="close" class="iconbtn" type="button">&times;</button>
+    </header>
+
+    <div class="psearch">
+      <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" focusable="false">
+        <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"></circle>
+        <path d="M10.4 10.4 14 14" fill="none" stroke="currentColor" stroke-width="1.4"></path>
+      </svg>
+      <input id="search" type="search" autocomplete="off" spellcheck="false">
+      <kbd>Ctrl K</kbd>
+    </div>
+
+    <div id="stale" class="stale" hidden></div>
+    <div id="list" class="plist" role="list"></div>
+
+    <footer class="pfoot">
+      <span id="pinned"></span>
+      <span id="hint"></span>
+    </footer>
+  </section>
+
+  <script src="rp.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

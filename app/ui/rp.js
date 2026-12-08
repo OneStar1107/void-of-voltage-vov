@@ -134,6 +134,14 @@
     },
     subscribe: function (fn) { return RP.on(fn); },
     emit: emit,
+    onPanelShown: function (fn) {
+      if (!listen) return Promise.resolve(function () {});
+      return listen('vov://panel-shown', fn);
+    },
+    onPanelFilter: function (fn) {
+      if (!listen) return Promise.resolve(function () {});
+      return listen('vov://panel-filter', fn);
+    },
 
     /* ---------- preferences ---------- */
     getPref: function (key) { return RP.prefs[key]; },
@@ -187,6 +195,11 @@
     /* ---------- lifecycle ---------- */
     init: function () { return RP.ready; },
     reset: function () { return RP.resetPrefs(); },
+    hidePanel: function () { return call('vov_panel_hide'); },
+    panelFilter: function () {
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return invoke('vov_panel_filter');
+    },
     setPet: function (id) { return RP.setPref('pet', id); },
     setPetImage: function () {
       return Promise.reject(new Error('E_M5: custom pet images land with the widget milestone'));

@@ -19,6 +19,7 @@ fn finish(app: &AppHandle, store: &StateStore) -> CmdResult<Snapshot> {
         .snapshot()
         .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
     let _ = app.emit("vov://state", &snapshot);
+    crate::tray::refresh(app, &snapshot);
     Ok(snapshot)
 }
 
@@ -223,6 +224,7 @@ pub fn vov_notify(
         .snapshot()
         .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
     let _ = app.emit("vov://state", &snapshot);
+    crate::tray::refresh(&app, &snapshot);
     Ok(notification)
 }
 
@@ -271,4 +273,19 @@ pub fn vov_export_log(state: State<'_, AppState>) -> CmdResult<String> {
         .export_log()
         .map(|path| path.display().to_string())
         .map_err(|error| format!("E_EXPORT: {error}"))
+}
+
+#[tauri::command]
+pub fn vov_panel_show(app: AppHandle) -> CmdResult<()> {
+    crate::panel::show(&app)
+}
+
+#[tauri::command]
+pub fn vov_panel_hide(app: AppHandle) -> CmdResult<()> {
+    crate::panel::hide(&app)
+}
+
+#[tauri::command]
+pub fn vov_panel_filter() -> bool {
+    crate::tray::filter_pinned()
 }
