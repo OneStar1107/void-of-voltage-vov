@@ -1,52 +1,68 @@
-/* VOV · M2 panel. All data and derived values come from RP (Rust snapshot). */
+/* VOV · M2 panel · structure follows design/rebuilt/01-void.html */
 (function () {
   'use strict';
 
+  var panel = document.getElementById('panel');
   var list = document.getElementById('list');
   var search = document.getElementById('search');
   var title = document.getElementById('title');
   var count = document.getElementById('count');
-  var stale = document.getElementById('stale');
-  var pinnedLine = document.getElementById('pinned');
+  var foot = document.getElementById('foot');
   var hint = document.getElementById('hint');
+  var refresh = document.getElementById('refresh');
   var close = document.getElementById('close');
   var backdrop = document.getElementById('backdrop');
-  var sheet = document.getElementById('sheet');
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-filter]'));
 
-  var filterPinned = false;
+  var filter = 'all';
   var query = '';
   var focusId = null;
 
   function t(key, vars) { return RP.t(key, vars); }
 
   function hide() {
-    RP.hidePanel().catch(function () { /* the shell is already gone */ });
+    RP.hidePanel().catch(function () { /* shell already closed */ });
   }
 
-  function typeIcon(type) {
-    var paths = {
-      mouse: '<rect x="5" y="1.5" width="6" height="13" rx="3"></rect><path d="M8 2v4"></path>',
-      keyboard: '<rect x="1.5" y="4" width="13" height="8" rx="1.5"></rect><path d="M3.5 6h1M6.5 6h1M9.5 6h1M12 6h.5M4 8.5h.5M7 8.5h2M10.5 8.5h1.5"></path>',
-      headset: '<path d="M2.5 9V8a5.5 5.5 0 0 1 11 0v1"></path><rect x="1" y="8.5" width="3" height="5" rx="1"></rect><rect x="12" y="8.5" width="3" height="5" rx="1"></rect>',
-      gamepad: '<path d="M4.5 4.5h7A3.5 3.5 0 0 1 15 8v2a3 3 0 0 1-3 3H12l-1.5-2h-3L6 13H4a3 3 0 0 1-3-3V8a3.5 3.5 0 0 1 3.5-3.5Z"></path><path d="M5 7v3M3.5 8.5h3M11 7.5h.01M13 9.5h.01"></path>',
-      receiver: '<rect x="5" y="1.5" width="6" height="4" rx="1"></rect><path d="M6.5 5.5v1h3v-1M6 7.5h4v6H6z"></path>'
-    };
-    var body = paths[type] || '<circle cx="8" cy="8" r="5"></circle><path d="M8 6v2.5M8 11h.01"></path>';
-    return '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + body + '</svg>';
+  function boltSvg() {
+    return '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M9.4 1 3 9h4.1L7 15l6.3-8H9.2L9.4 1Z" fill="currentColor"/></svg>';
   }
 
-  function rowFor(device, index) {
-    var pct = RP.fmtPct(device);
+  function minPct() {
+    var found = [];
+    RP.visible().forEach(function (device) {
+      if (device.pct === '\u2014') return;
+      var n = parseInt(device.pct, 10);
+      if (!isNaN(n)) found.push(n);
+    });
+    return found.length ? Math.min.apply(null, found) : null;
+  }
+
+  function filtered() {
+    var text = query.trim().toLowerCase();
+    return RP.visible().filter(function (device) {
+      if (filter === 'pinned' && !device.pinned) return false;
+      if (!text) return true;
+      var brand = RP.brandOf(device);
+      var haystack = [RP.nameOf(device), brand.abbr, brand.zh, device.typeLabel]
+        .join(' ').toLowerCase();
+      return haystack.indexOf(text) !== -1;
+    });
+  }
+
+  function rowFor(device) {
+    var pct = device.pct || '\u2014';
     var button = document.createElement('button');
     button.type = 'button';
-    button.className = 'prow' + (device.state === 'low' ? ' low' : '') +
-      (device.state === 'charging' ? ' charging' : '') +
+    button.className = 'prow' +
+      (device.state === 'low' ? ' low' : '') +
       (device.state === 'asleep' ? ' asleep' : '') +
       (device.state === 'unknown' ? ' unk' : '');
     button.dataset.id = device.id;
-    button.tabIndex = index === 0 ? 0 : -1;
+    button.setAttribute('role', 'listitem');
     button.setAttribute('aria-pressed', device.pinned ? 'true' : 'false');
-    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + pct + ' · ' + t(device.stateKey) + ' · ' + t('devPinned'));
+    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + pct + (pct === '\u2014' ? '' : '%') + ' · ' + t(device.stateKey));
+    button.tabIndex = 0;
 
     if (device.pinned) {
       var mark = document.createElement('span');
@@ -54,91 +70,68 @@
       button.appendChild(mark);
     }
 
-    var logo = document.createElement('span');
-    logo.className = 'lg';
-    logo.style.color = device.brandColor || 'var(--mut)';
-    logo.innerHTML = typeIcon(device.type);
-    button.appendChild(logo);
+    var dic = document.createElement('span');
+    dic.className = 'dic';
+    dic.style.width = '28px';
+    dic.style.height = '28px';
+    dic.style.borderRadius = '5px';
+    dic.innerHTML = RP.brandMark(device.brand, 15);
+    button.appendChild(dic);
 
-    var name = document.createElement('span');
-    name.className = 'pn';
-    var strong = document.createElement('b');
-    strong.textContent = RP.nameOf(device);
-    name.appendChild(strong);
+    var pn = document.createElement('span');
+    pn.className = 'pn';
+    var name = document.createElement('b');
+    name.textContent = RP.nameOf(device);
+    pn.appendChild(name);
+    button.appendChild(pn);
 
-    var sub = document.createElement('span');
-    var bits = [device.typeLabel, t(device.stateKey)];
-    if (device.hostText) bits.push(device.hostText);
-    if (device.remainText) bits.push(device.remainText);
-    bits.forEach(function (bit, i) {
-      if (i) {
-        var sep = document.createElement('i');
-        sep.textContent = '·';
-        sub.appendChild(sep);
-      }
-      var part = document.createElement('em');
-      part.style.fontStyle = 'normal';
-      part.textContent = bit;
-      sub.appendChild(part);
-    });
-    name.appendChild(sub);
-    button.appendChild(name);
-
-    var value = document.createElement('span');
-    value.className = 'pv';
-    value.textContent = pct;
+    var pv = document.createElement('span');
+    pv.className = 'pv';
+    if (device.state === 'charging') pv.insertAdjacentHTML('beforeend', boltSvg());
+    pv.appendChild(document.createTextNode(pct));
     if (pct !== '\u2014') {
       var unit = document.createElement('i');
       unit.textContent = '%';
-      value.appendChild(unit);
+      pv.appendChild(unit);
     }
-    button.appendChild(value);
+    button.appendChild(pv);
 
     button.addEventListener('focus', function () { focusId = device.id; });
     button.addEventListener('click', function (event) {
       event.stopPropagation();
       focusId = device.id;
-      RP.pin(device.id, !device.pinned).catch(function (error) { sayError(error); });
+      RP.pin(device.id, !device.pinned).catch(function (error) {
+        count.textContent = String(error && error.message ? error.message : error);
+      });
     });
     return button;
-  }
-
-  function sayError(error) {
-    stale.hidden = false;
-    stale.textContent = error && error.message ? error.message : String(error);
-  }
-
-  function filtered() {
-    var text = query.trim().toLowerCase();
-    return RP.visible().filter(function (device) {
-      if (filterPinned && !device.pinned) return false;
-      if (!text) return true;
-      var haystack = [RP.nameOf(device), device.brandLabel, device.typeLabel, device.hostText]
-        .join(' ').toLowerCase();
-      return haystack.indexOf(text) !== -1;
-    });
   }
 
   function render() {
     document.documentElement.lang = RP.lang;
     title.textContent = t('panel');
+    panel.setAttribute('aria-label', t('panel'));
+    document.getElementById('tab-all').textContent = t('all');
+    document.getElementById('tab-pinned').textContent = t('desktop');
     close.setAttribute('aria-label', t('close'));
+    refresh.setAttribute('aria-label', t('refresh'));
     search.setAttribute('aria-label', t('search'));
     search.placeholder = t('search');
-    hint.textContent = t('pinnedHint');
-    pinnedLine.textContent = t('pinnedN', { n: RP.pinned().length });
 
-    if (RP.lastReadMs > 0) {
-      stale.hidden = true;
-    } else {
-      stale.hidden = false;
-      stale.textContent = t('stale', { t: '\u2014' });
-    }
+    var min = minPct();
+    count.textContent = (min === null ? '\u2014' : min + '%') + ' · ' + t('devicesN', { n: RP.visible().length });
+
+    tabs.forEach(function (tab) {
+      var on = tab.dataset.filter === filter;
+      tab.classList.toggle('on', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+
+    foot.textContent = t('pinnedN', { n: RP.pinned().length });
+    hint.textContent = t('pinnedHint');
 
     var devices = filtered();
-    count.textContent = t('devicesN', { n: devices.length });
     list.textContent = '';
-
     if (!devices.length) {
       var empty = document.createElement('div');
       empty.className = 'pempty';
@@ -150,44 +143,47 @@
       empty.appendChild(span);
       list.appendChild(empty);
     } else {
-      devices.forEach(function (device, index) { list.appendChild(rowFor(device, index)); });
+      devices.forEach(function (device) { list.appendChild(rowFor(device)); });
     }
 
     if (focusId) {
-      var next = list.querySelector('.prow[data-id="' + focusId.replace(/"/g, '\"') + '"]');
+      var next = list.querySelector('.prow[data-id="' + focusId + '"]');
       if (next) next.focus();
     }
   }
 
-  function focusFirst() {
-    var first = list.querySelector('.prow');
-    if (first) first.focus();
-    else search.focus();
+  function setFilter(next) {
+    filter = next === 'pinned' ? 'pinned' : 'all';
+    query = '';
+    search.value = '';
+    focusId = null;
+    render();
   }
 
   close.addEventListener('click', function (event) { event.stopPropagation(); hide(); });
   backdrop.addEventListener('click', hide);
-  sheet.addEventListener('click', function (event) {
-    if (event.target === sheet || event.target === list) hide();
+  panel.addEventListener('click', function (event) {
+    if (event.target === panel || event.target === list) hide();
   });
   search.addEventListener('input', function () {
     query = search.value;
     focusId = null;
     render();
   });
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () { setFilter(tab.dataset.filter); });
+  });
+  refresh.addEventListener('click', function () {
+    RP.reload().then(render).catch(function (error) {
+      count.textContent = String(error && error.message ? error.message : error);
+    });
+  });
 
   document.addEventListener('keydown', function (event) {
     var key = event.key;
-    if (key === 'Escape') {
-      event.preventDefault();
-      hide();
-      return;
-    }
+    if (key === 'Escape') { event.preventDefault(); hide(); return; }
     if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'k') {
-      event.preventDefault();
-      search.focus();
-      search.select();
-      return;
+      event.preventDefault(); search.focus(); search.select(); return;
     }
     if (key === 'ArrowDown' || key === 'ArrowUp') {
       var rows = Array.prototype.slice.call(list.querySelectorAll('.prow'));
@@ -207,18 +203,17 @@
       query = '';
       search.value = '';
       render();
-      window.setTimeout(focusFirst, 0);
     });
     RP.onPanelFilter(function (value) {
-      filterPinned = !!value;
+      filter = value ? 'pinned' : 'all';
       focusId = null;
       render();
     });
     RP.panelFilter().then(function (value) {
-      filterPinned = !!value;
+      filter = value ? 'pinned' : 'all';
       render();
     }).catch(function () { render(); });
   }).catch(function (error) {
-    sayError(error);
+    count.textContent = String(error && error.message ? error.message : error);
   });
 })();

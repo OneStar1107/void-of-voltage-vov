@@ -75,6 +75,9 @@
       var brands = RP.BRANDS;
       return (device && brands[device.brand]) || brands.unknown || { zh: '', en: '', abbr: '?', color: '#8A8A93' };
     },
+    brandMark: function (brand, size) {
+      return global.brandMark ? global.brandMark(brand, size) : '';
+    },
     typeLabel: function (device) { return device && device.typeLabel ? device.typeLabel : ''; },
     pinned: function () { return RP.devices.filter(function (d) { return d.pinned && !d.hidden; }); },
     loose: function () { return RP.devices.filter(function (d) { return !d.pinned && !d.hidden; }); },
@@ -212,7 +215,8 @@
     refresh: function () {
       if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
       return call('vov_refresh');
-    }
+    },
+    reload: function () { return call('vov_bootstrap'); }
   };
 
   RP.ready = (function () {
