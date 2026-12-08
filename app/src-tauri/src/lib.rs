@@ -1,5 +1,6 @@
 mod commands;
 mod panel;
+mod taskbar;
 mod tray;
 
 use std::sync::Mutex;
@@ -44,6 +45,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_panel_show,
             commands::vov_panel_hide,
             commands::vov_panel_filter,
+            commands::vov_panel_skin,
+            commands::vov_taskbar_fit,
         ])
         .setup(|app| {
             use tauri::Manager;
@@ -57,6 +60,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 store.snapshot()?
             };
             tray::setup(app.handle(), &snapshot)?;
+            taskbar::setup(app.handle())?;
 
             if let Ok(value) = std::env::var("VOV_SHOW_PANEL") {
                 let skin = if value.is_empty() || value == "1" {
@@ -79,7 +83,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label().starts_with("panel") {
+            if window.label().starts_with("panel") || window.label().starts_with("taskbar") {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();

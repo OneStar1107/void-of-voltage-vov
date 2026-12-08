@@ -199,6 +199,7 @@
     init: function () { return RP.ready; },
     reset: function () { return RP.resetPrefs(); },
     hidePanel: function () { return call('vov_panel_hide'); },
+    showPanel: function () { return call('vov_panel_show'); },
     panelFilter: function () {
       if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
       return invoke('vov_panel_filter');

@@ -23,6 +23,11 @@ fn current_index() -> usize {
     CURRENT.load(Ordering::SeqCst).min(PANELS.len() - 1)
 }
 
+/// The canonical skin name of the currently selected panel.
+pub fn current_skin() -> &'static str {
+    PANELS[current_index()].0
+}
+
 fn visible_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     PANELS
         .iter()
@@ -41,6 +46,7 @@ pub fn switch(app: &AppHandle, skin: &str) {
         .position(|(_, panel_label)| *panel_label == label)
         .unwrap_or(0);
     CURRENT.store(index, Ordering::SeqCst);
+    let _ = app.emit("vov://skin", PANELS[index].0);
     hide_all(app);
     if let Err(error) = show_label(app, label) {
         eprintln!("{error}");
@@ -60,6 +66,7 @@ pub fn show_skin(app: &AppHandle, skin: &str) -> Result<(), String> {
         .position(|(_, panel_label)| *panel_label == label)
         .unwrap_or(0);
     CURRENT.store(index, Ordering::SeqCst);
+    let _ = app.emit("vov://skin", PANELS[index].0);
     hide_all(app);
     show_label(app, label)
 }

@@ -6,7 +6,8 @@
     "main",
     "panel",
     "panel-aurora",
-    "panel-porcelain"
+    "panel-porcelain",
+    "taskbar-*"
   ],
   "permissions": [
     "core:default"

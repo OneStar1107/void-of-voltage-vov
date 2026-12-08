@@ -29,9 +29,24 @@ pub fn setup(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<()> {
         .item(&aurora_skin)
         .item(&porcelain_skin)
         .build()?;
+    let form_chip =
+        MenuItemBuilder::with_id("form:chip", label(snapshot, "formChip")).build(app)?;
+    let form_capsule =
+        MenuItemBuilder::with_id("form:capsule", label(snapshot, "formCapsule")).build(app)?;
+    let form_ring =
+        MenuItemBuilder::with_id("form:ring", label(snapshot, "formRing")).build(app)?;
+    let form_dial =
+        MenuItemBuilder::with_id("form:dial", label(snapshot, "formDial")).build(app)?;
+    let forms = SubmenuBuilder::new(app, "任务栏")
+        .item(&form_chip)
+        .item(&form_capsule)
+        .item(&form_ring)
+        .item(&form_dial)
+        .build()?;
     let menu = MenuBuilder::new(app)
         .item(&open)
         .item(&skins)
+        .item(&forms)
         .separator()
         .item(&all)
         .item(&pinned)
@@ -63,6 +78,10 @@ pub fn setup(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<()> {
             "skin:void" => crate::panel::switch(app, "void"),
             "skin:aurora" => crate::panel::switch(app, "aurora"),
             "skin:porcelain" => crate::panel::switch(app, "porcelain"),
+            "form:chip" => set_taskbar_form(app, "chip"),
+            "form:capsule" => set_taskbar_form(app, "capsule"),
+            "form:ring" => set_taskbar_form(app, "ring"),
+            "form:dial" => set_taskbar_form(app, "dial"),
             "show-all" => {
                 FILTER_PINNED.store(false, Ordering::SeqCst);
                 let _ = app.emit("vov://panel-filter", false);
@@ -89,6 +108,12 @@ pub fn refresh(app: &AppHandle, snapshot: &Snapshot) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_icon(Some(icon_for(snapshot)));
         let _ = tray.set_tooltip(Some(tooltip(snapshot)));
+    }
+}
+
+fn set_taskbar_form(app: &AppHandle, form: &str) {
+    if let Err(error) = crate::commands::set_pref_value(app, "trayForm", serde_json::json!(form)) {
+        eprintln!("{error}");
     }
 }
 

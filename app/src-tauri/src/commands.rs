@@ -1,5 +1,5 @@
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use vov_core::{HistoryPoint, Lang, Notification, Snapshot, StateStore};
 
@@ -39,18 +39,32 @@ pub fn vov_snapshot(state: State<'_, AppState>) -> CmdResult<Snapshot> {
         .map_err(|error| format!("E_SNAPSHOT: {error}"))
 }
 
-#[tauri::command]
-pub fn vov_set_pref(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    key: String,
-    value: Value,
-) -> CmdResult<Snapshot> {
-    let mut store = lock(&state)?;
+/// Shared preference write used by commands and the tray menu.
+pub fn set_pref_value(app: &AppHandle, key: &str, value: Value) -> CmdResult<Snapshot> {
+    let state = app.state::<AppState>();
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "E_STATE_LOCK: state lock poisoned".to_string())?;
     store
-        .set_pref(&key, &value)
+        .set_pref(key, &value)
         .map_err(|error| format!("E_PREF: {error}"))?;
-    finish(&app, &store)
+    finish(app, &store)
+}
+
+#[tauri::command]
+pub fn vov_set_pref(app: AppHandle, key: String, value: Value) -> CmdResult<Snapshot> {
+    set_pref_value(&app, &key, value)
+}
+
+#[tauri::command]
+pub fn vov_panel_skin() -> String {
+    crate::panel::current_skin().to_string()
+}
+
+#[tauri::command]
+pub fn vov_taskbar_fit(window: WebviewWindow, width: f64) -> CmdResult<()> {
+    crate::taskbar::fit(&window, width)
 }
 
 #[tauri::command]
