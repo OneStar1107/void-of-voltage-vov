@@ -210,7 +210,11 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
             preferred_monitor_identity: Some(index),
             placement: Some(placement),
             animate_layout_changes: Some(false),
-            layout_refresh_interval: Some(Duration::from_millis(250)),
+            // The host re-reads the taskbar layout on this tick. 250 ms kept a
+            // transparent child WebView repainting four times a second and cost
+            // ~7% of a core while nothing changed; one second is enough for a
+            // band whose own geometry only moves when the taskbar does.
+            layout_refresh_interval: Some(Duration::from_millis(2000)),
             allow_fixed_slot_resize: Some(true),
             track_taskbar_buttons: Some(true),
             track_notification_area: Some(true),

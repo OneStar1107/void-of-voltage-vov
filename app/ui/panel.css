@@ -78,6 +78,7 @@ input { font: inherit; color: inherit; }
   font-size: 12px;
   line-height: 1;
 }
+.iconbtn svg { display: block; width: 13px; height: 13px; }
 .iconbtn:hover { background: rgba(255, 255, 255, .08); color: var(--fg); }
 .iconbtn:focus-visible { outline: 1px solid var(--fg); outline-offset: -1px; }
 .iconbtn:disabled { opacity: .4; cursor: default; }

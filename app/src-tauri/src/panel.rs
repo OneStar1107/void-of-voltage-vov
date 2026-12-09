@@ -284,8 +284,8 @@ fn create_settings(app: &AppHandle) -> Result<(), String> {
     )
     .title(title)
     .inner_size(width, height)
-    .min_inner_size(900.0, 600.0)
-    .resizable(true)
+    .decorations(false)
+    .resizable(false)
     .build()
     .map_err(|error| format!("E_SETTINGS: {error}"))?;
     let _ = window.center();

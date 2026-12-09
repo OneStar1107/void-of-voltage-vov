@@ -95,6 +95,7 @@ input { font: inherit; color: inherit; }
 .r-acts { display: flex; align-items: center; gap: 7px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
 .sp { flex: 1; }
 .iconbtn { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 3px; color: var(--mut); font-size: 11px; line-height: 1; border: 1px solid transparent; }
+.iconbtn svg { display: block; width: 11px; height: 11px; }
 .iconbtn:hover { color: var(--ink); border-color: var(--line2); }
 .iconbtn:focus-visible { outline: 1.5px solid var(--ink); outline-offset: 1px; }
 .iconbtn.busy { opacity: .5; }
