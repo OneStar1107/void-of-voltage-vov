@@ -24,6 +24,18 @@
   var focusId = null;
   var filterPinned = false;
 
+  /* Drag reorder. Pointer events only: native HTML5 drag would try to take the
+     window over and the panel hides itself on Focused(false). The moved order
+     is written through RP.reorder(); a rejected call drops the optimistic order
+     and writes the error into the status line instead of swallowing it. */
+  var DRAG_SLOP = 4;
+  var drag = null;
+  var suppressClick = false;
+  var pendingOrder = null;
+  var dropLine = document.createElement('div');
+  dropLine.className = 'pdrop';
+  dropLine.setAttribute('aria-hidden', 'true');
+
   function t(key, vars) { return RP.t(key, vars); }
   function hide() { RP.hidePanel().catch(function () {}); }
   function dateStr() {
@@ -47,12 +59,12 @@
   function filtered() {
     var source = filterPinned ? RP.pinned() : RP.visible();
     var text = query.trim().toLowerCase();
-    if (!text) return source;
-    return source.filter(function (device) {
+    if (!text) return ordered(source);
+    return ordered(source.filter(function (device) {
       var brand = RP.brandOf(device);
       return [RP.nameOf(device), brand.abbr, brand.en, RP.typeLabel(device)]
         .join(' ').toLowerCase().indexOf(text) !== -1;
-    });
+    }));
   }
   function row(device) {
     var button = document.createElement('button');
@@ -72,13 +84,136 @@
     button.addEventListener('focus', function () { focusId = device.id; });
     button.addEventListener('click', function (event) {
       event.stopPropagation();
+      if (suppressClick) { suppressClick = false; return; }
       menu.hidden = true;
       focusId = device.id;
       RP.pin(device.id, !device.pinned).catch(function (error) {
         rhStatus.textContent = String(error && error.message ? error.message : error);
       });
     });
+    button.addEventListener('pointerdown', function (event) {
+      if (!canReorder() || event.button !== 0) return;
+      suppressClick = false;
+      drag = {
+        id: device.id,
+        row: button,
+        x: event.clientX,
+        y: event.clientY,
+        pointerId: event.pointerId,
+        active: false
+      };
+    });
+    button.addEventListener('pointermove', function (event) {
+      if (!drag || drag.row !== button || event.pointerId !== drag.pointerId) return;
+      if (!drag.active) {
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) <= DRAG_SLOP) return;
+        if (!canReorder()) { drag = null; return; }
+        drag.active = true;
+        button.classList.add('dragging');
+        list.classList.add('is-dragging');
+        try { button.setPointerCapture(event.pointerId); } catch (error) { /* capture is only a nicety */ }
+      }
+      event.preventDefault();
+      dropIndexAt(event.clientY);
+    });
+    button.addEventListener('pointerup', function (event) {
+      if (!drag || drag.row !== button || event.pointerId !== drag.pointerId) return;
+      if (!drag.active) { drag = null; return; }
+      var index = dropIndexAt(event.clientY);
+      var id = drag.id;
+      stopDrag();
+      suppressClick = true;
+      commitOrder(id, index);
+    });
+    button.addEventListener('pointercancel', function (event) {
+      if (!drag || drag.row !== button || event.pointerId !== drag.pointerId) return;
+      stopDrag();
+    });
     return button;
+  }
+
+  function canReorder() {
+    return !filterPinned && query.trim() === '';
+  }
+
+  function ordered(devices) {
+    if (!pendingOrder) return devices;
+    var rank = {};
+    pendingOrder.forEach(function (id, index) { rank[id] = index; });
+    return devices.slice().sort(function (a, b) {
+      var ra = rank[a.id] === undefined ? 1e6 : rank[a.id];
+      var rb = rank[b.id] === undefined ? 1e6 : rank[b.id];
+      return ra - rb;
+    });
+  }
+
+  function rowNodes() {
+    return Array.prototype.slice.call(list.querySelectorAll('.r-row'));
+  }
+
+  function stopDrag() {
+    var current = drag;
+    drag = null;
+    if (current && current.row) current.row.classList.remove('dragging');
+    list.classList.remove('is-dragging');
+    dropLine.style.display = 'none';
+  }
+
+  /* The slot a dragged row would land in, counted with that row taken out of
+     the list -- the same slot RP.reorder() receives. */
+  function dropIndexAt(y) {
+    var others = rowNodes().filter(function (row) { return !drag || row !== drag.row; });
+    if (!others.length) { dropLine.style.display = 'none'; return 0; }
+    var index = others.length;
+    for (var i = 0; i < others.length; i++) {
+      var rect = others[i].getBoundingClientRect();
+      if (y < rect.top + rect.height / 2) { index = i; break; }
+    }
+    var anchor = others[Math.min(index, others.length - 1)].getBoundingClientRect();
+    var boundary = index < others.length ? anchor.top : anchor.bottom;
+    var box = list.getBoundingClientRect();
+    dropLine.style.top = (boundary - box.top + list.scrollTop) + 'px';
+    dropLine.style.display = 'block';
+    return index;
+  }
+
+  /* The complete device order (hidden rows included) with the moved id put at
+     slot 'index' of the visible order; this is what vov_reorder persists. */
+  function reorderedIds(id, index) {
+    var visible = RP.visible().map(function (device) { return device.id; }).filter(function (other) {
+      return other !== id;
+    });
+    index = Math.max(0, Math.min(visible.length, index));
+    visible.splice(index, 0, id);
+    var rest = RP.devices.map(function (device) { return device.id; }).filter(function (other) {
+      return other !== id;
+    });
+    var after = visible[visible.indexOf(id) + 1];
+    var at = after === undefined ? rest.length : rest.indexOf(after);
+    if (at < 0) at = rest.length;
+    rest.splice(at, 0, id);
+    return rest;
+  }
+
+  function commitOrder(id, index) {
+    var before = RP.devices.map(function (device) { return device.id; });
+    var ids = reorderedIds(id, index);
+    if (ids.length === before.length && ids.every(function (value, at) { return value === before[at]; })) return;
+    pendingOrder = ids;
+    render();
+    RP.reorder(ids).then(function () {
+      // Keep the optimistic order until the table actually matches it, so a
+      // bare ack cannot flash the old order back for one frame.
+      if (RP.devices.length === ids.length && RP.devices.every(function (device, at) {
+        return device.id === ids[at];
+      })) pendingOrder = null;
+      render();
+    }).catch(function (error) {
+      pendingOrder = null;   // fall back to the order Rust really has
+      render();
+      rhStatus.textContent = (RP.lang === 'en' ? 'Order not saved: ' : '排序未保存：') +
+        String(error && error.message ? error.message : error);
+    });
   }
 
   // M4: appearance prefs are read on every snapshot, not baked into CSS.
@@ -97,6 +232,7 @@
   }
 
   function render() {
+    if (drag) stopDrag();
     applyLook();
     document.documentElement.lang = RP.lang;
     rhStatus.textContent = '';
@@ -126,6 +262,8 @@
     } else {
       shown.forEach(function (device) { list.appendChild(row(device)); });
     }
+    list.appendChild(dropLine);
+    list.classList.toggle('can-drag', canReorder());
 
     if (focusId) {
       var next = list.querySelector('[data-id="' + focusId + '"]');
@@ -163,9 +301,11 @@
   menuClose.addEventListener('click', function (event) { event.stopPropagation(); hide(); });
   refresh.addEventListener('click', function (event) { event.stopPropagation(); doRefresh(); });
   panel.addEventListener('click', function (event) {
+    if (suppressClick) { suppressClick = false; return; }
     if (event.target === panel || event.target === list) hide();
   });
   document.body.addEventListener('click', function (event) {
+    if (suppressClick) { suppressClick = false; return; }
     if (event.target === document.body) hide();
   });
   search.addEventListener('input', function () {
@@ -185,6 +325,19 @@
     if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'k' && RP.getPref('ctrlK') !== false) {
       event.preventDefault(); search.focus(); search.select(); return;
     }
+    if (event.altKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
+      if (!canReorder()) return;
+      var stack = rowNodes();
+      var at = stack.indexOf(document.activeElement);
+      if (at === -1) return;
+      var to = at + (key === 'ArrowDown' ? 1 : -1);
+      if (to < 0 || to >= stack.length) return;
+      event.preventDefault();
+      var movedId = stack[at].dataset.id;
+      focusId = movedId;
+      commitOrder(movedId, to);
+      return;
+    }
     if (key === 'ArrowDown' || key === 'ArrowUp') {
       var rows = Array.prototype.slice.call(list.querySelectorAll('.r-row'));
       if (!rows.length) return;
@@ -195,8 +348,13 @@
     }
   });
 
+  function onState() {
+    pendingOrder = null;   // a fresh snapshot is the authority on order
+    render();
+  }
+
   RP.ready.then(function () {
-    RP.on(render);
+    RP.on(onState);
     RP.onPanelShown(function () {
       query = '';
       search.value = '';

@@ -5,20 +5,17 @@
 .vov-pet-pix { display: block; shape-rendering: crispEdges; }
 .vov-pet-pix rect { shape-rendering: crispEdges; }
 
-/* AURORA: a ribbon of light held inside glass */
-.vov-pet-au { display: block; overflow: visible; }
+/* AURORA: a ribbon of light held inside glass.
+   The paint itself lives on the shapes as attributes (see vov-pets.js) so the
+   character survives a missing stylesheet or a missing paint server; this block
+   only adds the glow and the motion. */
+.vov-pet-au { display: block; overflow: visible; animation: vovAuSway 4600ms cubic-bezier(.45, 0, .55, 1) infinite alternate; }
 .vov-pet-au .pet-glass { opacity: .9; }
-.vov-pet-au .pet-spec { fill: none; stroke: rgba(255, 255, 255, .72); stroke-width: .9; stroke-linecap: round; }
-.vov-pet-au .rib-soft { fill: none; stroke: url(#vovAuRib); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; opacity: .2; filter: url(#vovAuSoft); }
-.vov-pet-au .rib-body { fill: none; stroke: url(#vovAuRib); stroke-width: 5.4; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
-.vov-pet-au .rib-core { fill: none; stroke: #FFFFFF; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; opacity: .72; }
-.vov-pet-au .rib-wisp { fill: none; stroke: url(#vovAuRib); stroke-width: 2; stroke-linecap: round; opacity: .5; }
-.vov-pet-au .rib-flow { fill: none; stroke: #F4FEFF; stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 7 34; opacity: .9; animation: vovAuFlow 1200ms cubic-bezier(.45, 0, .55, 1) infinite; }
+.vov-pet-au .rib-soft { filter: blur(1.6px); }
+.vov-pet-au .rib-flow { animation: vovAuFlow 1200ms cubic-bezier(.45, 0, .55, 1) infinite; }
 .vov-pet-au .pet-eyes { transform-box: fill-box; transform-origin: center; animation: vovPetBlink 7.4s steps(1, end) infinite; }
-.vov-pet-au .eye { fill: #FBFFFF; }
-.vov-pet-au .eye-halo { fill: #CFF6FF; opacity: .3; }
+.vov-pet-au .eye-halo { opacity: .3; }
 .vov-pet-au .au-mote { animation: vovAuMote 1200ms cubic-bezier(.45, 0, .55, 1) infinite alternate; }
-.vov-pet-au { animation: vovAuSway 4600ms cubic-bezier(.45, 0, .55, 1) infinite alternate; }
 
 /* PORCELAIN: printed ink line */
 .vov-pet-ink { display: block; }

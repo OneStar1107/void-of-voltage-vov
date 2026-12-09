@@ -595,3 +595,16 @@ body.reduce .vovwiz .prow,body.reduce .vovwiz .opt{transition:none}
   .vovwiz .psteps,.vovwiz .psave,.vovwiz .wapplied,.vovwiz .werr{margin-left:16px;margin-right:16px}
   .vovwiz .psteps span{font-size:9px}
 }
+
+/* ---------- live widget preview (the real widget page, embedded) ----------
+   The preview is widget-porcelain.html in a same-origin iframe, anchored over
+   the widget section's slot by settings-porcelain.js. The host is fixed and
+   pointer-transparent: it is a picture of the desktop widget, not a second
+   window, so it never takes focus and never joins the tab order. */
+.wlive { margin: 2px 0 10px; }
+.wlive-slot { height: 200px; }
+.wlive figcaption { font: 400 9px/1.5 var(--sans); letter-spacing: .14em; color: var(--mut2); text-transform: uppercase; margin-top: 6px; }
+.wlive figcaption b { font-weight: 600; color: var(--ink); }
+.wpreview { position: fixed; z-index: 40; display: none; overflow: hidden; pointer-events: none; }
+.wpreview.on { display: block; }
+.wpreview iframe { display: block; border: 0; background: transparent; pointer-events: none; }

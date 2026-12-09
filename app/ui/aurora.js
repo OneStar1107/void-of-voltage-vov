@@ -15,6 +15,18 @@
   var query = '';
   var focusId = null;
 
+  /* Drag reorder. Pointer events only: native HTML5 drag would try to take the
+     window over and the panel hides itself on Focused(false). The moved order
+     is written through RP.reorder(); a rejected call drops the optimistic order
+     and writes the error into the count area instead of swallowing it. */
+  var DRAG_SLOP = 4;
+  var drag = null;
+  var suppressClick = false;
+  var pendingOrder = null;
+  var dropLine = document.createElement('div');
+  dropLine.className = 'au-drop';
+  dropLine.setAttribute('aria-hidden', 'true');
+
   var IC = {
     mouse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="5"/><path d="M12 2.5v6"/></svg>',
     keyboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="2" y="6.5" width="20" height="11" rx="2.6"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7 14h10"/></svg>',
@@ -60,8 +72,9 @@
       return [RP.nameOf(device), brand.abbr, brand.en, RP.typeLabel(device)]
         .join(' ').toLowerCase().indexOf(text) !== -1;
     });
-    result.sort(function (a, b) { return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0); });
-    return result;
+    // Display order is the device table order (a user pitch persisted by
+    // vov_reorder), never a pinned-first sort, or a drag would look ignored.
+    return ordered(result);
   }
 
   function card(device) {
@@ -89,12 +102,139 @@
     button.addEventListener('focus', function () { focusId = device.id; });
     button.addEventListener('click', function (event) {
       event.stopPropagation();
+      if (suppressClick) { suppressClick = false; return; }
       focusId = device.id;
       RP.pin(device.id, !device.pinned).catch(function (error) {
         count.textContent = String(error && error.message ? error.message : error);
       });
     });
+    button.addEventListener('pointerdown', function (event) {
+      if (!canReorder() || event.button !== 0) return;
+      suppressClick = false;
+      drag = {
+        id: device.id,
+        row: button,
+        x: event.clientX,
+        y: event.clientY,
+        pointerId: event.pointerId,
+        active: false
+      };
+    });
+    button.addEventListener('pointermove', function (event) {
+      if (!drag || drag.row !== button || event.pointerId !== drag.pointerId) return;
+      if (!drag.active) {
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) <= DRAG_SLOP) return;
+        if (!canReorder()) { drag = null; return; }
+        drag.active = true;
+        button.classList.add('dragging');
+        list.classList.add('is-dragging');
+        try { button.setPointerCapture(event.pointerId); } catch (error) { /* capture is only a nicety */ }
+      }
+      event.preventDefault();
+      dropIndexAt(event.clientX, event.clientY);
+    });
+    button.addEventListener('pointerup', function (event) {
+      if (!drag || drag.row !== button || event.pointerId !== drag.pointerId) return;
+      if (!drag.active) { drag = null; return; }
+      var index = dropIndexAt(event.clientX, event.clientY);
+      var id = drag.id;
+      stopDrag();
+      suppressClick = true;
+      commitOrder(id, index);
+    });
+    button.addEventListener('pointercancel', function (event) {
+      if (!drag || drag.row !== button || event.pointerId !== drag.pointerId) return;
+      stopDrag();
+    });
     return button;
+  }
+
+  function canReorder() {
+    return !filterPinned && query.trim() === '';
+  }
+
+  function ordered(devices) {
+    if (!pendingOrder) return devices;
+    var rank = {};
+    pendingOrder.forEach(function (id, index) { rank[id] = index; });
+    return devices.slice().sort(function (a, b) {
+      var ra = rank[a.id] === undefined ? 1e6 : rank[a.id];
+      var rb = rank[b.id] === undefined ? 1e6 : rank[b.id];
+      return ra - rb;
+    });
+  }
+
+  function cardNodes() {
+    return Array.prototype.slice.call(list.querySelectorAll('.devcard'));
+  }
+
+  function stopDrag() {
+    var current = drag;
+    drag = null;
+    if (current && current.row) current.row.classList.remove('dragging');
+    list.classList.remove('is-dragging');
+    dropLine.style.display = 'none';
+  }
+
+  /* Reads the two-column grid in reading order and returns the slot with the
+     dragged card taken out -- the same slot RP.reorder() receives. The marker
+     is a vertical line at the seam between the neighbouring cards. */
+  function dropIndexAt(x, y) {
+    var others = cardNodes().filter(function (card) { return !drag || card !== drag.row; });
+    if (!others.length) { dropLine.style.display = 'none'; return 0; }
+    var index = others.length;
+    for (var i = 0; i < others.length; i++) {
+      var rect = others[i].getBoundingClientRect();
+      var inRow = y >= rect.top && y <= rect.bottom;
+      if (y < rect.top || (inRow && x < rect.left + rect.width / 2)) { index = i; break; }
+    }
+    var edge = others[Math.min(index, others.length - 1)].getBoundingClientRect();
+    var seam = index < others.length ? edge.left - 4.5 : edge.right + 4.5;
+    var box = list.getBoundingClientRect();
+    dropLine.style.left = (seam - box.left + list.scrollLeft) + 'px';
+    dropLine.style.top = (edge.top - box.top + list.scrollTop) + 'px';
+    dropLine.style.height = edge.height + 'px';
+    dropLine.style.display = 'block';
+    return index;
+  }
+
+  /* The complete device order (hidden rows included) with the moved id put at
+     slot 'index' of the visible order; this is what vov_reorder persists. */
+  function reorderedIds(id, index) {
+    var visible = RP.visible().map(function (device) { return device.id; }).filter(function (other) {
+      return other !== id;
+    });
+    index = Math.max(0, Math.min(visible.length, index));
+    visible.splice(index, 0, id);
+    var rest = RP.devices.map(function (device) { return device.id; }).filter(function (other) {
+      return other !== id;
+    });
+    var after = visible[visible.indexOf(id) + 1];
+    var at = after === undefined ? rest.length : rest.indexOf(after);
+    if (at < 0) at = rest.length;
+    rest.splice(at, 0, id);
+    return rest;
+  }
+
+  function commitOrder(id, index) {
+    var before = RP.devices.map(function (device) { return device.id; });
+    var ids = reorderedIds(id, index);
+    if (ids.length === before.length && ids.every(function (value, at) { return value === before[at]; })) return;
+    pendingOrder = ids;
+    render();
+    RP.reorder(ids).then(function () {
+      // Keep the optimistic order until the table actually matches it, so a
+      // bare ack cannot flash the old order back for one frame.
+      if (RP.devices.length === ids.length && RP.devices.every(function (device, at) {
+        return device.id === ids[at];
+      })) pendingOrder = null;
+      render();
+    }).catch(function (error) {
+      pendingOrder = null;   // fall back to the order Rust really has
+      render();
+      count.textContent = (RP.lang === 'en' ? 'Order not saved: ' : '排序未保存：') +
+        String(error && error.message ? error.message : error);
+    });
   }
 
   // M4: appearance prefs are read on every snapshot, not baked into CSS.
@@ -104,15 +244,14 @@
     if (isNaN(opacity)) opacity = 92;
     opacity = Math.max(60, Math.min(100, opacity)) / 100;
     document.documentElement.style.setProperty('--panel-op', String(opacity));
-    // Three accent cuts, same palette as the AURORA prototype (PRD §6.5 外观).
-    var accents = ['#6e8bff', '#9b7bff', '#ff7ba9'];
-    var accent = accents[parseInt(prefs.panelAccent, 10)];
-    document.documentElement.style.setProperty('--accent', accent || accents[0]);
+    // AURORA has one accent only: the ice blue fixed in aurora.css (--accent).
+    // The panelAccent cuts are gone, so nothing overrides it here any more.
     document.documentElement.classList.toggle('rm', !!prefs.reduceMotion);
     document.body.classList.toggle('dense', prefs.density === 'dense');
   }
 
   function render() {
+    if (drag) stopDrag();
     applyLook();
     document.documentElement.lang = RP.lang;
     panel.setAttribute('aria-label', t('panel'));
@@ -141,6 +280,8 @@
     } else {
       devices.forEach(function (device) { list.appendChild(card(device)); });
     }
+    list.appendChild(dropLine);
+    list.classList.toggle('can-drag', canReorder());
 
     if (focusId) {
       var next = list.querySelector('[data-id="' + focusId + '"]');
@@ -152,9 +293,11 @@
 
   close.addEventListener('click', function (event) { event.stopPropagation(); hide(); });
   panel.addEventListener('click', function (event) {
+    if (suppressClick) { suppressClick = false; return; }
     if (event.target === panel || event.target === list) hide();
   });
   document.body.addEventListener('click', function (event) {
+    if (suppressClick) { suppressClick = false; return; }
     if (event.target === document.body) hide();
   });
   search.addEventListener('input', function () {
@@ -183,6 +326,19 @@
     if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'k' && RP.getPref('ctrlK') !== false) {
       event.preventDefault(); search.focus(); search.select(); return;
     }
+    if (event.altKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
+      if (!canReorder()) return;
+      var stack = cardNodes();
+      var at = stack.indexOf(document.activeElement);
+      if (at === -1) return;
+      var to = at + (key === 'ArrowDown' ? 1 : -1);
+      if (to < 0 || to >= stack.length) return;
+      event.preventDefault();
+      var movedId = stack[at].dataset.id;
+      focusId = movedId;
+      commitOrder(movedId, to);
+      return;
+    }
     if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'ArrowLeft' || key === 'ArrowRight') {
       var cards = Array.prototype.slice.call(list.querySelectorAll('.devcard'));
       if (!cards.length) return;
@@ -194,8 +350,13 @@
     }
   });
 
+  function onState() {
+    pendingOrder = null;   // a fresh snapshot is the authority on order
+    render();
+  }
+
   RP.ready.then(function () {
-    RP.on(render);
+    RP.on(onState);
     RP.onPanelShown(function () {
       query = '';
       search.value = '';

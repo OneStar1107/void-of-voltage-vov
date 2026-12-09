@@ -88,7 +88,7 @@
     var id = W.prefs().pet;
     if (!id || id === 'none') return '';
     var size = W.form() === 'capsule' ? 18 : (W.form() === 'ring' ? 20 : 22);
-    return '<span class="pet" aria-hidden="true">' + W.petSvg(id, size) + '</span>';
+    return '<span class="pet" aria-hidden="true">' + W.petSvg(id, size, 'porcelain') + '</span>';
   }
 
   function render() {

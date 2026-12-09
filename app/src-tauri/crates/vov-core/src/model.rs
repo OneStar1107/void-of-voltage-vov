@@ -1,5 +1,64 @@
 use serde::{Deserialize, Serialize};
 
+/// What can honestly be said about a device's power, from the signals in
+/// docs/charging-detection.md §3. Six states, no seventh "maybe".
+///
+/// `Unknown` is the default on purpose: a state file written before this field
+/// existed must read back as "we cannot tell", never as "not charging". That is
+/// the whole bug this type exists to end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PowerState {
+    /// The device's own charge bit is set and the pack is below full.
+    Charging,
+    /// On power and at 100 %: it may be float-charging, and no protocol here can
+    /// distinguish that from trickle maintenance.
+    FullOnPower,
+    /// On power, and the device itself says it is not charging.
+    PoweredIdle,
+    /// Was on power, is not now.
+    Unplugged,
+    /// The last pass could not reach the device. The last power verdict is
+    /// frozen, not discarded.
+    Offline,
+    /// Online or not, there is no evidence that can put this device in any of
+    /// the states above.
+    #[default]
+    Unknown,
+}
+
+impl PowerState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PowerState::Charging => "charging",
+            PowerState::FullOnPower => "fullOnPower",
+            PowerState::PoweredIdle => "poweredIdle",
+            PowerState::Unplugged => "unplugged",
+            PowerState::Offline => "offline",
+            PowerState::Unknown => "unknown",
+        }
+    }
+
+    /// The i18n key the UI renders. Six keys, matching the six honest sentences
+    /// in docs/charging-detection.md §6.2. "已充满" is deliberately absent: full
+    /// is observable, "finished charging" is a process we cannot see.
+    pub fn power_key(self) -> &'static str {
+        match self {
+            PowerState::Charging => "pwCharging",
+            PowerState::FullOnPower => "pwFullOnPower",
+            PowerState::PoweredIdle => "pwPoweredIdle",
+            PowerState::Unplugged => "pwUnplugged",
+            PowerState::Offline => "pwOffline",
+            PowerState::Unknown => "pwUnknown",
+        }
+    }
+
+    /// True only for the one state that may draw a charging bolt.
+    pub fn is_charging(self) -> bool {
+        matches!(self, PowerState::Charging)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lang {
@@ -66,8 +125,15 @@ pub struct Device {
     pub bt: String,
     #[serde(default)]
     pub battery: Option<i32>,
+    /// Legacy projection of [Device::power] kept for the UI that still reads it:
+    /// true only while the power layer says `Charging`.
     #[serde(default)]
     pub charging: bool,
+    /// The honest power verdict. Absent in a state file written before this field
+    /// existed, and then it reads as [PowerState::Unknown] — never as "not
+    /// charging".
+    #[serde(default)]
+    pub power: PowerState,
     #[serde(default)]
     pub asleep: bool,
     #[serde(default)]

@@ -194,6 +194,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_reset_prefs,
             commands::vov_set_lang,
             commands::vov_pin,
+            commands::vov_reorder,
             commands::vov_rename,
             commands::vov_hide,
             commands::vov_forget,

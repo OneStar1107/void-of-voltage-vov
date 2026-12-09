@@ -8,9 +8,11 @@ pub mod data;
 pub mod error;
 pub mod i18n;
 pub mod model;
+pub mod power;
 pub mod prefs;
 pub mod protocols;
 pub mod rules;
+pub mod samples;
 pub mod store;
 pub mod view;
 
@@ -19,10 +21,14 @@ pub use error::VovError;
 pub use i18n::I18n;
 pub use model::{
     Device, DeviceState, HistoryPoint, Lang, LocalizedText, LogEntry, Notification, PetState,
-    Remaining, WidgetState, Wizard,
+    PowerState, Remaining, WidgetState, Wizard,
 };
+pub use power::{resolve, Signals, Transport, Watch};
 pub use prefs::Prefs;
-pub use store::{default_state_path, StateFile, StateStore};
+pub use samples::{Sample, Samples, Trend};
+pub use store::{
+    default_state_path, Applied, ReadingUpdate, StateFile, StateStore,
+};
 pub use view::{AppInfo, DeviceView, Snapshot};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

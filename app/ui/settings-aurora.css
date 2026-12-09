@@ -587,18 +587,6 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 
 /* The role preview is the character itself: no plate, no glow. A dark radial
    disc under a light-skin character turned it into a badge floating on the page. */
-.petdemo {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
-  background: transparent;
-  display: grid;
-  place-items: center;
-  flex: 0 0 46px;
-  font: 400 22px/1 var(--disp);
-  color: var(--ink);
-}
-
 .ringctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 .srow.block .ringctl { justify-content: flex-start; }
 .ringdemo {
@@ -614,13 +602,10 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .ringdemo svg { position: absolute; inset: 0; width: 46px; height: 46px; overflow: visible; }
 .ringdemo b { position: relative; z-index: 2; font: 400 12px/1 var(--disp); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 
-.dots { display: flex; align-items: center; gap: 8px; }
-.dots button { width: 20px; height: 20px; border-radius: 50%; border: 0; position: relative; transition: var(--t); }
-.dots button:hover { transform: scale(1.12); }
-.dots button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink); }
-.dots button .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-
 /* ---------- bands / rings (preview + hero) ---------- */
+/* The specimen beside the form selector is the real band, so it can be wider
+   than its slot; the strip clips it and keeps the card's width. */
+.vovband-wrap { max-width: 100%; overflow: hidden; }
 .hero-ring {
   position: relative;
   width: 52px;
@@ -787,13 +772,12 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .pvstage .pblk { position: absolute; border-radius: 10px; opacity: .8; }
 .pvstage .pblk.a { width: 74px; height: 46px; right: 10px; top: 12px; background: linear-gradient(135deg, rgba(198, 210, 255, .85), rgba(233, 225, 255, .7)); }
 .pvstage .pblk.b { width: 46px; height: 32px; right: 46px; top: 66px; background: linear-gradient(135deg, rgba(255, 226, 205, .9), rgba(255, 210, 224, .65)); }
-.pvstage .pvw { position: absolute; left: 9px; top: 10px; transform-origin: top left; }
 .pvtaskbar {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 26px;
+  height: 32px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -803,7 +787,6 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   backdrop-filter: blur(12px);
   overflow: hidden;
 }
-.pvtaskbar .band { margin-left: auto; }
 .pvmeta { margin-top: 9px; border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 2px 10px; }
 .pvrow {
   display: flex;
@@ -818,6 +801,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .pvrow:first-child { border-top: 0; }
 .pvrow b { font-weight: 600; color: var(--ink); text-align: right; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pvnote { margin-top: 9px; font: 400 9.5px/1.65 var(--sans); color: var(--mut2); padding: 0 2px; }
+.pvnote span { display: block; }
 
 /* ---------- stats ---------- */
 .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
@@ -921,31 +905,33 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .petsel .glyph svg { display: block; width: 22px; height: 22px; }
 .petsel .pet-glass, .petsel .eye-halo { display: none; }
 .petwrapx { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.petdemo { background: transparent; }
-.petdemo .vov-pet-au { animation: none; }
-.pvstage .pvpet {
-  position: absolute;
-  right: 16px;
-  bottom: 34px;
-  filter: drop-shadow(0 8px 14px rgba(4, 8, 20, .28));
+/* The desktop widget is no longer hand-drawn here: it is the widget page in an
+   iframe, so the preview cannot show a form or an order the window does not. */
+.pvframe { position: absolute; left: 9px; top: 10px; }
+.pvframe .wprev {
+  display: block;
+  border: 0;
+  background: transparent;
   pointer-events: none;
+  /* JS reveals it once the widget runtime has told it the real box. */
+  visibility: hidden;
 }
-.pvtaskbar .traycount {
-  font: 500 7px/1 var(--sans);
-  letter-spacing: .06em;
-  color: #6B7280;
-  flex: 0 0 auto;
+.pvbandslot {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
 }
-.pvtaskbar .vovband-wrap { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.pvtaskbar .vovband { gap: 3px; }
+.pvbandslot > .vovband { flex: 0 0 auto; }
 
 .pvtaskbar[data-bandtheme="dark"] {
   background: #121215;
   border-top-color: rgba(255, 255, 255, .10);
 }
 .pvtaskbar[data-bandtheme="dark"] .tbwin { color: #BCBCC4; }
-.pvtaskbar[data-bandtheme="dark"] .clock,
-.pvtaskbar[data-bandtheme="dark"] .traycount { color: #9B9BA3; }
+.pvtaskbar[data-bandtheme="dark"] .clock { color: #9B9BA3; }
 
 /* ==========================================================================
    Adapt wizard (M6) · AURORA

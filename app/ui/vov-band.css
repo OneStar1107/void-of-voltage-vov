@@ -108,16 +108,29 @@
 .vovband[data-skin="void"] .vb-chip { width: 46px; height: 30px; justify-content: flex-start; gap: 4px; padding: 0 3px; }
 .vovband[data-skin="void"] .vb-chip .vb-num { position: relative; z-index: 1; }
 .vovband[data-skin="void"] .vb-chip .vb-mark { position: relative; z-index: 1; }
-.vovband[data-skin="void"] .vb-wm {
+/* ---------------- external-device watermark (chip only) ----------------
+   A ghost of the device outline sits behind the figure: the brand mark says who
+   the device is, the ghost says what kind it is. It is absolutely positioned, so
+   it can never change a chip's width or its click rectangle, and vov-band.js
+   leaves it out of the markup entirely when type-marks.js was not loaded. The
+   skin owns its ink and its size (vov-band.js); position lives here, so moving
+   every watermark up is a one-line edit of --vb-wm-top per skin. Defaults keep
+   the VOID placement. */
+.vovband .vb-wm {
   position: absolute;
-  left: 4px;
-  top: 3px;
-  width: 22px;
-  height: 22px;
-  opacity: .17;
+  left: var(--vb-wm-left, 4px);
+  top: var(--vb-wm-top, 3px);
+  z-index: 0;
+  display: block;
+  opacity: var(--vb-wm-opacity, .17);
   pointer-events: none;
 }
-.vovband[data-skin="void"] .vb-wm svg { display: block; width: 22px; height: 22px; }
+.vovband .vb-wm svg { display: block; }
+.vovband[data-skin="void"] { --vb-wm-left: 4px; --vb-wm-top: 3px; --vb-wm-opacity: .17; }
+/* AURORA reads lighter: a smaller ghost at ten percent, held off the number. */
+.vovband[data-skin="aurora"] { --vb-wm-left: 5px; --vb-wm-top: 5px; --vb-wm-opacity: .10; }
+/* PORCELAIN is a print: faintest ink of the three, tucked into the plate edge. */
+.vovband[data-skin="porcelain"] { --vb-wm-left: 4px; --vb-wm-top: 4px; --vb-wm-opacity: .12; }
 .vovband[data-skin="void"] .vb-ul {
   position: absolute;
   left: 3px;
@@ -160,6 +173,10 @@
 .vovband[data-skin="aurora"] .vb-num { font-size: 14px; font-weight: 300; letter-spacing: -.035em; }
 .vovband[data-skin="aurora"] .vb-num u { font-size: .52em; color: var(--vb-mut2); margin-left: .1em; margin-top: .12em; }
 .vovband[data-skin="aurora"] .vb-chip { height: 28px; padding: 0 8px 0 5px; gap: 7px; }
+/* The watermark is a positioned layer, so the figure has to be lifted above it
+   explicitly (a static figure would be painted under a positioned ghost). */
+.vovband[data-skin="aurora"] .vb-chip .vb-num,
+.vovband[data-skin="aurora"] .vb-chip .vb-mark { position: relative; z-index: 1; }
 .vovband[data-skin="aurora"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
 .vovband[data-skin="aurora"] .vb-cap {
   width: 64px;
@@ -196,6 +213,9 @@
 .vovband[data-skin="porcelain"] .vb-num u { font-size: .72em; color: var(--vb-mut2); margin-left: .04em; }
 .vovband[data-skin="porcelain"] .vb-chip { height: 28px; padding: 0 6px 0 5px; gap: 5px; }
 .vovband[data-skin="porcelain"] .vb-chip .vb-mark { margin-top: 1px; }
+.vovband[data-skin="porcelain"] .vb-chip .vb-num,
+.vovband[data-skin="porcelain"] .vb-chip .vb-mark,
+.vovband[data-skin="porcelain"] .vb-chip .vb-stack { position: relative; z-index: 1; }
 .vovband[data-skin="porcelain"] .vb-bolt svg { width: 8.5px; height: 8.5px; }
 /* No pill and no plate: PORCELAIN prints straight on the bar, and only hover
    tints the row (the design's .b-chip / .b-chip:hover #F2F1EC). */

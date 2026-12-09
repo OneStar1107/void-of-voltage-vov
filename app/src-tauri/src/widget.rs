@@ -158,8 +158,11 @@ pub fn apply(app: &AppHandle, snapshot: &Snapshot) {
                 if let Ok(mut target) = window.url() {
                     target.set_path(want);
                     target.set_query(None);
+                    // navigate is posted, not awaited: the document swaps on the
+                    // event loop while the geometry below stays the window's own.
+                    // Waiting 180 ms here used to run inside the caller's state
+                    // lock, which stalled every other IPC call for that long.
                     let _ = window.navigate(target);
-                    std::thread::sleep(Duration::from_millis(180));
                 }
             }
             sync(app, &window, snapshot)

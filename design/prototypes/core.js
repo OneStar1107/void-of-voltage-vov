@@ -216,17 +216,30 @@
     stOk:               { zh: '正常', en: 'Normal' },
     stLow:              { zh: '电量偏低', en: 'Low battery' },
     stCharging:         { zh: '充电中', en: 'Charging' },
-    stFull:             { zh: '已充满', en: 'Full' },
+    /* "满电" and not "已充满": 100 % is observable, a finished charge cycle is
+       not (docs/charging-detection.md §6.2 red line). Same key, honest copy. */
+    stFull:             { zh: '满电', en: 'Full' },
     stAsleep:           { zh: '已休眠', en: 'Asleep' },
     stUnknown:          { zh: '读不到', en: 'Unavailable' },
     stDisconnected:     { zh: '未连接', en: 'Not connected' },
+
+    /* power · docs/charging-detection.md §6.2
+       Six sentences, one per power state, each of them something the app can
+       actually observe. There is deliberately no "已充满": "full" is observable,
+       "finished charging" is a process no protocol here reports. */
+    pwCharging:         { zh: '已通电 · 正在充电', en: 'On power · charging' },
+    pwFullOnPower:      { zh: '已通电 · 满电（可能浮充）', en: 'On power · full (may be float-charging)' },
+    pwPoweredIdle:      { zh: '已通电 · 未在充电', en: 'On power · not charging' },
+    pwUnplugged:        { zh: '已取下 · 未在充电', en: 'Off power · not charging' },
+    pwOffline:          { zh: '已离线，无法判断', en: 'Offline, can\'t tell' },
+    pwUnknown:          { zh: '无法判断', en: 'Can\'t tell' },
 
     /* time */
     remainDays:         { zh: '还可用 {d} 天 {h} 小时', en: '{d}d {h}h left' },
     remainHours:        { zh: '还可用 {h} 小时', en: '{h}h left' },
     toFull:             { zh: '约 {m} 分钟充满', en: 'Full in ~{m} min' },
     chargingPct:        { zh: '充电中 {n}%', en: 'Charging {n}%' },
-    fullPct:            { zh: '已充满 {n}%', en: 'Full {n}%' },
+    fullPct:            { zh: '满电 {n}%', en: 'Full {n}%' },
     drained:            { zh: '按最近 7 天放电曲线折算', en: 'Estimated from the last 7 days' },
 
     /* trust */
@@ -500,7 +513,24 @@
     skinPhosphor:       { zh: '06 PHOSPHOR', en: '06 PHOSPHOR' },
     skinMonolith:       { zh: '08 MONOLITH', en: '08 MONOLITH' },
     skinPorcelain:      { zh: '09 PORCELAIN', en: '09 PORCELAIN' },
-    skinNebula:         { zh: '10 NEBULA', en: '10 NEBULA' }
+    skinNebula:         { zh: '10 NEBULA', en: '10 NEBULA' },
+
+    /* wizard + tray copy · restored from app/data/i18n.json (HEAD) because
+       app/ui/settings-*.js already resolves these keys and RP.t throws on a
+       missing one. core.js is the source of truth for i18n, so they belong here;
+       until now they existed only in the generated file. */
+    wizScanFound:       { zh: '检测到 {n} 台可读设备', en: 'Found {n} readable devices' },
+    wizScanNone:        { zh: '没有检测到可读设备', en: 'No readable device found' },
+    wizScanFail:        { zh: '扫描失败：{reason}', en: 'Scan failed: {reason}' },
+    wizProto:           { zh: '协议', en: 'Protocol' },
+    wizDetected:        { zh: '检测到的硬件', en: 'Detected hardware' },
+    wizHoursRange:      { zh: '请输入 1–200 小时', en: 'Enter 1–200 hours' },
+    wizCaptureEmpty:    { zh: '先粘贴一段报文', en: 'Paste a report first' },
+    wizCaptureFail:     { zh: '解析失败：{reason}', en: 'Could not parse: {reason}' },
+    wizRealRead:        { zh: '真机读到 {pct}%', en: 'Read {pct}% from the device' },
+    wizApplied:         { zh: '已写入设备表', en: 'Saved to the device table' },
+    wizTrust:           { zh: '可信度：{t}', en: 'Trust: {t}' },
+    quitApp:            { zh: '退出 VOV', en: 'Quit VOV' }
   };
 
   var state = {

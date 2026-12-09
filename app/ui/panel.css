@@ -15,6 +15,14 @@
   --sans: "Segoe UI", system-ui, sans-serif;
   --disp: Bahnschrift, "Segoe UI", sans-serif;
   --t: 180ms cubic-bezier(.2, .7, .2, 1);
+  /* Panel surface: solid, the same colour as the desktop widget card
+     (widget-void.css .card). panelOpacity stays a live control: 100 = pure
+     card colour, 60 = a lighter solid of the same family, linear in between,
+     so every stop composites to an opaque colour and no wallpaper shows. */
+  --surface: #101013;
+  --surface-deep: #1e1e24;
+  --panel-op: 1;
+  --panel-mix: calc((var(--panel-op) - .6) / .4 * 100%);
 }
 
 * { box-sizing: border-box; }
@@ -38,7 +46,8 @@ input { font: inherit; color: inherit; }
   width: auto;
   max-height: none;
   z-index: 60;
-  background: rgba(16, 16, 19, var(--panel-op, 1));
+  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) var(--panel-mix), var(--surface-deep));
   border: 1px solid var(--line2);
   border-radius: 8px;
   box-shadow: 0 24px 60px -30px #000, 0 2px 10px rgba(0, 0, 0, .6);
@@ -124,7 +133,26 @@ input { font: inherit; color: inherit; }
 .ptabs button.on { color: var(--fg); border-bottom-color: var(--red); }
 .ptabs button:focus-visible { outline: 1px solid var(--fg); outline-offset: -1px; }
 
-.plist { overflow: auto; flex: 1; min-height: 0; overscroll-behavior: contain; }
+.plist { position: relative; overflow: auto; flex: 1; min-height: 0; overscroll-behavior: contain; }
+/* Drag reorder: grab affordance only while the whole list is reorderable. */
+.plist.can-drag .prow { cursor: grab; }
+.plist.is-dragging .prow { cursor: grabbing; }
+.plist.is-dragging .prow:hover { background: none; }
+.plist.is-dragging .prow:hover::before { animation: none; transform: scaleY(0); }
+.prow.dragging { opacity: .42; cursor: grabbing; }
+.prow.dragging::before { animation: none; transform: scaleY(0); }
+.pdrop {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--red);
+  pointer-events: none;
+  display: none;
+  z-index: 2;
+}
 .plist::-webkit-scrollbar { width: 6px; }
 .plist::-webkit-scrollbar-thumb { background: var(--line2); }
 

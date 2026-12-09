@@ -8,7 +8,6 @@
 (function () {
   'use strict';
 
-  var ACCENTS = ['#6E8BFF', '#9B7BFF', '#FF7BA9'];
   var PAGES = [
     ['devices', 'navDevices'],
     ['look', 'navLook'],
@@ -51,8 +50,19 @@
     metricsErr: '',
     metricsAt: 0,
     bandTheme: 'dark',
-    bandWidth: 543,
+    /* The real band's width in CSS px, from vov_taskbar_metrics (the hosted
+       window's outer size / scale factor). 0 means "not measured yet": the band
+       previews then draw nothing for a frame or two instead of guessing 543 and
+       promising a slot the real band would never draw. */
+    bandWidth: 0,
     bandSide: 'left',
+    bandErr: '',
+    pvBuilt: false,
+    widgetSig: '',
+    widgetSeq: 0,
+    widgetErr: '',
+    widgetFrame: null,
+    widgetTimer: 0,
     updating: false,
     exportPath: '',
     copied: false,
@@ -205,9 +215,43 @@
     return '<span class="bd' + low + '"><span class="bi">' + bm + '</span><b>' + esc(num) + unit + '</b></span>';
   }
 
+  /* THE widget device list, read by the settings page AND by the embedded live
+     preview, so neither can invent its own order. Identical to
+     widget-common.js scoped(), which is what the desktop window draws:
+       source  RP.devices = the Rust device table in the order the panel was
+               dragged into. Nothing here re-sorts.
+       filter  hidden devices are out; "featured" keeps the pinned ones.
+     The multi form then takes the first 4 of THIS list on both sides. */
   function widgetList() {
     var prefs = RP.prefs || {};
     return prefs.widgetFilter === 'featured' ? RP.pinned() : RP.visible();
+  }
+
+  /* One picture of the band, for the real bar and for both previews:
+       order  RP.visible() - the same snapshot order the panel drags produce;
+       fit    VOVBand.fit() at the band's OWN width/side/theme from
+              vov_taskbar_metrics, never a guessed 543;
+       form   the trayForm preference, so all surfaces share a form.
+     Returns null until the metrics arrive: there is no honest width to lay out
+     in yet, and drawing the wrong number of chips is exactly the bug this
+     replaced. */
+  function bandFit(form) {
+    if (!window.VOVBand || !(state.bandWidth > 0)) return null;
+    return VOVBand.fit(RP.visible(), {
+      form: form,
+      skin: 'aurora',
+      width: state.bandWidth,
+      side: state.bandSide === 'right' ? 'right' : 'left',
+      theme: state.bandTheme === 'light' ? 'light' : 'dark',
+      open: false,
+      watermark: true
+    });
+  }
+  function bandMarkup(form) {
+    var fit = bandFit(form);
+    if (fit) return fit.html;
+    return '<div class="vovband" data-skin="aurora" data-theme="' +
+      (state.bandTheme === 'light' ? 'light' : 'dark') + '" data-form="' + esc(form) + '"></div>';
   }
   function widgetBase(form) {
     if (form === 'capsule') return 176;
@@ -419,10 +463,11 @@
   function pageLook() {
     var prefs = RP.prefs || {};
     var forms = [['chip', t('formChip')], ['capsule', t('formCapsule')], ['ring', t('formRing')], ['dial', t('formDial')]];
-    var first = RP.visible();
     var bandTheme = state.bandTheme || 'dark';
-    var sampleMax = VOVBand.maxSlots(first.length, prefs.trayForm, 'aurora', state.bandWidth, state.bandSide);
-    var band = VOVBand.itemsHtml(first, { form: prefs.trayForm, skin: 'aurora', max: Math.max(1, Math.min(3, sampleMax)) });
+    /* The specimen beside the form selector is the real band, not a shrunken
+       one: fit() at the band's own width, so it lists the same devices in the
+       same order as the taskbar (the old cap of 3 was a second opinion). */
+    var band = bandMarkup(prefs.trayForm);
     var demo = minDev();
     var demoP = demo && demo.battery != null ? demo.battery : 62;
     // The style preview must show the arcs themselves even when the sample
@@ -436,8 +481,7 @@
       row('trayForm', t('lookTray'), seg('trayForm', 'seg', prefs.trayForm, forms), '') +
       '<div class="note" style="align-items:center;gap:10px"><span class="mini">' + esc(t('taskbar')) + '</span>' +
       '<span class="vovband-wrap" data-theme="' + bandTheme + '" style="margin-left:auto">' +
-      '<span class="band vovband" data-skin="aurora" data-theme="' + bandTheme + '" data-form="' + esc(prefs.trayForm) + '">' +
-      band + '</span></span></div>', '');
+      band + '</span></div>', '');
     /* Block layout: the two buttons and the preview ring need the full column, or
        the preview gets squeezed to nothing and "三段弧" looks like it never drew. */
     h += card(t('ringStyle'),
@@ -454,6 +498,10 @@
     var op = Number(prefs.panelOpacity);
     if (isNaN(op)) op = 92;
     var pv = Math.round((op - 60) / 40 * 100);
+    /* No accent picker in this card any more: AURORA is glacier blue and nothing
+       else, so --accent is fixed in this page's :root (and in aurora.css) and
+       there is no second colour to choose. The card ends on the tray glyph -
+       no empty row where the dots were. */
     h += card(t('lookPanel'),
       row('panelOpacity', t('lookOpacity'),
         '<input class="slider" type="range" min="60" max="100" step="1" value="' + op + '" style="--p:' + pv + '%"' +
@@ -466,14 +514,7 @@
       row('surfaces', L('任务栏与托盘', 'Taskbar & tray'),
         seg('surfaces', 'seg', prefs.surfaces,
           [['both', t('surfBoth')], ['taskbar', t('surfTaskbar')], ['tray', t('surfTray')]]), '') +
-      row('trayGlyph', t('trayGlyphLabel'), tgl('trayGlyph', t('trayGlyphLabel')), '') +
-      row('panelAccent', t('skinDots'),
-        '<div class="dots" role="group" aria-label="' + esc(t('skinDots')) + '">' + ACCENTS.map(function (c, i) {
-          var on = Number(prefs.panelAccent) === i;
-          return '<button type="button" data-act="accent" data-v="' + i + '" data-f="accent:' + i + '"' +
-            (on ? ' class="on"' : '') + ' style="background:' + c + '" aria-pressed="' + on + '"' +
-            ' aria-label="' + esc(t('skinDots') + ' ' + (i + 1)) + '"></button>';
-        }).join('') + '</div>', ''), '');
+      row('trayGlyph', t('trayGlyphLabel'), tgl('trayGlyph', t('trayGlyphLabel')), ''), '');
 
     h += card(t('lookSkin'),
       VOVSkinCards.html(prefs.skin || 'aurora') + noteFor('skin', '') +
@@ -502,16 +543,15 @@
         (on ? ' class="on"' : '') + ' aria-label="' + esc(label) + '" aria-pressed="' + on + '" title="' + esc(label) + '">' +
         '<span class="glyph" aria-hidden="true">' + VOVPets.svg(p.id, 'aurora', 22) + '</span></button>';
     }).join('');
-    var demo = cur !== 'none'
-      ? '<span class="petdemo" aria-hidden="true">' + VOVPets.svg(cur, 'aurora', 44) + '</span>'
-      : '';
-    return '<span class="petwrapx">' + h + '</span>' + demo;
+    /* The row is the control only: every button already draws its own character
+       at 22px. The standalone 44px specimen that sat next to it was the black
+       blob in the screenshot, so it is gone - no second, larger copy. */
+    return '<span class="petwrapx">' + h + '</span>';
   }
 
   function pageWidget() {
     var prefs = RP.prefs || {};
-    var pet = RP.petOf();
-    var shownN = prefs.widgetFilter === 'featured' ? RP.pinned().length : RP.visible().length;
+    var shownN = widgetList().length;
     var forms = ['multi', 'ring', 'squircle', 'capsule', 'battery', 'digits'];
     var tiles = forms.map(function (fm) {
       var on = prefs.widgetForm === fm;
@@ -548,8 +588,7 @@
         L('卡片窗可拖动并记住位置；任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。',
           'The card is draggable and remembers its place; taskbar, right edge and badge are fixed spots.')), '');
     h += card(t('petWidget'),
-      row('pet', t('petWidget'), '<div class="petctl">' + petPicker(prefs.pet) +
-        (pet ? '<span class="petdemo" aria-hidden="true">' + esc(pet.glyph) + '</span>' : '') + '</div>', t('petHint')) +
+      row('pet', t('petWidget'), '<div class="petctl">' + petPicker(prefs.pet) + '</div>', t('petHint')) +
       row('petImport', t('petImport'),
         '<div class="petctl">' + btn('petImport', t('petImport')) +
         (RP.petImage() ? btn('petClear', t('petClear')) : '') +
@@ -782,26 +821,158 @@
     return h;
   }
 
-  /* ---------- right column: live preview ---------- */
-  function previewHtml() {
+  /* ---------- right column: live preview ----------
+     Built ONCE, then only its slots are rewritten: the desktop widget lives in
+     an iframe, and an iframe rebuilt on every snapshot event would reload and
+     flash.
+
+     The one order every surface uses, written down here and nowhere else:
+       the Rust device table (the panel's drag order) -> RP.visible().
+       - the panel list       every visible device, in that order
+       - real taskbar band  = this page's band specimen: VOVBand.fit() at the
+                              band's OWN width/side/form, so the same batch in
+                              the same order (never a slice of its own)
+       - desktop widget     = this page's widget card: the widget page itself,
+                              loaded in the iframe, so form, size, filter, pet
+                              and the device prefix are the same picture; the
+                              multi form holds 4 on both sides.
+     Nothing here sorts, slices or re-picks a device, and no widget form is
+     hand-drawn: a second renderer is exactly what drifted apart. */
+  var PREVIEW_W = 205;  /* .pvstage usable width, CSS px */
+  var PREVIEW_H = 146;  /* .pvstage (196) - band strip (32) - inset (10) - air (8) */
+
+  function previewSkeleton() {
+    var bandTheme = state.bandTheme || 'dark';
+    return '<div class="pvtitle">' + esc(t('wPreview')) + '<span>' + esc(L('跟随设置', 'follows settings')) + '</span></div>' +
+      '<div class="pvstage"><div class="pblk a"></div><div class="pblk b"></div>' +
+      '<div class="pvframe" id="pvFrame"></div>' +
+      '<div class="pvtaskbar" data-bandtheme="' + bandTheme + '">' +
+      '<span class="tbwin"><i></i><i></i><i></i><i></i></span>' +
+      '<span class="pvbandslot" id="pvBand"></span>' +
+      '<span class="clock" data-clock>' + esc(RP.time(Date.now())) + '</span>' +
+      '</div></div>' +
+      '<div class="pvmeta" id="pvMeta"></div>' +
+      '<div class="pvnote" id="pvNote"></div>';
+  }
+
+  /* What the widget page draws depends on these; a change reloads the frame,
+     which is the only lever the host has (the widget runtime does not subscribe
+     to updates in embed mode). Device readings are deliberately NOT in here:
+     they arrive on every snapshot and a reload per update would flicker. */
+  function widgetSig() {
     var prefs = RP.prefs || {};
-    var first = RP.visible();
-    var bandTheme = state.bandTheme || 'dark';
-    var previewMax = Math.max(1, VOVBand.maxSlots(first.length, prefs.trayForm, 'aurora', state.bandWidth, state.bandSide));
-    var band = VOVBand.itemsHtml(first, { form: prefs.trayForm, skin: 'aurora', max: previewMax });
-    var w = widgetWidth(prefs.widgetForm, prefs.widgetSize);
-    var scale = Math.min(1, 205 / w);
+    return [prefs.widgetForm, prefs.widgetSize, prefs.widgetFilter, prefs.pet,
+      prefs.ringStyle, RP.petImage() ? 'image' : 'vector'].join('|');
+  }
+
+  /* The widget window is base * size factor + 8px of transparent padding per
+     side (widget-common.js layout(), mirrored in src/widget.rs). Table and
+     factor are read from the runtime inside the frame, so there is no second
+     copy of the geometry in this file. */
+  function widgetGeom() {
+    var frame = state.widgetFrame;
+    var win = frame && frame.contentWindow;
+    var W = win && win.W;
+    if (!W || !W.BASE) return null;
+    var form = typeof W.form === 'function' ? W.form() : 'multi';
+    var base = W.BASE[form] || W.BASE.multi;
+    var k = typeof W.factor === 'function' ? W.factor() : 1;
+    return { w: Math.ceil(base[0] * k) + 16, h: Math.ceil(base[1] * k) + 16 };
+  }
+  function sizeWidgetFrame() {
+    var frame = state.widgetFrame;
+    var g = widgetGeom();
+    if (!frame || !g) return false;
+    /* CSS zoom, not transform: the frame really lays out smaller, so the digits
+       stay crisp instead of being stretched as a bitmap. */
+    frame.style.width = g.w + 'px';
+    frame.style.height = g.h + 'px';
+    frame.style.zoom = Math.min(1, PREVIEW_W / g.w, PREVIEW_H / g.h).toFixed(3);
+    /* Hidden until this first measurement: a frame at its default 300x150 for a
+       few hundred ms would flash a box the wrong shape across the stage. */
+    frame.style.visibility = 'visible';
+    return true;
+  }
+  function ensureWidgetFrame(host) {
+    var frame = state.widgetFrame;
+    if (!frame) {
+      frame = document.createElement('iframe');
+      frame.id = 'wprevFrame';
+      frame.className = 'wprev';
+      frame.setAttribute('scrolling', 'no');
+      frame.setAttribute('frameborder', '0');
+      frame.setAttribute('tabindex', '-1');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.setAttribute('title', L('桌面小组件预览', 'Desktop widget preview'));
+      frame.addEventListener('load', function () {
+        state.widgetErr = sizeWidgetFrame() ? ''
+          : L('小组件预览载入失败：帧里没拿到形态表', 'Widget preview failed to load: no geometry in the frame');
+        syncPreview();
+      });
+      state.widgetFrame = frame;
+    }
+    if (frame.parentNode !== host) host.appendChild(frame);
+    return frame;
+  }
+  function syncWidget() {
+    var host = document.getElementById('pvFrame');
+    if (!host) return;
+    var frame = ensureWidgetFrame(host);
+    var sig = widgetSig();
+    if (!frame.getAttribute('src') || sig !== state.widgetSig) {
+      state.widgetSig = sig;
+      /* One reload per burst: clicking through the six form tiles would
+         otherwise reload the frame six times. */
+      if (state.widgetTimer) window.clearTimeout(state.widgetTimer);
+      state.widgetTimer = window.setTimeout(function () {
+        state.widgetTimer = 0;
+        frame.setAttribute('src', 'widget-aurora.html?embed=1&v=' + (state.widgetSeq += 1));
+      }, 90);
+      return;
+    }
+    sizeWidgetFrame();
+  }
+
+  function syncPreview() {
+    if (!state.pvBuilt) {
+      pvEl.innerHTML = previewSkeleton();
+      state.pvBuilt = true;
+    }
+    var frameHost = document.getElementById('pvFrame');
+    var slot = document.getElementById('pvBand');
+    var meta = document.getElementById('pvMeta');
+    var noteEl = document.getElementById('pvNote');
+    var strip = pvEl.querySelector('.pvtaskbar');
+    if (!frameHost || !slot || !meta || !noteEl || !strip) {
+      pvEl.innerHTML = previewSkeleton();
+      frameHost = document.getElementById('pvFrame');
+      slot = document.getElementById('pvBand');
+      meta = document.getElementById('pvMeta');
+      noteEl = document.getElementById('pvNote');
+      strip = pvEl.querySelector('.pvtaskbar');
+      if (!frameHost || !slot || !meta || !noteEl || !strip) return;
+    }
+    var prefs = RP.prefs || {};
+
+    /* the band: the real bar's own rule at the real width */
+    strip.setAttribute('data-bandtheme', state.bandTheme || 'dark');
+    var fit = bandFit(prefs.trayForm);
+    slot.innerHTML = fit ? fit.html : '';
+    if (fit) {
+      var strip_item = slot.firstElementChild;
+      var content = fit.count * fit.slot + Math.max(0, fit.count - 1) * fit.gap;
+      var room = slot.clientWidth;
+      /* The strip is a miniature of the bar, so the same batch is drawn at the
+         scale the strip can hold; the batch itself comes from fit(). */
+      if (strip_item && content > 0 && room > 0 && content > room) {
+        strip_item.style.zoom = (room / content).toFixed(3);
+      }
+    }
+
+    /* the desktop widget: the real page, the real form and size */
+    syncWidget();
+
     var pet = RP.petOf();
-    var bandTheme = state.bandTheme || 'dark';
-    var h = '';
-    h += '<div class="pvtitle">' + esc(t('wPreview')) + '<span>' + esc(L('跟随设置', 'follows settings')) + '</span></div>';
-    h += '<div class="pvstage"><div class="pblk a"></div><div class="pblk b"></div>' +
-      '<div class="pvw" style="width:' + w + 'px;transform:scale(' + scale.toFixed(3) + ')">' + wgMarkup() + '</div>' +
-      (pet ? '<span class="pvpet" aria-hidden="true">' + VOVPets.svg(pet.id, 'aurora', 54) + '</span>' : '') +
-      '<div class="pvtaskbar" data-bandtheme="' + bandTheme + '"><span class="tbwin"><i></i><i></i><i></i><i></i></span>' +
-      '<span class="band vovband" data-skin="aurora" data-theme="' + bandTheme + '" data-form="' + esc(prefs.trayForm) + '" style="margin-left:auto">' +
-      band + '</span>' +
-      '<span class="clock" data-clock>' + esc(RP.time(Date.now())) + '</span></div></div>';
     var rows = [
       [t('taskbar'), formLabel(prefs.trayForm)],
       [t('navWidget'), wformLabel(prefs.widgetForm) + ' \u00b7 ' + sizeLabel(prefs.widgetSize)],
@@ -815,14 +986,39 @@
       [t('widgetFilter'), prefs.widgetFilter === 'featured' ? t('filterFeatured') : t('filterAll')],
       [t('ringStyle'), prefs.ringStyle === 'segmented' ? t('ringSegmented') : t('ringContinuous')],
       [t('miniBar'), prefs.miniBar ? t('on') : t('off')],
-      [t('petWidget'), pet ? (RP.lang === 'en' ? pet.en : pet.zh) : t('petNone')],
-      [t('skinDots'), ACCENTS[Number(prefs.panelAccent) || 0] || ACCENTS[0]]
+      [t('petWidget'), pet ? (RP.lang === 'en' ? pet.en : pet.zh) : t('petNone')]
     ];
-    h += '<div class="pvmeta">' + rows.map(function (r) {
+    meta.innerHTML = rows.map(function (r) {
       return '<div class="pvrow"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>';
-    }).join('') + '</div>';
-    h += '<div class="pvnote">' + esc(t('wDesktopOnly')) + '</div>';
-    return h;
+    }).join('');
+
+    var notes = [];
+    if (state.widgetErr) notes.push(state.widgetErr);
+    if (state.bandErr) {
+      notes.push(L('读不到任务栏宽度，带预览先空着：', 'Cannot read the taskbar width, so the band stays empty: ') + state.bandErr);
+    }
+    notes.push(t('wDesktopOnly'));
+    noteEl.innerHTML = notes.map(function (line) { return '<span>' + esc(line) + '</span>'; }).join('');
+  }
+
+  /* The appearance card's band specimen lives in a row, not in a measured strip,
+     so its room is only known after the pane is painted. It draws the same
+     batch as the bar (fit() decided that) and is then scaled down to the row -
+     the device set never shrinks to fit, only the drawing does. */
+  function fitSpecimens() {
+    var wraps = paneEl.querySelectorAll('.vovband-wrap');
+    Array.prototype.forEach.call(wraps, function (wrap) {
+      var band = wrap.firstElementChild;
+      if (!band) return;
+      band.style.zoom = '';
+      var row = wrap.parentNode;
+      if (!row) return;
+      var room = row.clientWidth;
+      var label = row.querySelector('.mini');
+      if (label) room -= label.getBoundingClientRect().width + 10;
+      var width = band.getBoundingClientRect().width;
+      if (room > 0 && width > room) band.style.zoom = (room / width).toFixed(3);
+    });
   }
 
   /* ---------- page router ---------- */
@@ -872,11 +1068,9 @@
     var sNav = navEl.scrollTop;
     var sPv = pvEl.scrollTop;
     var prefs = RP.prefs || {};
-    var accent = ACCENTS[Number(prefs.panelAccent) || 0] || ACCENTS[0];
 
     document.documentElement.lang = RP.lang;
     document.documentElement.classList.toggle('reduce', !!prefs.reduceMotion);
-    document.documentElement.style.setProperty('--accent', accent);
 
     headTitle.textContent = t('settingsTitle');
     headSub.textContent = t('appName') + ' \u00b7 AURORA \u00b7 ' + t('readOnlyBadge');
@@ -898,7 +1092,10 @@
 
     navEl.innerHTML = navHtml();
     paneEl.innerHTML = pageHtml();
-    pvEl.innerHTML = previewHtml();
+    fitSpecimens();
+    /* The preview is built once and only its slots are rewritten: it owns the
+       widget iframe, which must not be reloaded by every snapshot event. */
+    syncPreview();
     renderWizard();
 
     paneEl.scrollTop = sPane;
@@ -1041,9 +1238,6 @@
         return;
       case 'toggle':
         write(value, !RP.getPref(value), value);
-        return;
-      case 'accent':
-        write('panelAccent', Number(value), 'panelAccent');
         return;
       case 'lang':
         if (value === RP.lang) return;
@@ -2003,14 +2197,26 @@
     RP.on(function () { render(); });
     if (state.page === 'about') loadMetrics(true);
     render();
+    /* The band previews need the bar's real width; without it they stay empty
+       and the preview column says why, instead of drawing 543px worth of chips
+       the band would never show. */
     RP.taskbarMetrics().then(function (metrics) {
-      if (!metrics) return;
       var changed = false;
+      if (!metrics) {
+        state.bandErr = L('任务栏度量没有返回', 'The taskbar metrics came back empty');
+        render();
+        return;
+      }
       if (metrics.theme && metrics.theme !== state.bandTheme) { state.bandTheme = metrics.theme; changed = true; }
-      if (metrics.bandWidth && metrics.bandWidth !== state.bandWidth) { state.bandWidth = metrics.bandWidth; changed = true; }
+      var width = Number(metrics.bandWidth);
+      if (isFinite(width) && width > 0 && width !== state.bandWidth) { state.bandWidth = width; changed = true; }
       if (metrics.side && metrics.side !== state.bandSide) { state.bandSide = metrics.side; changed = true; }
+      if (state.bandErr) { state.bandErr = ''; changed = true; }
       if (changed) render();
-    }).catch(function () {});
+    }).catch(function (err) {
+      state.bandErr = errText(err);
+      render();
+    });
     window.setInterval(function () {
       var clock = document.querySelector('[data-clock]');
       if (clock) clock.textContent = RP.time();

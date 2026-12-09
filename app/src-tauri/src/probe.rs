@@ -32,7 +32,10 @@ pub struct ScanDevice {
     pub protocol: String,
     pub conn: String,
     pub battery: Option<i32>,
-    pub charging: bool,
+    /// S1 verbatim: the device's own charge bit, or `None` when the protocol has
+    /// none. The wizard shows the difference instead of printing "not charging"
+    /// for hardware that never said anything.
+    pub charge_flag: Option<bool>,
     pub trust: String,
     /// The row in the device table that already covers this hardware, if any.
     pub known_device_id: Option<String>,
@@ -54,7 +57,7 @@ pub struct ScanView {
 pub struct CaptureResult {
     pub ok: bool,
     pub battery: Option<i32>,
-    pub charging: bool,
+    pub charge_flag: Option<bool>,
     pub protocol: String,
     /// Why it failed, in ASCII (the UI wraps it in localized copy).
     pub reason: String,
@@ -135,6 +138,15 @@ fn known_for(store: &StateStore, candidate: &vov_hid::scan::Candidate) -> Option
     fallback
 }
 
+/// How this candidate's bytes reach the machine, which decides what "online"
+/// proves: a wire carries power too, a dongle only proves the dongle.
+///
+/// A candidate exists because a receiver slot or an answer backed it, so the
+/// pairing evidence is present for every 2.4G row a scan returns.
+fn transport_of(candidate: &vov_hid::scan::Candidate) -> vov_core::Transport {
+    vov_core::Transport::from_conn(&candidate.conn, true)
+}
+
 fn view(store: &StateStore, scan: vov_hid::scan::Scan) -> ScanView {
     let devices = scan
         .devices
@@ -150,7 +162,7 @@ fn view(store: &StateStore, scan: vov_hid::scan::Scan) -> ScanView {
             protocol: candidate.protocol.clone(),
             conn: candidate.conn.clone(),
             battery: candidate.battery,
-            charging: candidate.charging,
+            charge_flag: candidate.charge_flag,
             trust: candidate.trust.clone(),
             known_device_id: known_for(store, &candidate),
             note: candidate.note.clone(),
@@ -187,7 +199,7 @@ pub fn vov_wizard_parse_capture(text: String) -> CaptureResult {
     let fail = |reason: String| CaptureResult {
         ok: false,
         battery: None,
-        charging: false,
+        charge_flag: None,
         protocol: String::new(),
         reason,
         example: example_report(),
@@ -208,7 +220,7 @@ pub fn vov_wizard_parse_capture(text: String) -> CaptureResult {
             return CaptureResult {
                 ok: true,
                 battery: Some(reading.battery as i32),
-                charging: reading.charging,
+                charge_flag: reading.charging,
                 protocol: asus_omni::ID.to_string(),
                 reason: String::new(),
                 example: example_report(),
@@ -222,7 +234,7 @@ pub fn vov_wizard_parse_capture(text: String) -> CaptureResult {
             return CaptureResult {
                 ok: true,
                 battery: Some(reading.battery as i32),
-                charging: reading.charging,
+                charge_flag: reading.charging,
                 protocol: hidpp::ID.to_string(),
                 reason: String::new(),
                 example: example_report(),
@@ -312,7 +324,10 @@ pub async fn vov_wizard_finish(
                     "2.4G".to_string()
                 },
                 battery: Some(value.clamp(0, 100)),
-                charging: candidate.charging,
+                // The row starts without a verdict: the wizard is writing a
+                // level, not claiming anything about power.
+                charging: false,
+                power: vov_core::PowerState::Unknown,
                 asleep: !candidate.connected,
                 pinned: false,
                 trust,
@@ -339,8 +354,21 @@ pub async fn vov_wizard_finish(
             } else {
                 "verified"
             };
+            // The wizard writes a level it either parsed (a real answer, so the
+            // device is online) or estimated from the user's measured runtime.
+            // It never claims a charge bit it did not see, so `charge_flag` stays
+            // `None` on this path.
+            let update = vov_core::ReadingUpdate::new(
+                Some(value),
+                trust,
+                "适配向导",
+                vov_core::rules::now_millis() as u64,
+            )
+            // An estimate is the user's measured runtime divided by 12, not a
+            // device answer: it earns a level and no evidence at all.
+            .with_measured(route != "estimate");
             store
-                .apply_reading(id, Some(value), false, false, trust, "适配向导")
+                .apply_reading(id, &update)
                 .map_err(|error| format!("E_WIZARD: {error}"))?;
         }
     }
@@ -401,34 +429,38 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
     let mut added = 0usize;
     let mut quiet = 0usize;
     let mut failed = 0usize;
+    // A pass that reached a device but changed nothing is not a failed pass; the
+    // counters below keep those two apart instead of folding both into "quiet".
+    let mut read_only = 0usize;
     for candidate in &scan.devices {
         let provider = provider_label(&candidate.protocol);
+        let transport = transport_of(candidate);
         match known_for(&store, candidate) {
-            Some(id) => match candidate.battery {
-                Some(value) => match store.apply_reading(
-                    &id,
-                    Some(value),
-                    candidate.charging,
-                    !candidate.connected,
+            Some(id) => {
+                // Every candidate goes through apply_reading, including one that
+                // did not answer: "no answer" is a signal (S3) that the power
+                // machine needs, and the level stays `None` so the last real
+                // reading is not erased.
+                let update = vov_core::ReadingUpdate::new(
+                    candidate.battery,
                     &candidate.trust,
                     &provider,
-                ) {
-                    Ok(true) => applied += 1,
-                    Ok(false) => quiet += 1,
+                    vov_core::rules::now_millis() as u64,
+                )
+                .with_charge_flag(candidate.charge_flag)
+                .with_online(candidate.connected)
+                .with_asleep(!candidate.connected)
+                .with_transport(transport);
+                match store.apply_reading(&id, &update) {
+                    Ok(result) if result.changed => applied += 1,
+                    Ok(result) if result.read => read_only += 1,
+                    Ok(_) => quiet += 1,
                     Err(error) => {
                         eprintln!("E_DISCOVER: cannot update {id}: {error}");
                         failed += 1;
                     }
-                },
-                None => match store.mark_presence(&id, !candidate.connected) {
-                    Ok(true) => applied += 1,
-                    Ok(false) => quiet += 1,
-                    Err(error) => {
-                        eprintln!("E_DISCOVER: cannot mark {id}: {error}");
-                        failed += 1;
-                    }
-                },
-            },
+                }
+            }
             None => {
                 let device = Device {
                     id: candidate.id.clone(),
@@ -451,7 +483,10 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     // A paired device that did not answer has no level: the row
                     // is created empty and asleep instead of at 0%.
                     battery: candidate.battery.map(|value| value.clamp(0, 100)),
-                    charging: candidate.charging,
+                    // A brand new row has no verdict yet. The machine below fills
+                    // it on this very pass if the device answered.
+                    charging: false,
+                    power: vov_core::PowerState::Unknown,
                     asleep: !candidate.connected,
                     pinned: false,
                     trust: candidate.trust.clone(),
@@ -464,8 +499,29 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     chip_show: true,
                     tray_show: true,
                 };
+                let id = candidate.id.clone();
                 match store.upsert_device(device) {
-                    Ok(()) => added += 1,
+                    Ok(()) => {
+                        // The row exists now, so the same reading can drive the
+                        // power machine and the sample ring that the update path
+                        // uses. Skipping this would leave a new device Unknown
+                        // until the next refresh, which reads as "the app does
+                        // not know" for something it just measured.
+                        let update = vov_core::ReadingUpdate::new(
+                            candidate.battery,
+                            &candidate.trust,
+                            &provider,
+                            vov_core::rules::now_millis() as u64,
+                        )
+                        .with_charge_flag(candidate.charge_flag)
+                        .with_online(candidate.connected)
+                        .with_asleep(!candidate.connected)
+                        .with_transport(transport);
+                        if let Err(error) = store.apply_reading(&id, &update) {
+                            eprintln!("E_DISCOVER: cannot seed {id}: {error}");
+                        }
+                        added += 1;
+                    }
                     Err(error) => {
                         eprintln!("E_DISCOVER: cannot add {}: {error}", candidate.id);
                         failed += 1;
@@ -482,11 +538,11 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
     let purge_zh = if purged { " · 已清理示例设备" } else { "" };
     let purge_en = if purged { " · sample devices purged" } else { "" };
     let zh = format!(
-        "读取完成：{applied} 台更新 · {added} 台新增 · {quiet} 台无变化 · {failed} 次写入失败 · {} 个端点 · {elapsed}ms{purge_zh}",
+        "读取完成：{applied} 台更新 · {added} 台新增 · {read_only} 台读到了但无变化 · {quiet} 台没读到 · {failed} 次写入失败 · {} 个端点 · {elapsed}ms{purge_zh}",
         scan.devices.len()
     );
     let en = format!(
-        "Read done: {applied} updated · {added} added · {quiet} unchanged · {failed} write failures · {} endpoints · {elapsed}ms{purge_en}",
+        "Read done: {applied} updated · {added} added · {read_only} read unchanged · {quiet} not read · {failed} write failures · {} endpoints · {elapsed}ms{purge_en}",
         scan.devices.len()
     );
     store

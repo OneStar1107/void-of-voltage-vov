@@ -366,11 +366,14 @@ impl Driver {
         if percent > 100 {
             return self.reject(Error::OutOfRange(i64::from(percent)));
         }
+        // Status 0..=4 are named by unified_status_name below (openlogi 0x1004,
+        // cross-checked against Solaar's decipher_battery_unified), so this is a
+        // documented charge state, not a guess.
         let charging = matches!(status, 1..=4);
         self.phase = Phase::Finished;
         Step::Done(Reading::new(
             percent,
-            charging,
+            Some(charging),
             format!(
                 "HID++ 2.0 0x1004 level {percent}% {} (coarse {})",
                 unified_status_name(status),
@@ -413,7 +416,7 @@ impl Driver {
         self.phase = Phase::Finished;
         Step::Done(Reading::new(
             level,
-            charging,
+            Some(charging),
             format!("HID++ 2.0 0x1000 level {level}% {status} (next {next})"),
         ))
     }
@@ -432,12 +435,17 @@ impl Driver {
             return self.advance_source();
         }
         let percent = voltage_to_percent(millivolts);
+        // openlogi 0x1001 and Solaar's decipher_battery_voltage both put
+        // "external power" on flag bit 7, so this bit is documented rather than
+        // guessed. It proves the device is on power, which is what the note
+        // already says: this reading is estimated from voltage, not from a
+        // fuel gauge.
         let charging = flags & 0x80 != 0;
         let critical = flags & 0x20 != 0;
         self.phase = Phase::Finished;
         Step::Done(Reading::new(
             percent,
-            charging,
+            Some(charging),
             format!(
                 "HID++ 2.0 0x1001 {millivolts} mV approx {percent}% (estimated from voltage{})",
                 if critical { ", critical" } else { "" }
@@ -455,10 +463,17 @@ impl Driver {
             }) => {
                 let percent = round_percent(remaining, total);
                 self.phase = Phase::Finished;
-                Step::Done(Reading::new(
+                // No charge bit here: the flags byte of this layout comes from
+                // the task brief, and the kernel reads the same answer as a
+                // coarse level plus a status byte at a different offset (see the
+                // divergence note on parse_legacy_register). Two incompatible
+                // readings of one byte cannot both be a proven charge bit, so the
+                // answer is "the device did not tell us": `None`, and the note
+                // keeps the raw flags so a capture can still be compared.
+                let _ = flags;
+                Step::Done(Reading::without_charge(
                     percent,
-                    flags & 0x80 != 0,
-                    format!("HID++ 1.0 register 0x07 {remaining}/{total} steps"),
+                    format!("HID++ 1.0 register 0x07 {remaining}/{total} steps (charge bit unverified)"),
                 ))
             }
             Err(error) => self.reject(error),
@@ -893,7 +908,7 @@ mod tests {
     fn unified_battery_reports_percentage_and_charging() {
         let reading = unified_reading([94, 0x04, 0x01]);
         assert_eq!(reading.battery, 94);
-        assert!(reading.charging);
+        assert_eq!(reading.charging, Some(true));
         assert!(reading.note.contains("0x1004"), "note was {reading:?}");
         assert!(reading.note.contains("charging"), "note was {reading:?}");
         assert!(reading.note.contains("good"), "note was {reading:?}");
@@ -903,7 +918,7 @@ mod tests {
     fn unified_battery_discharging_is_not_charging() {
         let reading = unified_reading([77, 0x04, 0x00]);
         assert_eq!(reading.battery, 77);
-        assert!(!reading.charging);
+        assert_eq!(reading.charging, Some(false));
         assert!(reading.note.contains("discharging"));
     }
 
@@ -911,7 +926,7 @@ mod tests {
     fn unified_battery_full_is_charging() {
         let reading = unified_reading([100, 0x08, 0x03]);
         assert_eq!(reading.battery, 100);
-        assert!(reading.charging);
+        assert_eq!(reading.charging, Some(true));
         assert!(reading.note.contains("full"));
     }
 
@@ -922,7 +937,7 @@ mod tests {
     fn unified_battery_zero_percent_is_a_reading() {
         let reading = unified_reading([0, 0x01, 0x00]);
         assert_eq!(reading.battery, 0);
-        assert!(!reading.charging);
+        assert_eq!(reading.charging, Some(false));
     }
 
     /// openlogi 0x1004: the raw state of charge only counts as a percentage when
@@ -969,7 +984,7 @@ mod tests {
         );
         let reading = done(d.feed(&reply(DEV, 0x07, STATUS_FN_LEVEL, [62, 50, 0x00])));
         assert_eq!(reading.battery, 62);
-        assert!(!reading.charging);
+        assert_eq!(reading.charging, Some(false));
         assert!(reading.note.contains("0x1000"));
         assert!(reading.note.contains("next 50"));
     }
@@ -981,7 +996,7 @@ mod tests {
         let _ = send(d.feed(&found(DEV, 0x07)));
         let reading = done(d.feed(&reply(DEV, 0x07, STATUS_FN_LEVEL, [100, 100, 0x03])));
         assert_eq!(reading.battery, 100);
-        assert!(reading.charging);
+        assert_eq!(reading.charging, Some(true));
         assert!(reading.note.contains("full"));
     }
 
@@ -1034,7 +1049,7 @@ mod tests {
         );
         let reading = done(d.feed(&reply(DEV, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x80])));
         assert_eq!(reading.battery, 78);
-        assert!(reading.charging);
+        assert_eq!(reading.charging, Some(true));
         assert!(
             reading.note.contains("estimated"),
             "a voltage derived percentage must say it is an estimate, note was {reading:?}"
@@ -1076,16 +1091,25 @@ mod tests {
 
     /// Task brief, HID++ 1.0 battery register: request
     /// [0x10, dev, 0x07, 0x00, 0x00, 0x00, 0x00] and reply
-    /// [.., flags(bit7 = charging), remaining, total, ..], with the percentage
-    /// computed as round(remaining / total * 100).
+    /// [.., flags, remaining, total, ..], with the percentage computed as
+    /// round(remaining / total * 100).
+    ///
+    /// The flags byte is *not* turned into a charge bit: the kernel reads the same
+    /// answer as a coarse level plus a status byte at different offsets, so no bit
+    /// here is proven to mean "charging". The reading keeps the level and says the
+    /// charge bit is unverified.
     #[test]
     fn hidpp10_reports_a_step_fraction() {
         let mut d = driver();
         assert_eq!(walk_to_legacy(&mut d), legacy_query_for(DEV));
         let reading = done(d.feed(&legacy_reply(DEV, [0x80, 60, 100])));
         assert_eq!(reading.battery, 60);
-        assert!(reading.charging);
+        assert_eq!(reading.charging, None, "the 1.0 flags byte has no proven bit");
         assert!(reading.note.contains("60/100"), "note was {reading:?}");
+        assert!(
+            reading.note.contains("charge bit unverified"),
+            "note was {reading:?}"
+        );
     }
 
     #[test]
@@ -1095,7 +1119,7 @@ mod tests {
         // 1 of 3 steps -> 33 %.
         let reading = done(d.feed(&legacy_reply(DEV, [0x00, 1, 3])));
         assert_eq!(reading.battery, 33);
-        assert!(!reading.charging);
+        assert_eq!(reading.charging, None);
     }
 
     /// Task brief: a total of 0 means the device reports no level steps. That is

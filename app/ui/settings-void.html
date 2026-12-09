@@ -29,6 +29,12 @@
     <aside class="live" id="live" aria-label="实时预览 / Live preview"></aside>
   </main>
 
+  <!-- The live widget preview is the real widget page in a same-origin iframe.
+       This host sits outside #live because render() rebuilds that subtree on
+       every state event; settings-void.js anchors the persistent frame over the
+       mock desktop's widget slot. See the "live widget preview" block there. -->
+  <div id="wpreview" class="wpreview" aria-hidden="true"></div>
+
   <footer class="foot">
     <div class="kb">
       <span><kbd>Tab</kbd> <span id="kbMove">切换控件</span></span>

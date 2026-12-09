@@ -229,6 +229,9 @@ body.has-pet.w-multi .rows, body.has-pet.w-battery .bsub, body.has-pet.w-digits 
 .iconbadge.low b, .iconbadge.low b i { color: var(--red); }
 .iconbadge.unk b, .iconbadge.unk b i { color: var(--mut2); }
 body.mode-taskbar .grip, body.mode-right .grip, body.mode-icon .grip { display: none !important; }
+/* A preview frame (?embed=1) is not draggable, so the 24px grab handle is dead
+   space there — hide it in the page's own stylesheet, not by injecting CSS. */
+body.is-embed .grip { display: none !important; }
 body.mode-taskbar, body.mode-right, body.mode-icon { cursor: default; }
 body.mode-icon .pet { display: none; }
 

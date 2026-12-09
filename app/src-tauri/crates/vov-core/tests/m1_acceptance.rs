@@ -65,6 +65,11 @@ fn sample_device(battery: Option<i32>, charging: bool, asleep: bool) -> Device {
         bt: "2.4G".to_string(),
         battery,
         charging,
+        power: if charging {
+            vov_core::PowerState::Charging
+        } else {
+            vov_core::PowerState::Unknown
+        },
         asleep,
         pinned: false,
         trust: "verified".to_string(),
@@ -294,11 +299,12 @@ fn i18n_has_matching_keys_in_both_languages() {
         for lang in [Lang::Zh, Lang::En] {
             let text = data.i18n.t(lang, key, &[]).expect("sampled key");
             assert!(!text.trim().is_empty(), "empty text for {key}");
-            assert_ne!(
-                &text, key,
-                "missing translation fell back to the key: {key}"
-            );
         }
+        // Only the Chinese map is checked against the key: a fallback would put an
+        // ASCII key where CJK text belongs, while an English label may legitimately
+        // be the same short word as its key (`to` really is "to").
+        let zh = data.i18n.t(Lang::Zh, key, &[]).expect("sampled key");
+        assert_ne!(zh.as_str(), key.as_str(), "missing translation fell back to the key: {key}");
     }
 }
 
@@ -752,8 +758,10 @@ fn snapshot_derives_everything_the_ui_renders() {
     assert_eq!(snapshot.app.name, "Void Of Voltage");
     assert!(!snapshot.in_dnd);
     assert!(!snapshot.diag_text.is_empty());
-    assert_eq!(snapshot.devices[0].history7.len(), 7);
-    assert_eq!(snapshot.devices[0].history14.len(), 14);
+    // No pass has measured anything in a fresh store, so the curve is empty and
+    // the UI shows its 数据不足 state. It must never fall back to a made-up one.
+    assert!(snapshot.devices[0].history7.is_empty());
+    assert!(snapshot.devices[0].history14.is_empty());
 
     for view in &snapshot.devices {
         assert!(
@@ -766,6 +774,18 @@ fn snapshot_derives_everything_the_ui_renders() {
         );
         assert!(!view.name_text.is_empty());
         assert!(!view.type_label.is_empty());
+        // The power triple the next UI batch renders: a state, its i18n key and
+        // the resolved sentence. Never empty, never a placeholder.
+        assert!(
+            matches!(
+                view.power.as_str(),
+                "charging" | "fullOnPower" | "poweredIdle" | "unplugged" | "offline" | "unknown"
+            ),
+            "unexpected power state {}",
+            view.power
+        );
+        assert!(view.power_key.starts_with("pw"), "{}", view.power_key);
+        assert!(!view.power_label.trim().is_empty(), "{}", view.power_key);
     }
     let d3 = snapshot
         .devices
@@ -790,20 +810,43 @@ fn snapshot_derives_everything_the_ui_renders() {
         .expect("d6 json");
     assert_eq!(raw_d6["battery"], Value::Null);
     assert_eq!(raw_d6["pct"], "\u{2014}");
+    // camelCase on the wire, exactly what RP will read.
+    assert_eq!(raw_d6["power"], "unknown");
+    assert_eq!(raw_d6["powerKey"], "pwUnknown");
+    assert_eq!(raw_d6["powerLabel"], "无法判断");
 }
 
 #[test]
-fn history_is_deterministic_and_bounded() {
+fn history_is_empty_until_the_device_was_really_measured() {
     let store = open();
-    let first = store.history("d3", 14).expect("history");
-    let second = store.history("d3", 14).expect("history again");
-    assert_eq!(first, second);
-    assert_eq!(first.len(), 14);
-    for point in &first {
-        assert!((3..=100).contains(&point.value));
-    }
-    // d3 charges at 59%: core.js pins the oldest point (day = days - 1) to battery + 6.
-    assert_eq!(first.first().expect("first").value, 65);
+    // The seed rows carry a level but no measurement: nothing may be drawn.
+    assert!(store.history("d3", 14).expect("history").is_empty());
+
+    // One real pass (a store-level apply_reading) is still not a curve...
+    let mut store = open();
+    let mut now = 1_000u64;
+    let mut pass = |store: &mut StateStore, level: i32| {
+        let update = vov_core::ReadingUpdate::new(
+            Some(level),
+            "verified",
+            "test",
+            now,
+        )
+        .with_transport(vov_core::Transport::Wired);
+        store.apply_reading("d3", &update).expect("apply");
+        now += 30_000;
+    };
+    pass(&mut store, 59);
+    assert!(store.history("d3", 14).expect("history").is_empty());
+
+    // ...and two are: the level the device reported, not a generated wobble.
+    pass(&mut store, 60);
+    let series = store.history("d3", 14).expect("history");
+    assert_eq!(series.len(), 2);
+    assert_eq!(series[0].value, 59);
+    assert_eq!(series[1].value, 60);
+    // Same store, same answer: the curve is a function of the samples.
+    assert_eq!(store.history("d3", 14).expect("again"), series);
 }
 
 #[test]

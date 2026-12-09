@@ -9,6 +9,11 @@
 
    Markup contract: every item is a <button class="vb vb-<form>">, the wrapper is
    .vovband[data-skin][data-theme]. Styles live in vov-band.css.
+
+   Fitting contract: VOVBand.fit(devices, { form, skin, width, side }) is the one
+   rule that decides how many items fit a band of "width" CSS px. The real
+   taskbar and every settings preview call it with their own width, so neither
+   can promise a slot the other will not draw, and neither reads a window global.
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -67,14 +72,25 @@
       esc(titleFor(device)) + '" title="' + esc(titleFor(device)) + '"';
   }
 
+  /* The ghost of the device outline behind the figure: the brand mark says who
+     the device is, the ghost says what kind of device it is. It is skipped
+     entirely when type-marks.js was not loaded (the AURORA/PORCELAIN settings
+     pages, any preview without the glyph sheet), so a missing glyph leaves no
+     empty box and no console error. Size belongs to the skin: VOID draws the
+     widest ghost, AURORA a finer one, PORCELAIN a smaller print; position and
+     opacity are the --vb-wm-top / --vb-wm-left / --vb-wm-opacity custom
+     properties in vov-band.css. */
+  function watermark(device, skin) {
+    if (!global.typeMark) return '';
+    var size = skin === 'void' ? 22 : (skin === 'aurora' ? 18 : 20);
+    return '<span class="vb-wm" aria-hidden="true">' + global.typeMark(device.type, size) + '</span>';
+  }
+
   function chip(device, skin, opts) {
     var p = rawPct(device);
     var underline = 12 + (p == null ? 0 : p * 0.14);
     var mark = RP.brandMark(device.brand, skin === 'void' ? 14 : 16);
-    var watermark = '';
-    if (skin === 'void' && opts && opts.watermark && global.typeMark) {
-      watermark = '<span class="vb-wm" aria-hidden="true">' + global.typeMark(device.type, 22) + '</span>';
-    }
+    var ghost = opts && opts.watermark ? watermark(device, skin) : '';
     var rule = skin === 'aurora' ? '' :
       '<span class="vb-ul" style="width:' + underline.toFixed(0) + 'px"></span>';
     /* PORCELAIN prints the figure on its own ink rule (the design's .b-chip
@@ -82,13 +98,13 @@
        sits under the digits instead of stranded on the chip's bottom edge.
        VOID keeps the rule pinned to the edge as the dark chip's waterline. */
     if (skin === 'porcelain') {
-      return '<button' + attrs(device, 'chip') + '>' +
+      return '<button' + attrs(device, 'chip') + '>' + ghost +
         '<span class="vb-mark">' + mark + '</span>' +
         '<span class="vb-stack">' + numHtml(device) + rule + '</span>' +
         stateMark(device) +
         '</button>';
     }
-    return '<button' + attrs(device, 'chip') + '>' + watermark +
+    return '<button' + attrs(device, 'chip') + '>' + ghost +
       '<span class="vb-mark">' + mark + '</span>' +
       numHtml(device) +
       (skin === 'aurora' ? '' : stateMark(device)) +
@@ -212,69 +228,168 @@
     return chip(device, skin, opts);
   }
 
+  /* ---------------- width model ----------------
+     One table decides who fits where, for the real band and every preview.
+     slot = the WIDEST an item of that form/skin can get at a 100% reading,
+     measured against vov-band.css in the app's own WebView (1:1, no zoom):
+
+       skin        chip  capsule  ring  dial
+       void         46     56      24    30   (all four fixed in CSS)
+       aurora       62     64      26    30   (chip content sized: 48 - 61.5)
+       porcelain    76     58      26    30   (chip content sized: 45 - 74)
+
+     Only the AURORA and PORCELAIN chips grow with their digits, so the table
+     carries the widest case ("100%" plus a state mark): a fitted row can never
+     clip its last chip, and a row of short readings just leaves a few unused
+     px at the end of the strip. The old table under-counted both (58 and 54),
+     which is how a 100% PORCELAIN chip ended up cut off.
+
+     GAP is the column gap from vov-band.css, except that taskbar.css packs the
+     left-aligned band at 3px whatever the skin. Previews receive the same
+     number through fit(), so the two cannot drift apart.
+     BAND_PAD is the .band padding (4px + 4px, border-box) in taskbar.css. */
+  var SLOT = {
+    void: { chip: 46, capsule: 56, ring: 24, dial: 30 },
+    aurora: { chip: 62, capsule: 64, ring: 26, dial: 30 },
+    porcelain: { chip: 76, capsule: 58, ring: 26, dial: 30 }
+  };
+  var GAP = { void: 3, aurora: 6, porcelain: 4 };
+  var BAND_PAD = 8;
+
   function slot(form, skin) {
-    var table = {
-      void: { chip: 46, capsule: 56, ring: 24, dial: 30 },
-      aurora: { chip: 58, capsule: 64, ring: 26, dial: 30 },
-      porcelain: { chip: 54, capsule: 58, ring: 26, dial: 30 }
-    };
-    return (table[skin] || table.void)[form] || 46;
+    var row = SLOT[skin] || SLOT.void;
+    return row[form] || SLOT.void[form] || 46;
+  }
+  function gapFor(skin, side) {
+    return side === 'left' ? 3 : (GAP[skin] || 3);
   }
 
-  /* Items only: the caller owns the container (the taskbar's #items, a
-     settings preview band, a skin card). */
+  /* How many items fit a band of "width" CSS px. Pure: the same arguments give
+     the same answer everywhere, and it reads no window state — the caller owns
+     the width. side "right" keeps the short right-hand strip capped at 3. */
+  function slotLimit(count, form, skin, width, side) {
+    if (!count) return 0;
+    var item = slot(form, skin);
+    var gap = gapFor(skin, side === 'right' ? 'right' : 'left');
+    var px = Number(width);
+    var room = Math.max(0, (isFinite(px) && px > 0 ? px : 544) - BAND_PAD);
+    var limit = side === 'right' ? Math.min(3, count) : count;
+    for (var n = limit; n >= 1; n -= 1) {
+      if (n * item + (n - 1) * gap <= room) return n;
+    }
+    // A band narrower than one slot still draws one item (the band clips to its
+    // own window); drawing nothing would read as "no devices connected".
+    return 1;
+  }
+
+  function visibleList(devices) {
+    return (devices || []).filter(function (device) {
+      return device && device.chipShow !== false;
+    });
+  }
+
+  /* Items only, no width fitting: draws the first opts.max devices. Kept for a
+     caller that owns its container and its own frame (the skin chooser cards).
+     Anything that depends on the band width must go through fit(). */
   function itemsHtml(devices, opts) {
     opts = opts || {};
     var form = FORMS.indexOf(opts.form) >= 0 ? opts.form : 'chip';
     var skin = SKINS.indexOf(opts.skin) >= 0 ? opts.skin : currentSkin();
-    var list = (devices || []).filter(function (device) { return device.chipShow !== false; });
-    list = list.slice().sort(function (a, b) {
-      if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
-      return 0;
-    });
+    // Snapshot order, which is the panel's drag order. Pinning still decides the
+    // slot cap and the panel's "desktop" tab, but it no longer moves a device in
+    // the band: the user asked for the order they arranged in the panel.
+    var list = visibleList(devices);
     var max = opts.max == null ? list.length : Math.max(0, opts.max);
     var shown = list.slice(0, max);
-    /* No "+N" overflow control: it had no destination, so a full band would show
-       a button that ignored every click. A capped band simply draws the items
-       that fit and the panel is the way to the rest. */
-    var html = shown.map(function (device) { return item(device, form, skin, opts); }).join('');
+    // A caller that asked for zero items gets nothing, not the "no devices"
+    // line: there are devices, they were just not requested.
+    if (!shown.length && list.length) return '';
+    return renderItems(shown, form, skin, opts);
+  }
+
+  /* Body markup for a concrete list. No "+N" overflow control: it had no
+     destination, so a full band would show a button that ignored every click.
+     A capped band draws the items that fit and the panel is the way to the rest. */
+  function renderItems(list, form, skin, opts) {
+    var html = list.map(function (device) { return item(device, form, skin, opts); }).join('');
     if (!list.length) {
       html = '<button type="button" class="vb vb-empty"' + (opts.open ? ' data-open="1"' : '') + '>' +
         esc(RP.t('noDevices')) + '</button>';
     }
+    if (opts.passive) {
+      // A preview sits inside a card that is itself the control; strip the
+      // per-item buttons so no interactive element is nested in another.
+      html = html.replace(/<button/g, '<span').replace(/<\/button>/g, '</span>').replace(/ type="button"/g, '');
+    }
     return html;
   }
 
+  /* A decorative miniature drawn 1:1 inside a host's own frame (the skin chooser
+     cards). It keeps the host stylesheet's gap and takes no width decision:
+     use fit() for anything that has to match the real band. */
   function container(devices, opts) {
     opts = opts || {};
     var skin = SKINS.indexOf(opts.skin) >= 0 ? opts.skin : currentSkin();
     var theme = opts.theme === 'light' ? 'light' : 'dark';
     var form = FORMS.indexOf(opts.form) >= 0 ? opts.form : 'chip';
-    var body = itemsHtml(devices, { form: form, skin: skin, max: opts.max, open: opts.open, watermark: opts.watermark });
-    if (opts.passive) {
-      // A preview sits inside a card that is itself the control; strip the
-      // per-item buttons so no interactive element is nested in another.
-      body = body.replace(/<button/g, '<span').replace(/<\/button>/g, '</span>').replace(/ type="button"/g, '');
-    }
+    var body = itemsHtml(devices, {
+      form: form, skin: skin, max: opts.max, open: opts.open, watermark: opts.watermark, passive: opts.passive
+    });
     return '<div class="vovband" data-skin="' + skin + '" data-theme="' + theme + '" data-form="' + form + '">' +
       body + '</div>';
   }
 
+  /* THE fitting rule. Everything that draws into a band of a known width calls
+     this and inserts the result, so the real taskbar and every settings preview
+     cannot disagree about how many devices are shown:
+       html   the whole .vovband root, ready to insert (inline gap = gap)
+       items  inner markup, for a caller that keeps its own wrapper
+       count  how many devices are drawn
+       max    the slot limit the width allows (>= count when devices run out)
+       gap    column gap in CSS px the markup actually uses
+       slot   px reserved per item, room  px available after the band padding
+     width is CSS px, side is 'left' | 'right'. Nothing here reads the window:
+     the caller passes its own width (the taskbar: Rust band metrics; a preview:
+     RP.taskbarMetrics().bandWidth), which is why the two finally agree. */
+  function fit(devices, opts) {
+    opts = opts || {};
+    var form = FORMS.indexOf(opts.form) >= 0 ? opts.form : 'chip';
+    var skin = SKINS.indexOf(opts.skin) >= 0 ? opts.skin : currentSkin();
+    var side = opts.side === 'right' ? 'right' : 'left';
+    var theme = opts.theme === 'light' ? 'light' : 'dark';
+    var px = Number(opts.width);
+    var width = isFinite(px) && px > 0 ? px : 544;
+    var gap = gapFor(skin, side);
+    var room = Math.max(0, width - BAND_PAD);
+    var list = visibleList(devices);
+    var limit = slotLimit(list.length, form, skin, width, side);
+    // A caller may ask for a lower cap (the band's measured safety pass, the
+    // two-device skin cards); it can only lower the count, never raise it.
+    if (opts.max != null) limit = Math.min(limit, Math.max(0, opts.max));
+    var count = Math.min(limit, list.length);
+    var items = renderItems(list.slice(0, count), form, skin, opts);
+    return {
+      html: '<div class="vovband" data-skin="' + skin + '" data-theme="' + theme + '" data-form="' + form +
+        '" style="gap:' + gap + 'px">' + items + '</div>',
+      items: items,
+      count: count,
+      max: limit,
+      gap: gap,
+      slot: slot(form, skin),
+      room: room,
+      form: form,
+      skin: skin,
+      side: side
+    };
+  }
+
   /* How many items fit in a band of `width` CSS px. The real taskbar and every
      preview call this, so the preview cannot promise slots the band will not
-     actually draw. Same numbers as the old taskbar-only helper. */
+     actually draw. Now a thin alias of slotLimit, so an un-migrated caller
+     and fit() cannot disagree; new code calls fit(). */
   function maxSlots(count, form, skin, width, side) {
-    if (!count) return 0;
-    var item = slot(form, skin);
-    if (side === 'left' && form === 'chip') item -= 2;
-    var available = Math.max(80, (width || 544) - 8);
-    var limit = side === 'right' ? Math.min(3, count) : count;
-    var gap = side === 'left' ? 3 : 8;
-    for (var n = limit; n >= 1; n -= 1) {
-      var total = 8 + n * item + Math.max(0, n - 1) * gap;
-      if (total <= available) return n;
-    }
-    return 1;
+    return slotLimit(count, FORMS.indexOf(form) >= 0 ? form : 'chip',
+      SKINS.indexOf(skin) >= 0 ? skin : currentSkin(), width, side);
   }
 
   global.VOVBand = {
@@ -283,7 +398,9 @@
     item: item,
     itemsHtml: itemsHtml,
     container: container,
+    fit: fit,
     slot: slot,
+    gap: gapFor,
     maxSlots: maxSlots,
     currentSkin: currentSkin,
     pctText: pctText

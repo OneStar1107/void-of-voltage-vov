@@ -49,7 +49,13 @@
   var ui = {
     boot: false, fatal: false, renaming: null, renameDraft: '', statsDays: 7, statsDev: null,
     metrics: null, metricsState: 0, resetArmed: false, focusKey: null, cur: 'devices',
-    bandTheme: 'dark', bandWidth: 543, bandSide: 'left'
+    // vov_taskbar_metrics: the one width/side/theme the real band lays its slots
+    // out in. null until it answers; the plate then draws an em dash instead of a
+    // guessed row (the old 543 default was the source of the drift).
+    bandMetrics: null,
+    bandMetricsError: false,
+    // The persistent live-widget iframe and the config it last drew.
+    wframeKey: ''
   };
   var MSG = {};
   var ruleSeen = {};
@@ -60,7 +66,66 @@
   function esc(s) { return RP.escape(s); }
   function get(k) { return (RP.prefs || {})[k]; }
   function on(k) { return !!get(k); }
-  function firstDev() { return RP.pinned()[0] || RP.visible()[0] || null; }
+  /* ---------------- one device order for every preview ----------------
+
+     The single order source is RP.visible(): the Rust device table order, which
+     is the order the user arranged by dragging in the panel. Nothing here sorts
+     by pinning — pinning only decides the band's slot cap and the panel's
+     "pinned" tab — so the panel list, the real taskbar band, the PLATE preview
+     and the desktop widget all read one order:
+
+       panel ledger        RP.visible(), every device, that order
+       real taskbar band   bandDevices() + VOVBand.fit(w, side from Rust)
+       PLATE preview       bandDevices() + VOVBand.fit(same w, side, form, skin)
+       desktop widget      widget-common.js W.scoped(): the same order, narrowed
+                           by the featured filter, multi drawing the first four —
+                           and here it is that very page inside #wpreview. */
+
+  /* Exactly the list taskbar.js hands to VOVBand.fit. */
+  function bandDevices() {
+    return RP.visible().filter(function (dev) { return dev.chipShow !== false; });
+  }
+
+  /* The widget's own scope (W.scoped): same list, narrowed by the featured filter. */
+  function widgetDevices() {
+    var list = RP.visible();
+    if (get('widgetFilter') === 'featured') list = list.filter(function (dev) { return dev.pinned; });
+    return list;
+  }
+
+  /* The widget's primary device (W.primary): first pinned in that scope, else first. */
+  function widgetPrimary() {
+    var list = widgetDevices();
+    for (var i = 0; i < list.length; i += 1) if (list[i].pinned) return list[i];
+    return list[0] || null;
+  }
+
+  function bandThemeOf() { return ui.bandMetrics && ui.bandMetrics.theme === 'light' ? 'light' : 'dark'; }
+
+  /* The band, fitted by the one pure rule the real band calls, with the same CSS
+     px width, side, theme and device list. No width fallback: before
+     vov_taskbar_metrics answers there is no row, only an em dash if it failed. */
+  function bandHtml(form) {
+    var metrics = ui.bandMetrics;
+    var width = metrics ? Number(metrics.bandWidth) : NaN;
+    if (!window.VOVBand || !isFinite(width) || width <= 0) return '';
+    return VOVBand.fit(bandDevices(), {
+      form: form,
+      skin: 'porcelain',
+      width: width,
+      side: metrics.side,
+      theme: bandThemeOf(),
+      open: false,
+      watermark: true
+    }).html;
+  }
+
+  function bandEmptyHtml() {
+    return '<span class="mini" aria-hidden="true">' + (ui.bandMetricsError ? '\u2014' : '') + '</span>';
+  }
+
+  /* The first device of the band, in band order: the sample each form card draws. */
+  function firstDev() { return bandDevices()[0] || null; }
   function devById(id) { return RP.byId(id); }
   function errText(e) {
     var m = e && e.message ? e.message : String(e == null ? '' : e);
@@ -267,13 +332,10 @@
       '<span class="bnw"><b class="bn">' + RP.fmtPct(dev) + (dev.battery == null ? '' : '<u>%</u>') + boltMark(dev) + mk + '</b>' +
       '<span class="bu" style="width:' + (12 + p * 0.14).toFixed(0) + 'px"></span></span></span>';
   }
-  function scopeDevs() {
-    var list = RP.visible();
-    if (get('widgetFilter') === 'featured') list = list.filter(function (d) { return d.pinned; });
-    return list;
-  }
+  /* Same list as widgetDevices(); kept as the name the widget code uses. */
+  function scopeDevs() { return widgetDevices(); }
   function widgetCard(form, dev) {
-    dev = dev || scopeDevs()[0] || null;
+    dev = dev || widgetPrimary() || null;
     if (!dev) {
       return '<div class="wcard"><span class="tape"></span><div class="wk"><span>' + esc(T('appName')) + '</span></div>' +
         '<div class="wn">' + esc(T('noDevices')) + '</div></div>';
@@ -308,6 +370,8 @@
       return '<div class="wcard' + (low ? ' low' : '') + '" style="' + tape + '">' + head +
         '<div class="wdig">' + RP.fmtPct(dev) + '<u>%</u></div><div class="wn">' + name + ' · ' + esc(RP.typeLabel(dev)) + '</div>' + hostLine + '</div>';
     }
+    // widget-porcelain.js draws list.slice(0, limit); the thumbnail must show
+    // the same first four of the same scope.
     var list = scopeDevs().slice(0, 4);
     return '<div class="wcard" style="' + tape + '">' + head +
       (list.length ? list.map(function (d) {
@@ -329,6 +393,178 @@
           '" aria-pressed="' + (cur === q.id) + '" aria-label="' + esc(name) + '" title="' + esc(name) + '">' +
           VOVPets.svg(q.id, 'porcelain', 22) + '</button>';
       }).join('') + '</span>' + preview;
+  }
+
+  /* ---------------- the live widget preview is the real widget page ----------------
+
+     The settings preview and the desktop widget must never be two drawings of
+     one thing, so the preview IS the desktop widget: widget-porcelain.html in a
+     same-origin iframe, reading the same RP snapshot and the same prefs. It is
+     one persistent node, declared outside #doc (settings-porcelain.html) because
+     render() rebuilds that subtree on every state event; it is anchored over the
+     #doc slot and only moved when the slot scrolls or the form/size changes.
+
+     The four regions compared on this page therefore share one order source —
+     the Rust device table order, i.e. RP.visible() → bandDevices()/widgetDevices()
+     — and each draws with the real renderer instead of a copy:
+
+       ledger device list  RP.visible(), every device, that order
+       real taskbar band   bandDevices() + VOVBand.fit(w, side from Rust)
+       PLATE preview       bandDevices() + VOVBand.fit(same w, side, form, skin)
+       desktop widget      widget-common.js W.scoped(): same order, narrowed by
+                           the featured filter, multi drawing the first four —
+                           here and on the desktop alike (both are this page). */
+
+  var WIDGET_PAGE = 'widget-porcelain.html?embed=1';
+  var WIDGET_SCRIPT = 'widget-porcelain.js';
+  var wprev = document.getElementById('wpreview');
+  var wframe = null;
+  var wframeBox = null;
+  var wframeRetry = 0;
+
+  /* Everything the widget page reads from prefs: when this changes the frame has
+     to redraw; when it does not, the frame is left alone (no reload, no flash). */
+  function widgetKey() {
+    var prefs = RP.prefs || {};
+    // The prefs the widget page draws from, plus the snapshot it draws: a battery
+    // reading, a pin or a hide changes the card too, so it belongs in the key.
+    var data = RP.visible().map(function (d) {
+      return d.id + ':' + d.battery + ':' + d.state + ':' + (d.pinned ? 1 : 0);
+    }).join(',');
+    return [prefs.widgetForm, prefs.widgetSize, prefs.widgetFilter, prefs.displayMode,
+      prefs.pet, prefs.ringStyle, prefs.pairedName, RP.lang, data].join('|');
+  }
+
+  /* The frame's own inset: widget-common.js pads its body by 8px on each side, so
+     the window is the stage plus 16. Measured from the frame instead of copying
+     the BASE/FACTOR table, so the preview cannot drift from widget-common.js. */
+  function measureFrame() {
+    var win = wframe && wframe.contentWindow;
+    var doc = null;
+    try { doc = win && win.document; } catch (error) { return null; }
+    if (!doc || doc.readyState !== 'complete') return null;
+    var stage = doc.getElementById('stage');
+    if (!stage) return null;
+    // Read what widget-common.js layout() wrote instead of the rendered box: the
+    // frame can be hidden (slot scrolled away), and a hidden iframe has no layout
+    // to measure, so getBoundingClientRect() would answer 0.
+    var w = parseFloat(stage.style.width);
+    var h = parseFloat(stage.style.height);
+    var k = parseFloat(stage.style.zoom) || 1;
+    var pad = parseFloat(doc.body.style.padding) || 0;
+    if (!(w > 1) || !(h > 1)) return null;
+    return { w: Math.ceil(w * k) + pad * 2, h: Math.ceil(h * k) + pad * 2 };
+  }
+
+  /* The embedded copy is a picture, not a window, so it drops the drag grip. */
+  function dressFrame() {
+    var win = wframe && wframe.contentWindow;
+    var doc = null;
+    try { doc = win && win.document; } catch (error) { return; }
+    if (!doc || !doc.head || doc.getElementById('vov-embed-style')) return;
+    var style = doc.createElement('style');
+    style.id = 'vov-embed-style';
+    style.textContent = '.grip{display:none!important}';
+    doc.head.appendChild(style);
+  }
+
+  /* Redraw the embedded widget from the current prefs without reloading it:
+     appending a fresh copy of the page's own skin script runs its IIFE again,
+     which calls W.boot(render) and repaints the stage in place. That is the only
+     hook the widget page offers today — widget-common.js bind() returns early in
+     embed mode, so the frame does not subscribe to snapshot events itself. */
+  function redrawFrame() {
+    var win = wframe && wframe.contentWindow;
+    var doc = null;
+    var ready = false;
+    try { doc = win && win.document; ready = !!(win && win.W); } catch (error) { return false; }
+    if (!doc || doc.readyState !== 'complete' || !ready) return false;
+    var script = doc.createElement('script');
+    script.src = WIDGET_SCRIPT;
+    doc.body.appendChild(script);
+    return true;
+  }
+
+  /* widget-common.js sizes its stage from the prefs when the page repaints, and
+     the repaint we trigger lands a task or two later, so the box measured right
+     after a form change is still the previous form's. Re-measure for a few
+     frames until the frame has taken the new size. */
+  function remeasureSoon() {
+    var attempt = 0;
+    (function again() {
+      attempt += 1;
+      wframeBox = null;
+      syncWidgetPreview();
+      if (attempt < 8) window.setTimeout(again, 60);
+    })();
+  }
+
+  /* Park the frame over the #doc slot. The document column is wide enough that
+     the widget usually draws 1:1; CSS zoom (a real reflow, never transform:
+     scale) only steps in when a large form would not fit. */
+  function syncWidgetPreview() {
+    if (!wprev) return;
+    var docEl = document.getElementById('doc');
+    var scroller = document.getElementById('docScroll');
+    var slot = docEl && docEl.querySelector('[data-wslot]');
+    if (!slot || !scroller) { wprev.classList.remove('on'); return; }
+    if (!wframe) {
+      wframe = document.createElement('iframe');
+      wframe.className = 'wprev';
+      wframe.title = L('小组件实时预览', 'Live widget preview');
+      wframe.setAttribute('tabindex', '-1');
+      wframe.setAttribute('scrolling', 'no');
+      wframe.setAttribute('frameborder', '0');
+      wframe.addEventListener('load', function () {
+        wframeBox = null;
+        dressFrame();
+        syncWidgetPreview();
+      });
+      wframe.src = WIDGET_PAGE;
+      wprev.appendChild(wframe);
+    }
+    var key = widgetKey();
+    if (key !== ui.wframeKey) {
+      ui.wframeKey = key;
+      wframeBox = null;
+      redrawFrame();
+      remeasureSoon();
+    }
+    if (!wframeBox) wframeBox = measureFrame();
+    var box = wframeBox;
+    if (!box) {
+      // The frame has not painted its stage yet: reserve the slot's default
+      // height, hide the overlay, and look again on the next frame.
+      wprev.classList.remove('on');
+      if (wframeRetry < 40) {
+        wframeRetry += 1;
+        window.requestAnimationFrame(syncWidgetPreview);
+      }
+      return;
+    }
+    wframeRetry = 0;
+    var anchor = slot.getBoundingClientRect();
+    var view = scroller.getBoundingClientRect();
+    // The anchor must be wholly inside the document scroller, or the fixed
+    // overlay would sit on the masthead / the paper's edge.
+    if (anchor.top < view.top - 1 || anchor.bottom > view.bottom + 1) {
+      wprev.classList.remove('on');
+      return;
+    }
+    var scale = Math.min(1, Math.max(0.2, (anchor.width - 4) / box.w));
+    var w = Math.round(box.w * scale);
+    var h = Math.round(box.h * scale);
+    wframe.style.width = box.w + 'px';
+    wframe.style.height = box.h + 'px';
+    wframe.style.zoom = String(Math.round(scale * 1000) / 1000);
+    wprev.style.left = Math.round(anchor.left + Math.max(0, (anchor.width - w) / 2)) + 'px';
+    wprev.style.top = Math.round(anchor.top) + 'px';
+    wprev.style.width = w + 'px';
+    wprev.style.height = h + 'px';
+    // Reserve the measured height so the caption sits right under the frame.
+    var want = h + 'px';
+    if (slot.style.height !== want) slot.style.height = want;
+    wprev.classList.add('on');
   }
 
   /* ---------------- 01 devices ---------------- */
@@ -388,16 +624,12 @@
 
   /* ---------------- 02 look ---------------- */
   function taskbarPlate() {
-    // The plate is the real taskbar band, drawn by the shared renderer at 1:1:
-    // what the settings show is what the band draws, in the same skin language.
+    // The plate IS the real taskbar band: same devices, same order, same fitting
+    // rule and the same width Rust measured for the hosted band window, drawn by
+    // the shared renderer in this skin's language (see bandHtml()).
     var form = get('trayForm');
-    var visible = RP.visible();
-    var plateMax = Math.max(1, VOVBand.maxSlots(visible.length, form, 'porcelain', ui.bandWidth, ui.bandSide));
-    var all = RP.pinned(), shownN = Math.min(all.length, plateMax);
-    var items = VOVBand.itemsHtml(visible, {
-      form: form, skin: 'porcelain', max: plateMax, open: false
-    });
-    var theme = ui.bandTheme || 'dark';
+    var items = bandHtml(form) || bandEmptyHtml();
+    var theme = bandThemeOf();
     var when = new Date();
     var clock = RP.time() + ' \u00b7 ' + when.getFullYear() + '.' + ('0' + (when.getMonth() + 1)).slice(-2) + '.' + ('0' + when.getDate()).slice(-2);
     return '<figure class="fig"><figcaption class="figcap"><span><b>PLATE 01</b> \u2014 ' + esc(T('lookTray')) + '</span><span>' +
@@ -406,7 +638,7 @@
       '<span class="tb-start" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
       '<span class="tb-ic" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg></span>' +
       '<span class="tb-ic" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7h6l2 2h10v10H3z"/></svg></span>' +
-      '<div class="tb-band vovband" data-skin="porcelain" data-theme="' + theme + '" data-form="' + esc(get('trayForm')) + '">' + items + '</div>' +
+      '<div class="tb-band">' + items + '</div>' +
       '<span class="tb-clock" aria-label="' + esc(clock) + '"><span data-clock>' + esc(RP.time()) + '</span><b>' + esc(clock.split(' \u00b7 ')[1] || '') + '</b></span>' +
       '</div></div><div class="figfoot"><span>' + esc(L('实时预览：与真实任务栏同一份渲染，底色跟随 Windows 明暗。',
         'Live preview: the same renderer as the real band; the surface follows the Windows mode.')) +
@@ -453,7 +685,7 @@
 
   /* ---------------- 03 widget ---------------- */
   function secWidget() {
-    var cur = get('widgetForm'), dev = scopeDevs()[0] || null;
+    var cur = get('widgetForm'), dev = widgetPrimary();
     var samples = '<div class="wsamples">' + ['multi', 'ring', 'squircle', 'capsule', 'battery', 'digits'].map(function (f) {
       var hit = cur === f;
       return '<button type="button" class="wsample' + (hit ? ' on' : '') + '" data-act="seg" data-k="s:widgetForm" data-v="' + f +
@@ -468,6 +700,13 @@
       (RP.widgetVisible ? 'true' : 'false') + '" aria-label="' + esc(T('wShow')) + '" data-act="widgetToggle" data-k="t:widget">' +
       (RP.widgetVisible ? '✓' : '') + '</button><span aria-hidden="true">' + esc(RP.widgetVisible ? T('on') : T('off')) +
       '</span></span>', { msg: 'widget' });
+    // The live preview IS the desktop widget page, embedded (see #wpreview in
+    // settings-porcelain.html): same form, size, filter and pet — and for multi
+    // the same first four of the same scope, because it is that one drawing.
+    // The slot only reserves room; syncWidgetPreview() parks the frame over it.
+    h += '<figure class="wlive"><div class="wlive-slot" data-wslot aria-hidden="true"></div>' +
+      '<figcaption><b>' + esc(L('实时预览', 'LIVE')) + '</b> · ' +
+      esc(L('与桌面小组件同一页', 'the same page as the desktop widget')) + '</figcaption></figure>';
     h += cl(lab('wForm'), samples, { wide: true });
     h += cl(lab('wSize'), seg('widgetSize', get('widgetSize'), [['s', T('sizeS')], ['m', T('sizeM')], ['l', T('sizeL')]], T('wSize')));
     h += cl(lab('displayMode', { hintText: L('卡片窗可拖动并记住位置；任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。', 'The card is draggable and remembers its place; taskbar, right edge and badge are fixed spots.') }),
@@ -723,6 +962,8 @@
     if (doc) doc.innerHTML = renderDoc();
     renderMargin();
     if (scroller) scroller.scrollTop = keepTop;
+    // #doc was just rebuilt: re-anchor the persistent widget frame over its slot.
+    syncWidgetPreview();
     renderWizard();
     bindRules();
     restoreFocus();
@@ -1795,16 +2036,25 @@
       ui.cur = deep[1];
       updateCurrent();
     }, 100);
-    // The plate draws on the real taskbar theme, so it cannot claim a surface
-    // the band will not actually get.
+    // The plate lays its slots out in the width the real band got from Rust
+    // (outer size / scale factor) and in the theme Windows actually gives it.
+    // Until this answers the plate draws no slots; if it fails it shows an em
+    // dash. A guessed width here is exactly how the two used to disagree.
     RP.taskbarMetrics().then(function (metrics) {
-      if (!metrics) return;
-      var changed = false;
-      if (metrics.theme && metrics.theme !== ui.bandTheme) { ui.bandTheme = metrics.theme; changed = true; }
-      if (metrics.bandWidth && metrics.bandWidth !== ui.bandWidth) { ui.bandWidth = metrics.bandWidth; changed = true; }
-      if (metrics.side && metrics.side !== ui.bandSide) { ui.bandSide = metrics.side; changed = true; }
-      if (changed) render();
-    }).catch(function () {});
+      if (!metrics) { ui.bandMetricsError = true; render(); return; }
+      ui.bandMetrics = metrics;
+      ui.bandMetricsError = false;
+      render();
+      syncWidgetPreview();
+    }).catch(function () {
+      ui.bandMetricsError = true;
+      render();
+    });
+    // The widget frame is fixed: it has to follow the document scroller (written
+    // synchronously, so it moves in the same frame as the text around it).
+    var scroller = document.getElementById('docScroll');
+    if (scroller) scroller.addEventListener('scroll', syncWidgetPreview, { passive: true });
+    window.addEventListener('resize', syncWidgetPreview);
     window.setInterval(function () {
       var clock = document.querySelector('[data-clock]');
       if (clock) clock.textContent = RP.time();

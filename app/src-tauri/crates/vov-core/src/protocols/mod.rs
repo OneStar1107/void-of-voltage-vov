@@ -19,18 +19,32 @@ pub mod xiberia;
 pub struct Reading {
     /// 0..=100. A parser that cannot prove the value returns an error instead.
     pub battery: u8,
-    pub charging: bool,
+    /// The device's own charge bit, or `None` when the protocol has no such field.
+    ///
+    /// This is `Option` on purpose. "The device says it is not charging" and
+    /// "the device cannot tell us" are different facts, and a `bool` made them
+    /// the same value — which is how every XIBERIA and Bluetooth device ended up
+    /// recorded as "not charging" instead of "unknown". Only a protocol whose
+    /// documented layout carries a charge bit may answer `Some`; every parser
+    /// without one answers `None` and the power layer decides what may be said.
+    pub charging: Option<bool>,
     /// Short ASCII diagnostic for the log, e.g. "HID++ 2.0 0x1001 level 94".
     pub note: String,
 }
 
 impl Reading {
-    pub fn new(battery: u8, charging: bool, note: impl Into<String>) -> Self {
+    /// `charging` is `Some` only where the layout proves a charge bit exists.
+    pub fn new(battery: u8, charging: Option<bool>, note: impl Into<String>) -> Self {
         Self {
             battery: battery.min(100),
             charging,
             note: note.into(),
         }
+    }
+
+    /// A reading from a protocol that carries a level and nothing about power.
+    pub fn without_charge(battery: u8, note: impl Into<String>) -> Self {
+        Self::new(battery, None, note)
     }
 }
 

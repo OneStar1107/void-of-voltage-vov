@@ -54,24 +54,28 @@
     robot: '<rect x="12" y="16" width="24" height="22" rx="3"/><path d="M24 16v-5M21 11h6"/><circle cx="19" cy="25" r="1.6" fill="currentColor" stroke="none"/><circle cx="29" cy="25" r="1.6" fill="currentColor" stroke="none"/><path d="M20 31h8"/><path d="M8 24v6M40 24v6"/>'
   };
 
+  /* Paint servers. Two gradients only: the pale band and a deeper inner line.
+     There is no mask and no <filter> here on purpose — a mask/filter reference
+     that fails to resolve wipes the whole group out, and a stroke reference that
+     fails paints nothing, so both used to leave the pet blank (or, when the
+     companion stylesheet was not applied, a black blob from the default fill). */
   var DEFS = '<svg class="vov-au-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>' +
     '<linearGradient id="vovAuRib" x1=".3" y1="0" x2=".7" y2="1">' +
       '<stop offset="0" stop-color="#7FEBD8"/><stop offset=".42" stop-color="#A79BFF"/>' +
       '<stop offset=".78" stop-color="#F3A7CE"/><stop offset="1" stop-color="#FFC7DE"/></linearGradient>' +
-    '<linearGradient id="vovAuRibFade" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#050505"/><stop offset=".12" stop-color="#FFFFFF"/>' +
-      '<stop offset=".88" stop-color="#FFFFFF"/><stop offset="1" stop-color="#050505"/></linearGradient>' +
-    '<mask id="vovAuRibMask" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">' +
-      '<rect x="0" y="0" width="64" height="64" fill="url(#vovAuRibFade)"/></mask>' +
+    '<linearGradient id="vovAuRibDeep" x1=".3" y1="0" x2=".7" y2="1">' +
+      '<stop offset="0" stop-color="#0F9B8A"/><stop offset=".44" stop-color="#4B46D8"/>' +
+      '<stop offset=".78" stop-color="#C23C96"/><stop offset="1" stop-color="#DE5C9F"/></linearGradient>' +
     '<radialGradient id="vovAuGlass"><stop offset="0" stop-color="#EAF7FF" stop-opacity=".5"/>' +
       '<stop offset=".62" stop-color="#CFE6FF" stop-opacity=".15"/><stop offset="1" stop-color="#CFE6FF" stop-opacity="0"/></radialGradient>' +
-    '<filter id="vovAuSoft" x="-45%" y="-45%" width="190%" height="190%"><feGaussianBlur stdDeviation="2"/></filter>' +
     '</defs></svg>';
 
-  var defsReady = false;
+  /* Idempotent and self-healing: the reference is checked against the live DOM,
+     so a page that replaces its body cannot leave every ribbon pointing at a
+     paint server that no longer exists. */
   function ensureDefs() {
-    if (defsReady || !document.body) return;
-    defsReady = true;
+    if (document.getElementById('vovAuRib')) return;
+    if (!document.body) return;
     var host = document.createElement('div');
     host.className = 'vov-defs';
     host.setAttribute('aria-hidden', 'true');
@@ -95,28 +99,42 @@
       '" shape-rendering="crispEdges" aria-hidden="true" focusable="false" fill="currentColor">' + cells + '</svg>';
   }
 
+  /* Every shape carries its own paint as attributes, so the drawing survives a
+     missing stylesheet (it used to become a black blob) and a missing gradient
+     (it used to vanish). CSS only adds motion on top.
+     The band is drawn in three passes: a soft bloom, the pale ribbon, and a
+     deeper inner line. The inner line is what makes the character readable on
+     the AURORA white card, where a pastel band alone disappears. */
   function ribbon(id, size) {
     ensureDefs();
     var v = AU[id] || AU.slime;
     var e = v.eyes;
     var px = size || 56;
+    /* The same 64-unit drawing at 22–24px collapses into a hairline, so the
+       band, the inner line and the eyes thicken as the box shrinks. */
+    var w = px >= 46 ? 1 : (px >= 30 ? 1.22 : 1.5);
+    function stroke(d, cls, gradient, width, opacity, extra) {
+      return '<path class="' + cls + '" d="' + d + '" fill="none" stroke="' + gradient +
+        '" stroke-width="' + (width * w).toFixed(2) + '" stroke-linecap="round" stroke-linejoin="round"' +
+        ' opacity="' + opacity + '"' + (extra || '') + '/>';
+    }
     return '<svg class="vov-pet vov-pet-au" viewBox="0 0 64 64" width="' + px + '" height="' + px +
       '" aria-hidden="true" focusable="false">' +
       '<ellipse class="pet-glass" cx="32" cy="34" rx="25" ry="26" fill="url(#vovAuGlass)"/>' +
-      '<g mask="url(#vovAuRibMask)">' +
-        '<path class="rib-soft" d="' + v.d + '"/>' +
-        '<path class="rib-body" d="' + v.d + '"/>' +
-        '<path class="rib-core" d="' + v.d + '"/>' +
-        '<path class="rib-wisp" d="' + v.wisp + '"/>' +
-        '<path class="rib-flow" d="' + v.d + '"/>' +
-      '</g>' +
+      stroke(v.d, 'rib-soft', 'url(#vovAuRib)', 11, '.26') +
+      stroke(v.d, 'rib-body', 'url(#vovAuRib)', 5.8, '.95') +
+      stroke(v.wisp, 'rib-wisp', 'url(#vovAuRib)', 2, '.55') +
+      stroke(v.d, 'rib-core', 'url(#vovAuRibDeep)', 2.1, '.92') +
+      stroke(v.d, 'rib-flow', '#FFFFFF', 1.3, '.85', ' stroke-dasharray="7 34"') +
       '<g class="pet-eyes">' +
-        '<circle class="eye-halo" cx="' + e[0][0] + '" cy="' + e[0][1] + '" r="2.3"/>' +
-        '<circle class="eye-halo" cx="' + e[1][0] + '" cy="' + e[1][1] + '" r="2.3"/>' +
-        '<circle class="eye" cx="' + e[0][0] + '" cy="' + e[0][1] + '" r="1.15"/>' +
-        '<circle class="eye" cx="' + e[1][0] + '" cy="' + e[1][1] + '" r="1.15"/>' +
+        '<circle class="eye-halo" cx="' + e[0][0] + '" cy="' + e[0][1] + '" r="2.3" fill="#CFF6FF"/>' +
+        '<circle class="eye-halo" cx="' + e[1][0] + '" cy="' + e[1][1] + '" r="2.3" fill="#CFF6FF"/>' +
+        '<circle class="eye" cx="' + e[0][0] + '" cy="' + e[0][1] + '" r="' + (1.15 * w).toFixed(2) +
+          '" fill="#FBFFFF" stroke="rgba(22,24,38,.55)" stroke-width=".5"/>' +
+        '<circle class="eye" cx="' + e[1][0] + '" cy="' + e[1][1] + '" r="' + (1.15 * w).toFixed(2) +
+          '" fill="#FBFFFF" stroke="rgba(22,24,38,.55)" stroke-width=".5"/>' +
       '</g>' +
-      (v.spec ? '<path class="pet-spec" d="' + v.spec + '"/>' : '') +
+      (v.spec ? '<path class="pet-spec" d="' + v.spec + '" fill="none" stroke="rgba(255,255,255,.72)" stroke-width=".9" stroke-linecap="round"/>' : '') +
       '<circle class="au-mote" cx="51" cy="19" r="1.05" fill="#CFF6FF"/>' +
       '<circle class="au-mote" cx="12.5" cy="33" r=".85" fill="#E7DBFF" style="animation-delay:-620ms"/>' +
       '</svg>';

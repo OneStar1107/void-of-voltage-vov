@@ -90,8 +90,11 @@
     if (custom) return '<span class="pet custom" aria-hidden="true"><img class="petimg" src="' + custom + '" alt=""></span>';
     var id = W.prefs().pet;
     if (!id || id === 'none') return '';
+    /* Kept at the sizes the card reserves room for. The ribbon gained weight
+       inside the drawing itself (see vov-pets.js), so it reads at the same px
+       as before without stealing space from a fourth tile. */
     var size = W.form() === 'capsule' ? 20 : (W.form() === 'ring' ? 22 : 24);
-    return '<span class="pet" aria-hidden="true">' + W.petSvg(id, size) + '</span>';
+    return '<span class="pet" aria-hidden="true">' + W.petSvg(id, size, 'aurora') + '</span>';
   }
 
   function render() {

@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 299,
+  "keyCount": 305,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -36,15 +36,21 @@
     "stOk": "正常",
     "stLow": "电量偏低",
     "stCharging": "充电中",
-    "stFull": "已充满",
+    "stFull": "满电",
     "stAsleep": "已休眠",
     "stUnknown": "读不到",
     "stDisconnected": "未连接",
+    "pwCharging": "已通电 · 正在充电",
+    "pwFullOnPower": "已通电 · 满电（可能浮充）",
+    "pwPoweredIdle": "已通电 · 未在充电",
+    "pwUnplugged": "已取下 · 未在充电",
+    "pwOffline": "已离线，无法判断",
+    "pwUnknown": "无法判断",
     "remainDays": "还可用 {d} 天 {h} 小时",
     "remainHours": "还可用 {h} 小时",
     "toFull": "约 {m} 分钟充满",
     "chargingPct": "充电中 {n}%",
-    "fullPct": "已充满 {n}%",
+    "fullPct": "满电 {n}%",
     "drained": "按最近 7 天放电曲线折算",
     "trustVerified": "真机验证",
     "trustDocumented": "文档依据",
@@ -341,6 +347,12 @@
     "stAsleep": "Asleep",
     "stUnknown": "Unavailable",
     "stDisconnected": "Not connected",
+    "pwCharging": "On power · charging",
+    "pwFullOnPower": "On power · full (may be float-charging)",
+    "pwPoweredIdle": "On power · not charging",
+    "pwUnplugged": "Off power · not charging",
+    "pwOffline": "Offline, can't tell",
+    "pwUnknown": "Can't tell",
     "remainDays": "{d}d {h}h left",
     "remainHours": "{h}h left",
     "toFull": "Full in ~{m} min",
@@ -741,7 +753,7 @@
       "en": "Charging"
     },
     "stFull": {
-      "zh": "已充满",
+      "zh": "满电",
       "en": "Full"
     },
     "stAsleep": {
@@ -755,6 +767,30 @@
     "stDisconnected": {
       "zh": "未连接",
       "en": "Not connected"
+    },
+    "pwCharging": {
+      "zh": "已通电 · 正在充电",
+      "en": "On power · charging"
+    },
+    "pwFullOnPower": {
+      "zh": "已通电 · 满电（可能浮充）",
+      "en": "On power · full (may be float-charging)"
+    },
+    "pwPoweredIdle": {
+      "zh": "已通电 · 未在充电",
+      "en": "On power · not charging"
+    },
+    "pwUnplugged": {
+      "zh": "已取下 · 未在充电",
+      "en": "Off power · not charging"
+    },
+    "pwOffline": {
+      "zh": "已离线，无法判断",
+      "en": "Offline, can't tell"
+    },
+    "pwUnknown": {
+      "zh": "无法判断",
+      "en": "Can't tell"
     },
     "remainDays": {
       "zh": "还可用 {d} 天 {h} 小时",
@@ -773,7 +809,7 @@
       "en": "Charging {n}%"
     },
     "fullPct": {
-      "zh": "已充满 {n}%",
+      "zh": "满电 {n}%",
       "en": "Full {n}%"
     },
     "drained": {

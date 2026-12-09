@@ -49,9 +49,15 @@ svg { display: block; }
   color: var(--mut);
   white-space: nowrap;
 }
-.hdr .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--ok); flex: 0 0 5px; }
+/* The status lamp reads --accent (the panel's own accent, the same one the
+   settings preview draws with .dotlive), so the two surfaces cannot disagree.
+   Only "normal" is accent; every other state keeps its meaning:
+   charging = green, low = red, asleep = dim grey, unknown = hollow ring. */
+.hdr .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex: 0 0 5px; }
+.hdr.charging .dot { background: var(--ok); }
 .hdr.low .dot { background: var(--bad); }
-.hdr.unk .dot { background: var(--mut2); }
+.hdr.asleep .dot { background: var(--mut2); opacity: .55; }
+.hdr.unk .dot { background: transparent; box-shadow: inset 0 0 0 1px var(--mut2); }
 .hdr b { margin-left: auto; font: 500 8.5px/1.2 var(--sans); color: var(--mut2); letter-spacing: .06em; }
 .wbolt { display: inline-block; margin-right: 2px; color: var(--ok); vertical-align: -1px; }
 
@@ -274,6 +280,9 @@ body.has-pet.w-multi .mfoot, body.has-pet.w-digits .wdsub, body.has-pet.w-capsul
 .iconbadge.low b, .iconbadge.low b i { color: var(--bad); }
 .iconbadge.unk b, .iconbadge.unk b i { color: var(--mut2); }
 body.mode-taskbar .grip, body.mode-right .grip, body.mode-icon .grip { display: none !important; }
+/* A preview frame (?embed=1) is not draggable, so the 24px grab handle is dead
+   space there — hide it in the page's own stylesheet, not by injecting CSS. */
+body.is-embed .grip { display: none !important; }
 body.mode-taskbar, body.mode-right, body.mode-icon { cursor: default; }
 body.mode-icon .pet { display: none; }
 
@@ -306,4 +315,11 @@ body.is-click.is-locked .grip { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-.pet .vov-pet-au { animation: none; }
+/* The desktop widget is a resting surface: zero frames when nothing changes.
+   The VOID pixel and PORCELAIN ink characters never animate, so the AURORA one
+   does not either — its sway, dash flow, blink and mote pulse all stop here.
+   The settings preview keeps the motion, because that is a live inspection. */
+.pet .vov-pet-au,
+.pet .vov-pet-au .rib-flow,
+.pet .vov-pet-au .au-mote,
+.pet .vov-pet-au .pet-eyes { animation: none !important; }

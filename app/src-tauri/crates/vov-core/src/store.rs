@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -11,9 +12,11 @@ use crate::data::{
 use crate::error::VovError;
 use crate::model::{
     Device, DeviceState, HistoryPoint, Lang, LocalizedText, LogEntry, Notification, PetState,
-    Remaining, WidgetState, Wizard,
+    PowerState, Remaining, WidgetState, Wizard,
 };
+use crate::power::{self, Signals, Transport, Watch};
 use crate::prefs::Prefs;
+use crate::samples::Samples;
 use crate::rules::{
     self, fmt_pct, format_hhmm, in_dnd, minutes_of_day, now_millis, remain_text, remaining,
     state_of, LOG_CAP, MAX_TASKBAR_SLOTS, NOTIFICATION_CAP, UNKNOWN_PERCENT,
@@ -54,11 +57,117 @@ pub struct StateFile {
     pub widget: Option<Value>,
 }
 
+
+/// One pass over one device, as the probe saw it.
+///
+/// The level is [Option] because "paired but silent" has no level, and the charge
+/// flag is [Option] because most protocols on this machine have no such field. A
+/// `bool` in either place is how "unknown" used to become "no".
+#[derive(Clone, Copy, Debug)]
+pub struct ReadingUpdate<'a> {
+    pub battery: Option<i32>,
+    /// S1, verbatim: `None` when the protocol carries no charge bit.
+    pub charge_flag: Option<bool>,
+    /// S3: the device answered this pass.
+    pub online: bool,
+    pub asleep: bool,
+    pub transport: Transport,
+    /// S5, the machine's AC state. No reader for it exists yet
+    /// (`Win32_Battery` would be the source), and it is veto-only anyway.
+    pub ac: Option<bool>,
+    /// The level came from the device this pass.
+    ///
+    /// `false` means the number was derived (the wizard's runtime estimate): it
+    /// may set the row's level, but it is not a measurement, so it does not enter
+    /// the sample ring and it is not evidence about power.
+    pub measured: bool,
+    pub trust: &'a str,
+    pub provider: &'a str,
+    pub now_ms: u64,
+}
+
+impl<'a> ReadingUpdate<'a> {
+    /// A pass that read `battery` from an online device whose protocol has no
+    /// charge bit — the default for the T7 and every Bluetooth peripheral.
+    pub fn new(battery: Option<i32>, trust: &'a str, provider: &'a str, now_ms: u64) -> Self {
+        Self {
+            battery,
+            charge_flag: None,
+            online: true,
+            asleep: false,
+            transport: Transport::Rf {
+                receiver_present: false,
+            },
+            ac: None,
+            measured: true,
+            trust,
+            provider,
+            now_ms,
+        }
+    }
+
+    pub fn with_charge_flag(mut self, charge_flag: Option<bool>) -> Self {
+        self.charge_flag = charge_flag;
+        self
+    }
+
+    pub fn with_online(mut self, online: bool) -> Self {
+        self.online = online;
+        self
+    }
+
+    pub fn with_asleep(mut self, asleep: bool) -> Self {
+        self.asleep = asleep;
+        self
+    }
+
+    pub fn with_transport(mut self, transport: Transport) -> Self {
+        self.transport = transport;
+        self
+    }
+
+    /// `false` for a value that was derived rather than read.
+    pub fn with_measured(mut self, measured: bool) -> Self {
+        self.measured = measured;
+        self
+    }
+}
+
+/// What one [StateStore::apply_reading] call did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Applied {
+    /// A field on the row changed, so state.json was written.
+    pub changed: bool,
+    /// The device answered this pass: a real sample landed even when nothing on
+    /// the row moved. This is the difference the old `Ok(false)` could not
+    /// express — a quiet refresh and a failed one looked identical.
+    pub read: bool,
+    /// The verdict the power machine reached for this pass.
+    pub power: PowerState,
+}
+
 pub struct StateStore {
     data: DataBundle,
     state_path: PathBuf,
     prefs: Prefs,
     devices: Vec<Device>,
+    /// One ring of real readings per device id, kept in memory.
+    ///
+    /// Deliberately not part of state.json: `save()` rewrites the whole file, so
+    /// persisting a sample on every 30 s pass would turn idle refreshes into a
+    /// disk write each (docs/charging-detection.md §10.7 flags the cost as
+    /// unevaluated). The consequence is honest and visible: after a restart the
+    /// curve starts empty and the UI says there is not enough data yet, instead
+    /// of drawing a line the app never measured.
+    samples: BTreeMap<String, Samples>,
+    /// The live power machine per device id.
+    ///
+    /// [Device::power] is the persisted verdict; this is the hysteresis memory
+    /// behind it — how long a new verdict has been seen, and whether the device
+    /// was ever on power. It has to survive between passes or the two-condition
+    /// gates in [crate::power] could never be satisfied; it is not persisted
+    /// because a restart may honestly forget and re-earn it.
+    watches: BTreeMap<String, Watch>,
     wizard: Wizard,
     log: Vec<LogEntry>,
     pet: PetState,
@@ -88,6 +197,8 @@ impl StateStore {
             pet: PetState::default(),
             widget: WidgetState::default(),
             notifs: Vec::new(),
+            samples: BTreeMap::new(),
+            watches: BTreeMap::new(),
             last_read: 0,
             last_read_ms: 0,
             recovered: None,
@@ -478,11 +589,22 @@ impl StateStore {
             .collect()
     }
 
+    /// The real curve for one device: buckets of measured samples, oldest first.
+    ///
+    /// Empty means "we have not measured this device twice yet" — the UI renders
+    /// its 数据不足 state. There is no fallback series, because a fabricated one
+    /// is exactly what this replaced.
     pub fn history(&self, id: &str, days: usize) -> Result<Vec<HistoryPoint>, VovError> {
-        let device = self
-            .by_id(id)
+        self.by_id(id)
             .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
-        Ok(rules::history(device, days))
+        Ok(self.history_of(id, days))
+    }
+
+    fn history_of(&self, id: &str, points: usize) -> Vec<HistoryPoint> {
+        match self.samples.get(id) {
+            Some(ring) => rules::history(ring.as_slice(), points),
+            None => Vec::new(),
+        }
     }
 
     pub fn t(&self, lang: Lang, key: &str, vars: &[(&str, &str)]) -> Result<String, VovError> {
@@ -547,6 +669,43 @@ impl StateStore {
         }
         let name = self.devices[index].name.clone();
         self.push_named_log("pin", "devPinned", &name, on)?;
+        self.changed()
+    }
+
+    /// Put the device rows in the order the user dragged them into.
+    ///
+    /// The ids that are named come first, in that order. Rows the caller did not
+    /// mention keep their relative order and follow them, so a partial list from
+    /// a filtered panel cannot drop or shuffle the rest. Unknown ids are ignored,
+    /// and a repeated id only counts once. The order is the display order and
+    /// nothing else: pinning still decides the 桌面 tab, the slot cap and the
+    /// featured filter, but no longer decides where a row appears.
+    pub fn reorder(&mut self, ids: &[String]) -> Result<(), VovError> {
+        let mut ordered: Vec<Device> = Vec::with_capacity(self.devices.len());
+        let mut taken = vec![false; self.devices.len()];
+        for id in ids {
+            if let Some(position) = self.devices.iter().position(|device| &device.id == id) {
+                if !taken[position] {
+                    taken[position] = true;
+                    ordered.push(self.devices[position].clone());
+                }
+            }
+        }
+        for (position, device) in self.devices.iter().enumerate() {
+            if !taken[position] {
+                ordered.push(device.clone());
+            }
+        }
+        let unchanged = ordered.len() == self.devices.len()
+            && ordered
+                .iter()
+                .zip(self.devices.iter())
+                .all(|(next, current)| next.id == current.id);
+        if unchanged {
+            return Ok(());
+        }
+        // save() serializes the Vec as it stands, so this is the whole write.
+        self.devices = ordered;
         self.changed()
     }
 
@@ -663,6 +822,8 @@ impl StateStore {
             .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
         let name = self.devices[index].name.clone();
         self.devices.remove(index);
+        self.samples.remove(id);
+        self.watches.remove(id);
         self.push_named_log("forget", "devForget", &name, true)?;
         self.changed()
     }
@@ -719,6 +880,15 @@ impl StateStore {
                     next.charging = value.as_bool().ok_or_else(|| {
                         VovError::InvalidData("charging must be a boolean".into())
                     })?;
+                    // Keep the two in step without inventing a negative: a
+                    // caller that says "it is charging" also earns `Charging`,
+                    // while "not charging" may only withdraw the claim, never
+                    // assert it (that is the whole point of `Unknown`).
+                    next.power = if next.charging {
+                        PowerState::Charging
+                    } else {
+                        PowerState::Unknown
+                    };
                 }
                 "asleep" => {
                     next.asleep = value
@@ -764,6 +934,7 @@ impl StateStore {
         if object.contains_key("battery") {
             next.seen = 0;
         }
+        let edited_power = object.contains_key("charging");
         validate_devices(
             std::slice::from_ref(&next),
             &self.data.brands,
@@ -771,6 +942,12 @@ impl StateStore {
         )
         .map_err(|error| VovError::InvalidData(error.to_string()))?;
         self.devices[index] = next;
+        if edited_power {
+            // A hand-edited verdict must not be overwritten by the machine's
+            // memory of the one it had before the edit: forget the streak and
+            // re-seed from the row on the next pass.
+            self.watches.remove(id);
+        }
         self.changed()
     }
 
@@ -928,48 +1105,109 @@ impl StateStore {
         Ok(notification)
     }
 
-/// Fold one protocol reading into a device row. Returns whether anything
-    /// moved, so the caller can log a real change instead of a no-op.
+/// Fold one protocol reading into a device row. Returns what the pass did, so a
+    /// caller can tell "read it and nothing moved" from "could not read it".
+    ///
+    /// The old signature returned `Ok(false)` for both of those, which is why a
+    /// quiet refresh and a failed one looked identical. Everything the reading
+    /// carried — the level, the charge bit (or the absence of one), whether the
+    /// device answered — now travels in [ReadingUpdate] and every one of it lands
+    /// somewhere: the sample ring, the power machine, or the row.
     pub fn apply_reading(
         &mut self,
         id: &str,
-        battery: Option<i32>,
-        charging: bool,
-        asleep: bool,
-        trust: &str,
-        provider: &str,
-    ) -> Result<bool, VovError> {
+        update: &ReadingUpdate,
+    ) -> Result<Applied, VovError> {
         let index = self
             .devices
             .iter()
             .position(|device| device.id == id)
             .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
-        let clamped = battery.map(|value| value.clamp(0, 100));
-        let next_trust = if matches!(trust, "verified" | "documented" | "estimated" | "unknown") {
-            trust.to_string()
+        let clamped = update.battery.map(|value| value.clamp(0, 100));
+        // Hard rule: a device that did not answer keeps the last level it did
+        // report. A pass with no level is not evidence of zero, and it is not
+        // evidence of "nothing" either — it only greys the row out. Only a
+        // reading that actually carries a level may move this field.
+        let level = clamped.or(self.devices[index].battery);
+        let next_trust = if matches!(
+            update.trust,
+            "verified" | "documented" | "estimated" | "unknown"
+        ) {
+            update.trust.to_string()
         } else {
-            return Err(VovError::InvalidData(format!("unknown trust '{trust}'")));
+            return Err(VovError::InvalidData(format!(
+                "unknown trust '{}'",
+                update.trust
+            )));
         };
+        let now_ms = update.now_ms;
+
+        // 1. The sample ring comes first. A reading that changes no field is
+        //    still a measurement, and both the trend and the curve are built from
+        //    measurements, not from changes. A derived value (the wizard's
+        //    runtime estimate) is not a measurement and never enters the ring.
+        if let Some(level) = clamped {
+            if update.measured {
+                self.samples
+                    .entry(id.to_string())
+                    .or_default()
+                    .push(now_ms, level as u8);
+            }
+        }
+
+        // 2. The power machine decides every claim about charging. It keeps its
+        //    own hysteresis memory between passes, seeded from the persisted
+        //    verdict the first time a device is seen in this process.
+        let next_power = if update.measured {
+            let previous = *self
+                .watches
+                .entry(id.to_string())
+                .or_insert_with(|| Watch::starting_at(self.devices[index].power, now_ms));
+            let signals = Signals {
+                online: update.online,
+                charge_flag: update.charge_flag,
+                level: clamped.map(|value| value as u8),
+                trend: self.samples.get(id).map(Samples::trend),
+                ac: update.ac,
+                transport: update.transport,
+            };
+            let watch = power::resolve(previous, signals, now_ms);
+            self.watches.insert(id.to_string(), watch);
+            watch.state()
+        } else {
+            // A derived level says nothing about power, so the verdict stands.
+            self.devices[index].power
+        };
+        // The legacy bool is only a projection: true while, and only while, the
+        // machine says `Charging`. That keeps the old UI honest without it
+        // needing to know about the new states yet.
+        let next_charging = next_power.is_charging();
+
         let current = &self.devices[index];
-        if current.battery == clamped
-            && current.charging == charging
-            && current.asleep == asleep
-            && current.trust == next_trust
-            && current.provider == provider
-        {
-            return Ok(false);
+        let changed = current.battery != level
+            || current.charging != next_charging
+            || current.power != next_power
+            || current.asleep != update.asleep
+            || current.trust != next_trust
+            || (!update.provider.trim().is_empty() && current.provider != update.provider);
+        if changed {
+            let device = &mut self.devices[index];
+            device.battery = level;
+            device.charging = next_charging;
+            device.power = next_power;
+            device.asleep = update.asleep;
+            device.trust = next_trust;
+            if !update.provider.trim().is_empty() {
+                device.provider = update.provider.to_string();
+            }
+            device.seen = 0;
+            self.changed()?;
         }
-        let device = &mut self.devices[index];
-        device.battery = clamped;
-        device.charging = charging;
-        device.asleep = asleep;
-        device.trust = next_trust;
-        if !provider.trim().is_empty() {
-            device.provider = provider.to_string();
-        }
-        device.seen = 0;
-        self.changed()?;
-        Ok(true)
+        Ok(Applied {
+            changed,
+            read: update.measured && update.online,
+            power: next_power,
+        })
     }
 
     /// Update only whether a device is currently reachable, keeping the last
@@ -1013,6 +1251,12 @@ impl StateStore {
         if self.devices.len() == before {
             return Ok(false);
         }
+        // A removed row must not leave its history behind: a later device that
+        // happens to reuse the id would inherit samples it never measured.
+        let live: std::collections::BTreeSet<&str> =
+            self.devices.iter().map(|device| device.id.as_str()).collect();
+        self.samples.retain(|id, _| live.contains(id.as_str()));
+        self.watches.retain(|id, _| live.contains(id.as_str()));
         self.changed()?;
         Ok(true)
     }
@@ -1174,24 +1418,32 @@ impl StateStore {
             } else {
                 String::new()
             };
-            devices.push(DeviceView::new(
-                device,
-                state,
-                state_label,
-                fmt_pct(device),
-                remaining(device),
-                remain_text(&self.data.i18n, lang, device)?,
-                device.name.get(lang).to_string(),
-                brand
-                    .map(|item| item.get(lang).to_string())
-                    .unwrap_or_default(),
-                brand.map(|item| item.abbr.clone()).unwrap_or_default(),
-                brand.map(|item| item.color.clone()).unwrap_or_default(),
-                type_label,
-                host_text,
-                rules::history(device, 7),
-                rules::history(device, 14),
-            ));
+            // The power sentence is resolved here, not in the UI: the six keys
+            // are part of the i18n contract and the shell has no business
+            // knowing which one a state maps to.
+            let power_key = device.power.power_key();
+            let power_label = self.data.i18n.t(lang, power_key, &[])?;
+            devices.push(
+                DeviceView::new(
+                    device,
+                    state,
+                    state_label,
+                    fmt_pct(device),
+                    remaining(device),
+                    remain_text(&self.data.i18n, lang, device)?,
+                    device.name.get(lang).to_string(),
+                    brand
+                        .map(|item| item.get(lang).to_string())
+                        .unwrap_or_default(),
+                    brand.map(|item| item.abbr.clone()).unwrap_or_default(),
+                    brand.map(|item| item.color.clone()).unwrap_or_default(),
+                    type_label,
+                    host_text,
+                    self.history_of(&device.id, 7),
+                    self.history_of(&device.id, 14),
+                )
+                .with_power(device.power, power_key, power_label),
+            );
         }
 
         let app = AppInfo {
@@ -1331,5 +1583,274 @@ fn same_json_kind(expected: &Value, actual: &Value) -> bool {
         Value::Null => true,
         Value::Array(_) => actual.is_array(),
         Value::Object(_) => actual.is_object(),
+    }
+}
+
+#[cfg(test)]
+mod reorder_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn open_temp() -> (StateStore, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "vov-reorder-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let path = dir.join("state.json");
+        let mut store =
+            StateStore::open_with_data(path.clone(), DataBundle::embedded().expect("embedded data"))
+                .expect("open store");
+        for id in ["m1", "k1", "h1", "g1"] {
+            store.upsert_device(row(id)).expect("upsert row");
+        }
+        (store, path)
+    }
+
+    fn row(id: &str) -> Device {
+        Device {
+            id: id.to_string(),
+            name: LocalizedText {
+                zh: id.to_string(),
+                en: id.to_string(),
+            },
+            brand: "rog".to_string(),
+            device_type: "mouse".to_string(),
+            conn: "rf".to_string(),
+            bt: "2.4G".to_string(),
+            battery: Some(88),
+            charging: false,
+            power: PowerState::Unknown,
+            asleep: false,
+            pinned: false,
+            trust: "verified".to_string(),
+            drain: 1.0,
+            provider: "test".to_string(),
+            vidpid: "0B05:1ACE".to_string(),
+            seen: 0,
+            hidden: false,
+            host: String::new(),
+            chip_show: true,
+            tray_show: true,
+        }
+    }
+
+    fn ids(store: &StateStore) -> Vec<String> {
+        store
+            .devices()
+            .iter()
+            .map(|device| device.id.clone())
+            .collect()
+    }
+
+    #[test]
+    fn named_ids_lead_and_the_rest_keep_their_order() {
+        let (mut store, _path) = open_temp();
+        let before = store.revisions();
+        store
+            .reorder(&["h1".to_string(), "missing".to_string(), "m1".to_string()])
+            .expect("reorder");
+        assert_eq!(ids(&store), ["h1", "m1", "k1", "g1"]);
+        assert!(store.revisions() > before, "a real move is persisted");
+    }
+
+    #[test]
+    fn an_unchanged_order_does_not_write() {
+        let (mut store, _path) = open_temp();
+        let before = store.revisions();
+        let same = ids(&store);
+        store.reorder(&same).expect("reorder");
+        // Unknown and repeated ids cannot fake a change either.
+        store
+            .reorder(&[
+                same[0].clone(),
+                "missing".to_string(),
+                same[0].clone(),
+                same[1].clone(),
+                same[2].clone(),
+                same[3].clone(),
+            ])
+            .expect("reorder");
+        assert_eq!(store.revisions(), before);
+    }
+
+    #[test]
+    fn the_new_order_is_what_the_next_launch_reads() {
+        let (mut store, path) = open_temp();
+        store
+            .reorder(&["g1".to_string(), "m1".to_string()])
+            .expect("reorder");
+        assert_eq!(ids(&store), ["g1", "m1", "k1", "h1"]);
+        drop(store);
+        let reopened = StateStore::open_with_data(path, DataBundle::embedded().expect("data"))
+            .expect("reopen store");
+        assert_eq!(ids(&reopened), ["g1", "m1", "k1", "h1"]);
+    }
+
+    #[test]
+    fn reorder_does_not_touch_pinning() {
+        let (mut store, _path) = open_temp();
+        store.pin("m1", true).expect("pin");
+        store
+            .reorder(&["k1".to_string(), "m1".to_string()])
+            .expect("reorder");
+        assert_eq!(ids(&store), ["k1", "m1", "h1", "g1"]);
+        let pinned: Vec<&str> = store
+            .pinned()
+            .iter()
+            .map(|device| device.id.as_str())
+            .collect();
+        assert_eq!(pinned, ["m1"]);
+        assert!(store.by_id("m1").expect("row").pinned);
+    }
+}
+#[cfg(test)]
+mod reading_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn open_temp() -> StateStore {
+        let dir = std::env::temp_dir().join(format!(
+            "vov-reading-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let mut store = StateStore::open_with_data(
+            dir.join("state.json"),
+            DataBundle::embedded().expect("data"),
+        )
+        .expect("open store");
+        store.upsert_device(row("m1")).expect("upsert row");
+        store
+    }
+
+    fn row(id: &str) -> Device {
+        Device {
+            id: id.to_string(),
+            name: LocalizedText {
+                zh: id.to_string(),
+                en: id.to_string(),
+            },
+            brand: "rog".to_string(),
+            device_type: "mouse".to_string(),
+            conn: "rf".to_string(),
+            bt: "2.4G".to_string(),
+            battery: None,
+            charging: false,
+            power: PowerState::Unknown,
+            asleep: true,
+            pinned: false,
+            trust: "documented".to_string(),
+            drain: 1.0,
+            provider: "test".to_string(),
+            vidpid: "0B05:1ACE".to_string(),
+            seen: 0,
+            hidden: false,
+            host: String::new(),
+            chip_show: true,
+            tray_show: true,
+        }
+    }
+
+    fn pass(level: Option<i32>, now_ms: u64) -> ReadingUpdate<'static> {
+        ReadingUpdate::new(level, "documented", "test", now_ms)
+            .with_transport(Transport::Rf {
+                receiver_present: true,
+            })
+            .with_asleep(false)
+    }
+
+    /// The distinction the old `Ok(false)` collapsed: a pass that read the device
+    /// and found nothing new is not the same as a pass that read nothing.
+    #[test]
+    fn a_read_that_changes_nothing_is_still_a_read() {
+        let mut store = open_temp();
+        let first = store
+            .apply_reading("m1", &pass(Some(80), 1_000))
+            .expect("first");
+        assert!(first.changed);
+        assert!(first.read);
+        assert_eq!(first.power, PowerState::Unknown);
+
+        let again = store
+            .apply_reading("m1", &pass(Some(80), 31_000))
+            .expect("again");
+        assert!(!again.changed, "nothing on the row moved");
+        assert!(again.read, "but the device did answer");
+        assert_eq!(store.history("m1", 14).expect("history").len(), 2);
+
+        // A pass with no answer is the other case: no sample, so no read.
+        let silence = store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(None, "documented", "test", 61_000)
+                    .with_online(false)
+                    .with_transport(Transport::Rf {
+                        receiver_present: true,
+                    }),
+            )
+            .expect("silence");
+        assert!(!silence.read);
+        assert_eq!(store.history("m1", 14).expect("history").len(), 2);
+    }
+
+    /// A pass with no answer must not erase the last real level: the panel greys
+    /// that row out, it does not forget it (hard rule: an unanswered device keeps
+    /// its last reading instead of dropping to an em dash).
+    #[test]
+    fn silence_keeps_the_last_level_and_only_greys_the_row() {
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(78), 1_000))
+            .expect("first");
+        store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(None, "documented", "test", 61_000)
+                    .with_online(false)
+                    .with_asleep(true)
+                    .with_transport(Transport::Rf {
+                        receiver_present: true,
+                    }),
+            )
+            .expect("silence");
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.battery, Some(78), "the last real level stays");
+        assert!(device.asleep, "but the row is greyed out as unreachable");
+    }
+
+    /// The legacy bool is a projection of the verdict, never an independent fact.
+    #[test]
+    fn the_legacy_charging_flag_follows_the_verdict() {
+        let mut store = open_temp();
+        let charging = ReadingUpdate::new(Some(40), "verified", "test", 1_000)
+            .with_charge_flag(Some(true))
+            .with_asleep(false);
+        store.apply_reading("m1", &charging).expect("first");
+        store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(Some(40), "verified", "test", 61_000)
+                    .with_charge_flag(Some(true))
+                    .with_asleep(false),
+            )
+            .expect("second");
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.power, PowerState::Charging);
+        assert!(device.charging, "the old bool must agree with the verdict");
+
+        // A protocol with no charge bit may not flip it to false.
+        store
+            .apply_reading("m1", &pass(Some(40), 91_000))
+            .expect("no flag");
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.power, PowerState::Unknown);
+        assert!(!device.charging);
     }
 }

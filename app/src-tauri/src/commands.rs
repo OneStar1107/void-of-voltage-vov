@@ -1,3 +1,5 @@
+use std::sync::{Mutex, MutexGuard};
+
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
@@ -14,25 +16,49 @@ fn lock<'a>(state: &'a State<'_, AppState>) -> CmdResult<std::sync::MutexGuard<'
         .map_err(|_| "E_STATE_LOCK: state lock poisoned".to_string())
 }
 
-fn finish(app: &AppHandle, store: &StateStore) -> CmdResult<Snapshot> {
+/// One surface update at a time - but not the state lock.
+///
+/// This work is serialized on purpose: two writes that both rebuild the tray
+/// menu or move a window would fight over it. It must never be serialized behind
+/// the state lock though. Applying a skin builds a WebView and Tauri posts that
+/// build to the event loop, so holding the store while it ran froze every other
+/// IPC call (and the mouse with it) until the window came up.
+static SURFACES: Mutex<()> = Mutex::new(());
+
+fn surfaces_lock() -> MutexGuard<'static, ()> {
+    SURFACES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Turn a finished write into the snapshot every surface renders.
+///
+/// The caller still owns the state lock, so it is taken by value and released
+/// here before any UI work: the command only owns the state change and the read.
+fn finish(app: &AppHandle, store: MutexGuard<'_, StateStore>) -> CmdResult<Snapshot> {
     let snapshot = store
         .snapshot()
         .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
-    let _ = app.emit("vov://state", &snapshot);
-    crate::tray::refresh(app, &snapshot);
+    drop(store);
+    apply_snapshot(app, &snapshot);
+    Ok(snapshot)
+}
+
+/// Let every surface follow one snapshot. Runs without the state lock.
+fn apply_snapshot(app: &AppHandle, snapshot: &Snapshot) {
+    let _guard = surfaces_lock();
+    let _ = app.emit("vov://state", snapshot);
+    crate::tray::refresh(app, snapshot);
     // The display surfaces follow the snapshot too: a device can be switched
     // off for the tray (or the whole tray switched off) in the same gesture.
-    crate::apply_surfaces(app, &snapshot);
+    crate::apply_surfaces(app, snapshot);
     // The widget follows the same snapshot: form, size, filter, lock,
     // click-through, the animation switch and the on/off state.
-    crate::widget::apply(app, &snapshot);
+    crate::widget::apply(app, snapshot);
     // A skin write has to move the panel (and an open settings window) now.
-    // Building a webview while the state lock is held would be a deadlock risk,
-    // so the move runs on its own thread with the skin already read.
-    let skin = snapshot.prefs.skin.clone();
-    let handle = app.clone();
-    std::thread::spawn(move || crate::panel::apply_pref_skin(&handle, &skin));
-    Ok(snapshot)
+    // apply_pref_skin returns at once when the current skin already is the
+    // wanted one, so this single call cannot rebuild anything twice.
+    crate::panel::apply_pref_skin(app, &snapshot.prefs.skin);
 }
 
 #[tauri::command]
@@ -70,7 +96,7 @@ pub fn set_pref_value(app: &AppHandle, key: &str, value: Value) -> CmdResult<Sna
     store
         .set_pref(key, &value)
         .map_err(|error| format!("E_PREF: {error}"))?;
-    finish(app, &store)
+    finish(app, store)
 }
 
 /// What the 外观 page shows for the taskbar band: the persisted side and
@@ -160,7 +186,7 @@ pub fn set_device_surface_value(
     store
         .set_surface(id, surface, on)
         .map_err(|error| format!("E_DEVICE: {error}"))?;
-    finish(app, &store)
+    finish(app, store)
 }
 
 #[tauri::command]
@@ -189,7 +215,7 @@ pub fn vov_reset_prefs(app: AppHandle, state: State<'_, AppState>) -> CmdResult<
     store
         .reset_prefs()
         .map_err(|error| format!("E_PREF: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -202,7 +228,7 @@ pub fn vov_set_lang(
     store
         .set_lang(&lang)
         .map_err(|error| format!("E_PREF: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -216,7 +242,23 @@ pub fn vov_pin(
     store
         .pin(&id, on)
         .map_err(|error| format!("E_DEVICE: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
+}
+
+/// Put the device rows in the order the panel dragged them into. The order is
+/// the single source of truth for every surface: it is serialized as the device
+/// list, so the next launch reads the same order back.
+#[tauri::command]
+pub fn vov_reorder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> CmdResult<Snapshot> {
+    let mut store = lock(&state)?;
+    store
+        .reorder(&ids)
+        .map_err(|error| format!("E_DEVICE: {error}"))?;
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -230,7 +272,7 @@ pub fn vov_rename(
     store
         .rename(&id, &name)
         .map_err(|error| format!("E_DEVICE: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -244,7 +286,7 @@ pub fn vov_hide(
     store
         .hide(&id, on)
         .map_err(|error| format!("E_DEVICE: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -253,7 +295,7 @@ pub fn vov_forget(app: AppHandle, state: State<'_, AppState>, id: String) -> Cmd
     store
         .forget(&id)
         .map_err(|error| format!("E_DEVICE: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -267,7 +309,7 @@ pub fn vov_set_battery(
     store
         .set_battery(&id, battery)
         .map_err(|error| format!("E_DEVICE: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -281,7 +323,7 @@ pub fn vov_set_device(
     store
         .set_device(&id, &patch)
         .map_err(|error| format!("E_DEVICE: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -294,7 +336,7 @@ pub fn vov_wizard_set(
     store
         .wizard_set(&patch)
         .map_err(|error| format!("E_WIZARD: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -303,7 +345,7 @@ pub fn vov_wizard_reset(app: AppHandle, state: State<'_, AppState>) -> CmdResult
     store
         .wizard_reset()
         .map_err(|error| format!("E_WIZARD: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -312,7 +354,7 @@ pub fn vov_wizard_next(app: AppHandle, state: State<'_, AppState>) -> CmdResult<
     store
         .wizard_next()
         .map_err(|error| format!("E_WIZARD: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -321,7 +363,7 @@ pub fn vov_wizard_back(app: AppHandle, state: State<'_, AppState>) -> CmdResult<
     store
         .wizard_back()
         .map_err(|error| format!("E_WIZARD: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -336,7 +378,7 @@ pub fn vov_add_log(
     store
         .add_log(&kind, &zh, &en)
         .map_err(|error| format!("E_LOG: {error}"))?;
-    finish(&app, &store)
+    finish(&app, store)
 }
 
 #[tauri::command]
@@ -353,6 +395,9 @@ pub fn vov_notify(
     let snapshot = store
         .snapshot()
         .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
+    // Same rule as finish: the icon redraw happens after the state lock is gone.
+    drop(store);
+    let _guard = surfaces_lock();
     let _ = app.emit("vov://state", &snapshot);
     crate::tray::refresh(&app, &snapshot);
     Ok(notification)

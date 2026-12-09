@@ -32,7 +32,9 @@ pub struct Candidate {
     /// rf | bt | usb
     pub conn: String,
     pub battery: Option<i32>,
-    pub charging: bool,
+    /// S1 verbatim: the device's own charge bit, or `None` when its protocol has
+    /// no such field. Never a `bool` standing in for "unknown".
+    pub charge_flag: Option<bool>,
     /// Protocol-level trust for a reading that worked: verified | documented.
     pub trust: String,
     /// Windows says the device is currently connected; false means the value is
@@ -397,7 +399,7 @@ pub fn scan() -> Scan {
                 kind,
                 conn: "rf".to_string(),
                 battery: Some(reading.battery as i32),
-                charging: reading.charging,
+                charge_flag: reading.charging,
                 trust: "verified".to_string(),
                 connected: true,
                 note: reading.note,
@@ -416,7 +418,8 @@ pub fn scan() -> Scan {
                     kind,
                     conn: "rf".to_string(),
                     battery: None,
-                    charging: false,
+                    // No answer means no charge bit this pass: `None`, not false.
+                    charge_flag: None,
                     trust: "documented".to_string(),
                     connected: false,
                     note: format!(
@@ -468,7 +471,7 @@ pub fn scan() -> Scan {
                     kind: "headset".to_string(),
                     conn: "rf".to_string(),
                     battery: Some(reading.battery as i32),
-                    charging: reading.charging,
+                    charge_flag: reading.charging,
                     trust: "verified".to_string(),
                     connected: true,
                     note: reading.note,
@@ -514,7 +517,7 @@ pub fn scan() -> Scan {
                     kind: "unknown".to_string(),
                     conn: "rf".to_string(),
                     battery: Some(reading.battery as i32),
-                    charging: reading.charging,
+                    charge_flag: reading.charging,
                     trust: "documented".to_string(),
                     connected: true,
                     note: reading.note,
@@ -601,7 +604,9 @@ pub fn scan() -> Scan {
             kind: kind.to_string(),
             conn: "bt".to_string(),
             battery: reading,
-            charging: false,
+            // Windows publishes a level and nothing about power, so there is no
+            // charge bit to report here (docs/charging-detection.md §2.4).
+            charge_flag: None,
             trust: "documented".to_string(),
             connected: node.connected.unwrap_or(false),
             note: format!(
@@ -641,7 +646,7 @@ mod tests {
             kind: kind.to_string(),
             conn: conn.to_string(),
             battery: None,
-            charging: false,
+            charge_flag: None,
             trust: "documented".to_string(),
             connected,
             note: String::new(),

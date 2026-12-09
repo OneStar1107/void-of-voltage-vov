@@ -22,9 +22,9 @@
 //! The F008 (older T7) uses the same three-byte query on usage page 0xFF00,
 //! which is what the Voltide/open adapter notes document for that model.
 //!
-//! The headset reports no charge state, so charging is always false; a driver
-//! must not invent one. A byte-3 value above 100 is not a level and becomes an
-//! [Error::OutOfRange] rather than a clamped guess.
+//! The headset reports no charge state at all, so [Reading::charging] is `None`
+//! and a driver must not invent one. A byte-3 value above 100 is not a level and
+//! becomes an [Error::OutOfRange] rather than a clamped guess.
 
 use super::{Error, Reading, Step};
 
@@ -108,9 +108,12 @@ pub fn parse_reading(report: &[u8]) -> Result<Reading, Error> {
     if level > MAX_LEVEL {
         return Err(Error::OutOfRange(i64::from(level)));
     }
-    Ok(Reading::new(
+    // The answer's only payload byte is byte 3. The measured 64-byte reply is
+    // `55 65 00 4E` followed by 60 zero bytes, byte-for-byte stable across 44s of
+    // sampling (docs/charging-detection.md §2.2), so there is no charge bit to
+    // read: `None`, never `false`.
+    Ok(Reading::without_charge(
         level,
-        false,
         format!("XIBERIA T7 55 65 level {level}% at byte {LEVEL_INDEX} (charging unknown)"),
     ))
 }
@@ -202,7 +205,7 @@ mod tests {
         assert_eq!(&report[..4], &T7_GT_PREFIX);
         let reading = parse_reading(&report).expect("78%");
         assert_eq!(reading.battery, 78);
-        assert!(!reading.charging, "the T7 reports no charge state");
+        assert_eq!(reading.charging, None, "the T7 reports no charge state");
         assert!(reading.note.contains("78"), "note {}", reading.note);
     }
 

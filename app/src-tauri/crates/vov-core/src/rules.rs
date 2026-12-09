@@ -2,6 +2,7 @@ use crate::error::VovError;
 use crate::i18n::I18n;
 use crate::model::{Device, DeviceState, HistoryPoint, Lang, Remaining};
 use crate::prefs::Prefs;
+use crate::samples::Sample;
 
 pub const MAX_TASKBAR_SLOTS: usize = 6;
 pub const LOG_CAP: usize = 200;
@@ -137,26 +138,39 @@ pub fn minutes_of_day(timestamp_ms: i64, utc_offset_minutes: i32) -> u32 {
     (local_seconds.rem_euclid(86_400) / 60) as u32
 }
 
-/// Port of core.js history(): deterministic 14-day pseudo-history per device.
-/// Kept in Rust so the UI never invents numbers.
-pub fn history(device: &Device, days: usize) -> Vec<HistoryPoint> {
-    let days = if days == 0 { 14 } else { days };
-    let mut seed: f64 = 0.0;
-    for ch in device.id.chars() {
-        seed = (seed * 31.0 + ch as u32 as f64) % 9973.0;
+/// The real curve for one device, built only from measurements that happened.
+///
+/// This replaced a seeded LCG that drew a plausible 14-day series from the
+/// device id: fake data, which the project's hard rules forbid and which would
+/// have made the trend meaningless. Now:
+///
+/// * fewer than two samples returns an empty series, and the UI shows "not
+///   enough data yet" instead of a line nobody measured;
+/// * up to `points` buckets are cut from the newest samples, and each bucket
+///   reports its **newest measured** value (never an average of invented ones);
+/// * `day` is the age of that bucket in whole days, so a ring that only covers
+///   the last hour honestly reports one bucket at day 0.
+pub fn history(samples: &[Sample], points: usize) -> Vec<HistoryPoint> {
+    let points = if points == 0 { 14 } else { points };
+    if samples.len() < 2 || points == 0 {
+        return Vec::new();
     }
-    let mut out = Vec::with_capacity(days);
-    let base = device.battery.unwrap_or(62) as f64;
-    for day in (0..days).rev() {
-        seed = (seed * 1_103_515_245.0 + 12_345.0) % 2_147_483_648.0;
-        let wobble = (seed / 2_147_483_648.0) * 26.0 - 13.0;
-        let mut current = (base + wobble - day as f64 * 0.6).clamp(3.0, 100.0);
-        if device.charging && day == days - 1 {
-            current = (device.battery.unwrap_or(62) as f64 + 6.0).min(100.0);
-        }
+    let newest = match samples.last() {
+        Some(sample) => sample.t_ms,
+        None => return Vec::new(),
+    };
+    let mut out = Vec::with_capacity(points.min(samples.len()));
+    // Fewer samples than buckets: report each one, oldest first.
+    let buckets = points.min(samples.len());
+    for bucket in 0..buckets {
+        let start = bucket * samples.len() / buckets;
+        let end = (((bucket + 1) * samples.len() / buckets).max(start + 1)).min(samples.len());
+        let Some(sample) = samples[start..end].last() else {
+            continue;
+        };
         out.push(HistoryPoint {
-            day: day as i64,
-            value: current.round() as i32,
+            day: (newest.saturating_sub(sample.t_ms) / 86_400_000) as i64,
+            value: i32::from(sample.level),
         });
     }
     out

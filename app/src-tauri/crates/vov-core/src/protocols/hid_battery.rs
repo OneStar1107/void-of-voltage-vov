@@ -63,7 +63,9 @@ const MAX_LEVEL: i64 = 100;
 /// `cached, device not connected` appended to the note; the panel needs that to
 /// label the number honestly instead of showing `—`.
 ///
-/// Standard battery service carries no charge state, so `charging` is `false` and
+/// Standard battery service carries no charge state at all: Windows projects
+/// `0x2A19` (Battery Level) and publishes nothing for `0x2BED` (Battery Level
+/// Status, the one that would carry a power state), so `charging` is `None` and
 /// the note says `charging unknown`.
 pub fn from_windows_property(level: i64, is_connected: bool) -> Result<Reading, Error> {
     match level {
@@ -87,7 +89,7 @@ pub fn from_windows_property(level: i64, is_connected: bool) -> Result<Reading, 
             "Windows Bluetooth battery property {level}% (charging unknown; cached, device not connected)"
         )
     };
-    Ok(Reading::new(level as u8, false, note))
+    Ok(Reading::new(level as u8, None, note))
 }
 
 /// Reads the HID Generic Device Controls "Battery Strength" field out of a report.
@@ -158,7 +160,7 @@ pub fn from_strength_bits(
     let note = format!(
         "HID Generic Device Controls 0x0006/0x0020 strength {value}/{logical_max} -> {level}% (charging unknown)"
     );
-    Ok(Reading::new(level as u8, false, note))
+    Ok(Reading::new(level as u8, None, note))
 }
 
 /// The descriptor-derived shape of the Battery Strength field, if the transport
@@ -270,7 +272,7 @@ mod tests {
     fn property_accepts_a_normal_level() {
         let reading = from_windows_property(94, true).expect("94 is a legal level");
         assert_eq!(level_of(&reading), 94);
-        assert!(!reading.charging, "standard battery has no charge state");
+        assert_eq!(reading.charging, None, "standard battery has no charge state");
         assert!(reading.note.contains("charging unknown"));
         assert!(!reading.note.contains("cached"));
     }
@@ -285,7 +287,7 @@ mod tests {
     fn property_marks_a_cached_reading_from_a_disconnected_device() {
         let reading = from_windows_property(94, false).expect("a cached level is still a reading");
         assert_eq!(level_of(&reading), 94);
-        assert!(!reading.charging);
+        assert_eq!(reading.charging, None);
         assert!(
             reading.note.contains("cached, device not connected"),
             "note was {:?}",
@@ -340,8 +342,8 @@ mod tests {
     #[test]
     fn property_never_reports_charging() {
         for level in [0i64, 1, 50, 99, 100] {
-            assert!(!from_windows_property(level, true).unwrap().charging);
-            assert!(!from_windows_property(level, false).unwrap().charging);
+            assert_eq!(from_windows_property(level, true).unwrap().charging, None);
+            assert_eq!(from_windows_property(level, false).unwrap().charging, None);
         }
     }
 
@@ -351,7 +353,7 @@ mod tests {
     fn strength_accepts_an_eight_bit_field() {
         let reading = from_strength_bits(&[94], 0, 8, 100).expect("94/100 is legal");
         assert_eq!(level_of(&reading), 94);
-        assert!(!reading.charging);
+        assert_eq!(reading.charging, None);
         assert!(reading.note.contains("charging unknown"));
         assert!(reading.note.contains("0x0006/0x0020"));
     }
@@ -530,7 +532,7 @@ mod tests {
         match driver.feed(&[94]) {
             Step::Done(reading) => {
                 assert_eq!(level_of(&reading), 94);
-                assert!(!reading.charging);
+                assert_eq!(reading.charging, None);
             }
             other => panic!("94 of 100 must parse, got {other:?}"),
         }

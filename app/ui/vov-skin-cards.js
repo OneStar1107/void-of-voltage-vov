@@ -32,7 +32,7 @@
     var meta = META[id];
     var on = id === current;
     var band = global.VOVBand.container(sampleDevices(), {
-      skin: id, theme: meta.theme, form: 'chip', max: 2, watermark: id === 'void', passive: true
+      skin: id, theme: meta.theme, form: 'chip', max: 2, watermark: true, passive: true
     });
     return '<div class="skincard' + (on ? ' cur' : '') + '" role="button" tabindex="0" data-act="skin" data-v="' + id +
       '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + meta.name + ' · ' + meta.zh + '">' +

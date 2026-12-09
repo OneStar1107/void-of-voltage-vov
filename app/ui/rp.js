@@ -160,6 +160,7 @@
 
     /* ---------- device mutations ---------- */
     pin: function (id, on) { return call('vov_pin', { id: id, on: !!on }); },
+    reorder: function (ids) { return call('vov_reorder', { ids: ids.map(String) }); },
     rename: function (id, name) { return call('vov_rename', { id: id, name: String(name || '') }); },
     hide: function (id, on) { return call('vov_hide', { id: id, on: !!on }); },
     forget: function (id) { return call('vov_forget', { id: id }); },
@@ -275,8 +276,14 @@
     reload: function () { return call('vov_bootstrap'); }
   };
 
+  // An embedded widget frame (?embed=1) is hosted by the settings window and
+  // borrows that page's RP (widget-common.js does the swap). Its own bootstrap
+  // must therefore resolve instead of rejecting: an unhandled rejection would
+  // paint the widget's own error card over the preview.
+  var EMBED = /(^|[?&])embed=1(&|$)/.test(location.search);
   RP.ready = (function () {
     if (!invoke) {
+      if (EMBED) return Promise.resolve(RP);
       return Promise.reject(new Error('E_TAURI: open this page through the Tauri shell'));
     }
     return invoke('vov_bootstrap').then(function (next) {

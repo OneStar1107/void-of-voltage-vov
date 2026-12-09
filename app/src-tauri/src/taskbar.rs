@@ -57,7 +57,8 @@ pub struct TaskbarMetrics {
     pub height: f64,
     /// "light" or "dark", read from Windows personalization.
     pub theme: String,
-    /// Width of the band window itself: the limit the band actually lays out in.
+    /// Width of the band window itself, in CSS px: the limit the band actually
+    /// lays out in, and the width VOVBand.fit() is called with.
     pub band_width: f64,
     /// "left" or "right": which side of the taskbar the band sits on.
     pub side: String,
@@ -463,7 +464,11 @@ fn secondary_taskbar_count() -> i32 {
     count
 }
 
-/// Metrics used by taskbar.js to choose how many slots fit before +N.
+/// Metrics the band page lays itself out with. band_width is the hosted
+/// window's real width in CSS px (outer size / scale factor), which is the box
+/// the band's flex row lives in: taskbar.js hands it to VOVBand.fit() as the
+/// width, so the size decision happens in one place in JS. available stays the
+/// free stretch between the app list and the notification area.
 pub fn metrics(window: &WebviewWindow) -> Result<TaskbarMetrics, String> {
     let scale = window.scale_factor().map_err(|error| error.to_string())?;
     let monitor = window

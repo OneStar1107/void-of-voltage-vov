@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
@@ -245,37 +245,123 @@ fn skin_page(skin: &str) -> (&'static str, f64, f64) {
     }
 }
 
-/// Open (or rebuild) the settings window for the current skin. The window is
-/// created on demand and destroyed on close, so no idle WebView is kept alive
-/// for a surface the user is not looking at.
-/// Open the settings window for the current skin.
+struct SettingsWork {
+    running: bool,
+    pending: bool,
+}
+
+/// The settings window is reconciled one round at a time.
 ///
-/// The destroy of a previous window is asynchronous and the build must happen on
-/// the event-loop thread: a window built straight from an IPC handler comes up
-/// as an empty white WebView2 on Windows. So the close/wait runs on a worker and
-/// the build is posted to the main thread, which is also what a menu click or
-/// the startup hook goes through.
+/// Every open used to spawn its own close/poll/build thread, so clicking the skin
+/// a few times queued that many WebView2 builds on the event loop: the main
+/// thread sat inside them for hundreds of milliseconds each, which is what made
+/// the pointer stop and the window flash. A request that arrives while a round is
+/// running now only marks the round dirty, and the round repeats once with
+/// whatever the state is by then - one extra pass at most, never a queue.
+static SETTINGS_WORK: Mutex<SettingsWork> = Mutex::new(SettingsWork {
+    running: false,
+    pending: false,
+});
+
+fn settings_work() -> MutexGuard<'static, SettingsWork> {
+    SETTINGS_WORK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Verification deep link (same family as VOV_SHOW_SETTINGS): open the window on
+/// one page so a screenshot can check that page without scripting clicks.
+fn settings_page_id() -> Option<String> {
+    match std::env::var("VOV_SETTINGS_PAGE") {
+        Ok(page_id) if !page_id.is_empty() => Some(page_id),
+        _ => None,
+    }
+}
+
+/// Bring the settings window to the current skin.
+///
+/// A skin switch reuses the open window: it is resized to the skin's size, moved
+/// to the skin's page and focused. Only a missing window is built, and that build
+/// runs on the event-loop thread, because a WebView2 created from an IPC or
+/// worker thread comes up blank on Windows.
 pub fn open_settings(app: &AppHandle) -> Result<(), String> {
-    let app = app.clone();
-    std::thread::spawn(move || {
-        if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
-            let _ = window.close();
-            for _ in 0..120 {
-                if app.get_webview_window(SETTINGS_LABEL).is_none() {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
+    let start = {
+        let mut work = settings_work();
+        if work.running {
+            work.pending = true;
+            false
+        } else {
+            work.running = true;
+            true
         }
-        let handle = app.clone();
-        if let Err(error) = handle.clone().run_on_main_thread(move || {
-            if let Err(error) = create_settings(&handle) {
-                eprintln!("{error}");
+    };
+    if !start {
+        return Ok(());
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        if let Err(error) = sync_settings(&app) {
+            eprintln!("{error}");
+        }
+        let again = {
+            let mut work = settings_work();
+            if work.pending {
+                work.pending = false;
+                true
+            } else {
+                work.running = false;
+                false
             }
-        }) {
-            eprintln!("E_SETTINGS: cannot reach the event loop: {error}");
+        };
+        if !again {
+            return;
         }
     });
+    Ok(())
+}
+
+/// One round of the settings window, posted to the event loop and awaited. The
+/// worker never touches a window itself: the loop owns every window operation
+/// here, which keeps the creation thread and the swap thread the same one.
+fn sync_settings(app: &AppHandle) -> Result<(), String> {
+    let handle = app.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let result = reconcile_settings(&handle);
+        let _ = tx.send(result);
+    })
+    .map_err(|error| format!("E_SETTINGS: cannot reach the event loop: {error}"))?;
+    match rx.recv_timeout(std::time::Duration::from_secs(20)) {
+        Ok(result) => result,
+        Err(_) => Err("E_SETTINGS: the event loop did not answer".to_string()),
+    }
+}
+
+/// Swap the page of an open settings window, or build it when it is missing.
+/// Must run on the event-loop thread.
+fn reconcile_settings(app: &AppHandle) -> Result<(), String> {
+    let skin = current_skin();
+    let Some(window) = app.get_webview_window(SETTINGS_LABEL) else {
+        return create_settings(app);
+    };
+    let (page, width, height) = skin_page(skin);
+    let want_query = settings_page_id().map(|page_id| format!("page={page_id}"));
+    if let Ok(mut target) = window.url() {
+        let on_page = target.path().trim_start_matches('/').ends_with(page);
+        if !on_page || target.query() != want_query.as_deref() {
+            target.set_path(page);
+            target.set_query(want_query.as_deref());
+            // The size is per skin, so the page gets the room it was designed for
+            // without the window ever being closed and reopened.
+            let _ = window.set_size(tauri::LogicalSize::new(width, height));
+            let _ = window.navigate(target);
+        }
+    }
+    // The title carried the skin in the rebuild path too; keep the taskbar label
+    // honest now that the window itself survives the swap.
+    let _ = window.set_title(&format!("Void Of Voltage · {skin}"));
+    let _ = window.set_focus();
+    let _ = app.emit("vov://settings-open", skin);
     Ok(())
 }
 
@@ -284,11 +370,9 @@ fn create_settings(app: &AppHandle) -> Result<(), String> {
     let skin = current_skin();
     let (page, width, height) = skin_page(skin);
     let title = format!("Void Of Voltage · {skin}");
-    // Verification deep link (same family as VOV_SHOW_SETTINGS): open the window
-    // on one page so a screenshot can check that page without scripting clicks.
-    let url = match std::env::var("VOV_SETTINGS_PAGE") {
-        Ok(page_id) if !page_id.is_empty() => format!("{page}?page={page_id}"),
-        _ => page.to_string(),
+    let url = match settings_page_id() {
+        Some(page_id) => format!("{page}?page={page_id}"),
+        None => page.to_string(),
     };
     let window = tauri::WebviewWindowBuilder::new(
         app,

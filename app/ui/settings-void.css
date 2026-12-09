@@ -874,55 +874,10 @@ kbd {
 }
 .clock { font: 500 9px/1.2 var(--mono); color: var(--mut); letter-spacing: .04em; text-align: right; flex: 0 0 auto; }
 
-/* band forms (mirrors the taskbar chip renders) */
-.bchip {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 5px 3px 3px;
-  border-radius: 4px;
-  border: 1px solid transparent;
-  min-width: 0;
-}
-.bchip .lg {
-  width: 15px;
-  height: 15px;
-  font: 600 5.5px/1 var(--sans);
-  border-radius: 3px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--line2);
-  color: var(--fg);
-  background: var(--card2);
-  flex: 0 0 15px;
-}
-.bchip b { font: 600 11px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.bchip b i { font: 600 7px/1 var(--disp); font-style: normal; color: var(--mut2); }
-.bchip.low b, .bchip.low b i { color: var(--red); }
-.bchip.low .lg { color: var(--red); border-color: rgba(255, 0, 44, .45); }
-.bcaps { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line2); border-radius: 999px; padding: 2px 6px 2px 3px; }
-.bcaps .lg {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font: 600 5px/1 var(--sans);
-  border: 1px solid var(--line2);
-  color: var(--fg);
-  background: var(--card2);
-  flex: 0 0 13px;
-}
-.bcaps b { font: 600 10px/1 var(--disp); font-variant-numeric: tabular-nums; }
-.bcaps .pb { width: 14px; height: 2px; background: rgba(255, 255, 255, .12); position: relative; }
-.bcaps .pb i { position: absolute; left: 0; top: 0; bottom: 0; background: #f2f2f5; }
-.bring { position: relative; width: 20px; height: 20px; display: grid; place-items: center; }
-.bring svg { position: absolute; inset: 0; width: 20px; height: 20px; }
-.bring b { position: relative; font: 600 7px/1 var(--disp); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
-.bring.low b { color: var(--red); }
-.bdial { position: relative; width: 22px; height: 22px; display: grid; place-items: center; }
-.bdial svg { width: 22px; height: 22px; }
-.bdial b { position: absolute; font: 600 6px/1 var(--disp); font-variant-numeric: tabular-nums; }
+/* The band forms no longer have preview-only styles: the tray strip, the live
+   preview band and the real taskbar band all draw the shared .vovband markup
+   from vov-band.css, so there is no second drawing of a chip here.
+   .bmore is kept because the taskbar mock still marks the overflow slot. */
 .bmore { font: 600 9px/1 var(--mono); color: var(--mut2); padding: 0 3px; }
 .livefoot {
   flex: 0 0 auto;
@@ -1246,3 +1201,26 @@ body.reduce .vovwiz .wzpath { transition: none; }
   .vovwiz .wzpaths { grid-template-columns: 1fr; }
   .vovwiz .wzsteps > div { padding: 8px 10px; letter-spacing: 0; }
 }
+
+/* ---------- live widget preview (the real widget page, embedded) ----------
+   The preview card is widget-void.html in a same-origin iframe, anchored over
+   the mock desktop's widget slot (settings-void.js syncWidgetPreview). The host
+   is fixed and pointer-transparent: it is a picture of the desktop widget, not a
+   second window, so it never takes focus and never scrolls with the document. */
+.wpreview {
+  position: fixed;
+  z-index: 4;
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 3px;
+}
+.wpreview.on { display: block; }
+.wpreview iframe {
+  display: block;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+/* The slot is an anchor, not a drawing: the frame supplies every pixel. */
+.widgets .widget[data-wslot] { width: 0; height: 0; }

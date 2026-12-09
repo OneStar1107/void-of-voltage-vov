@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::data::{Brand, Pet, Skin, StorageKeys};
 use crate::model::{
     Device, DeviceState, HistoryPoint, Lang, LocalizedText, LogEntry, Notification, PetState,
-    Remaining, WidgetState, Wizard,
+    PowerState, Remaining, WidgetState, Wizard,
 };
 use crate::prefs::Prefs;
 
@@ -28,7 +28,17 @@ pub struct DeviceView {
     pub brand_color: String,
     pub type_label: String,
     pub host_text: String,
-    /// Deterministic 7- and 14-day series so RP.history(d, days) stays synchronous.
+    /// The power verdict and its sentence, for the UI batch that will render it.
+    ///
+    /// `state`/`stateKey` above keep their old meaning on purpose: the shipped
+    /// panels read them and they are switched in a later batch, together with
+    /// the copy that explains what the sentence is based on.
+    pub power: String,
+    pub power_key: String,
+    pub power_label: String,
+    /// Measured 7- and 14-point series so RP.history(d, days) stays synchronous.
+    /// Empty until the device has really been read twice; the UI shows its
+    /// "not enough data" state instead of a curve nobody measured.
     pub history7: Vec<HistoryPoint>,
     pub history14: Vec<HistoryPoint>,
 }
@@ -102,9 +112,24 @@ impl DeviceView {
             brand_color,
             type_label,
             host_text,
+            // Derived from the row so a caller that forgets [Self::with_power]
+            // still renders an honest key; only the localized sentence needs the
+            // store, which owns i18n.
+            power: device.power.as_str().to_string(),
+            power_key: device.power.power_key().to_string(),
+            power_label: String::new(),
             history7,
             history14,
         }
+    }
+
+    /// Attach the resolved power sentence, which is the one part of the verdict
+    /// the domain layer can build but the constructor cannot.
+    pub fn with_power(mut self, power: PowerState, key: &str, label: String) -> Self {
+        self.power = power.as_str().to_string();
+        self.power_key = key.to_string();
+        self.power_label = label;
+        self
     }
 }
 

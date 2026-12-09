@@ -484,6 +484,9 @@ pub fn parse_reading(report: &[u8], model: Model) -> Result<Reading, Error> {
         raw
     };
 
+    // A real charge bit, per the layout table at the top of this file
+    // (keyboard [9] == 1, mouse [10] != 0, both from hardware plus BatteryHub),
+    // so this is `Some` and not a guess.
     let charge_index = model.charging_index();
     let charging = if channel == Channel::Keyboard {
         report[charge_index] == 1
@@ -502,7 +505,7 @@ pub fn parse_reading(report: &[u8], model: Model) -> Result<Reading, Error> {
     } else {
         " not charging"
     });
-    Ok(Reading::new(battery, charging, note))
+    Ok(Reading::new(battery, Some(charging), note))
 }
 
 /// One conversation with one receiver channel.
@@ -702,7 +705,7 @@ mod tests {
         let report = bytes(MOUSE_AWAKE);
         let reading = parse_reading(&report, Model::Mouse).expect("a valid mouse answer");
         assert_eq!(reading.battery, 61);
-        assert!(!reading.charging, "byte 10 was 0x00, so it is not charging");
+        assert_eq!(reading.charging, Some(false), "byte 10 was 0x00, so it is not charging");
         assert!(reading.note.is_ascii(), "the note must be ASCII: {}", reading.note);
         assert!(reading.note.contains("mouse"), "note {}", reading.note);
         assert!(reading.note.contains("61"), "note {}", reading.note);
@@ -723,9 +726,15 @@ mod tests {
     #[test]
     fn mouse_charging_flag_follows_byte_10() {
         let mut report = report64(&[REPORT_MOUSE, OPCODE_QUERY, SUB_MOUSE, 0, 0, 42, 0, 0, 0, 0, 0]);
-        assert!(!parse_reading(&report, Model::Mouse).unwrap().charging);
+        assert_eq!(
+            parse_reading(&report, Model::Mouse).unwrap().charging,
+            Some(false)
+        );
         report[10] = 1;
-        assert!(parse_reading(&report, Model::Mouse).unwrap().charging);
+        assert_eq!(
+            parse_reading(&report, Model::Mouse).unwrap().charging,
+            Some(true)
+        );
     }
 
     // ------------------------------------------------------- no answer / FF AA
@@ -862,7 +871,7 @@ mod tests {
         ]);
         let reading = parse_reading(&report, Model::Keyboard).expect("valid keyboard answer");
         assert_eq!(reading.battery, 94);
-        assert!(reading.charging);
+        assert_eq!(reading.charging, Some(true));
         assert!(reading.note.contains("keyboard"), "note {}", reading.note);
     }
 
@@ -885,7 +894,7 @@ mod tests {
         ]);
         let reading = parse_reading(&report, Model::Falchion).expect("valid Falchion answer");
         assert_eq!(reading.battery, 80, "byte 6 is 0 and must be ignored");
-        assert!(reading.charging, "the charging byte stays at 9");
+        assert_eq!(reading.charging, Some(true), "the charging byte stays at 9");
 
         report.truncate(MIN_REPORT_LEN);
         assert_eq!(

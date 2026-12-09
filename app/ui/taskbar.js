@@ -1,13 +1,13 @@
 /* VOV · taskbar band · native transparent overlay
-   The band itself is drawn by vov-band.js (one renderer shared with the settings
-   preview), so what the settings claim is what the taskbar shows. This file only
-   owns placement: how many items fit, the theme, the click map and opening the
-   panel for the clicked device. */
+   The band itself is drawn by vov-band.js (one renderer, and one fitting rule,
+   shared with the settings preview), so what the settings claim is what the
+   taskbar shows. This file only owns placement: which width the hosted window
+   gives us, the theme, the click map and opening the panel for the clicked
+   device. */
 (function () {
   'use strict';
 
   var band = document.getElementById('band');
-  var items = document.getElementById('items');
   var tauri = window.__TAURI__;
   var invoke = tauri && tauri.core && tauri.core.invoke;
   var metrics = null;
@@ -18,7 +18,6 @@
   function t(key) {
     try { return RP.t(key); } catch (error) { return key; }
   }
-  function esc(value) { return RP.escape(value); }
 
   function loadMetrics() {
     if (!invoke) return Promise.resolve();
@@ -28,6 +27,37 @@
     }).catch(function () {
       document.body.dataset.theme = 'light';
     });
+  }
+
+  /* The width the band lays out in, in CSS px. Rust measures the real hosted
+     window (outer size / scale factor), i.e. the same box these flex items live
+     in, and already returns it in CSS px. The value the host pushes on
+     ContentBoundsChanged is only a fallback: it is raw window geometry, and the
+     metrics call is the normalised one. */
+  function bandWidth() {
+    var measured = metrics && Number(metrics.bandWidth);
+    if (isFinite(measured) && measured > 0) return measured;
+    var pushed = Number(window.__vovTaskbarWidth);
+    if (isFinite(pushed) && pushed > 0) return pushed;
+    return 544;
+  }
+
+  /* How wide the drawn row really is, measured from the buttons themselves.
+     Deliberately not scrollWidth: the dial's absolutely positioned number and its
+     rotated needle reach a few px past the chip box, so scrollWidth reported "the
+     row does not fit" for a row that fit perfectly, and the old loop kept
+     dropping slots on every pass until one device was left. */
+  function drawnWidth() {
+    var root = band.querySelector('.vovband') || band;
+    var nodes = root.querySelectorAll('.vb');
+    var gap = parseFloat(getComputedStyle(root).columnGap) || 0;
+    var total = 0;
+    for (var i = 0; i < nodes.length; i += 1) total += nodes[i].getBoundingClientRect().width;
+    return total + Math.max(0, nodes.length - 1) * gap;
+  }
+  function roomInBand() {
+    // .band is padding: 0 4px with border-box, so its content box is the limit.
+    return Math.max(0, band.clientWidth - 8);
   }
 
   function render() {
@@ -43,36 +73,30 @@
     document.body.dataset.align = queryAlign;
 
     // Per-device membership: a device the user switched off for the taskbar is
-    // not in the band even though it is still visible everywhere else.
+    // not in the band even though it is still visible everywhere else. The order
+    // is the snapshot order, i.e. the order the user dragged in the panel —
+    // pinning decides the slot cap and the panel's tab, not the band order.
     var list = RP.visible().filter(function (device) {
       return device.chipShow !== false;
-    }).sort(function (a, b) {
-      if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
-      return 0;
     });
-    var width = window.__vovTaskbarWidth || (metrics && (metrics.bandWidth || metrics.available)) || 544;
-    var max = VOVBand.maxSlots(list.length, form, skin, width, querySide);
-    items.className = 'items vovband';
-    items.setAttribute('data-skin', skin);
-    items.setAttribute('data-theme', theme);
-    items.setAttribute('data-form', form);
-    // The slot table is an estimate; the real chip widths depend on the font and
-    // the numbers on screen. Measure the result and drop a slot until the row
-    // genuinely fits, so centre/right alignment has empty room to move into
-    // instead of silently clipping the last chip.
-    for (var attempt = 0; attempt < 14; attempt += 1) {
-      items.innerHTML = VOVBand.itemsHtml(list, {
-        form: form,
-        skin: skin,
-        max: max,
-        open: true,
-        watermark: true
-      });
-      var room = band.clientWidth - 8;
-      if (max <= 1 || !room || items.scrollWidth <= room + 1) break;
-      max -= 1;
+    var width = bandWidth();
+    var fitOpts = {
+      form: form, skin: skin, width: width, side: querySide, theme: theme, open: true, watermark: true
+    };
+    var shown = VOVBand.fit(list, fitOpts);
+    band.innerHTML = shown.html;
+    // Safety net only: the shared slot table carries the widest reading, so this
+    // normally passes on the first look. When the font on this machine renders a
+    // row wider than the table promises, drop a device until the drawn buttons
+    // really fit, instead of clipping the last chip.
+    for (var attempt = 0; attempt < 8; attempt += 1) {
+      var room = roomInBand();
+      if (!room || shown.count <= 1 || drawnWidth() <= room + 0.5) break;
+      fitOpts.max = shown.count - 1;
+      shown = VOVBand.fit(list, fitOpts);
+      band.innerHTML = shown.html;
     }
-    band.setAttribute('aria-label', t('taskbar') + ' · ' + t('devicesN').replace('{n}', String(list.length)));
+    band.setAttribute('aria-label', t('taskbar') + ' \u00b7 ' + t('devicesN').replace('{n}', String(list.length)));
     reportHits();
   }
 
@@ -85,7 +109,7 @@
   function reportHits() {
     if (!invoke) return;
     var rects = [];
-    Array.prototype.forEach.call(items.querySelectorAll('.vb[data-id]'), function (el) {
+    Array.prototype.forEach.call(band.querySelectorAll('.vb[data-id]'), function (el) {
       if (!el.dataset.id) return;
       var rect = el.getBoundingClientRect();
       var device = RP.byId(el.dataset.id);
@@ -113,7 +137,9 @@
     if (RP && RP.showPanel) RP.showPanel(deviceId || null).catch(function () {});
   }
 
-  items.addEventListener('click', function (event) {
+  // Delegated from the band: every render replaces the items, so a listener on
+  // the items themselves would be dropped with them.
+  band.addEventListener('click', function (event) {
     var target = event.target && event.target.closest ? event.target.closest('[data-open]') : null;
     if (!target) return;
     event.preventDefault();
@@ -122,7 +148,10 @@
     openPanel(target.getAttribute('data-id'));
   });
 
-  window.addEventListener('vov-taskbar-bounds', function () { render(); });
+  // A bounds change means the host resized (or moved) the band: re-read the
+  // metrics, because the width the fit rule needs comes from Rust, not from the
+  // pushed value.
+  window.addEventListener('vov-taskbar-bounds', function () { loadMetrics().then(render); });
   if (tauri && tauri.event && tauri.event.listen) {
     // The Windows mode can flip while the app runs; re-ink without a restart.
     tauri.event.listen('vov://theme', function (event) {

@@ -12,6 +12,14 @@
   --serif: Georgia, "Songti SC", "Times New Roman", "SimSun", serif;
   --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --t: 200ms cubic-bezier(.33, .72, .36, 1);
+  /* Panel surface: solid paper, the same colour as the desktop widget card
+     (widget-porcelain.css .card). panelOpacity stays a live control: 100 =
+     pure paper, 60 = a deeper paper grey, linear in between, always an opaque
+     colour so no wallpaper can show through. */
+  --surface: #fbfaf7;
+  --surface-deep: #e4e2da;
+  --panel-op: 1;
+  --panel-mix: calc((var(--panel-op) - .6) / .4 * 100%);
 }
 
 * { box-sizing: border-box; }
@@ -31,7 +39,8 @@ input { font: inherit; color: inherit; }
   z-index: 70;
   display: flex;
   flex-direction: column;
-  background: rgba(255, 255, 255, var(--panel-op, 1));
+  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) var(--panel-mix), var(--surface-deep));
   border: 1px solid var(--line2);
   border-top: 1px solid var(--ink);
   border-radius: 6px 6px 0 0;
@@ -63,7 +72,23 @@ input { font: inherit; color: inherit; }
 .r-search input::placeholder { color: var(--mut2); }
 .r-search kbd { font: 500 7.5px/1 var(--sans); letter-spacing: .06em; color: var(--mut2); border: 1px solid var(--line); padding: 2px 3px; border-radius: 2px; white-space: nowrap; }
 
-.r-list { overflow: auto; min-height: 0; flex: 1 1 auto; scrollbar-width: none; }
+.r-list { position: relative; overflow: auto; min-height: 0; flex: 1 1 auto; scrollbar-width: none; }
+/* Drag reorder: grab affordance only while the whole list is reorderable. */
+.r-list.can-drag .r-row { cursor: grab; }
+.r-list.is-dragging .r-row { cursor: grabbing; }
+.r-list.is-dragging .r-row:hover { background: none; }
+.r-row.dragging { opacity: .45; cursor: grabbing; }
+.pdrop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--ink);
+  pointer-events: none;
+  display: none;
+  z-index: 2;
+}
 .r-list::-webkit-scrollbar { width: 0; height: 0; }
 .r-row { display: grid; grid-template-columns: 13px minmax(0, 1fr); gap: 8px; width: 100%; min-height: 25px; align-items: center; text-align: left; padding: 4px 14px; border-bottom: 1px dotted var(--line2); position: relative; transition: background var(--t); }
 .r-row:hover { background: #f7f6f2; }

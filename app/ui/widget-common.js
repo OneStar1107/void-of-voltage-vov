@@ -30,6 +30,22 @@
     robot: ['##....##', '########', '#.####.#', '#.#..#.#', '#.####.#', '########', '.######.', '........']
   };
 
+  /* Embedded preview (?embed=1, used by the settings window's live preview):
+     the frame may not get Tauri's global bootstrap, so its own rp.js cannot
+     invoke. Same origin, so borrow the host page's already-ready RP: the
+     preview then renders from the real snapshot and cannot drift from the
+     desktop widget. The swap happens before `var RP` is captured below. */
+  if (EMBED && global.parent && global.parent !== global) {
+    try {
+      /* Always prefer the host page's RP. In a hosted WebView2 frame Tauri may
+         still expose __TAURI__ while the IPC channel itself belongs to the top
+         document, so "invoke exists" is not proof that this frame can use it;
+         borrowing the host's already-ready RP is the one path that cannot
+         dead-end in a rejected bootstrap. */
+      var hostRP = global.parent.RP;
+      if (hostRP && hostRP.ready) global.RP = hostRP;
+    } catch (ignored) { /* cross-origin: keep the local one */ }
+  }
   var RP = global.RP;
   var invoke = global.__TAURI__ && global.__TAURI__.core && global.__TAURI__.core.invoke;
 
@@ -171,11 +187,14 @@
   }
 
   /* The pet is drawn by the skin's own language (see vov-pets.js): VOID pixels,
-     AURORA a ribbon of light, PORCELAIN a printed ink line. One switch, so the
-     settings picker and the widget cannot show two different characters. */
-  function petSvg(id, size) {
-    var skin = prefs().skin;
-    var style = skin === 'aurora' || skin === 'porcelain' ? skin : 'void';
+     AURORA a ribbon of light, PORCELAIN a printed ink line. The page passes its
+     own skin id, so a skin switch that lands mid-broadcast can never draw the
+     character with the previous skin's brush; the preference is only a fallback
+     for a page that did not say who it is. */
+  function petSvg(id, size, skin) {
+    var own = skin === 'aurora' || skin === 'porcelain' || skin === 'void' ? skin : '';
+    var pref = prefs().skin;
+    var style = own || (pref === 'aurora' || pref === 'porcelain' ? pref : 'void');
     var px = size || 24;
     if (global.VOVPets) return global.VOVPets.svg(id || 'slime', style, px);
     var grid = PET_PIX[id] || PET_PIX.slime;
@@ -256,7 +275,11 @@
      all, but a click still opens the panel. */
   function bind(render) {
     if (EMBED) {
+      // The embedded preview still subscribes: it borrows the host page's RP
+      // (see the shim above), so a reading change repaints the preview without
+      // the settings page having to reload the frame.
       document.body.classList.add('is-embed');
+      if (RP && RP.subscribe) RP.subscribe(render);
       return;
     }
     document.addEventListener('pointerdown', function (event) {
