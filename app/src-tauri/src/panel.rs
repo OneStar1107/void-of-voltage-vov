@@ -8,6 +8,7 @@ const PANELS: [(&str, &str); 3] = [
     ("porcelain", "panel-porcelain"),
 ];
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
+static LAST_FOCUS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 fn panel_label(skin: &str) -> Option<&'static str> {
     let index = match skin {
@@ -48,14 +49,35 @@ pub fn switch(app: &AppHandle, skin: &str) {
     CURRENT.store(index, Ordering::SeqCst);
     let _ = app.emit("vov://skin", PANELS[index].0);
     hide_all(app);
-    if let Err(error) = show_label(app, label) {
+    if let Err(error) = show_label(app, label, false, None) {
         eprintln!("{error}");
     }
 }
 
 /// Show the currently selected panel near the tray.
 pub fn show(app: &AppHandle) -> Result<(), String> {
-    show_label(app, PANELS[current_index()].1)
+    clear_focus();
+    show_label(app, PANELS[current_index()].1, false, None)
+}
+
+/// Show the panel anchored to the clicked taskbar chip and focus that device.
+pub fn show_for(app: &AppHandle, device_id: &str) -> Result<(), String> {
+    show_for_at(app, device_id, None)
+}
+
+/// Show the panel above a known click point and focus that device.
+pub fn show_for_at(
+    app: &AppHandle,
+    device_id: &str,
+    anchor_x: Option<i32>,
+) -> Result<(), String> {
+    let label = PANELS[current_index()].1;
+    if let Ok(mut last) = LAST_FOCUS.lock() {
+        *last = Some(device_id.to_string());
+    }
+    show_label(app, label, true, anchor_x)?;
+    let _ = app.emit("vov://panel-focus", device_id);
+    Ok(())
 }
 
 /// Show a specific panel skin by name.
@@ -66,17 +88,24 @@ pub fn show_skin(app: &AppHandle, skin: &str) -> Result<(), String> {
         .position(|(_, panel_label)| *panel_label == label)
         .unwrap_or(0);
     CURRENT.store(index, Ordering::SeqCst);
+    clear_focus();
     let _ = app.emit("vov://skin", PANELS[index].0);
     hide_all(app);
-    show_label(app, label)
+    show_label(app, label, false, None)
 }
 
-fn show_label(app: &AppHandle, label: &str) -> Result<(), String> {
+fn show_label(
+    app: &AppHandle,
+    label: &str,
+    anchor_cursor: bool,
+    anchor_x: Option<i32>,
+) -> Result<(), String> {
     let window = app
         .get_webview_window(label)
         .ok_or_else(|| format!("E_PANEL: {label} window is missing"))?;
 
-    if !window.is_visible().unwrap_or(false) {
+    let visible = window.is_visible().unwrap_or(false);
+    if !visible || anchor_cursor {
         let size = window
             .outer_size()
             .map_err(|error| format!("E_PANEL: cannot read panel size: {error}"))?;
@@ -100,7 +129,13 @@ fn show_label(app: &AppHandle, label: &str) -> Result<(), String> {
         if let Some(monitor) = monitor {
             let area = monitor.work_area();
             let margin = (8.0 * monitor.scale_factor()) as i32;
-            let x = area.position.x + area.size.width as i32 - size.width as i32 - margin;
+            let right = area.position.x + area.size.width as i32;
+            let x = if anchor_cursor {
+                anchor_x.unwrap_or(cursor.x as i32) - size.width as i32 / 2
+            } else {
+                right - size.width as i32 - margin
+            };
+            let x = x.clamp(area.position.x, right - size.width as i32);
             let y = area.position.y + area.size.height as i32 - size.height as i32 - margin;
             window
                 .set_position(PhysicalPosition::new(
@@ -110,9 +145,11 @@ fn show_label(app: &AppHandle, label: &str) -> Result<(), String> {
                 .map_err(|error| format!("E_PANEL: cannot position panel: {error}"))?;
         }
 
-        window
-            .show()
-            .map_err(|error| format!("E_PANEL: cannot show panel: {error}"))?;
+        if !visible {
+            window
+                .show()
+                .map_err(|error| format!("E_PANEL: cannot show panel: {error}"))?;
+        }
     }
 
     window
@@ -141,4 +178,13 @@ pub fn toggle(app: &AppHandle) {
     } else if let Err(error) = show(app) {
         eprintln!("{error}");
     }
+}
+fn clear_focus() {
+    if let Ok(mut last) = LAST_FOCUS.lock() {
+        *last = None;
+    }
+}
+
+pub fn focus_target() -> Option<String> {
+    LAST_FOCUS.lock().ok().and_then(|value| value.clone())
 }

@@ -204,15 +204,48 @@
 
   RP.ready.then(function () {
     RP.on(render);
+    function applyFocusTarget() {
+      RP.panelFocusTarget().then(function (id) {
+        if (!id) return;
+        focusId = id;
+        filter = 'all';
+        query = '';
+        search.value = '';
+        render();
+        requestAnimationFrame(function () {
+          var row = Array.prototype.slice.call(list.querySelectorAll('.prow')).filter(function (item) {
+            return item.dataset.id === id;
+          })[0];
+          if (row) { row.focus(); row.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+        });
+      }).catch(function () {});
+    }
     RP.onPanelShown(function () {
       query = '';
       search.value = '';
       render();
+      applyFocusTarget();
     });
     RP.onPanelFilter(function (value) {
       filter = value ? 'pinned' : 'all';
       focusId = null;
       render();
+    });
+    RP.onPanelFocus(function (id) {
+      if (!id) return;
+      focusId = id;
+      filter = 'all';
+      query = '';
+      search.value = '';
+      render();
+      requestAnimationFrame(function () {
+        var row = Array.prototype.slice.call(list.querySelectorAll('.prow')).filter(function (item) {
+          return item.dataset.id === id;
+        })[0];
+        if (!row) return;
+        row.focus();
+        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
     });
     RP.panelFilter().then(function (value) {
       filter = value ? 'pinned' : 'all';

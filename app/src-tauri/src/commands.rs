@@ -63,8 +63,8 @@ pub fn vov_panel_skin() -> String {
 }
 
 #[tauri::command]
-pub fn vov_taskbar_fit(window: WebviewWindow, width: f64) -> CmdResult<()> {
-    crate::taskbar::fit(&window, width)
+pub fn vov_taskbar_metrics(window: WebviewWindow) -> CmdResult<crate::taskbar::TaskbarMetrics> {
+    crate::taskbar::metrics(&window)
 }
 
 #[tauri::command]
@@ -290,8 +290,11 @@ pub fn vov_export_log(state: State<'_, AppState>) -> CmdResult<String> {
 }
 
 #[tauri::command]
-pub fn vov_panel_show(app: AppHandle) -> CmdResult<()> {
-    crate::panel::show(&app)
+pub fn vov_panel_show(app: AppHandle, device_id: Option<String>) -> CmdResult<()> {
+    match device_id.as_deref() {
+        Some(id) => crate::panel::show_for(&app, id),
+        None => crate::panel::show(&app),
+    }
 }
 
 #[tauri::command]
@@ -302,4 +305,13 @@ pub fn vov_panel_hide(app: AppHandle) -> CmdResult<()> {
 #[tauri::command]
 pub fn vov_panel_filter() -> bool {
     crate::tray::filter_pinned()
+}
+#[tauri::command]
+pub fn vov_taskbar_hits(window: WebviewWindow, hits: Vec<crate::taskbar::TaskbarHit>) {
+    crate::taskbar::set_hits(window.label(), hits);
+}
+
+#[tauri::command]
+pub fn vov_panel_focus_target() -> Option<String> {
+    crate::panel::focus_target()
 }

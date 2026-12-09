@@ -552,6 +552,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "deskband11lib"
+version = "1.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "585f37302f3d0d7db537682d91ae0e008b03f34bc96e17803be3f982708c02fa"
+dependencies = [
+ "libloading",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3130,6 +3139,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-deskband11lib"
+version = "1.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb3956ec5a834466e5d5f69e31d1930264b77add2e29e1a4dfcb9f786af05879"
+dependencies = [
+ "deskband11lib",
+ "log",
+ "serde",
+ "tauri",
+]
+
+[[package]]
 name = "tauri-runtime"
 version = "2.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3589,8 +3610,10 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tauri-plugin-deskband11lib",
  "vov-core",
  "windows-sys 0.61.2",
+ "winreg",
 ]
 
 [[package]]

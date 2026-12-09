@@ -1,4 +1,4 @@
-/* VOV · taskbar band · four forms, current skin, pinned-first 1..6 + +N */
+/* VOV · taskbar band · native transparent overlay, system theme, 1..6 + +N */
 (function () {
   'use strict';
 
@@ -6,8 +6,10 @@
   var items = document.getElementById('items');
   var tauri = window.__TAURI__;
   var invoke = tauri && tauri.core && tauri.core.invoke;
-  var listen = tauri && tauri.event && tauri.event.listen;
-  var skin = 'void';
+  var metrics = null;
+  var queryForm = new URLSearchParams(window.location.search).get('form');
+  var querySide = new URLSearchParams(window.location.search).get('side') || 'left';
+  var queryAlign = new URLSearchParams(window.location.search).get('align') || 'left';
 
   function t(key) {
     try { return RP.t(key); } catch (error) { return key; }
@@ -30,12 +32,12 @@
   function mark(device) {
     var state = RP.stateOf(device);
     if (state === 'charging') {
-      return '<span class="tb-mk" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.4 2 5 13.2h4.9L8.6 22 19 10.4h-5.2L13.4 2Z"/></svg></span>';
+      return '<span class="tb-mk chg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.4 2 5 13.2h4.9L8.6 22 19 10.4h-5.2L13.4 2Z"/></svg></span>';
     }
-    if (state === 'full') return '<span class="tb-mk" aria-hidden="true">✓</span>';
+    if (state === 'full') return '<span class="tb-mk full" aria-hidden="true">✓</span>';
     if (state === 'asleep') return '<span class="tb-mk" aria-hidden="true">·</span>';
-    if (state === 'unknown') return '<span class="tb-mk" aria-hidden="true">?</span>';
-    return '';
+    if (state === 'unknown') return '<span class="tb-mk q" aria-hidden="true">?</span>';
+    return '<span class="tb-mk" aria-hidden="true"></span>';
   }
   function titleFor(device) {
     var parts = [RP.nameOf(device), pctText(device), stateLabel(device)];
@@ -49,15 +51,15 @@
       (state === 'low' ? ' low' : '') +
       (state === 'asleep' ? ' asleep' : '') +
       (extra ? ' ' + extra : '') +
-      '" data-open="1" title="' + esc(titleFor(device)) + '"';
+      '" data-open="1" data-id="' + esc(device.id) + '" title="' + esc(titleFor(device)) + '"';
   }
 
   function chip(device) {
     var p = rawPct(device);
     var underline = 12 + (p == null ? 0 : p * 0.14);
     return '<button' + attrs(device, 'tb-chip') + '>' +
-      '<span class="tb-mark">' + RP.brandMark(device.brand, 14) + '</span>' +
-      '<span class="tb-num">' + numHtml(device) + mark(device) + '</span>' +
+      '<span class="tb-brand"><span class="tb-mark">' + RP.brandMark(device.brand, 14) + '</span><span class="tb-state">' + mark(device) + '</span></span>' +
+      '<span class="tb-num">' + numHtml(device) + '</span>' +
       '<span class="tb-ul" style="width:' + underline.toFixed(0) + 'px"></span>' +
       '</button>';
   }
@@ -87,9 +89,9 @@
   function dialSvg(device) {
     var p = rawPct(device);
     var unknown = p == null;
-    var count = skin === 'aurora' ? 60 : 12;
-    var start = skin === 'aurora' ? -90 : -120;
-    var sweep = skin === 'aurora' ? 360 : 240;
+    var count = 12;
+    var start = -120;
+    var sweep = 240;
     var center = 13;
     var out = '<svg viewBox="0 0 26 26" aria-hidden="true">';
     for (var i = 0; i < count; i++) {
@@ -111,7 +113,7 @@
   function dial(device) {
     var p = rawPct(device);
     var unknown = p == null;
-    var angle = skin === 'aurora' ? (-90 + 360 * p / 100) : (-120 + 240 * p / 100);
+    var angle = -120 + 240 * p / 100;
     return '<button' + attrs(device, 'tb-dial') + '>' + dialSvg(device) +
       (unknown ? '' : '<span class="tb-needle" style="transform:rotate(' + angle.toFixed(1) + 'deg)"></span>') +
       '<span class="tb-num">' + numHtml(device) + '</span></button>';
@@ -123,26 +125,45 @@
     return chip(device);
   }
 
-  function fit() {
-    if (!invoke) return;
-    window.requestAnimationFrame(function () {
-      var width = Math.ceil(band.getBoundingClientRect().width) + 2;
-      invoke('vov_taskbar_fit', { width: width }).catch(function () {});
+  function maxSlots(form, count) {
+    if (!count) return 0;
+    var slot = { chip: 46, capsule: 56, ring: 24, dial: 26 }[form] || 46;
+    if (querySide === 'left' && form === 'chip') slot = 45;
+    var available = window.__vovTaskbarWidth || (metrics && metrics.available ? metrics.available : 544);
+    available = Math.max(80, available - 8);
+    var limit = querySide === 'right' ? Math.min(3, count) : count;
+    for (var n = limit; n >= 1; n--) {
+      var extra = count - n;
+      var gap = querySide === 'left' ? 3 : 8;
+      var total = 8 + n * slot + Math.max(0, n - 1) * gap + (extra > 0 ? 8 + 28 : 0);
+      if (total <= available) return n;
+    }
+    return 1;
+  }
+
+  function loadMetrics() {
+    if (!invoke) return Promise.resolve();
+    return invoke('vov_taskbar_metrics').then(function (next) {
+      metrics = next || null;
+      document.body.dataset.theme = metrics && metrics.theme === 'dark' ? 'dark' : 'light';
+    }).catch(function () {
+      document.body.dataset.theme = 'light';
     });
   }
 
   function render() {
     if (!RP || !RP.prefs) return;
-    document.body.dataset.skin = skin;
-    var form = RP.getPref('trayForm');
+    var form = queryForm || RP.getPref('trayForm');
     if (['chip', 'capsule', 'ring', 'dial'].indexOf(form) === -1) form = 'chip';
     document.body.dataset.form = form;
+    document.body.dataset.side = querySide;
+    document.body.dataset.align = queryAlign;
 
     var list = RP.visible().slice().sort(function (a, b) {
       if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
       return 0;
     });
-    var max = RP.MAX_TASKBAR || 6;
+    var max = maxSlots(form, list.length);
     var shown = list.slice(0, max);
     var extra = list.length - shown.length;
     var html = shown.map(function (device) { return item(device, form); }).join('');
@@ -154,11 +175,22 @@
     }
     items.innerHTML = html;
     band.setAttribute('aria-label', t('taskbar') + ' · ' + t('devicesN').replace('{n}', String(list.length)));
-    fit();
+    reportHits();
   }
 
-  function openPanel() {
-    if (RP && RP.showPanel) RP.showPanel().catch(function () {});
+  function reportHits() {
+    if (!invoke) return;
+    var rects = [];
+    Array.prototype.forEach.call(items.querySelectorAll('.tb-item[data-id]'), function (el) {
+      if (!el.dataset.id) return;
+      var rect = el.getBoundingClientRect();
+      rects.push({ id: el.dataset.id, x: rect.left, y: rect.top, w: rect.width, h: rect.height });
+    });
+    invoke('vov_taskbar_hits', { hits: rects }).catch(function () {});
+  }
+
+  function openPanel(deviceId) {
+    if (RP && RP.showPanel) RP.showPanel(deviceId || null).catch(function () {});
   }
 
   items.addEventListener('click', function (event) {
@@ -166,25 +198,23 @@
     if (!target) return;
     event.preventDefault();
     event.stopPropagation();
-    openPanel();
+    openPanel(target.getAttribute('data-id'));
   });
 
-  function applySkin(next) {
-    if (next !== 'void' && next !== 'aurora' && next !== 'porcelain') return;
-    if (skin === next) return;
-    skin = next;
-    render();
+  window.addEventListener('vov-taskbar-bounds', function () { render(); });
+  if (tauri && tauri.event && tauri.event.listen) {
+    tauri.event.listen('vov://taskbar-align', function (event) {
+      queryAlign = event.payload === 'center' || event.payload === 'right' ? event.payload : 'left';
+      document.body.dataset.align = queryAlign;
+      render();
+    });
   }
 
   RP.ready.then(function () {
-    render();
-    RP.on(render);
-    if (invoke) {
-      invoke('vov_panel_skin').then(applySkin).catch(function () {});
-    }
-    if (listen) {
-      listen('vov://skin', function (event) { applySkin(event.payload); }).catch(function () {});
-    }
+    return loadMetrics().then(function () {
+      render();
+      RP.on(render);
+    });
   }).catch(function (error) {
     console.warn('taskbar init failed', error);
   });

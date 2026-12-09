@@ -16,6 +16,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let offset_minutes = chrono::Local::now().offset().local_minus_utc() / 60;
     store.set_utc_offset_minutes(offset_minutes);
     tauri::Builder::default()
+        .plugin(tauri_plugin_deskband11lib::init())
         .manage(AppState {
             store: Mutex::new(store),
         })
@@ -43,10 +44,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_diag_text,
             commands::vov_export_log,
             commands::vov_panel_show,
+            commands::vov_panel_focus_target,
             commands::vov_panel_hide,
             commands::vov_panel_filter,
             commands::vov_panel_skin,
-            commands::vov_taskbar_fit,
+            commands::vov_taskbar_metrics,
+            commands::vov_taskbar_hits,
         ])
         .setup(|app| {
             use tauri::Manager;
@@ -61,6 +64,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             };
             tray::setup(app.handle(), &snapshot)?;
             taskbar::setup(app.handle())?;
+            taskbar::install_click_hook(app.handle());
 
             if let Ok(value) = std::env::var("VOV_SHOW_PANEL") {
                 let skin = if value.is_empty() || value == "1" {
@@ -83,7 +87,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label().starts_with("panel") || window.label().starts_with("taskbar") {
+            if window.label().starts_with("panel") {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();

@@ -37,16 +37,32 @@ pub fn setup(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<()> {
         MenuItemBuilder::with_id("form:ring", label(snapshot, "formRing")).build(app)?;
     let form_dial =
         MenuItemBuilder::with_id("form:dial", label(snapshot, "formDial")).build(app)?;
-    let forms = SubmenuBuilder::new(app, "任务栏")
+    let forms = SubmenuBuilder::new(app, "任务栏形态")
         .item(&form_chip)
         .item(&form_capsule)
         .item(&form_ring)
         .item(&form_dial)
         .build()?;
+    let side_left = MenuItemBuilder::with_id("side:left", "任务栏左侧 · 全部设备").build(app)?;
+    let side_right = MenuItemBuilder::with_id("side:right", "任务栏右侧 · 3 台 + N").build(app)?;
+    let sides = SubmenuBuilder::new(app, "任务栏位置")
+        .item(&side_left)
+        .item(&side_right)
+        .build()?;
+    let align_left = MenuItemBuilder::with_id("align:left", "左对齐").build(app)?;
+    let align_center = MenuItemBuilder::with_id("align:center", "居中").build(app)?;
+    let align_right = MenuItemBuilder::with_id("align:right", "右对齐").build(app)?;
+    let aligns = SubmenuBuilder::new(app, "内容对齐")
+        .item(&align_left)
+        .item(&align_center)
+        .item(&align_right)
+        .build()?;
     let menu = MenuBuilder::new(app)
         .item(&open)
         .item(&skins)
         .item(&forms)
+        .item(&sides)
+        .item(&aligns)
         .separator()
         .item(&all)
         .item(&pinned)
@@ -82,6 +98,11 @@ pub fn setup(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<()> {
             "form:capsule" => set_taskbar_form(app, "capsule"),
             "form:ring" => set_taskbar_form(app, "ring"),
             "form:dial" => set_taskbar_form(app, "dial"),
+            "side:left" => switch_side(app, "left"),
+            "side:right" => switch_side(app, "right"),
+            "align:left" => set_align(app, "left"),
+            "align:center" => set_align(app, "center"),
+            "align:right" => set_align(app, "right"),
             "show-all" => {
                 FILTER_PINNED.store(false, Ordering::SeqCst);
                 let _ = app.emit("vov://panel-filter", false);
@@ -109,6 +130,22 @@ pub fn refresh(app: &AppHandle, snapshot: &Snapshot) {
         let _ = tray.set_icon(Some(icon_for(snapshot)));
         let _ = tray.set_tooltip(Some(tooltip(snapshot)));
     }
+}
+
+fn set_align(app: &AppHandle, align: &str) {
+    crate::taskbar::save_align(align);
+    let _ = app.emit("vov://taskbar-align", align);
+}
+
+fn switch_side(app: &AppHandle, side: &str) {
+    crate::taskbar::save_side(side);
+    // The right slot is anchored to the hidden-icons button: right-align the content
+    // so the last chip touches the button instead of leaving a 90px hole.
+    crate::taskbar::save_align(if side == "right" { "right" } else { "left" });
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe).spawn();
+    }
+    app.exit(0);
 }
 
 fn set_taskbar_form(app: &AppHandle, form: &str) {
