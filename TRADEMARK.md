@@ -2,7 +2,7 @@
 
 Void Of Voltage（VOV）的**源代码**采用 VOV 个人使用许可 1.0（仅限个人、非商业使用；禁止商用与再分发），见 [LICENSE](LICENSE)。
 
-**以下内容不属于 GPL 授权范围，作者保留所有权利：**
+**以下内容保留所有权利：**
 
 - “Void Of Voltage”“VOV”名称，以及任何容易与之混淆的近似名称；
 - 品牌标志：`assets/logo/` 下的全部 mark、wordmark、像素幽灵 sprite（含 `pixel-01-ghost-bolt`、`vov-pet-ghost-bolt` 等）、`assets/icons/` 下的图标；
@@ -30,4 +30,4 @@ Void Of Voltage（VOV）的**源代码**采用 VOV 个人使用许可 1.0（仅�
 - 字体全部走系统字体，未打包任何字体文件；
 - 其余图片为界面截图或自绘 SVG。
 
-如需商业授权、或以非 GPL 条款使用上述品牌资产，请联系作者。
+如需商业授权使用上述品牌资产，请联系作者。
