@@ -436,8 +436,8 @@
     h += taskbarPlate();
     h += cl(lab('shownIn'), seg('surfaces', get('surfaces'), [['both', T('surfBoth')], ['taskbar', T('surfTaskbar')], ['tray', T('surfTray')]], T('shownIn')));
     h += cl(lab('trayGlyphLabel'), sw('trayGlyph', T('trayGlyphLabel')));
-    h += cl(lab('miniBar', { m: 'M5', hint: 'miniBarHint' }), sw('miniBar', T('miniBar'), 'M5'), { m: 'M5' });
-    h += cl(lab('ringStyle', { m: 'M5' }), seg('ringStyle', get('ringStyle'), [['continuous', T('ringContinuous')], ['segmented', T('ringSegmented')]], T('ringStyle'), 'M5'), { m: 'M5' });
+    h += cl(lab('miniBar', { hintText: T('miniBarHint') + ' \u00b7 ' + L('未接入：M5 不含迷你条', 'Not wired yet: the mini bar is outside M5') }), sw('miniBar', T('miniBar'), '\u5f85\u63a5\u5165'));
+    h += cl(lab('ringStyle', { hintText: L('作用于环形小组件与面板的电量环。', 'Drives the ring widget and the panel ring.') }), seg('ringStyle', get('ringStyle'), [['continuous', T('ringContinuous')], ['segmented', T('ringSegmented')]], T('ringStyle')));
     var op = parseInt(get('panelOpacity'), 10);
     if (isNaN(op)) op = 92;
     h += cl(lab('lookOpacity'),
@@ -449,7 +449,7 @@
     h += cl(lab('lookSkin'), skins, { wide: true, msg: 'skin' });
     h += cl(lab('lookDual', { m: 'M3' }), sw('dualScreen', T('lookDual'), 'M3') +
       mini(L('本机只有一块显示器，双屏未实机验证。', 'One display on this machine; dual display is untested on hardware.')), { m: 'M3' });
-    h += cl(lab('lookFollow', { m: 'M5' }), sw('followSystem', T('lookFollow'), 'M5'), { m: 'M5' });
+    h += cl(lab('lookFollow', { hintText: L('未接入：面板按皮肤显示，只有任务栏带与托盘跟随系统明暗。', 'Not wired yet: panels keep their skin; only the band and the tray follow the Windows mode.') }), sw('followSystem', T('lookFollow'), '\u5f85\u63a5\u5165'));
     h += '</div></section>';
     return h;
   }
@@ -462,18 +462,25 @@
       return '<button type="button" class="wsample' + (hit ? ' on' : '') + '" data-act="seg" data-k="s:widgetForm" data-v="' + f +
         '" aria-pressed="' + (hit ? 'true' : 'false') + '">' + widgetCard(f, dev) + '<em>' + esc(T(WFORM[f])) + '</em></button>';
     }).join('') + '</div>';
+    var inert = get('widgetLocked') && get('widgetClickThrough');
     var h = chapter('03', 'navWidget', 'WIDGETS');
-    h += '<p class="lead">' + esc(T('wDesktopOnly')) + ' · ' + esc(T('wDragHint')) + '</p>';
+    h += '<p class="lead">' + esc(T('wDesktopOnly')) + ' · ' + esc(L('位置由拖拽记住，重启后仍在原处。', 'The drag remembers the position; a restart keeps it.')) + '</p>';
     h += '<div class="cx">';
-    h += cl(lab('wForm', { m: 'M5' }), samples, { wide: true, m: 'M5' });
-    h += cl(lab('wSize', { m: 'M5' }), seg('widgetSize', get('widgetSize'), [['s', T('sizeS')], ['m', T('sizeM')], ['l', T('sizeL')]], T('wSize'), 'M5'), { m: 'M5' });
-    h += cl(lab('displayMode', { m: 'M5' }), seg('displayMode', get('displayMode'), [['card', T('dispCard')], ['taskbar', T('dispTaskbar')], ['right', T('dispRight')], ['icon', T('dispIcon')]], T('displayMode'), 'M5'), { m: 'M5' });
-    h += cl(lab('widgetFilter', { m: 'M5' }), seg('widgetFilter', get('widgetFilter') || 'all', [['all', T('filterAll')], ['featured', T('filterFeatured')]], T('widgetFilter'), 'M5'), { m: 'M5' });
-    h += cl(lab('wLock', { m: 'M5' }), sw('widgetLocked', T('wLock'), 'M5'), { m: 'M5' });
-    h += cl(lab('wClick', { m: 'M5' }), sw('widgetClickThrough', T('wClick'), 'M5'), { m: 'M5' });
-    h += cl(lab('wAnim', { m: 'M5' }), sw('widgetAnim', T('wAnim'), 'M5'), { m: 'M5' });
-    h += cl(lab('petWidget', { m: 'M5', hint: 'petHint' }), petPicker(get('pet') || 'none'), { m: 'M5' });
-    h += cl(lab('petImport', { m: 'M5' }), button('petImport', null, T('petImport'), '', 'M5') + mini(T('petHint')), { m: 'M5', msg: 'petImport' });
+    h += cl(lab('wShow', { hintText: T('wShowHint') }),
+      '<span class="ckwrap"><button type="button" class="ck' + (RP.widgetVisible ? ' on' : '') + '" role="switch" aria-checked="' +
+      (RP.widgetVisible ? 'true' : 'false') + '" aria-label="' + esc(T('wShow')) + '" data-act="widgetToggle" data-k="t:widget">' +
+      (RP.widgetVisible ? '✓' : '') + '</button><span aria-hidden="true">' + esc(RP.widgetVisible ? T('on') : T('off')) +
+      '</span></span>', { msg: 'widget' });
+    h += cl(lab('wForm'), samples, { wide: true });
+    h += cl(lab('wSize'), seg('widgetSize', get('widgetSize'), [['s', T('sizeS')], ['m', T('sizeM')], ['l', T('sizeL')]], T('wSize')));
+    h += cl(lab('widgetFilter', { hintText: L('只看已固定；为空时组件给出去固定的提示。', 'Featured shows pinned devices only; an empty set says how to add one.') }),
+      seg('widgetFilter', get('widgetFilter') || 'all', [['all', T('filterAll')], ['featured', T('filterFeatured')]], T('widgetFilter')));
+    h += cl(lab('wLock', { hintText: L('锁定后只读不拖，仍可点开面板。', 'Locked still opens the panel, it just cannot be dragged.') }), sw('widgetLocked', T('wLock')));
+    h += cl(lab('wClick', { hintText: T('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。', 'Lock and click-through together make the widget display-only; turn one off to interact.') : '') }), sw('widgetClickThrough', T('wClick')));
+    h += cl(lab('wAnim'), sw('widgetAnim', T('wAnim')));
+    h += cl(lab('petWidget', { hint: 'petHint' }), petPicker(get('pet') || 'none'));
+    h += cl(lab('petImport', { hintText: L('照片/GIF 导入未接入：M5 只含 4 个内置像素角色。', 'Photo/GIF import is not wired yet: M5 ships the four built-in pixel characters only.') }),
+      button('petImport', null, T('petImport')) + msgSlot('petImport'));
     h += '</div></section>';
     return h;
   }
@@ -908,8 +915,17 @@
       'No update source: this build never checks online, so there is no "up to date" verdict to give.'), '');
   }
   function doPetImport() {
-    setMsg('petImport', L('E_M5：自定义角色图在 M5 组件里程碑接入，现在只能选内置角色。',
-      'E_M5: custom pet images land with the M5 widget milestone; only the built-in characters work now.'), 'bad');
+    setMsg('petImport', L('未接入：照片/GIF 导入还没有做，现在只能选 4 个内置像素角色。',
+      'Not wired yet: photo/GIF import is still missing; the four built-in pixel characters are all there is.'), 'bad');
+  }
+  function doWidgetToggle() {
+    var next = !RP.widgetVisible;
+    var p = next ? RP.showWidget() : RP.hideWidget();
+    if (p && p.catch) {
+      p.catch(function (e) { setMsg('widget', L('切换失败：', 'Switch failed: ') + errText(e), 'bad'); });
+    }
+    setMsg('widget', L(next ? '已打开桌面小组件' : '已关闭桌面小组件',
+      next ? 'Desktop widget on' : 'Desktop widget off'), 'ok');
   }
   function doTroubleshoot() {
     var unread = RP.visible().filter(function (d) { return d.battery == null; });
@@ -989,6 +1005,7 @@
       case 'resetConfirm': doReset(); break;
       case 'checkUpdate': doCheckUpdate(); break;
       case 'petImport': doPetImport(); break;
+      case 'widgetToggle': doWidgetToggle(); break;
       case 'statsDev': ui.statsDev = value; render(); break;
       default: break;
     }

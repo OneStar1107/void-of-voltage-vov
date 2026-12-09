@@ -51,6 +51,8 @@
     get lang() { return snapshot ? snapshot.lang : 'zh'; },
     get i18n() { return map(); },
     get app() { return snapshot ? snapshot.app : null; },
+    get widget() { return snapshot ? snapshot.widget : {}; },
+    get widgetVisible() { return !!(snapshot && snapshot.widget && snapshot.widget.visible); },
     get BRANDS() { return snapshot ? snapshot.brands : {}; },
     get TYPE_LABEL() { return snapshot ? snapshot.deviceTypes : {}; },
     get SKINS() { return snapshot ? snapshot.skins : []; },
@@ -206,6 +208,12 @@
     /* ---------- settings window (M4) ---------- */
     showSettings: function () { return call('vov_settings_show'); },
     hideSettings: function () { return call('vov_settings_hide'); },
+    /* ---------- desktop widget (M5) ---------- */
+    showWidget: function () { return call('vov_widget_show'); },
+    hideWidget: function () { return call('vov_widget_hide'); },
+    widgetToggle: function (on) {
+      return (on === undefined ? !RP.widgetVisible : !!on) ? call('vov_widget_show') : call('vov_widget_hide');
+    },
     appMetrics: function () {
       if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
       return invoke('vov_app_metrics');

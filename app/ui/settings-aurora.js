@@ -311,6 +311,11 @@
     return '<button type="button" class="switch' + (on ? ' on' : '') + '" data-act="toggle" data-v="' + key + '"' +
       ' data-f="tgl:' + key + '" role="switch" aria-checked="' + on + '" aria-label="' + esc(label) + '"><i></i></button>';
   }
+  function widgetTgl(label) {
+    var on = RP.widgetVisible;
+    return '<button type="button" class="switch' + (on ? ' on' : '') + '" data-act="widgetToggle" data-f="tgl:widget"' +
+      ' role="switch" aria-checked="' + on + '" aria-label="' + esc(label) + '"><i></i></button>';
+  }
   function lockedTgl(label) {
     return '<span class="switch on locked" role="switch" aria-checked="true" aria-disabled="true" aria-label="' + esc(label) + '"><i></i></span>';
   }
@@ -411,11 +416,11 @@
       row('trayForm', t('lookTray'), seg('trayForm', 'seg', prefs.trayForm, forms), '') +
       '<div class="note" style="align-items:center;gap:10px"><span class="mini">' + esc(t('taskbar')) + '</span>' +
       '<span class="band" style="margin-left:auto">' + band + '</span></div>' +
-      row('miniBar', t('miniBar'), tgl('miniBar', t('miniBar')), t('miniBarHint'), 'M5'), '');
+      row('miniBar', t('miniBar'), tgl('miniBar', t('miniBar')),
+      t('miniBarHint') + ' · ' + L('未接入：M5 不含迷你条', 'Not wired yet: the mini bar is outside M5'), '待接入'), '');
     h += card(t('ringStyle'),
-      '<div class="srow" data-row="ringStyle" title="' + esc(L('保存后于 M5 生效', 'Takes effect in M5')) +
-      '" aria-description="' + esc(L('保存后于 M5 生效', 'Takes effect in M5')) + '">' +
-      '<div class="sl"><b>' + esc(t('ringStyle')) + badge('M5') + '</b><span>' +
+      '<div class="srow" data-row="ringStyle">' +
+      '<div class="sl"><b>' + esc(t('ringStyle')) + '</b><span>' +
       esc(t('ringContinuous') + ' / ' + t('ringSegmented')) + '</span></div>' +
       '<div class="sc"><div class="ringctl">' +
       seg('ringStyle', 'seg', prefs.ringStyle, [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]], true) +
@@ -467,7 +472,8 @@
     h += card(L('显示与主题', 'Display & theme'),
       row('dualScreen', t('lookDual'), tgl('dualScreen', t('lookDual')), '', 'M3') +
       row('followSystem', t('lookFollow'), tgl('followSystem', t('lookFollow')),
-        t('lookTransition') + ' \u00b7 ' + t('msTransition'), 'M5') +
+        L('未接入：面板按皮肤显示，只有任务栏带与托盘跟随系统明暗。',
+          'Not wired yet: panels keep their skin; only the band and the tray follow the Windows mode.'), '\u5f85\u63a5\u5165') +
       note('M3 只在一台显示器上实测过（本机只有一块屏）；双屏还没真机验证，偏好会照常保存。',
         'M3 was only verified on a single display here; dual-screen is saved but not proven on hardware.'), '');
     return h;
@@ -508,36 +514,34 @@
         '<b>' + esc(sizeLabel(o[0])) + '</b></button>';
     }).join('');
     var w = widgetWidth(prefs.widgetForm, prefs.widgetSize);
+    var inert = prefs.widgetLocked && prefs.widgetClickThrough;
     var h = '';
-    h += card(t('wForm'), row('widgetForm', t('wForm'), '<div class="formgrid">' + tiles + '</div>', '', 'M5', true), t('wPreview'));
+    h += card(L('桌面', 'Desktop'), row('widget', t('wShow'), widgetTgl(t('wShow')), t('wShowHint')), '');
+    h += card(t('wForm'), row('widgetForm', t('wForm'), '<div class="formgrid">' + tiles + '</div>', '', '', true), t('wPreview'));
     h += card(t('wSize'),
       row('widgetSize', t('wSize'), '<div class="sizerow">' + sizes + '</div>' +
         '<div class="wstage"><div style="width:' + w + 'px;max-width:100%">' + wgMarkup() + '</div></div>',
-        sizeLabel(prefs.widgetSize) + ' \u00b7 ' + w + 'px', 'M5', true), '');
+        sizeLabel(prefs.widgetSize) + ' \u00b7 ' + w + 'px', '', true), '');
     h += card(t('widgetFilter'),
       row('widgetFilter', t('widgetFilter'), seg('widgetFilter', 'seg', prefs.widgetFilter,
         [['all', t('filterAll')], ['featured', t('filterFeatured')]]),
-        L('精选 = 只显示已固定的设备', 'Featured = pinned devices only'), 'M5') +
+        L('精选 = 只显示已固定的设备', 'Featured = pinned devices only')) +
       '<div class="dmstate"><span>' + esc(L('当前显示', 'Showing')) + ' <b>' + shownN + '</b> / ' + RP.visible().length +
       ' \u00b7 ' + esc(L('已固定', 'pinned')) + ' ' + RP.pinned().length + '</span></div>', '');
-    h += card(t('displayMode'),
-      row('displayMode', t('displayMode'),
-        seg('displayMode', 'seg', prefs.displayMode,
-          [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]], true), '', 'M5') +
-      '<div class="dmstate"><span class="dd m-' + esc(prefs.displayMode) + '"><i class="w"></i><i class="tb"></i></span>' +
-      '<span><b>' + esc(t({ card: 'dispCard', taskbar: 'dispTaskbar', right: 'dispRight', icon: 'dispIcon' }[prefs.displayMode] || 'dispCard')) +
-      '</b> \u00b7 ' + esc(L('四种落点都在预览区即时生效', 'All four land live in the preview')) + '</span></div>', '');
     h += card(t('petWidget'),
       row('pet', t('petWidget'), '<div class="petctl">' + petPicker(prefs.pet) +
-        (pet ? '<span class="petdemo" aria-hidden="true">' + esc(pet.glyph) + '</span>' : '') + '</div>', t('petHint'), 'M5') +
-      row('petImport', t('petImport'), btn('petImport', t('petImport')), '', 'M5'), '');
+        (pet ? '<span class="petdemo" aria-hidden="true">' + esc(pet.glyph) + '</span>' : '') + '</div>', t('petHint')) +
+      row('petImport', t('petImport'), btn('petImport', t('petImport')),
+        L('照片/GIF 导入未接入：M5 只含 4 个内置像素角色。', 'Photo/GIF import is not wired yet: M5 ships the four built-in pixel characters only.')), '');
     h += card(t('wLock'),
-      row('widgetLocked', t('wLock'), tgl('widgetLocked', t('wLock')), t('wDragHint'), 'M5') +
-      row('widgetClickThrough', t('wClick'), tgl('widgetClickThrough', t('wClick')), '', 'M5') +
-      row('widgetAnim', t('wAnim'), tgl('widgetAnim', t('wAnim')), '', 'M5') +
+      row('widgetLocked', t('wLock'), tgl('widgetLocked', t('wLock')), t('wDragHint')) +
+      row('widgetClickThrough', t('wClick'), tgl('widgetClickThrough', t('wClick')),
+        t('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。',
+          'Lock and click-through together make the widget display-only; turn one off to interact.') : '')) +
+      row('widgetAnim', t('wAnim'), tgl('widgetAnim', t('wAnim')), '') +
       noteKey('wDesktopOnly'), '');
-    h += note('整页属于 M5：偏好会真实写入并在重启后保持，但桌面组件本体还没接入。',
-      'This page is M5 scope: prefs persist for real, the desktop widget itself is not wired yet.');
+    h += note('这里改的每一项立刻作用到桌面小组件；位置由拖拽记住，重启后仍在原处。',
+      'Every control here lands on the desktop widget immediately; the position survives a restart.');
     return h;
   }
 
@@ -1075,9 +1079,19 @@
         return;
       case 'petImport':
         say('petImport',
-          'E_M5：自定义角色图在 M5 接入，现在只能用内置角色。',
-          'E_M5: custom pet images land in M5; only the built-in characters work now.');
+          '未接入：照片/GIF 导入还没有做，现在只能选 4 个内置像素角色。',
+          'Not wired yet: photo/GIF import is still missing; the four built-in pixel characters are all there is.');
         return;
+      case 'widgetToggle': {
+        var next = !RP.widgetVisible;
+        var pending = next ? RP.showWidget() : RP.hideWidget();
+        if (pending && pending.catch) {
+          pending.catch(function (error) { say('widget', String((error && error.message) || error), 'bad'); });
+        }
+        say('widget', L(next ? '已打开桌面小组件' : '已关闭桌面小组件',
+          next ? 'Desktop widget on' : 'Desktop widget off'), 'ok');
+        return;
+      }
       case 'testNotify':
         RP.notify('test').then(function (n) {
           if (!n) {

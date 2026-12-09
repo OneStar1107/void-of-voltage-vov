@@ -1,0 +1,527 @@
+//! The M5 desktop widget: one floating, borderless card on the wallpaper.
+//!
+//! Form, size, filter, lock, click-through and the animation switch live in
+//! prefs (M4 already wrote them); the position and the on/off state live in the
+//! state store because neither has a sensible default. The window is built on
+//! first show and closed when the widget is turned off, so an idle app carries
+//! no extra WebView for a surface nobody is looking at.
+//!
+//! Drag is a cursor poll rather than a native move loop: it keeps the snap and
+//! the work-area clamp in one place, works on a transparent window, and never
+//! touches the keyboard focus.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow};
+use vov_core::Snapshot;
+use windows_sys::Win32::Foundation::{POINT, RECT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+};
+
+use crate::AppState;
+
+pub const LABEL: &str = "widget";
+/// Transparent padding inside the window so the card shadow is not clipped.
+pub const MARGIN: f64 = 8.0;
+/// Snap step on release, in physical pixels at 100%.
+const GRID: f64 = 8.0;
+/// The corner grip that stays clickable while click-through is on.
+const GRIP: f64 = 24.0;
+const GRIP_INSET: f64 = 6.0;
+/// Default distance from the work-area corner, in logical pixels.
+const DEFAULT_INSET: f64 = 24.0;
+
+#[derive(Clone, Copy)]
+struct Live {
+    left: i32,
+    top: i32,
+    width: i32,
+    scale: f64,
+    click_through: bool,
+    locked: bool,
+}
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+static DRAGGING: AtomicBool = AtomicBool::new(false);
+static BUILDING: AtomicBool = AtomicBool::new(false);
+static APPLYING: AtomicBool = AtomicBool::new(false);
+/// True between a swallowed grip press and its release. A grip drag runs on the
+/// hook's own button state, because the card is transparent to the mouse and
+/// the polled key state is not a reliable witness of an injected press.
+static GRIP_HELD: AtomicBool = AtomicBool::new(false);
+
+/// Base geometry per form, logical pixels at size M (DESIGN-SPEC 4.5). The three
+/// widget pages repeat this table; keep the two in step.
+pub fn base(form: &str) -> (f64, f64) {
+    match form {
+        "ring" => (120.0, 120.0),
+        "squircle" => (96.0, 96.0),
+        "capsule" => (200.0, 44.0),
+        "battery" => (120.0, 48.0),
+        "digits" => (140.0, 56.0),
+        _ => (220.0, 88.0),
+    }
+}
+
+pub fn factor(size: &str) -> f64 {
+    match size {
+        "s" => 0.8,
+        "l" => 1.25,
+        _ => 1.0,
+    }
+}
+
+fn page(skin: &str) -> &'static str {
+    match skin {
+        "aurora" => "widget-aurora.html",
+        "porcelain" => "widget-porcelain.html",
+        _ => "widget-void.html",
+    }
+}
+
+pub fn logical_size(snapshot: &Snapshot) -> (f64, f64) {
+    let (width, height) = base(&snapshot.prefs.widget_form);
+    let k = factor(&snapshot.prefs.widget_size);
+    (width * k + MARGIN * 2.0, height * k + MARGIN * 2.0)
+}
+
+/// Reconcile the window with the snapshot. Safe to call after every state
+/// change: it only builds, resizes, moves or closes when something differs.
+pub fn apply(app: &AppHandle, snapshot: &Snapshot) {
+    let _ = APP.set(app.clone());
+    if !snapshot.widget.visible {
+        close(app);
+        if let Ok(mut live) = LIVE.lock() {
+            *live = None;
+        }
+        return;
+    }
+    match app.get_webview_window(LABEL) {
+        Some(window) => sync(app, &window, snapshot),
+        None => build(app.clone(), snapshot.clone()),
+    }
+}
+
+fn build(app: AppHandle, snapshot: Snapshot) {
+    if BUILDING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = app.clone();
+        if app
+            .run_on_main_thread(move || {
+                let result = create(&handle, &snapshot);
+                if result.is_ok() {
+                    if let Some(window) = handle.get_webview_window(LABEL) {
+                        let _ = window.show();
+                        let _ = handle.emit("vov://widget-shown", ());
+                    }
+                }
+                let _ = tx.send(result);
+            })
+            .is_err()
+        {
+            BUILDING.store(false, Ordering::SeqCst);
+            return;
+        }
+        match rx.recv_timeout(Duration::from_secs(15)) {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => eprintln!("{error}"),
+            Err(_) => eprintln!("E_WIDGET: build timed out"),
+        }
+        BUILDING.store(false, Ordering::SeqCst);
+    });
+}
+
+fn create(app: &AppHandle, snapshot: &Snapshot) -> Result<(), String> {
+    let (width, height) = logical_size(snapshot);
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App(page(&snapshot.prefs.skin).into()),
+    )
+    .title("Void Of Voltage · Widget")
+    .inner_size(width, height)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .closable(false)
+    .skip_taskbar(true)
+    .always_on_top(false)
+    .focused(false)
+    .focusable(false)
+    .visible(false)
+    .build()
+    .map_err(|error| format!("E_WIDGET: {error}"))?;
+    place(&window, snapshot)?;
+    window
+        .set_ignore_cursor_events(snapshot.prefs.widget_click_through)
+        .map_err(|error| format!("E_WIDGET: click-through: {error}"))?;
+    Ok(())
+}
+
+/// Put the window at the remembered position, or at the default corner the
+/// first time, and clamp it into a work area either way.
+fn place(window: &WebviewWindow, snapshot: &Snapshot) -> Result<(), String> {
+    APPLYING.store(true, Ordering::SeqCst);
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let size = window
+        .outer_size()
+        .map_err(|error| format!("E_WIDGET: size: {error}"))?;
+    let (width, height) = (size.width as i32, size.height as i32);
+    let (x, y) = match (snapshot.widget.x, snapshot.widget.y) {
+        (Some(x), Some(y)) => (x, y),
+        _ => default_position(window, width, height, scale),
+    };
+    let (x, y) = clamp(window, x, y, width, height, scale);
+    window
+        .set_position(PhysicalPosition::new(x, y))
+        .map_err(|error| format!("E_WIDGET: position: {error}"))?;
+    remember(x, y, width, height, scale, snapshot);
+    APPLYING.store(false, Ordering::SeqCst);
+    Ok(())
+}
+
+fn default_position(window: &WebviewWindow, width: i32, _height: i32, scale: f64) -> (i32, i32) {
+    let monitor = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten());
+    match monitor {
+        Some(monitor) => {
+            let area = monitor.work_area();
+            let inset = (DEFAULT_INSET * scale) as i32;
+            (
+                area.position.x + area.size.width as i32 - width - inset,
+                area.position.y + inset,
+            )
+        }
+        None => (0, 0),
+    }
+}
+
+/// Keep the whole card inside a work area. A position left on a monitor that no
+/// longer exists falls back to the primary work area instead of staying lost.
+fn clamp(window: &WebviewWindow, x: i32, y: i32, width: i32, height: i32, scale: f64) -> (i32, i32) {
+    let monitors = window.available_monitors().unwrap_or_default();
+    if monitors.is_empty() {
+        return (x, y);
+    }
+    let cx = x + width / 2;
+    let cy = y + height / 2;
+    let target = monitors.iter().find(|monitor| {
+        let area = monitor.work_area();
+        let left = area.position.x;
+        let top = area.position.y;
+        cx >= left
+            && cx < left + area.size.width as i32
+            && cy >= top
+            && cy < top + area.size.height as i32
+    });
+    let Some(monitor) = target else {
+        return default_position(window, width, height, scale);
+    };
+    let area = monitor.work_area();
+    let left = area.position.x;
+    let top = area.position.y;
+    let max_x = (left + area.size.width as i32 - width).max(left);
+    let max_y = (top + area.size.height as i32 - height).max(top);
+    (x.clamp(left, max_x), y.clamp(top, max_y))
+}
+
+fn remember(x: i32, y: i32, width: i32, _height: i32, scale: f64, snapshot: &Snapshot) {
+    if let Ok(mut live) = LIVE.lock() {
+        *live = Some(Live {
+            left: x,
+            top: y,
+            width,
+            scale,
+            click_through: snapshot.prefs.widget_click_through,
+            locked: snapshot.prefs.widget_locked,
+        });
+    }
+}
+
+fn sync(_app: &AppHandle, window: &WebviewWindow, snapshot: &Snapshot) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let (want_w, want_h) = logical_size(snapshot);
+    let current = window.inner_size().unwrap_or_default();
+    let want_w_px = (want_w * scale).round() as u32;
+    let want_h_px = (want_h * scale).round() as u32;
+    let size_changed = (current.width as i64 - want_w_px as i64).abs() > 1
+        || (current.height as i64 - want_h_px as i64).abs() > 1;
+    if size_changed {
+        let _ = window.set_size(tauri::LogicalSize::new(want_w, want_h));
+    }
+    APPLYING.store(true, Ordering::SeqCst);
+    let size = window
+        .outer_size()
+        .unwrap_or(tauri::PhysicalSize::new(want_w_px, want_h_px));
+    let (width, height) = (size.width as i32, size.height as i32);
+    let current_pos = window
+        .outer_position()
+        .unwrap_or(PhysicalPosition::new(0, 0));
+    let (x, y) = match (snapshot.widget.x, snapshot.widget.y) {
+        (Some(x), Some(y)) => (x, y),
+        _ => (current_pos.x, current_pos.y),
+    };
+    let (x, y) = clamp(window, x, y, width, height, scale);
+    if (current_pos.x - x).abs() > 1 || (current_pos.y - y).abs() > 1 {
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    let _ = window.set_ignore_cursor_events(snapshot.prefs.widget_click_through);
+    remember(x, y, width, height, scale, snapshot);
+    APPLYING.store(false, Ordering::SeqCst);
+}
+
+fn close(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.close();
+    }
+}
+
+/// Turn the widget on or off: persist first, then let the shell reconcile.
+pub fn set_visible(app: &AppHandle, on: bool) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let snapshot = {
+        let mut store = state
+            .store
+            .lock()
+            .map_err(|_| "E_STATE_LOCK: state lock poisoned".to_string())?;
+        store
+            .set_widget_visible(on)
+            .map_err(|error| format!("E_WIDGET: {error}"))?;
+        store
+            .snapshot()
+            .map_err(|error| format!("E_WIDGET: {error}"))?
+    };
+    let _ = app.emit("vov://state", &snapshot);
+    apply(app, &snapshot);
+    Ok(())
+}
+
+pub fn toggle(app: &AppHandle) {
+    let visible = app
+        .state::<AppState>()
+        .store
+        .lock()
+        .map(|store| store.widget().visible)
+        .unwrap_or(false);
+    if let Err(error) = set_visible(app, !visible) {
+        eprintln!("{error}");
+    }
+}
+
+/// Start a drag from the current pointer. Runs off the event loop and writes
+/// the snapped position back when the button is released.
+pub fn drag(app: AppHandle, from_grip: bool) {
+    if from_grip {
+        GRIP_HELD.store(true, Ordering::SeqCst);
+    }
+    if DRAGGING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(LABEL) else {
+        DRAGGING.store(false, Ordering::SeqCst);
+        GRIP_HELD.store(false, Ordering::SeqCst);
+        return;
+    };
+    let locked = app
+        .state::<AppState>()
+        .store
+        .lock()
+        .map(|store| store.prefs().widget_locked)
+        .unwrap_or(true);
+    if locked {
+        DRAGGING.store(false, Ordering::SeqCst);
+        GRIP_HELD.store(false, Ordering::SeqCst);
+        return;
+    }
+    std::thread::spawn(move || {
+        let Ok(hwnd) = window.hwnd() else {
+            DRAGGING.store(false, Ordering::SeqCst);
+            GRIP_HELD.store(false, Ordering::SeqCst);
+            return;
+        };
+        let hwnd = hwnd.0 as isize as *mut core::ffi::c_void;
+        let mut cursor = POINT { x: 0, y: 0 };
+        unsafe { GetCursorPos(&mut cursor) };
+        let mut start = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        unsafe { GetWindowRect(hwnd, &mut start) };
+        let offset_x = cursor.x - start.left;
+        let offset_y = cursor.y - start.top;
+        let started = std::time::Instant::now();
+        loop {
+            let down = if from_grip {
+                GRIP_HELD.load(Ordering::SeqCst)
+            } else {
+                (unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } as u16) & 0x8000 != 0
+            };
+            if !down || started.elapsed() > Duration::from_secs(60) {
+                break;
+            }
+            let mut point = POINT { x: 0, y: 0 };
+            if unsafe { GetCursorPos(&mut point) } != 0 {
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        std::ptr::null_mut(),
+                        point.x - offset_x,
+                        point.y - offset_y,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        let mut end = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        unsafe { GetWindowRect(hwnd, &mut end) };
+        let width = end.right - end.left;
+        let height = end.bottom - end.top;
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let grid = GRID * scale;
+        let snapped_x = ((end.left as f64) / grid).round() * grid;
+        let snapped_y = ((end.top as f64) / grid).round() * grid;
+        let (x, y) = clamp(
+            &window,
+            snapped_x.round() as i32,
+            snapped_y.round() as i32,
+            width,
+            height,
+            scale,
+        );
+        settle(&window, end.left, end.top, x, y);
+        if let Ok(mut store) = app.state::<AppState>().store.lock() {
+            if let Err(error) = store.set_widget_position(x, y) {
+                eprintln!("E_WIDGET: {error}");
+            }
+            if let Ok(snapshot) = store.snapshot() {
+                remember(x, y, width, height, scale, &snapshot);
+            }
+        }
+        DRAGGING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Ease the window from where the pointer left it to the snapped position.
+fn settle(window: &WebviewWindow, from_x: i32, from_y: i32, to_x: i32, to_y: i32) {
+    if from_x == to_x && from_y == to_y {
+        return;
+    }
+    let steps = 8;
+    for step in 1..=steps {
+        let t = step as f64 / steps as f64;
+        let eased = 1.0 - (1.0 - t).powi(3);
+        let x = from_x as f64 + (to_x - from_x) as f64 * eased;
+        let y = from_y as f64 + (to_y - from_y) as f64 * eased;
+        let _ = window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+/// A left-button press anywhere on the desktop. The low-level hook calls this
+/// before the click reaches whatever is under the pointer: with click-through on
+/// the card ignores the mouse, so the corner grip is the only way to move it.
+/// Returns true when the press belonged to the grip and must be swallowed.
+pub fn handle_global_click(x: i32, y: i32) -> bool {
+    let live = LIVE.lock().ok().and_then(|live| *live);
+    let Some(live) = live else { return false };
+    if !live.click_through || live.locked {
+        return false;
+    }
+    let grip = (GRIP * live.scale) as i32;
+    let inset = (GRIP_INSET * live.scale) as i32;
+    let left = live.left + live.width - grip - inset;
+    let top = live.top + inset;
+    if x >= left && x < left + grip && y >= top && y < top + grip {
+        if let Some(app) = APP.get() {
+            let app = app.clone();
+            std::thread::spawn(move || drag(app, true));
+        }
+        return true;
+    }
+    false
+}
+
+/// The hook saw the grip release; the drag loop reads this instead of polling
+/// the key state, which an injected press does not reliably update.
+pub fn grip_released() {
+    GRIP_HELD.store(false, Ordering::SeqCst);
+}
+
+
+/// Verification hook: force form/size/pet/click-through at startup so a build
+/// can be checked from the command line without editing prefs by hand.
+pub fn env_overrides(app: &AppHandle) -> Option<Snapshot> {
+    let form = std::env::var("VOV_WIDGET_FORM").ok();
+    let size = std::env::var("VOV_WIDGET_SIZE").ok();
+    let pet = std::env::var("VOV_WIDGET_PET").ok();
+    let click = std::env::var("VOV_WIDGET_CLICK").ok();
+    if form.is_none() && size.is_none() && pet.is_none() && click.is_none() {
+        return None;
+    }
+    let state = app.state::<AppState>();
+    let mut store = state.store.lock().ok()?;
+    if let Some(form) = form {
+        let _ = store.set_pref("widgetForm", &serde_json::json!(form));
+    }
+    if let Some(size) = size {
+        let _ = store.set_pref("widgetSize", &serde_json::json!(size));
+    }
+    if let Some(pet) = pet {
+        let _ = store.set_pref("pet", &serde_json::json!(pet));
+    }
+    if let Some(click) = click {
+        let on = click == "1" || click.eq_ignore_ascii_case("true");
+        let _ = store.set_pref("widgetClickThrough", &serde_json::json!(on));
+    }
+    store.snapshot().ok()
+}
+
+pub fn is_dragging() -> bool {
+    DRAGGING.load(Ordering::SeqCst)
+}
+
+pub fn is_applying() -> bool {
+    APPLYING.load(Ordering::SeqCst)
+}
+
+/// Snap and persist after the OS moved the window in a way that did not come
+/// from our own drag.
+pub fn on_moved(app: &AppHandle, x: i32, y: i32) {
+    if is_dragging() || is_applying() {
+        return;
+    }
+    let Some(window) = app.get_webview_window(LABEL) else { return };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let size = window.outer_size().unwrap_or_default();
+    let (width, height) = (size.width as i32, size.height as i32);
+    let (x, y) = clamp(&window, x, y, width, height, scale);
+    if let Ok(mut store) = app.state::<AppState>().store.lock() {
+        if let Err(error) = store.set_widget_position(x, y) {
+            eprintln!("E_WIDGET: {error}");
+        }
+    }
+}

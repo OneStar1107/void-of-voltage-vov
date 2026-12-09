@@ -99,11 +99,12 @@ fn remember_signature(snapshot: &Snapshot) {
 /// Everything the menu renders, so a rebuild only happens when it would differ.
 fn signature(snapshot: &Snapshot) -> String {
     let mut signature = format!(
-        "{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}",
         snapshot.lang,
         snapshot.prefs.skin,
         snapshot.prefs.surfaces,
         snapshot.prefs.tray_glyph,
+        snapshot.widget.visible,
         crate::taskbar::current_side(),
         crate::taskbar::current_align(),
     );
@@ -220,6 +221,15 @@ fn build_menu(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<Menu<tauri:
         &text("trayGlyphLabel"),
         snapshot.prefs.tray_glyph,
     )?;
+    // The desktop widget has no prefs key (its position and on/off state live in
+    // the state store), so the tray menu is where it is switched from while the
+    // settings window is closed.
+    let widget = check(
+        app,
+        "widget",
+        &text("navWidget"),
+        snapshot.widget.visible,
+    )?;
 
     let visible: Vec<_> = snapshot
         .devices
@@ -266,6 +276,7 @@ fn build_menu(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<Menu<tauri:
         .item(&glyph)
         .item(&chips)
         .item(&trays)
+        .item(&widget)
         .separator()
         .item(&all)
         .item(&pinned)
@@ -288,6 +299,7 @@ fn on_menu(app: &AppHandle, id: &str) {
                 eprintln!("{error}");
             }
         }
+        "widget" => crate::widget::toggle(app),
         "quit" => app.exit(0),
         "show-all" => {
             FILTER_PINNED.store(false, Ordering::SeqCst);

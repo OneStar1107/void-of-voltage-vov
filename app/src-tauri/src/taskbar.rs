@@ -118,12 +118,28 @@ struct MsllHookStruct {
 }
 
 const WH_MOUSE_LL: i32 = 14;
+const WM_LBUTTONDOWN: usize = 0x0201;
 const WM_LBUTTONUP: usize = 0x0202;
 
+/// The widget grip has to swallow both the press and its release, otherwise the
+/// desktop or the window below it would see half a gesture.
+static GRIP_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) -> isize {
-    if code >= 0 && wparam == WM_LBUTTONUP && lparam != 0 {
+    if code >= 0 && lparam != 0 {
         let info = unsafe { &*(lparam as *const MsllHookStruct) };
-        on_global_click(info.x, info.y);
+        if wparam == WM_LBUTTONDOWN {
+            if crate::widget::handle_global_click(info.x, info.y) {
+                GRIP_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
+                return 1;
+            }
+        } else if wparam == WM_LBUTTONUP {
+            if GRIP_DOWN.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                crate::widget::grip_released();
+                return 1;
+            }
+            on_global_click(info.x, info.y);
+        }
     }
     unsafe { CallNextHookEx(0, code, wparam, lparam) }
 }
@@ -155,7 +171,15 @@ fn on_global_click(x: i32, y: i32) {
     }
 }
 
-pub(crate) fn install_click_hook(app: &AppHandle) {
+/// Install the one global mouse hook the app uses. Idempotent: the taskbar host
+/// and the desktop widget both need it, and the hook must not be installed
+/// twice (each install would add a second callback).
+pub(crate) fn ensure_click_hook(app: &AppHandle) {
+    static HOOKED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    if HOOKED.get().is_some() {
+        return;
+    }
+    HOOKED.set(()).ok();
     let _ = CLICK_APP.set(app.clone());
     unsafe {
         let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), std::ptr::null_mut(), 0);

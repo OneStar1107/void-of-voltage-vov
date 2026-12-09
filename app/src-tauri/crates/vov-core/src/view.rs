@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::data::{Brand, Pet, Skin, StorageKeys};
 use crate::model::{
     Device, DeviceState, HistoryPoint, Lang, LocalizedText, LogEntry, Notification, PetState,
-    Remaining, Wizard,
+    Remaining, WidgetState, Wizard,
 };
 use crate::prefs::Prefs;
 
@@ -57,6 +57,7 @@ pub struct Snapshot {
     pub log: Vec<LogEntry>,
     pub notifs: Vec<Notification>,
     pub pet: PetState,
+    pub widget: WidgetState,
     pub pets: Vec<Pet>,
     pub skins: Vec<Skin>,
     pub brands: BTreeMap<String, Brand>,

@@ -23,6 +23,9 @@ fn finish(app: &AppHandle, store: &StateStore) -> CmdResult<Snapshot> {
     // The display surfaces follow the snapshot too: a device can be switched
     // off for the tray (or the whole tray switched off) in the same gesture.
     crate::apply_surfaces(app, &snapshot);
+    // The widget follows the same snapshot: form, size, filter, lock,
+    // click-through, the animation switch and the on/off state.
+    crate::widget::apply(app, &snapshot);
     // A skin write has to move the panel (and an open settings window) now.
     // Building a webview while the state lock is held would be a deadlock risk,
     // so the move runs on its own thread with the skin already read.
@@ -329,6 +332,28 @@ pub fn vov_export_log(state: State<'_, AppState>) -> CmdResult<String> {
 #[tauri::command]
 pub fn vov_settings_show(app: AppHandle) -> CmdResult<()> {
     crate::panel::open_settings(&app)
+}
+
+#[tauri::command]
+pub fn vov_widget_show(app: AppHandle) -> CmdResult<()> {
+    crate::widget::set_visible(&app, true)
+}
+
+#[tauri::command]
+pub fn vov_widget_hide(app: AppHandle) -> CmdResult<()> {
+    crate::widget::set_visible(&app, false)
+}
+
+#[tauri::command]
+pub fn vov_widget_drag(app: AppHandle) {
+    crate::widget::drag(app, false);
+}
+
+/// A click without a drag on the card opens the panel, the same gesture the
+/// taskbar chips use.
+#[tauri::command]
+pub fn vov_widget_open_panel(app: AppHandle) -> CmdResult<()> {
+    crate::panel::show(&app)
 }
 
 #[tauri::command]

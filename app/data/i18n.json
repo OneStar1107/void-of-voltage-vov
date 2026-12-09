@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 283,
+  "keyCount": 287,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -129,6 +129,10 @@
     "wDesktopOnly": "只显示在桌面层，不盖窗口、不进 Alt+Tab。",
     "wPreview": "实时预览",
     "wDragHint": "拖到桌面任意位置，松手吸附 8px。",
+    "wShow": "在桌面显示小组件",
+    "wShowHint": "关掉后位置会记住，下次打开还在原处。",
+    "wNoPin": "还没有固定设备，先在面板里固定一台。",
+    "wGrip": "拖这个角可以移动（点穿时唯一能按住的地方）",
     "alertEnable": "低电量提醒",
     "alertThreshold": "提醒阈值",
     "alertFull": "充满时也提醒",
@@ -414,6 +418,10 @@
     "wDesktopOnly": "Desktop layer only — never covers windows, never in Alt+Tab.",
     "wPreview": "Live preview",
     "wDragHint": "Drag anywhere; it snaps within 8px.",
+    "wShow": "Show the widget on the desktop",
+    "wShowHint": "Turning it off keeps the position for next time.",
+    "wNoPin": "Nothing pinned yet — pin a device in the panel.",
+    "wGrip": "Drag this corner to move it — the only spot that works with click-through on",
     "alertEnable": "Low battery alert",
     "alertThreshold": "Threshold",
     "alertFull": "Also alert when full",
@@ -1079,6 +1087,22 @@
     "wDragHint": {
       "zh": "拖到桌面任意位置，松手吸附 8px。",
       "en": "Drag anywhere; it snaps within 8px."
+    },
+    "wShow": {
+      "zh": "在桌面显示小组件",
+      "en": "Show the widget on the desktop"
+    },
+    "wShowHint": {
+      "zh": "关掉后位置会记住，下次打开还在原处。",
+      "en": "Turning it off keeps the position for next time."
+    },
+    "wNoPin": {
+      "zh": "还没有固定设备，先在面板里固定一台。",
+      "en": "Nothing pinned yet — pin a device in the panel."
+    },
+    "wGrip": {
+      "zh": "拖这个角可以移动（点穿时唯一能按住的地方）",
+      "en": "Drag this corner to move it — the only spot that works with click-through on"
     },
     "alertEnable": {
       "zh": "低电量提醒",

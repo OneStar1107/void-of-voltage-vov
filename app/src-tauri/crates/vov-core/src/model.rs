@@ -141,6 +141,31 @@ pub struct PetState {
     pub name: String,
 }
 
+/// Where the desktop widget sits and whether it is on screen. This is state, not
+/// a preference: prefs.default.json owns the form, size and switches, while the
+/// position has no sensible default and is written back after every drag.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WidgetState {
+    #[serde(default)]
+    pub x: Option<i32>,
+    #[serde(default)]
+    pub y: Option<i32>,
+    /// Off by default: a floating window is opted into, not pushed at the user.
+    #[serde(default)]
+    pub visible: bool,
+}
+
+impl Default for WidgetState {
+    fn default() -> Self {
+        Self {
+            x: None,
+            y: None,
+            visible: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Notification {

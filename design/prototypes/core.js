@@ -105,8 +105,8 @@
     panelAccent: 0,            // 3 dots in the panel
     widgetForm: 'multi',       // multi | ring | squircle | capsule | battery | digits
     widgetSize: 'm',           // s | m | l
-    widgetLocked: true,
-    widgetClickThrough: true,
+    widgetLocked: false,
+    widgetClickThrough: false,
     widgetAnim: true,
     widgetFilter: 'all',       // all | featured（全部 / 精选）
     ringStyle: 'continuous',   // continuous | segmented（连续 / 三段弧）
@@ -323,6 +323,10 @@
     wDesktopOnly:       { zh: '只显示在桌面层，不盖窗口、不进 Alt+Tab。', en: 'Desktop layer only — never covers windows, never in Alt+Tab.' },
     wPreview:           { zh: '实时预览', en: 'Live preview' },
     wDragHint:          { zh: '拖到桌面任意位置，松手吸附 8px。', en: 'Drag anywhere; it snaps within 8px.' },
+    wShow:              { zh: '在桌面显示小组件', en: 'Show the widget on the desktop' },
+    wShowHint:          { zh: '关掉后位置会记住，下次打开还在原处。', en: 'Turning it off keeps the position for next time.' },
+    wNoPin:             { zh: '还没有固定设备，先在面板里固定一台。', en: 'Nothing pinned yet — pin a device in the panel.' },
+    wGrip:              { zh: '拖这个角可以移动（点穿时唯一能按住的地方）', en: 'Drag this corner to move it — the only spot that works with click-through on' },
 
     /* alerts page */
     alertEnable:        { zh: '低电量提醒', en: 'Low battery alert' },

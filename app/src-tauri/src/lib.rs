@@ -4,6 +4,7 @@ mod metrics;
 mod theme;
 mod panel;
 mod taskbar;
+mod widget;
 mod brand_marks;
 mod tray;
 mod traydev;
@@ -12,6 +13,8 @@ mod type_marks;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+
+use tauri::Manager;
 
 use vov_core::StateStore;
 
@@ -108,7 +111,7 @@ fn spawn_taskbar_host(app: tauri::AppHandle) {
                     // not the retry thread.
                     let result = taskbar::setup(&main);
                     if result.is_ok() {
-                        taskbar::install_click_hook(&main);
+                        taskbar::ensure_click_hook(&main);
                     }
                     let _ = tx.send(result);
                 })
@@ -172,6 +175,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_set_device_surface,
             commands::vov_settings_show,
             commands::vov_settings_hide,
+            commands::vov_widget_show,
+            commands::vov_widget_hide,
+            commands::vov_widget_drag,
+            commands::vov_widget_open_panel,
             commands::vov_app_metrics,
         ])
         .setup(|app| {
@@ -192,6 +199,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Follow the Windows mode live: the band and the tray icons are
             // painted once and would keep the old ink without this watch.
             theme::start(app.handle().clone());
+            // The widget grip needs the same low-level hook the taskbar uses;
+            // installing it once at startup keeps it available when the user
+            // runs with the tray only.
+            taskbar::ensure_click_hook(app.handle());
             // Both surfaces read the same snapshot: the tray icons right away,
             // the taskbar band after the event loop is up (WebView2 refuses a
             // concurrent environment creation, so that attach retries).
@@ -216,6 +227,29 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
 
+            // M5 widget: verification hooks first (a dev form/size override),
+            // then the persisted on/off state.
+            let mut widget_state = snapshot.clone();
+            if let Some(next) = widget::env_overrides(app.handle()) {
+                widget_state = next;
+            }
+            let forced = std::env::var_os("VOV_SHOW_WIDGET").is_some()
+                || std::env::var_os("VOV_WIDGET_FORM").is_some();
+            if forced {
+                if let Err(error) = widget::set_visible(app.handle(), true) {
+                    eprintln!("{error}");
+                }
+            } else if widget_state.widget.visible {
+                // Off the setup path: WebView2 refuses a concurrent environment
+                // creation, and the taskbar host is already racing for it.
+                let handle = app.handle().clone();
+                let bootstrap = widget_state.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1200));
+                    crate::widget::apply(&handle, &bootstrap);
+                });
+            }
+
             // M1 ships no product window. Set VOV_SHOW_DEV_WINDOW=1 to inspect
             // the data-layer harness at app/ui/index.html.
             if std::env::var_os("VOV_SHOW_DEV_WINDOW").is_some() {
@@ -230,6 +264,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
+                }
+            }
+            if window.label() == crate::widget::LABEL {
+                if let tauri::WindowEvent::Moved(position) = event {
+                    crate::widget::on_moved(window.app_handle(), position.x, position.y);
                 }
             }
         })

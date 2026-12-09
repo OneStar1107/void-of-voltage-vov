@@ -720,3 +720,28 @@ fn prefs_defaults_match_the_json_file_field_by_field() {
     assert_eq!(&actual, expected);
     let _: &Prefs = &data.prefs_defaults;
 }
+
+#[test]
+fn widget_state_is_opt_in_and_survives_a_reload() {
+    let path = temp_dir().join("state.json");
+    let mut store = StateStore::open_with_data(path.clone(), bundle()).expect("open");
+    assert!(!store.widget().visible, "the desktop widget is opt-in");
+    assert_eq!(store.widget().x, None);
+
+    store.set_widget_visible(true).expect("show");
+    store.set_widget_position(1800, 240).expect("place");
+    let reopened = reopen(&path);
+    assert!(reopened.widget().visible);
+    assert_eq!(reopened.widget().x, Some(1800));
+    assert_eq!(reopened.widget().y, Some(240));
+
+    let mut reopened = reopened;
+    reopened.set_widget_visible(false).expect("hide");
+    let hidden = reopen(&path);
+    assert!(!hidden.widget().visible);
+    assert_eq!(
+        hidden.widget().x,
+        Some(1800),
+        "hiding keeps the last position for the next show"
+    );
+}

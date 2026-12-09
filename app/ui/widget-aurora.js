@@ -1,0 +1,102 @@
+/* VOV · desktop widget, AURORA skin (M5). */
+(function () {
+  'use strict';
+
+  var stage = document.getElementById('stage');
+  var RING_R = 35;
+  var RING_C = 2 * Math.PI * RING_R;
+
+  function t(key) {
+    try { return RP.t(key); } catch (error) { return key; }
+  }
+  function esc(value) { return RP.escape(value == null ? '' : value); }
+  function pct(device) {
+    return esc(W.pct(device)) + (W.unknown(device) ? '' : '<i>%</i>');
+  }
+  function header(device, label) {
+    var cls = W.stateClass(device).trim();
+    return '<div class="hdr ' + cls + '"><span class="dot"></span><span>' + esc(label) + '</span>' +
+      '<b>' + esc(W.typeText(device) || W.abbr(device)) + '</b></div>';
+  }
+  function ringSvg(device) {
+    var value = W.unknown(device) ? 0 : W.fill(device);
+    var dash = (value / 100) * RING_C;
+    var color = W.low(device) ? '#ff3b30' : (W.charging(device) ? '#34c759' : '#6e8bff');
+    var track = '<circle cx="41" cy="41" r="' + RING_R + '" fill="none" stroke="#eef0f4" stroke-width="6"/>';
+    var body = W.prefs().ringStyle === 'segmented'
+      ? W.ringSegments(value, { r: RING_R, cx: 41, cy: 41, width: 6, color: color, round: true })
+      : '<circle cx="41" cy="41" r="' + RING_R + '" fill="none" stroke="' + color + '" stroke-width="6" stroke-linecap="round" ' +
+        'stroke-dasharray="' + dash.toFixed(1) + ' ' + (RING_C - dash).toFixed(1) + '" transform="rotate(-90 41 41)"/>';
+    return '<svg viewBox="0 0 82 82" aria-hidden="true" focusable="false">' + track + body + '</svg>';
+  }
+
+  function markup(list, device) {
+    var form = W.form();
+    var cls = W.stateClass(device).trim();
+
+    if (form === 'ring') {
+      return '<div class="card center"><div class="ringwrap"><div class="wring">' + ringSvg(device) + '</div>' +
+        '<div class="wval ' + cls + '">' + pct(device) + '</div></div>' +
+        '<div class="wname">' + esc(W.name(device)) + '</div></div>';
+    }
+    if (form === 'squircle') {
+      return '<div class="card center-sq"><div class="wsq ' + cls + '">' + pct(device) + '</div>' +
+        '<div class="wname tight">' + esc(W.name(device)) + '</div></div>';
+    }
+    if (form === 'capsule') {
+      return '<div class="pill"><span class="bi">' + esc(W.abbr(device)) + '</span>' +
+        '<b class="' + cls + '">' + pct(device) + '</b>' +
+        '<span class="nm">' + esc(W.name(device)) + '</span></div>';
+    }
+    if (form === 'battery') {
+      var fill = W.unknown(device) ? 0 : W.fill(device);
+      return '<div class="card" style="padding:6px 10px 7px">' +
+        '<div class="hdr"><span class="dot ' + cls + '"></span><span>' + esc(t('wBattery')) + '</span>' +
+        '<b>' + esc(W.name(device)) + '</b></div>' +
+        '<div class="battrow"><div class="cell"><i class="' + cls + '" style="width:' + fill + '%"></i></div>' +
+        '<b class="' + cls + '">' + pct(device) + '</b></div></div>';
+    }
+    if (form === 'digits') {
+      return '<div class="card" style="padding:5px 11px 6px"><div class="hdr"><span class="dot ' + cls + '"></span><span>' + esc(t('wDigits')) + '</span>' +
+        '<b>' + esc(W.typeText(device)) + '</b></div>' +
+        '<div class="wdigits ' + cls + '">' + pct(device) + '</div>' +
+        '<div class="wdsub">' + esc(W.name(device)) + '</div></div>';
+    }
+    var tiles = list.slice(0, 4).map(function (item) {
+      return '<div class="tile ' + W.stateClass(item).trim() + '"><b>' + (W.charging(item) ? W.bolt(9) : '') +
+        esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b>' +
+        '<span>' + esc(W.name(item)) + '</span></div>';
+    }).join('');
+    return '<div class="card">' + header(device, t('wMulti') + ' \u00b7 ' + list.length) +
+      '<div class="mgrid">' + tiles + '</div>' +
+      '</div>';
+  }
+
+  function emptyMarkup() {
+    return '<div class="card"><div class="empty">' + esc(W.featured() ? t('wNoPin') : t('noDevices')) + '</div></div>';
+  }
+
+  function petMarkup() {
+    var id = W.prefs().pet;
+    if (!id || id === 'none') return '';
+    var size = W.form() === 'capsule' ? 20 : (W.form() === 'ring' ? 22 : 24);
+    return '<span class="pet" aria-hidden="true">' + W.petSvg(id, size) + '</span>';
+  }
+
+  function render() {
+    W.layout();
+    var data = W.chrome();
+    var device = data.device;
+    stage.innerHTML = (device ? markup(data.list, device) : emptyMarkup()) + petMarkup();
+    if (device) {
+      var label = W.name(device) + ' \u00b7 ' + W.pct(device) + (W.unknown(device) ? '' : '%') + ' \u00b7 ' + W.stateText(device);
+      stage.setAttribute('aria-label', label);
+      stage.setAttribute('title', label);
+    } else {
+      stage.setAttribute('aria-label', W.featured() ? t('wNoPin') : t('noDevices'));
+      stage.removeAttribute('title');
+    }
+  }
+
+  W.boot(render);
+})();

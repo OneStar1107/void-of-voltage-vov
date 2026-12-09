@@ -14,6 +14,9 @@ pub const KEY_DEVICES: &str = "rp.devices.v3";
 pub const KEY_WIZARD: &str = "rp.wizard.v3";
 pub const KEY_LOG: &str = "rp.log.v3";
 pub const KEY_PET: &str = "rp.pet.v1";
+/// Desktop widget geometry (state, not a preference; not part of the meta
+/// storageKeys contract because it postdates meta.json).
+pub const KEY_WIDGET: &str = "rp.widget.v1";
 
 const BRANDS_RAW: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

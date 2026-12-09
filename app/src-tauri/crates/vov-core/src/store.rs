@@ -11,7 +11,7 @@ use crate::data::{
 use crate::error::VovError;
 use crate::model::{
     Device, DeviceState, HistoryPoint, Lang, LocalizedText, LogEntry, Notification, PetState,
-    Remaining, Wizard,
+    Remaining, WidgetState, Wizard,
 };
 use crate::prefs::Prefs;
 use crate::rules::{
@@ -46,6 +46,12 @@ pub struct StateFile {
     pub log: Option<Value>,
     #[serde(rename = "rp.pet.v1", default, skip_serializing_if = "Option::is_none")]
     pub pet: Option<Value>,
+    #[serde(
+        rename = "rp.widget.v1",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub widget: Option<Value>,
 }
 
 pub struct StateStore {
@@ -56,6 +62,7 @@ pub struct StateStore {
     wizard: Wizard,
     log: Vec<LogEntry>,
     pet: PetState,
+    widget: WidgetState,
     notifs: Vec<Notification>,
     last_read: i64,
     last_read_ms: i64,
@@ -76,6 +83,7 @@ impl StateStore {
             wizard: Wizard::default(),
             log: Vec::new(),
             pet: PetState::default(),
+            widget: WidgetState::default(),
             notifs: Vec::new(),
             last_read: 0,
             last_read_ms: 0,
@@ -122,6 +130,10 @@ impl StateStore {
 
     pub fn pet(&self) -> &PetState {
         &self.pet
+    }
+
+    pub fn widget(&self) -> &WidgetState {
+        &self.widget
     }
 
     pub fn recovered(&self) -> Option<&str> {
@@ -199,6 +211,7 @@ impl StateStore {
         self.wizard = Wizard::default();
         self.log.clear();
         self.pet = PetState::default();
+        self.widget = WidgetState::default();
         self.notifs.clear();
         self.last_read = 0;
         self.last_read_ms = 0;
@@ -281,11 +294,28 @@ impl StateStore {
             None => PetState::default(),
         };
 
+        let widget = match &state.widget {
+            Some(value) => {
+                let base = serde_json::to_value(WidgetState::default())
+                    .map_err(|error| VovError::Serialize(error.to_string()))?;
+                let merged = merge_typed(&base, value).ok_or_else(|| VovError::StateInvalid {
+                    path: self.state_path.clone(),
+                    reason: "widget is not an object".into(),
+                })?;
+                serde_json::from_value(merged).map_err(|error| VovError::StateInvalid {
+                    path: self.state_path.clone(),
+                    reason: format!("widget: {error}"),
+                })?
+            }
+            None => WidgetState::default(),
+        };
+
         self.prefs = prefs;
         self.devices = devices;
         self.wizard = wizard;
         self.log = log;
         self.pet = pet;
+        self.widget = widget;
         Ok(())
     }
 
@@ -310,6 +340,10 @@ impl StateStore {
             ),
             pet: Some(
                 serde_json::to_value(&self.pet)
+                    .map_err(|error| VovError::Serialize(error.to_string()))?,
+            ),
+            widget: Some(
+                serde_json::to_value(&self.widget)
                     .map_err(|error| VovError::Serialize(error.to_string()))?,
             ),
         })
@@ -543,6 +577,27 @@ impl StateStore {
                 )))
             }
         }
+        self.changed()
+    }
+
+    /// Remember where the desktop widget was left. Physical virtual-desktop
+    /// pixels; the shell clamps them into the work area before applying them.
+    pub fn set_widget_position(&mut self, x: i32, y: i32) -> Result<(), VovError> {
+        if self.widget.x == Some(x) && self.widget.y == Some(y) {
+            return Ok(());
+        }
+        self.widget.x = Some(x);
+        self.widget.y = Some(y);
+        self.changed()
+    }
+
+    /// Turn the desktop widget on or off. Off keeps the last position so the
+    /// next show lands where the user left it.
+    pub fn set_widget_visible(&mut self, on: bool) -> Result<(), VovError> {
+        if self.widget.visible == on {
+            return Ok(());
+        }
+        self.widget.visible = on;
         self.changed()
     }
 
@@ -994,6 +1049,7 @@ impl StateStore {
             log: self.log.clone(),
             notifs: self.notifs.clone(),
             pet: self.pet.clone(),
+            widget: self.widget.clone(),
             pets: self.data.pets.clone(),
             skins: self.data.skins.clone(),
             brands: self.data.brands.clone(),

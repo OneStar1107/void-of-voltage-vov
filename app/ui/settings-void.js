@@ -617,11 +617,12 @@
         row(t('lookDensity'), seg('density', prefs.density,
           [['normal', t('densityNormal')], ['dense', t('densityDense')]]))) +
       grp(L('细节', 'Details'),
-        row(t('miniBar'), sw('toggle', 'miniBar', !!prefs.miniBar, t('miniBar')), t('miniBarHint'), 'M5') +
+        row(t('miniBar'), sw('toggle', 'miniBar', !!prefs.miniBar, t('miniBar')),
+          t('miniBarHint') + ' · ' + L('未接入：M5 不含迷你条', 'Not wired yet: the mini bar is outside M5')) +
         row(t('ringStyle'), seg('ringStyle', prefs.ringStyle,
-          [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]]), '', 'M5') +
+          [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]]),
+          L('作用于环形小组件与面板的电量环。', 'Drives the ring widget and the panel ring.')) +
         row(t('pairedName'), sw('toggle', 'pairedName', !!prefs.pairedName, t('pairedName'))) +
-        row(t('lookFollow'), sw('toggle', 'followSystem', !!prefs.followSystem, t('lookFollow')), '', 'M5') +
         row(t('lookDual'), sw('toggle', 'dualScreen', !!prefs.dualScreen, t('lookDual')),
           L('本机只有一块屏；双屏显示未实机验证。', 'One display on this machine; dual-screen is unverified.'), 'M3')) +
       '</section>';
@@ -663,27 +664,36 @@
 
   function renderWidget() {
     var prefs = RP.prefs || {};
+    var inert = prefs.widgetLocked && prefs.widgetClickThrough;
     return '<section class="sec" id="sec-widget">' +
       secHead('03', 'navWidget', 'WIDGETS / F14') +
-      '<p class="sub">' + esc(L('整页于 M5 接入：偏好现在就能读写并重启保持，桌面渲染还没有接。',
-        'This whole page lands in M5: preferences already read, write and persist; desktop rendering is not wired yet.')) + '</p>' +
+      '<p class="sub">' + esc(L('这里改的每一项立刻作用到桌面小组件；位置由拖拽记住。',
+        'Every control here lands on the desktop widget immediately; the position is remembered from the drag.')) + '</p>' +
+      grp(L('桌面', 'Desktop'),
+        row(t('wShow'),
+          '<button type="button" class="sw' + (RP.widgetVisible ? ' on' : '') + '" data-act="widgetToggle" role="switch" aria-checked="' +
+          (RP.widgetVisible ? 'true' : 'false') + '" aria-label="' + esc(t('wShow')) + '"><i aria-hidden="true"></i></button>' +
+          msgHtml('widget'), t('wShowHint'))) +
       grp(L('形态', 'Form'),
-        row(t('wForm'), '<div style="width:100%">' + widgetFormsHtml() + '</div>', t('wDesktopOnly'), 'M5') +
+        row(t('wForm'), '<div style="width:100%">' + widgetFormsHtml() + '</div>', t('wDesktopOnly')) +
         row(t('wSize'), seg('widgetSize', prefs.widgetSize,
-          [['s', t('sizeS')], ['m', t('sizeM')], ['l', t('sizeL')]]), t('wDragHint'), 'M5')) +
+          [['s', t('sizeS')], ['m', t('sizeM')], ['l', t('sizeL')]]), t('wDragHint'))) +
       grp(L('行为', 'Behaviour'),
-        row(t('wLock'), sw('toggle', 'widgetLocked', !!prefs.widgetLocked, t('wLock')), '', 'M5') +
-        row(t('wClick'), sw('toggle', 'widgetClickThrough', !!prefs.widgetClickThrough, t('wClick')), '', 'M5') +
-        row(t('wAnim'), sw('toggle', 'widgetAnim', !!prefs.widgetAnim, t('wAnim')), '', 'M5') +
+        row(t('wLock'), sw('toggle', 'widgetLocked', !!prefs.widgetLocked, t('wLock')),
+          L('锁定后只读不拖，仍可点开面板。', 'Locked still opens the panel, it just cannot be dragged.')) +
+        row(t('wClick'), sw('toggle', 'widgetClickThrough', !!prefs.widgetClickThrough, t('wClick')),
+          t('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。',
+            'Lock and click-through together make the widget display-only; turn one off to interact.') : '')) +
+        row(t('wAnim'), sw('toggle', 'widgetAnim', !!prefs.widgetAnim, t('wAnim')), '') +
         row(t('widgetFilter'), seg('widgetFilter', prefs.widgetFilter,
-          [['all', t('filterAll')], ['featured', t('filterFeatured')]]), '', 'M5') +
-        row(t('displayMode'), seg('displayMode', prefs.displayMode,
-          [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]]), '', 'M5')) +
+          [['all', t('filterAll')], ['featured', t('filterFeatured')]]),
+          L('只看已固定；为空时组件给出去固定的提示。', 'Featured shows pinned devices only; an empty set says how to add one.'))) +
       grp(L('角色', 'Pet'),
-        row(t('pet'), petPicker(), t('petHint'), 'M5') +
+        row(t('pet'), petPicker(), t('petHint')) +
         row(t('petImport'),
           '<button type="button" class="btn" data-act="petImport">' + esc(t('petImport')) + '</button>' +
-          msgHtml('petImport'), '', 'M5') +
+          msgHtml('petImport'),
+          L('照片/GIF 导入未接入：M5 只含 4 个内置像素角色。', 'Photo/GIF import is not wired yet: M5 ships the four built-in pixel characters only.')) +
         '<div class="note">' + esc(t('wPreview')) + ' \u2192</div>') +
       '</section>';
   }
@@ -1208,9 +1218,14 @@
       case 'widgetFilter':
         written('widgetFilter', value);
         break;
-      case 'displayMode':
-        written('displayMode', value);
+      case 'widgetToggle': {
+        var next = !RP.widgetVisible;
+        var call = next ? RP.showWidget() : RP.hideWidget();
+        if (call && call.catch) call.catch(function (error) { toastFail(error); });
+        setMsg('widget', L(next ? '已打开桌面小组件' : '已关闭桌面小组件',
+          next ? 'Desktop widget on' : 'Desktop widget off'), 'ok');
         break;
+      }
       case 'threshold':
         written('threshold', parseInt(value, 10));
         break;

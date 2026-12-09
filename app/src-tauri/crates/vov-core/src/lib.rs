@@ -18,7 +18,7 @@ pub use error::VovError;
 pub use i18n::I18n;
 pub use model::{
     Device, DeviceState, HistoryPoint, Lang, LocalizedText, LogEntry, Notification, PetState,
-    Remaining, Wizard,
+    Remaining, WidgetState, Wizard,
 };
 pub use prefs::Prefs;
 pub use store::{default_state_path, StateFile, StateStore};
