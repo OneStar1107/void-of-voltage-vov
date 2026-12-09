@@ -38,3 +38,12 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Planning docs kept locally, not published
+/PRD.md
+/DESIGN-SPEC.md
+/AI-PROMPT.md
+/ASSET-MANIFEST.md
+/KICKOFF.md
+/AGENTS.md
+/docs/

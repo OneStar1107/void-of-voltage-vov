@@ -8,15 +8,14 @@
 
 ---
 
-## 从这里开始（按顺序读 4 个文件）
+## 从这里开始
 
-| 顺序 | 文件 | 你会得到什么 |
+| 顺序 | 位置 | 你会得到什么 |
 | --- | --- | --- |
-| 1 | **[PRD.md](PRD.md)** | 产品是什么、有哪些功能、验收标准、里程碑、待你拍板的事项 |
-| 2 | **[DESIGN-SPEC.md](DESIGN-SPEC.md)** | 三套皮肤的完整设计令牌、布局骨架、组件规格、动效参数 |
-| 3 | **[AI-PROMPT.md](AI-PROMPT.md)** | 可直接复制给任意 AI 的完整提示词，把 HTML 变成真应用 |
-| 4 | **[ASSET-MANIFEST.md](ASSET-MANIFEST.md)** | 每个文件是什么、从哪来、怎么用 |
-| 5 | **[KICKOFF.md](KICKOFF.md)** | 开工交接卡：M1 范围、验收清单、可粘贴的第一条消息 |
+| 1 | **[design/prototypes/index.html](design/prototypes/index.html)** | 三套界面的可运行原型（设计基线，双击就能开） |
+| 2 | **[app/](app/)** | 真正的应用：Tauri 2 + Rust，业务逻辑在 app/src-tauri/crates/vov-core |
+| 3 | **[app/README.md](app/README.md)** | 应用的结构与分层 |
+| 4 | **[README.md](README.md)** | 本文件后半：怎么跑、关键约束、术语表 |
 
 ---
 
@@ -39,14 +38,10 @@
 ```text
 Void Of Voltage（VOV）/
 ├─ README.md               ← 你在这里
-├─ PRD.md                  产品需求文档 v2.0
-├─ DESIGN-SPEC.md          设计规范（令牌来自原型实测值）
-├─ AI-PROMPT.md            应用化完整 AI 提示词
-├─ ASSET-MANIFEST.md       资源清单与来源
-├─ AGENTS.md               给下一个 AI 助手的交接说明
-├─ KICKOFF.md              **开工交接卡**（新会话从这里开始）
+├─ LICENSE                 源代码许可
+├─ TRADEMARK.md            品牌与美术资产声明
 ├─ design/
-│  ├─ prototypes/          三套可运行原型 + core.js + 总览页 index + 设计确认稿 v2 + 品牌探索页（只读基线）
+│  ├─ prototypes/          三套可运行原型 + core.js + 总览页 index + 设计确认稿 v2
 │  ├─ overview/            设计阶段总览截图 29 张
 │  └─ prototypes/logos/    设备品牌矢量 12 个
 ├─ assets/
@@ -55,11 +50,10 @@ Void Of Voltage（VOV）/
 │  └─ screens/             32 张已验收界面截图（视觉回归金标准）
 ├─ app/
 │  ├─ README.md            应用化目标结构与分层说明
+│  ├─ ui/                  前端：面板、任务栏、门面
+│  ├─ src-tauri/           Rust 外壳与 vov-core 领域层
 │  └─ data/                9 个机器可读 JSON（设备 / 偏好 / i18n / 品牌 / 皮肤…）
-├─ docs/                   旧版文档（历史事实）
-└─ tools/
-   ├─ extract-data.mjs     从 core.js 重新生成 app/data
-   └─ shoot.ps1            无头 Edge 截图（视觉回归用）
+└─ tools/                   数据与图标生成、截图脚本
 ```
 
 ---
