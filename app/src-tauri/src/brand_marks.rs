@@ -3,34 +3,37 @@
 //! The marks are not a tray-only set: `app/ui/brand-marks.js` is the single
 //! source of truth, and the same path data draws the taskbar chips, the panel
 //! and these icons. `tools/build-tray-marks.mjs` evaluates that module,
-//! rasterises every mark to the box it occupies on the tray canvas and packs
+//! rasterises every mark to the boxes it occupies on the tray canvas and packs
 //! the coverage masks into `assets/tray/brand-marks.bin`. Nothing is decoded or
 //! scaled at runtime, and a mark can never drift between the UI and the tray.
 //!
 //! File layout (little endian where it matters, no alignment):
 //!
 //! ```text
-//! 0   "VOVM"
-//! 4   u8  format version (2)
-//! 5   u8  record count
-//! 6   u8  charging bolt box on the 24 px canvas
-//! 7   u8  charging bolt box on the 32 px canvas
-//! 8   bolt mask (11 x 11)
-//! 129 bolt mask (14 x 14)
-//! 325 record 0
-//! 325 + n * 1280  record n
+//! 0    "VOVM"
+//! 4    u8  format version (3)
+//! 5    u8  record count
+//! 6    u8  charging bolt box on the 24 px canvas
+//! 7    u8  charging bolt box on the 32 px canvas
+//! 8    bolt mask (11 x 11)
+//! 129  bolt mask (14 x 14)
+//! 325  record 0
+//! 325 + n * 1604  record n
 //!
-//! record = key[12] (ASCII, space padded) || mask(22 x 22) || mask(28 x 28)
+//! record = key[12] || mask(18 x 18) || mask(22 x 22) || mask(28 x 28)
 //! ```
 //!
-//! 22 px is the mark box on the 24 px canvas Windows asks for at 150% scaling;
-//! 28 px is the box on the 32 px canvas used at higher DPIs. Both are square and
-//! row-major, so drawing is a straight lookup with no interpolation.
+//! Three mark sizes, because the charging icon shrinks the mark to leave the
+//! top-right corner to the bolt: 18 px while charging, 22 px idle on the 24 px
+//! canvas Windows asks for at 150% scaling, 28 px on the 32 px canvas used at
+//! higher DPIs.
 
-/// Mark box on the 24 px tray canvas.
-pub const MARK_24: u8 = 22;
-/// Mark box on the 32 px tray canvas.
-pub const MARK_32: u8 = 28;
+/// Mark box while charging, so the bolt has a clear corner.
+pub const ART_CHARGING: u8 = 18;
+/// Mark box for an idle icon on the 24 px canvas.
+pub const ART_24: u8 = 22;
+/// Mark box on the 32 px canvas.
+pub const ART_32: u8 = 28;
 /// Charging bolt box on the 24 px canvas.
 pub const BOLT_24: u8 = 11;
 /// Charging bolt box on the 32 px canvas.
@@ -39,7 +42,9 @@ pub const BOLT_32: u8 = 14;
 const KEY_LEN: usize = 12;
 const HEADER: usize = 8;
 const BOLTS: usize = (BOLT_24 as usize).pow(2) + (BOLT_32 as usize).pow(2);
-const RECORD: usize = KEY_LEN + (MARK_24 as usize).pow(2) + (MARK_32 as usize).pow(2);
+const SMALL: usize = (ART_CHARGING as usize).pow(2);
+const NORMAL: usize = (ART_24 as usize).pow(2);
+const RECORD: usize = KEY_LEN + SMALL + NORMAL + (ART_32 as usize).pow(2);
 
 const BIN: &[u8] = include_bytes!("../../../assets/tray/brand-marks.bin");
 
@@ -48,7 +53,7 @@ const BIN: &[u8] = include_bytes!("../../../assets/tray/brand-marks.bin");
 const _: () = {
     assert!(BIN.len() > HEADER, "brand-marks.bin is truncated");
     assert!(BIN[0] == b'V' && BIN[1] == b'O' && BIN[2] == b'V' && BIN[3] == b'M');
-    assert!(BIN[4] == 2, "unsupported brand-marks.bin version");
+    assert!(BIN[4] == 3, "unsupported brand-marks.bin version");
     assert!(BIN[6] as usize == BOLT_24 as usize, "bolt size mismatch");
     assert!(BIN[7] as usize == BOLT_32 as usize, "bolt size mismatch");
     assert!(
@@ -90,43 +95,46 @@ fn key_for(brand: &str) -> Option<&'static str> {
     })
 }
 
-fn record_alpha(index: usize, canvas: u8) -> Option<Sprite> {
-    let art = match canvas {
-        24 => MARK_24 as usize,
-        32 => MARK_32 as usize,
-        _ => return None,
-    };
-    let base = HEADER + BOLTS + index * RECORD;
-    let start = if canvas == 24 {
-        base + KEY_LEN
-    } else {
-        base + KEY_LEN + (MARK_24 as usize).pow(2)
-    };
-    let alpha = BIN.get(start..start + art * art)?;
-    Some(Sprite { px: art as u8, alpha })
+/// Offset of a mask inside a record, by the box size it was rendered at.
+fn art_offset(art: u8) -> Option<usize> {
+    match art {
+        ART_CHARGING => Some(KEY_LEN),
+        ART_24 => Some(KEY_LEN + SMALL),
+        ART_32 => Some(KEY_LEN + SMALL + NORMAL),
+        _ => None,
+    }
 }
 
-fn lookup(key: &str, canvas: u8) -> Option<Sprite> {
+fn record_alpha(index: usize, art: u8) -> Option<Sprite> {
+    let offset = art_offset(art)?;
+    let base = HEADER + BOLTS + index * RECORD;
+    let start = base + offset;
+    let len = (art as usize).pow(2);
+    let alpha = BIN.get(start..start + len)?;
+    Some(Sprite { px: art, alpha })
+}
+
+fn lookup(key: &str, art: u8) -> Option<Sprite> {
     let count = BIN[5] as usize;
     for index in 0..count {
         let base = HEADER + BOLTS + index * RECORD;
         let stored = BIN.get(base..base + KEY_LEN)?;
         let want = key.as_bytes();
         if stored.starts_with(want) && stored[want.len()..].iter().all(|byte| *byte == b' ') {
-            return record_alpha(index, canvas);
+            return record_alpha(index, art);
         }
     }
     None
 }
 
-/// Return the mask for `brand` drawn on a `canvas` px tray icon. Brands the
-/// table does not know fall back to the neutral `any` tile rather than to an
-/// invented logo, and an unsupported canvas returns `None` so the caller keeps
-/// the shell's own placeholder instead of stretching a mask.
-pub fn sprite_for(brand: &str, canvas: u8) -> Option<Sprite> {
-    match key_for(brand).and_then(|key| lookup(key, canvas)) {
+/// Return the mask for `brand` rendered in an `art` px box (18, 22 or 28).
+/// Brands the table does not know fall back to the neutral `any` tile rather
+/// than to an invented logo; an unsupported box returns `None` so the caller
+/// keeps the shell's own placeholder instead of stretching a mask.
+pub fn sprite_for(brand: &str, art: u8) -> Option<Sprite> {
+    match key_for(brand).and_then(|key| lookup(key, art)) {
         Some(sprite) => Some(sprite),
-        None => lookup(ANY, canvas),
+        None => lookup(ANY, art),
     }
 }
 
@@ -157,40 +165,40 @@ mod tests {
     }
 
     #[test]
-    fn every_record_has_ink_at_both_sizes() {
+    fn every_record_has_ink_at_every_size() {
         for key in keys() {
-            for canvas in [24u8, 32u8] {
-                let sprite = sprite_for(&key, canvas)
-                    .unwrap_or_else(|| panic!("{key} missing at {canvas}"));
+            for art in [ART_CHARGING, ART_24, ART_32] {
+                let sprite = sprite_for(&key, art)
+                    .unwrap_or_else(|| panic!("{key} missing at {art} px"));
                 assert_eq!(sprite.alpha.len(), (sprite.px as usize).pow(2));
                 let ink = sprite.alpha.iter().filter(|value| **value > 40).count();
-                assert!(ink > 20, "{key} at {canvas} px has only {ink} ink pixels");
+                assert!(ink > 20, "{key} at {art} px has only {ink} ink pixels");
             }
         }
     }
 
     #[test]
     fn abbreviations_from_the_brand_table_land_on_their_mark() {
-        assert!(sprite_for("ROG", 24).is_some());
-        assert!(sprite_for("MCH", 24).is_some());
-        assert!(sprite_for("XIB", 24).is_some());
-        assert!(sprite_for("SNY", 24).is_some());
+        assert!(sprite_for("ROG", ART_24).is_some());
+        assert!(sprite_for("MCH", ART_24).is_some());
+        assert!(sprite_for("XIB", ART_24).is_some());
+        assert!(sprite_for("SNY", ART_24).is_some());
         assert_eq!(
-            sprite_for("MCH", 24).map(|s| s.alpha.as_ptr()),
-            sprite_for("mchose", 24).map(|s| s.alpha.as_ptr())
+            sprite_for("MCH", ART_24).map(|s| s.alpha.as_ptr()),
+            sprite_for("mchose", ART_24).map(|s| s.alpha.as_ptr())
         );
     }
 
     #[test]
     fn unknown_brand_falls_back_to_the_neutral_tile() {
-        let unknown = sprite_for("NO-SUCH-BRAND", 24).expect("fallback tile");
-        let any = sprite_for(ANY, 24).expect("any tile");
+        let unknown = sprite_for("NO-SUCH-BRAND", ART_24).expect("fallback tile");
+        let any = sprite_for(ANY, ART_24).expect("any tile");
         assert_eq!(unknown.alpha.as_ptr(), any.alpha.as_ptr());
-        assert!(sprite_for("ROG", 16).is_none(), "unsupported canvas must not stretch");
+        assert!(sprite_for("ROG", 20).is_none(), "unsupported box must not stretch");
     }
 
     #[test]
-    fn bolt_masks_exist_for_both_canvases() {
+    fn charging_bolt_exists_for_both_canvases() {
         for (canvas, px) in [(24u8, BOLT_24), (32u8, BOLT_32)] {
             let bolt = bolt_for(canvas).expect("bolt");
             assert_eq!(bolt.px, px);

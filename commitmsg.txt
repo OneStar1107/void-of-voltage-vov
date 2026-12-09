@@ -1,0 +1,25 @@
+feat(tray): percentage colour bands, and a charging bolt that keeps clear of the mark
+
+Two things the user asked for after seeing the first cut.
+
+1. The charge now has four colour bands instead of green/red: <=20% red
+   #FF5A6E, 21-40% orange #FF9F43, 41-60% yellow #F5C542, 61-100% green
+   #37D67A. The 20% edge is still the core's low threshold; the ramp in
+   between is the traffic-light order, so the icon reads "roughly how much"
+   without a number.
+
+2. Charging no longer paints the bolt on top of the logo. The mark drops to
+   the 18 px tracing and sits lower-left, the 11 px bolt floats in the freed
+   top-right corner - the layout the reference image shows. Idle keeps the
+   mark at 22 px. brand-marks.bin v3 carries three masks per record
+   (18 / 22 / 28), 16365 bytes, asserted at compile time.
+
+Also fixes a colour-channel bug introduced with the bands: the icon DIB is
+BGRA and I was writing RGB, so every level colour came out swapped
+(green appeared as lime, orange as blue). put() now swaps once, next to a
+comment, and the rendered pixels were read back to confirm: 100% ->
+55,214,122 (#37D67A), 34% -> 255,159,67 (#FF9F43), 59% -> 245,197,66.
+
+- tools/tray-marks-core.mjs: ART_CHARGING/ART_24/ART_32, v3 packing
+- tests: 4 brand-mark + 31 M1 acceptance pass
+- assets/screens/tray-level-bands.png: the ramp at 8/15/34/42/59/72/94/100%

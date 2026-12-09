@@ -3,21 +3,24 @@
 // `tools/build-tray-marks.mjs` supplies the rasteriser (sharp) and calls these
 // helpers, so the geometry, the key list and the binary layout live in exactly
 // one place. The Rust side (app/src-tauri/src/brand_marks.rs) mirrors the
-// constants below; the sizes are asserted at compile time against the file
-// length, so a mismatch fails the build instead of drawing garbage.
+// constants below; the total length is asserted at compile time, so a mismatch
+// fails the build instead of drawing garbage.
 
-/** Mark box on the 24 px tray canvas (canvas is 24, so the mark is nearly full). */
-export const MARK_24 = 22;
+/** Mark box while charging on the 24 px canvas: smaller, so the bolt has room. */
+export const ART_CHARGING = 18;
+/** Mark box on the 24 px tray canvas (idle). */
+export const ART_24 = 22;
 /** Mark box on the 32 px tray canvas. */
-export const MARK_32 = 28;
+export const ART_32 = 28;
 /** Charging bolt box on the 24 px canvas. */
 export const BOLT_24 = 11;
 /** Charging bolt box on the 32 px canvas. */
 export const BOLT_32 = 14;
 /** Bytes per key in the record table. */
 export const KEY_LEN = 12;
-/** One record: key + 22x22 mask + 28x28 mask. */
-export const RECORD_LEN = KEY_LEN + MARK_24 * MARK_24 + MARK_32 * MARK_32;
+/** One record: key + 18x18 + 22x22 + 28x28 masks. */
+export const RECORD_LEN =
+  KEY_LEN + ART_CHARGING * ART_CHARGING + ART_24 * ART_24 + ART_32 * ART_32;
 /** Header: magic + version + count + bolt sizes. */
 export const HEADER_LEN = 8;
 
@@ -48,7 +51,7 @@ export function standaloneSvg(markup, px) {
 export function pack({ records, bolt24, bolt28 }) {
   const header = Buffer.alloc(HEADER_LEN);
   header.write('VOVM', 0, 'ascii');
-  header.writeUInt8(2, 4);
+  header.writeUInt8(3, 4);
   header.writeUInt8(records.length, 5);
   header.writeUInt8(BOLT_24, 6);
   header.writeUInt8(BOLT_32, 7);
@@ -56,7 +59,7 @@ export function pack({ records, bolt24, bolt28 }) {
   for (const record of records) {
     const key = Buffer.alloc(KEY_LEN, 0x20);
     key.write(keyOf(record.id), 0, 'ascii');
-    parts.push(key, record.mask24, record.mask28);
+    parts.push(key, record.maskCharging, record.mask24, record.mask28);
   }
   return Buffer.concat(parts);
 }

@@ -207,24 +207,47 @@ fn write_wide(target: &mut [u16], text: &str) {
     target[take] = 0;
 }
 
+/// How the charge fills the mark. The user asked for the colour to read
+/// left-to-right rather than bottom-up, so `Horizontal` is the default; the
+/// other two are kept because the right answer depends on the glyph.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // only the selected mode is constructed; the others are the comparison set
+enum FillMode {
+    /// Left edge to right edge.
+    Horizontal,
+    /// Bottom edge upwards, like a battery column.
+    Vertical,
+    /// Clockwise sweep from twelve o'clock.
+    Angular,
+}
+
 /// The mark's base colour: the same white the brand marks are shown in, so the
 /// shape reads as a solid silhouette on the dark taskbar.
 const BASE: [u8; 4] = [0xF2, 0xF4, 0xF7, 0xFF];
-/// Charge level, healthy: the chips' `--ok` on the dark taskbar.
-const OK: [u8; 4] = [0x37, 0xD6, 0x7A, 0xFF];
-/// Charge level at or below the low-battery threshold: the chips' `--bad`.
-const BAD: [u8; 4] = [0xFF, 0x66, 0x75, 0xFF];
+/// Charge colour bands, low to full. The 20 % edge is the same threshold the
+/// core uses for the chips; the rest is a traffic-light ramp so the icon says
+/// roughly how much is left without reading a number.
+const BAND_0: [u8; 4] = [0xFF, 0x5A, 0x6E, 0xFF]; // <= 20 %
+const BAND_1: [u8; 4] = [0xFF, 0x9F, 0x43, 0xFF]; // 21-40 %
+const BAND_2: [u8; 4] = [0xF5, 0xC5, 0x42, 0xFF]; // 41-60 %
+const BAND_3: [u8; 4] = [0x37, 0xD6, 0x7A, 0xFF]; // 61-100 %
 /// Same low-battery threshold the core applies to the chips (prefs default 20).
 const LOW_THRESHOLD: f64 = 20.0;
 /// Charge fills the mark left-to-right (see `FillMode`).
 const FILL: FillMode = FillMode::Horizontal;
 
+/// Write one pixel. The DIB is BGRA, while the palette constants above are the
+/// RGB the design uses, so the channels are swapped here once instead of the
+/// constants carrying a colour nobody can read.
 fn put(pixels: &mut [u8], size: i32, x: i32, y: i32, color: [u8; 4]) {
     if x < 0 || y < 0 || x >= size || y >= size {
         return;
     }
     let index = ((y * size + x) * 4) as usize;
-    pixels[index..index + 4].copy_from_slice(&color);
+    pixels[index] = color[2];
+    pixels[index + 1] = color[1];
+    pixels[index + 2] = color[0];
+    pixels[index + 3] = color[3];
 }
 
 /// Paint one coverage pixel, premultiplied, so antialiased edges stay clean
@@ -245,17 +268,18 @@ fn blend(pixels: &mut [u8], size: i32, x: i32, y: i32, color: [u8; 4], coverage:
     );
 }
 
-/// Colour of the charged share: green normally, red at or below the low
-/// threshold, green while charging (the bolt is what says "charging"). A device
-/// whose level cannot be read has no charged share at all.
-fn level_color(pct: Option<f64>, charging: bool) -> Option<[u8; 4]> {
-    if charging {
-        return Some(OK);
-    }
-    match pct {
-        Some(value) if value <= LOW_THRESHOLD => Some(BAD),
-        Some(_) => Some(OK),
-        None => None,
+/// Colour of the charged share, by band. A device whose level cannot be read
+/// has no charged share at all.
+fn level_color(pct: Option<f64>) -> Option<[u8; 4]> {
+    let value = pct?;
+    if value <= LOW_THRESHOLD {
+        Some(BAND_0)
+    } else if value <= 40.0 {
+        Some(BAND_1)
+    } else if value <= 60.0 {
+        Some(BAND_2)
+    } else {
+        Some(BAND_3)
     }
 }
 
@@ -270,6 +294,20 @@ fn tray_canvas_px() -> i32 {
     }
 }
 
+/// Which mask to draw and where to put it.
+///
+/// Charging shrinks the mark to the 18 px tracing and drops it into the lower
+/// left, so the bolt floats in the empty top-right corner instead of sitting on
+/// top of the logo. Idle keeps the mark as large as the canvas allows.
+fn layout(canvas: i32, charging: bool) -> (u8, i32, i32) {
+    match (canvas, charging) {
+        (24, false) => (crate::brand_marks::ART_24, 1, 1),
+        (24, true) => (crate::brand_marks::ART_CHARGING, 0, 5),
+        (32, false) => (crate::brand_marks::ART_32, 2, 2),
+        _ => (crate::brand_marks::ART_CHARGING, 0, 10),
+    }
+}
+
 unsafe fn draw_icon(
     pct: Option<f64>,
     charging: bool,
@@ -277,45 +315,34 @@ unsafe fn draw_icon(
 ) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
     let size = tray_canvas_px();
     let mut pixels = vec![0u8; (size * size * 4) as usize];
-    let level = level_color(pct, charging);
+    let level = level_color(pct);
+    let (art, x0, y0) = layout(size, charging);
 
-    if let Some(sprite) = crate::brand_marks::sprite_for(brand, size as u8) {
-        draw_mark(&mut pixels, size, &sprite, level, pct);
+    if let Some(sprite) = crate::brand_marks::sprite_for(brand, art) {
+        draw_mark(&mut pixels, size, &sprite, level, pct, x0, y0);
     }
     if charging {
         if let Some(bolt) = crate::brand_marks::bolt_for(size as u8) {
-            // Top-right corner, the same place the panel and the chips put the
-            // charging bolt.
-            blit_solid(&mut pixels, size, &bolt, size - bolt.px as i32, 0, OK);
+            blit_solid(&mut pixels, size, &bolt, size - bolt.px as i32, 0, BAND_3);
         }
     }
 
     unsafe { make_hicon(size, pixels) }
 }
 
-/// How the charge fills the mark. The user asked for the colour to read
-/// left-to-right rather than bottom-up, so `Horizontal` is the default; the
-/// other two are kept because the right answer depends on the glyph.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // only the selected mode is constructed; the others are the comparison set
-enum FillMode {
-    /// Left edge to right edge.
-    Horizontal,
-    /// Bottom edge upwards, like a battery column.
-    Vertical,
-    /// Clockwise sweep from twelve o'clock.
-    Angular,
-}
+/// The icon is the progress bar: the whole mark stays white and the charged
+/// share is filled along the `FILL` axis in the level colour, so the size of the
+/// coloured part is the percentage and no separate bar is needed.
 fn draw_mark(
     pixels: &mut [u8],
     size: i32,
     sprite: &crate::brand_marks::Sprite,
     level: Option<[u8; 4]>,
     pct: Option<f64>,
+    x0: i32,
+    y0: i32,
 ) {
     let art = sprite.px as i32;
-    let x0 = (size - art) / 2;
-    let y0 = (size - art) / 2;
     let charged = pct.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0;
     for y in 0..art {
         for x in 0..art {
