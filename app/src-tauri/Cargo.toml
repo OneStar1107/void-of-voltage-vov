@@ -3,6 +3,7 @@ name = "vov"
 version = "0.1.0"
 edition = "2021"
 description = "Void Of Voltage - read-only peripheral battery for Windows (M1 data layer)"
+license = "GPL-3.0-only"
 build = "build.rs"
 
 # M1 keeps the domain crate independent of Tauri so the acceptance tests run

@@ -3,6 +3,7 @@ name = "vov-core"
 version = "0.1.0"
 edition = "2021"
 description = "VOV domain state: devices, six-state rules, i18n, prefs, wizard, log"
+license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
