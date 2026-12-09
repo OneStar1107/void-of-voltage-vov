@@ -174,6 +174,26 @@
     wizardReset: function () { return call('vov_wizard_reset'); },
     wizardNext: function () { return call('vov_wizard_next'); },
     wizardBack: function () { return call('vov_wizard_back'); },
+    /* ---------- real reads (M6) ---------- */
+    // Every call below touches a real device endpoint read-only. A scan is the
+    // only way the UI learns what hardware is present; it never writes a table.
+    scan: function () {
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return invoke('vov_probe_scan');
+    },
+    wizardParseCapture: function (text) {
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return invoke('vov_wizard_parse_capture', { text: String(text == null ? '' : text) });
+    },
+    wizardFinish: function (args) {
+      return call('vov_wizard_finish', {
+        deviceId: args && args.deviceId ? String(args.deviceId) : null,
+        probeId: args && args.probeId ? String(args.probeId) : null,
+        battery: args && args.battery != null ? Math.round(Number(args.battery)) : null,
+        hours: args && args.hours != null ? Number(args.hours) : null,
+        path: args && args.path ? String(args.path) : null
+      });
+    },
 
     /* ---------- log / notifications ---------- */
     addLog: function (kind, zh, en) {

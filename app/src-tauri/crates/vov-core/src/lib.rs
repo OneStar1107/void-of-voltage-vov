@@ -9,6 +9,7 @@ pub mod error;
 pub mod i18n;
 pub mod model;
 pub mod prefs;
+pub mod protocols;
 pub mod rules;
 pub mod store;
 pub mod view;

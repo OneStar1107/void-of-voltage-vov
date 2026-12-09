@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 287,
+  "keyCount": 299,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -288,7 +288,19 @@
     "skinPhosphor": "06 PHOSPHOR",
     "skinMonolith": "08 MONOLITH",
     "skinPorcelain": "09 PORCELAIN",
-    "skinNebula": "10 NEBULA"
+    "skinNebula": "10 NEBULA",
+    "wizScanFound": "检测到 {n} 台可读设备",
+    "wizScanNone": "没有检测到可读设备",
+    "wizScanFail": "扫描失败：{reason}",
+    "wizProto": "协议",
+    "wizDetected": "检测到的硬件",
+    "wizHoursRange": "请输入 1–200 小时",
+    "wizCaptureEmpty": "先粘贴一段报文",
+    "wizCaptureFail": "解析失败：{reason}",
+    "wizRealRead": "真机读到 {pct}%",
+    "wizApplied": "已写入设备表",
+    "wizTrust": "可信度：{t}",
+    "quitApp": "退出 VOV"
   },
   "en": {
     "appName": "Peripheral Power",
@@ -577,7 +589,19 @@
     "skinPhosphor": "06 PHOSPHOR",
     "skinMonolith": "08 MONOLITH",
     "skinPorcelain": "09 PORCELAIN",
-    "skinNebula": "10 NEBULA"
+    "skinNebula": "10 NEBULA",
+    "wizScanFound": "Found {n} readable devices",
+    "wizScanNone": "No readable device found",
+    "wizScanFail": "Scan failed: {reason}",
+    "wizProto": "Protocol",
+    "wizDetected": "Detected hardware",
+    "wizHoursRange": "Enter 1–200 hours",
+    "wizCaptureEmpty": "Paste a report first",
+    "wizCaptureFail": "Could not parse: {reason}",
+    "wizRealRead": "Read {pct}% from the device",
+    "wizApplied": "Saved to the device table",
+    "wizTrust": "Trust: {t}",
+    "quitApp": "Quit VOV"
   },
   "full": {
     "appName": {
@@ -1727,6 +1751,54 @@
     "skinNebula": {
       "zh": "10 NEBULA",
       "en": "10 NEBULA"
+    },
+    "wizScanFound": {
+      "zh": "检测到 {n} 台可读设备",
+      "en": "Found {n} readable devices"
+    },
+    "wizScanNone": {
+      "zh": "没有检测到可读设备",
+      "en": "No readable device found"
+    },
+    "wizScanFail": {
+      "zh": "扫描失败：{reason}",
+      "en": "Scan failed: {reason}"
+    },
+    "wizProto": {
+      "zh": "协议",
+      "en": "Protocol"
+    },
+    "wizDetected": {
+      "zh": "检测到的硬件",
+      "en": "Detected hardware"
+    },
+    "wizHoursRange": {
+      "zh": "请输入 1–200 小时",
+      "en": "Enter 1–200 hours"
+    },
+    "wizCaptureEmpty": {
+      "zh": "先粘贴一段报文",
+      "en": "Paste a report first"
+    },
+    "wizCaptureFail": {
+      "zh": "解析失败：{reason}",
+      "en": "Could not parse: {reason}"
+    },
+    "wizRealRead": {
+      "zh": "真机读到 {pct}%",
+      "en": "Read {pct}% from the device"
+    },
+    "wizApplied": {
+      "zh": "已写入设备表",
+      "en": "Saved to the device table"
+    },
+    "wizTrust": {
+      "zh": "可信度：{t}",
+      "en": "Trust: {t}"
+    },
+    "quitApp": {
+      "zh": "退出 VOV",
+      "en": "Quit VOV"
     }
   }
 }

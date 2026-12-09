@@ -36,23 +36,6 @@ fn visible_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         .find(|window| window.is_visible().unwrap_or(false))
 }
 
-/// Switch the visible panel skin. Used by the tray submenu and dev startup.
-pub fn switch(app: &AppHandle, skin: &str) {
-    let Some(label) = panel_label(skin) else {
-        eprintln!("E_PANEL: unknown skin {skin}");
-        return;
-    };
-    let index = PANELS
-        .iter()
-        .position(|(_, panel_label)| *panel_label == label)
-        .unwrap_or(0);
-    CURRENT.store(index, Ordering::SeqCst);
-    let _ = app.emit("vov://skin", PANELS[index].0);
-    hide_all(app);
-    if let Err(error) = show_label(app, label, false, None) {
-        eprintln!("{error}");
-    }
-}
 
 /// Show the currently selected panel near the tray.
 pub fn show(app: &AppHandle) -> Result<(), String> {

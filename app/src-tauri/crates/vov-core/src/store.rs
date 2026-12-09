@@ -902,6 +902,78 @@ impl StateStore {
         Ok(notification)
     }
 
+/// Fold one protocol reading into a device row. Returns whether anything
+    /// moved, so the caller can log a real change instead of a no-op.
+    pub fn apply_reading(
+        &mut self,
+        id: &str,
+        battery: Option<i32>,
+        charging: bool,
+        asleep: bool,
+        trust: &str,
+        provider: &str,
+    ) -> Result<bool, VovError> {
+        let index = self
+            .devices
+            .iter()
+            .position(|device| device.id == id)
+            .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
+        let clamped = battery.map(|value| value.clamp(0, 100));
+        let next_trust = if matches!(trust, "verified" | "documented" | "estimated" | "unknown") {
+            trust.to_string()
+        } else {
+            return Err(VovError::InvalidData(format!("unknown trust '{trust}'")));
+        };
+        let current = &self.devices[index];
+        if current.battery == clamped
+            && current.charging == charging
+            && current.asleep == asleep
+            && current.trust == next_trust
+            && current.provider == provider
+        {
+            return Ok(false);
+        }
+        let device = &mut self.devices[index];
+        device.battery = clamped;
+        device.charging = charging;
+        device.asleep = asleep;
+        device.trust = next_trust;
+        if !provider.trim().is_empty() {
+            device.provider = provider.to_string();
+        }
+        device.seen = 0;
+        self.changed()?;
+        Ok(true)
+    }
+
+    /// Add a device the wizard adopted from a real endpoint, or replace the row
+    /// that already carries its id. Validation is the same as the seed data's.
+    pub fn upsert_device(&mut self, mut device: Device) -> Result<(), VovError> {
+        validate_devices(
+            std::slice::from_ref(&device),
+            &self.data.brands,
+            &self.data.types,
+        )
+        .map_err(|error| VovError::InvalidData(error.to_string()))?;
+        device.seen = 0;
+        match self
+            .devices
+            .iter()
+            .position(|existing| existing.id == device.id)
+        {
+            Some(index) => self.devices[index] = device,
+            None => self.devices.push(device),
+        }
+        self.changed()
+    }
+
+    /// Remember when the last real read finished, for the 读取 page and the log.
+    pub fn record_read(&mut self, elapsed_ms: i64) -> Result<(), VovError> {
+        self.last_read = now_millis();
+        self.last_read_ms = elapsed_ms.max(0);
+        self.changed()
+    }
+
     /// M6 owns protocol reads. M1 returns an explicit error instead of faking a
     /// refresh or changing battery values.
     pub fn refresh(&mut self) -> Result<(), VovError> {

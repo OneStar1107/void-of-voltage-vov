@@ -1089,3 +1089,160 @@ button.link { padding: 0 0 2px; background: none; }
 .taskbar[data-bandtheme="light"] .tbsearch,
 .taskbar[data-bandtheme="light"] .clock,
 .taskbar[data-bandtheme="light"] .traycount { color: #5F5F66; }
+
+/* ==========================================================================
+   Adapt wizard (M6) · 01 VOID
+   Layout + class names come from design/prototypes/01-void.html (scrim + .wz
+   dialog, numbered step bar, pick rows, path cards, footer). Every rule is
+   scoped to #vovwiz so the document behind it keeps its own .wz-free styles.
+   ========================================================================== */
+.vovwiz { position: fixed; inset: 0; z-index: 80; display: none; align-items: center; justify-content: center; padding: 24px; background: rgba(4, 4, 6, .78); }
+.vovwiz.on { display: flex; }
+.vovwiz .wz {
+  width: min(720px, 100%);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, .62);
+  animation: wz-in 170ms cubic-bezier(.2, .7, .2, 1) both;
+}
+@keyframes wz-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.vovwiz .wzhd { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 14px; }
+.vovwiz .wzhd h3 { margin: 0; font: 600 15px/1.35 var(--disp); letter-spacing: .01em; }
+.vovwiz .wzhd p { margin: 4px 0 0; font: 400 11px/1.6 var(--sans); color: var(--mut2); }
+.vovwiz .wzx {
+  margin-left: auto; flex: 0 0 26px; width: 26px; height: 26px;
+  border: 1px solid var(--line); border-radius: 4px;
+  font: 500 12px/1 var(--mono); color: var(--mut);
+}
+.vovwiz .wzx:hover { color: var(--fg); border-color: var(--line2); }
+
+.vovwiz .wzsteps { display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.vovwiz .wzsteps > div {
+  flex: 1; display: flex; align-items: center; gap: 7px;
+  padding: 9px 14px; font: 500 10px/1 var(--mono); letter-spacing: .06em; color: var(--mut2);
+  border-bottom: 2px solid transparent;
+}
+.vovwiz .wzsteps > div + div { border-left: 1px solid var(--line); }
+.vovwiz .wzsteps b {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 17px; height: 17px; border: 1px solid var(--line2); border-radius: 3px;
+  font: 600 9px/1 var(--mono); color: var(--mut);
+}
+.vovwiz .wzsteps .on { color: var(--fg); border-bottom-color: var(--red); }
+.vovwiz .wzsteps .on b { border-color: var(--red); color: var(--fg); }
+.vovwiz .wzsteps .done { color: var(--mut); }
+.vovwiz .wzsteps .done b { border-color: var(--line); color: #6bff8f; }
+
+.vovwiz .wzsave { display: flex; align-items: center; gap: 7px; padding: 8px 20px 0; font: 500 10px/1.5 var(--mono); color: var(--mut2); }
+.vovwiz .wzsave i { width: 5px; height: 5px; border-radius: 50%; background: var(--green); flex: 0 0 5px; }
+
+.vovwiz .wzapplied,
+.vovwiz .wzerr {
+  margin: 10px 20px 0; padding: 7px 10px; border-radius: 3px;
+  font: 500 10.5px/1.6 var(--sans);
+}
+.vovwiz .wzapplied { border-left: 2px solid var(--green); color: #b7ffcc; background: rgba(107, 255, 143, .07); }
+.vovwiz .wzerr { border-left: 2px solid var(--red); color: #ff8497; background: rgba(255, 0, 44, .08); }
+
+.vovwiz .wzbody { overflow: auto; padding: 14px 20px 18px; min-height: 0; }
+.vovwiz .wzfoot {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 12px 20px; border-top: 1px solid var(--line); background: var(--card2);
+}
+.vovwiz .wzwho { font: 500 10.5px/1.4 var(--mono); color: var(--mut); max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vovwiz .wzsp { flex: 1; }
+
+.vovwiz .wzlist { display: flex; flex-direction: column; gap: 6px; }
+.vovwiz .wzpick {
+  display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  text-align: left; padding: 9px 11px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--card2);
+  transition: border-color var(--t), background var(--t);
+}
+.vovwiz .wzpick:hover { border-color: var(--line2); }
+.vovwiz .wzpick.on { border-color: #f2f2f5; background: #1a1a1f; }
+.vovwiz .wzpick[disabled] { opacity: .45; cursor: not-allowed; }
+.vovwiz .wzpick[disabled]:hover { border-color: var(--line); }
+.vovwiz .wzpick .lg {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 24px; border: 1px solid var(--bc, var(--line2)); border-radius: 3px;
+  font: 600 9.5px/1 var(--mono); color: var(--bc, var(--fg)); letter-spacing: .04em;
+}
+.vovwiz .wzpick.probe .lg { --bc: var(--mut); }
+.vovwiz .wztx { min-width: 0; display: block; }
+.vovwiz .wztx b { display: block; font: 600 11.5px/1.4 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vovwiz .wztx span { display: block; font: 400 10px/1.5 var(--mono); color: var(--mut2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vovwiz .wzflag { font: 500 9px/1 var(--mono); color: var(--amber); border: 1px solid rgba(240, 168, 104, .5); border-radius: 2px; padding: 2px 4px; }
+.vovwiz .wznote { color: var(--mut); white-space: normal; }
+.vovwiz .wztrust { font: 500 9px/1 var(--mono); letter-spacing: .06em; color: var(--mut2); border: 1px solid var(--line); border-radius: 2px; padding: 3px 5px; }
+
+.vovwiz .wzgrp { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 2px; }
+.vovwiz .wzgrp span { font: 600 9.5px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mut); }
+.vovwiz .wzgrp em { margin-left: auto; font: 500 9px/1 var(--mono); letter-spacing: .1em; color: var(--mut2); }
+.vovwiz .wzscanrow { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 10px; }
+.vovwiz .wzempty { padding: 10px 11px; border: 1px dashed var(--line2); border-radius: 4px; font: 400 10.5px/1.6 var(--sans); color: var(--mut2); }
+.vovwiz .wzsub { margin: 10px 0 0; font: 400 10px/1.6 var(--sans); color: var(--mut2); }
+
+.vovwiz .wzpaths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.vovwiz .wzpath {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-height: 74px;
+  text-align: left; padding: 10px 11px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--card2);
+  transition: border-color var(--t), background var(--t);
+}
+.vovwiz .wzpath:hover { border-color: var(--line2); }
+.vovwiz .wzpath.on { border-color: #f2f2f5; background: #1a1a1f; }
+.vovwiz .wzpath b { display: block; font: 600 11.5px/1.4 var(--sans); }
+.vovwiz .wzpath span span { display: block; margin-top: 3px; font: 400 10px/1.5 var(--mono); color: var(--mut2); }
+.vovwiz .wzpath .rec {
+  align-self: flex-start; font: 600 8.5px/1 var(--mono); letter-spacing: .1em; color: var(--red);
+  border: 1px solid rgba(255, 0, 44, .55); border-radius: 2px; padding: 3px 5px;
+}
+
+.vovwiz .wzbox { margin-top: 12px; padding: 12px 0 2px 12px; border-left: 2px solid var(--line2); }
+.vovwiz .wzbox p { margin: 0; font: 400 11px/1.75 var(--sans); color: var(--mut); }
+.vovwiz .wzbox .wzh { font: 600 11.5px/1.4 var(--sans); color: var(--fg); }
+.vovwiz .wzlab { display: block; margin: 11px 0 6px; font: 500 9.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut2); }
+.vovwiz .wzline { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 8px; }
+.vovwiz .wzprev { font: 600 11px/1 var(--mono); color: var(--fg); }
+.vovwiz .wzin {
+  background: #0c0c0f; color: var(--fg);
+  border: 1px solid var(--line2); border-radius: 3px;
+  padding: 6px 8px; font: 500 11px/1.5 var(--mono);
+}
+.vovwiz input.wzin { width: 104px; }
+.vovwiz textarea.wzin { width: 100%; resize: vertical; min-height: 58px; }
+.vovwiz .wzmono { font-size: 10px; line-height: 1.65; color: var(--mut); }
+.vovwiz .wzmsg { font: 500 10px/1.5 var(--mono); color: var(--mut2); }
+.vovwiz .wzmsg.warn { color: var(--amber); }
+.vovwiz .wzmsg.err { color: #ff6075; }
+.vovwiz .wzmsg.ok { color: #6bff8f; }
+.vovwiz .wzex {
+  margin: 8px 0 0; padding: 8px 10px; max-height: 120px; overflow: auto;
+  background: #0c0c0f; border: 1px dashed var(--line2); border-radius: 3px;
+  font: 500 10px/1.6 var(--mono); color: var(--mut);
+}
+
+.vovwiz .wzdone { display: flex; align-items: baseline; gap: 12px; margin: 10px 0 4px; }
+.vovwiz .wzdone b { font: 600 34px/1 var(--disp); color: var(--fg); font-variant-numeric: tabular-nums; }
+.vovwiz .wzdone b i { font: 500 14px/1 var(--mono); font-style: normal; margin-left: 2px; color: var(--mut); }
+.vovwiz .wzdone span { font: 500 10px/1.5 var(--mono); letter-spacing: .04em; color: var(--mut); }
+
+/* reduced motion: the dialog lands instantly when the app pref or OS ask for it */
+@media (prefers-reduced-motion: reduce) {
+  .vovwiz .wz { animation: none; }
+}
+body.reduce .vovwiz .wz { animation: none; }
+body.reduce .vovwiz .wzpick,
+body.reduce .vovwiz .wzpath { transition: none; }
+
+@media (max-width: 720px) {
+  .vovwiz { padding: 12px; }
+  .vovwiz .wzpaths { grid-template-columns: 1fr; }
+  .vovwiz .wzsteps > div { padding: 8px 10px; letter-spacing: 0; }
+}

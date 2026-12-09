@@ -53,6 +53,15 @@ pub fn vov_snapshot(state: State<'_, AppState>) -> CmdResult<Snapshot> {
 
 /// Shared preference write used by commands and the tray menu.
 pub fn set_pref_value(app: &AppHandle, key: &str, value: Value) -> CmdResult<Snapshot> {
+    // "Start with Windows" is not just a preference: the Run key has to match it
+    // before the value is written, otherwise the switch would lie until reboot.
+    if key == "autostart" {
+        let wanted = value.as_bool().unwrap_or(false);
+        let actual = crate::autostart::apply(wanted).map_err(|error| error.to_string())?;
+        if actual != wanted {
+            return Err("E_AUTOSTART: the Run key did not take the new value".to_string());
+        }
+    }
     let state = app.state::<AppState>();
     let mut store = state
         .store
@@ -62,6 +71,60 @@ pub fn set_pref_value(app: &AppHandle, key: &str, value: Value) -> CmdResult<Sna
         .set_pref(key, &value)
         .map_err(|error| format!("E_PREF: {error}"))?;
     finish(app, &store)
+}
+
+/// What the 外观 page shows for the taskbar band: the persisted side and
+/// alignment, read from the same files the band itself reads.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskbarState {
+    pub side: String,
+    pub align: String,
+}
+
+#[tauri::command]
+pub fn vov_taskbar_state() -> TaskbarState {
+    TaskbarState {
+        side: crate::taskbar::current_side(),
+        align: crate::taskbar::current_align(),
+    }
+}
+
+/// Where the taskbar band sits. Moving it needs Explorer to re-attach the band, so
+/// this restarts the app the same way the tray used to.
+#[tauri::command]
+pub fn vov_taskbar_side(app: AppHandle, side: String) -> CmdResult<()> {
+    if side != "left" && side != "right" {
+        return Err("E_TASKBAR: side must be left or right".to_string());
+    }
+    crate::taskbar::save_side(&side);
+    crate::taskbar::save_align(if side == "right" { "right" } else { "left" });
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe).spawn();
+    }
+    app.exit(0);
+    Ok(())
+}
+
+/// Alignment of the chips inside the band. Takes effect on the running band.
+#[tauri::command]
+pub fn vov_taskbar_align(app: AppHandle, align: String) -> CmdResult<Snapshot> {
+    if align != "left" && align != "center" && align != "right" {
+        return Err("E_TASKBAR: align must be left, center or right".to_string());
+    }
+    crate::taskbar::save_align(&align);
+    let _ = app.emit("vov://taskbar-align", &align);
+    let state = app.state::<AppState>();
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| "E_STATE_LOCK: state lock poisoned".to_string())?;
+    let snapshot = store
+        .snapshot()
+        .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
+    drop(store);
+    crate::tray::refresh(&app, &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -283,15 +346,14 @@ pub fn vov_notify(
 }
 
 #[tauri::command]
-pub fn vov_refresh(state: State<'_, AppState>) -> CmdResult<Snapshot> {
-    let mut store = lock(&state)?;
-    // Protocol reads land in M6; fail with an explicit code, never fake data.
-    store
-        .refresh()
-        .map_err(|_| "E_READ_UNAVAILABLE: device reading is not available in M1".to_string())?;
-    store
-        .snapshot()
-        .map_err(|error| format!("E_SNAPSHOT: {error}"))
+pub async fn vov_refresh(app: AppHandle) -> CmdResult<Snapshot> {
+    // M6: a real scan of the attached endpoints, folded into the rows that own
+    // them. A device that answers nothing keeps its last value instead of a zero.
+    // The scan talks to hardware and waits for answers, so it runs off the UI
+    // thread; the store lock is only taken once the scan is done.
+    tauri::async_runtime::spawn_blocking(move || crate::probe::refresh_now(&app))
+        .await
+        .map_err(|error| format!("E_READ: {error}"))?
 }
 
 #[tauri::command]

@@ -1,6 +1,6 @@
 [package]
 name = "vov"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "Void Of Voltage - read-only peripheral battery for Windows (M1 data layer)"
 license = "LicenseRef-VOV-Personal-1.0"
@@ -9,7 +9,7 @@ build = "build.rs"
 # M1 keeps the domain crate independent of Tauri so the acceptance tests run
 # without compiling the WebView shell. Run `cargo check --workspace` for the shell.
 [workspace]
-members = ["crates/vov-core"]
+members = ["crates/vov-core", "crates/vov-hid", "crates/vov-hidprobe"]
 resolver = "2"
 
 [lib]
@@ -24,6 +24,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 vov-core = { path = "crates/vov-core" }
+vov-hid = { path = "crates/vov-hid" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_Controls_Dialogs"] }
 winreg = "0.56"

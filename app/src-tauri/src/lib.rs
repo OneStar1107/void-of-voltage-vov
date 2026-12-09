@@ -1,5 +1,7 @@
 mod app_logo;
+mod autostart;
 mod commands;
+mod probe;
 mod metrics;
 mod theme;
 mod panel;
@@ -138,7 +140,36 @@ fn spawn_taskbar_host(app: tauri::AppHandle) {
     });
 }
 
+/// Command-line switches. They exist so a build can be verified from a terminal
+/// (and so a user can drop a shortcut that opens one surface) without scripting a
+/// click. Each one sets the same environment hook the development builds already
+/// read, so there is still only one implementation behind each surface.
+fn apply_cli() {
+    for argument in std::env::args().skip(1) {
+        if let Some(value) = argument.strip_prefix("--panel=") {
+            std::env::set_var("VOV_SHOW_PANEL", value);
+        } else if argument == "--panel" {
+            std::env::set_var("VOV_SHOW_PANEL", "1");
+        } else if let Some(value) = argument.strip_prefix("--settings=") {
+            std::env::set_var("VOV_SHOW_SETTINGS", "1");
+            std::env::set_var("VOV_SETTINGS_PAGE", value);
+        } else if argument == "--settings" {
+            std::env::set_var("VOV_SHOW_SETTINGS", "1");
+        } else if argument == "--read" {
+            std::env::set_var("VOV_READ_NOW", "1");
+        } else if let Some(value) = argument.strip_prefix("--widget=") {
+            std::env::set_var("VOV_SHOW_WIDGET", "1");
+            std::env::set_var("VOV_WIDGET_FORM", value);
+        } else if argument == "--widget" {
+            std::env::set_var("VOV_SHOW_WIDGET", "1");
+        } else if let Some(value) = argument.strip_prefix("--pet=") {
+            std::env::set_var("VOV_WIDGET_PET", value);
+        }
+    }
+}
+
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    apply_cli();
     let mut store = StateStore::open_default()?;
     let offset_minutes = chrono::Local::now().offset().local_minus_utc() / 60;
     store.set_utc_offset_minutes(offset_minutes);
@@ -166,6 +197,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_add_log,
             commands::vov_notify,
             commands::vov_refresh,
+            commands::vov_taskbar_state,
+            commands::vov_taskbar_side,
+            commands::vov_taskbar_align,
+            probe::vov_probe_scan,
+            probe::vov_wizard_parse_capture,
+            probe::vov_wizard_finish,
             commands::vov_history,
             commands::vov_log_text,
             commands::vov_diag_text,
@@ -205,6 +242,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // The skin is a persisted preference (M4): the panel the user gets
             // is the one they last chose, not a fixed default.
             crate::panel::select_skin(&snapshot.prefs.skin);
+            // "Start with Windows" has to match reality before the menu paints:
+            // a release build makes the persisted preference true, a debug build
+            // only reports what is already in the Run key.
+            let _ = autostart::reconcile(snapshot.prefs.autostart);
             tray::setup(app.handle(), &snapshot)?;
             // Follow the Windows mode live: the band and the tray icons are
             // painted once and would keep the old ink without this watch.
@@ -217,6 +258,28 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // the taskbar band after the event loop is up (WebView2 refuses a
             // concurrent environment creation, so that attach retries).
             apply_surfaces(app.handle(), &snapshot);
+
+            // Verification hook: run one real read shortly after boot so a build
+            // can be checked from the command line without clicking 立即刷新.
+            if std::env::var_os("VOV_READ_NOW").is_some() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                    match probe::refresh_now(&handle) {
+                        Ok(snapshot) => {
+                            for view in &snapshot.devices {
+                                if let Some(value) = view.device.battery {
+                                    eprintln!(
+                                        "VOV_READ {} {} trust={} provider={}",
+                                        view.device.id, value, view.device.trust, view.device.provider
+                                    );
+                                }
+                            }
+                        }
+                        Err(error) => eprintln!("{error}"),
+                    }
+                });
+            }
 
             if let Ok(value) = std::env::var("VOV_SHOW_PANEL") {
                 let skin = if value.is_empty() || value == "1" {

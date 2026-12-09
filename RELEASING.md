@@ -2,7 +2,8 @@
 
 每次公开更新都带版本号与更新说明，顺序如下。
 
-1. **改版本号**：`app/src-tauri/Cargo.toml` 与 `app/src-tauri/tauri.conf.json` 的 `version` 同步改为新版本（SemVer）。
+1. **改版本号**：`app/src-tauri/Cargo.toml`、`app/src-tauri/tauri.conf.json` 与 `app/src-tauri/crates/vov-core/Cargo.toml` 的 `version` 同步改为新版本（SemVer）。
+   **关于页显示的版本来自 `vov-core`**（`env!("CARGO_PKG_VERSION")`），漏改它就会出现「装的是 0.2.0、关于页写 0.1.0」。
 2. **写更新说明**：在 `CHANGELOG.md` 顶部加一节，日期用当天，列出新增/修复/已知限制。Release 说明直接用这一节。
 3. **构建**：`cmd /c "E:\sdk-nuget\build-vov.bat build --release"`（工作目录 `app/src-tauri`，先把运行中的 `vov.exe` 停掉）。
 4. **打包**：把 `vov.exe`、`deskband11lib.dll`、`README.md`、`CHANGELOG.md`、`LICENSE`、`TRADEMARK.md`、`RUN.txt` 放进 `dist/VOV-<版本>-win64/`，生成 `SHA256SUMS.txt`，压缩成同名 zip。

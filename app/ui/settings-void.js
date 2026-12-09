@@ -524,8 +524,8 @@
         ? '<div class="dgrp">' + esc(t('devAsleep', { n: asleep.length })) + '</div>' +
           asleep.map(function (device) { return deviceRow(device, false); }).join('')
         : '') +
-      '<div class="cta" title="' + esc(msNote('M6')) + '"><div class="ct"><b>' + esc(t('noBatteryCta')) + '</b><span>' + esc(t('noBatterySub')) + '</span></div>' +
-      '<button type="button" class="btn solid" data-act="wizard">' + esc(t('ctxWizard')) + '</button>' + badge('M6') +
+      '<div class="cta"><div class="ct"><b>' + esc(t('noBatteryCta')) + '</b><span>' + esc(t('noBatterySub')) + '</span></div>' +
+      '<button type="button" class="btn solid" data-act="wizard">' + esc(t('ctxWizard')) + '</button>' +
       '</div></div>';
 
     var hiddenBlock = '';
@@ -541,8 +541,8 @@
       grp(L('检测', 'Discovery'),
         row(t('devDetected'),
           '<button type="button" class="btn" data-act="rescan">' + esc(t('rescan')) + '</button>' +
-          msgHtml('rescan') + msgHtml('wizard'),
-          t('addDeviceHint'), 'M6')) +
+          msgHtml('rescan'),
+          t('addDeviceHint'))) +
       '</section>';
   }
 
@@ -810,7 +810,7 @@
       grp(L('语言', 'Language'),
         row(t('genLang'), seg('lang', RP.lang, [['zh', t('langZh')], ['en', t('langEn')]]))) +
       grp(L('启动', 'Startup'),
-        row(t('genAutostart'), sw('toggle', 'autostart', !!prefs.autostart, t('genAutostart')), '', 'M7') +
+        row(t('genAutostart'), sw('toggle', 'autostart', !!prefs.autostart, t('genAutostart')), L('写入当前用户的启动项（HKCU\\...\\Run），不装服务、不要管理员。', 'Writes the current user\'s Run key; no service, no admin rights.')) +
         row(t('genStartMin'), sw('toggle', 'startMin', !!prefs.startMin, t('genStartMin')), '', 'M7') +
         row(t('genSingle'), '<div class="ctl-line">' + lockSw(t('genSingle'), t('genSingleHint')) + '</div>',
           '', 'M7')) +
@@ -1020,6 +1020,7 @@
       renderAbout();
     doc.scrollTop = scroll;
     live.innerHTML = renderLive();
+    renderWizard();
 
     if (focus) {
       var next = doc.querySelector(focus) || document.querySelector(focus);
@@ -1066,14 +1067,14 @@
   }
 
   function doRescan() {
-    setMsg('rescan', L('正在重新读取本地状态…', 'Re-reading the local state…'), '');
+    setMsg('rescan', t('scanRunning', { n: 0 }), '');
     render();
-    RP.reload().then(function () {
-      setMsg('rescan', L('已重新读取本地状态：' + RP.visible().length + ' 台。真实 HID 扫描在 M6 接入，当前列表来自本地状态文件。',
-        'Re-read local state: ' + RP.visible().length + ' devices. Real HID discovery lands in M6; this list comes from the local state file.'), 'warn');
+    wizScanOnce().then(function () {
+      var found = (WIZ.scan && WIZ.scan.devices) ? WIZ.scan.devices.length : 0;
+      setMsg('rescan', found ? t('wizScanFound', { n: found }) : t('wizScanNone'), found ? 'ok' : 'warn');
       render();
     }).catch(function (error) {
-      setMsg('rescan', L('重新读取失败：', 'Re-read failed: ') + errText(error), 'err');
+      setMsg('rescan', t('wizScanFail', { reason: errText(error) }), 'err');
       render();
     });
   }
@@ -1275,9 +1276,37 @@
         render();
         break;
       case 'wizard':
-        setMsg('wizard', L('适配向导在 M6 接入：真实 HID 抓包与读取器生成还没有后端命令。本页不会写任何设备设置。',
-          'The adapt wizard lands in M6: real HID capture and reader generation have no backend command yet. Nothing here writes device settings.'), 'warn');
-        render();
+        openWizard(value);
+        break;
+      case 'wizClose':
+        closeWizard();
+        break;
+      case 'wizNext':
+        wizMove(1);
+        break;
+      case 'wizBack':
+        wizMove(-1);
+        break;
+      case 'wizDev':
+        wizPickDevice(value);
+        break;
+      case 'wizProbe':
+        wizPickProbe(value);
+        break;
+      case 'wizPath':
+        wizPickPath(value);
+        break;
+      case 'wizScan':
+        wizDoScan();
+        break;
+      case 'wizParse':
+        wizParse();
+        break;
+      case 'wizCopy':
+        wizCopy();
+        break;
+      case 'wizFinish':
+        wizApply();
         break;
       case 'petImport':
         setMsg('petImport', L('打开文件选择…', 'Opening the picker…'), '');
@@ -1344,6 +1373,610 @@
     }
   }
 
+  /* ---------------- adapt wizard (M6) ----------------
+     Three real steps. Every value comes from the shell: RP.scan enumerates the
+     hardware, RP.wizardParseCapture decodes a pasted report, RP.wizardFinish
+     writes the device row, RP.wizardSet stores the step. A missing command or a
+     failed call is reported as a failure and the wizard stays where it is --
+     no invented device, no invented percentage, no fake success. */
+
+  var WIZ = {
+    open: false,
+    step: 1,
+    deviceId: null,
+    probeId: null,
+    path: null,
+    hours: 6,
+    hoursOk: true,
+    captureText: '',
+    capture: null,
+    captureMsg: '',
+    captureKind: '',
+    parsing: false,
+    scanning: false,
+    scan: null,
+    scanError: '',
+    busy: false,
+    applied: false,
+    error: '',
+    copied: false
+  };
+
+  function wizRoot() {
+    var node = document.getElementById('vovwiz');
+    if (!node) {
+      node = document.createElement('div');
+      node.id = 'vovwiz';
+      node.className = 'vovwiz';
+      node.hidden = true;
+      document.body.appendChild(node);
+    }
+    return node;
+  }
+
+  function wizTrustKey(trust) {
+    return trust === 'verified' ? 'trustVerified'
+      : trust === 'documented' ? 'trustDocumented'
+        : trust === 'estimated' ? 'trustEstimated' : 'trustUnknown';
+  }
+
+  function wizProtoText(code) {
+    if (code === 'asus-omni') return 'ASUS Omni';
+    if (code === 'hidpp') return 'HID++';
+    if (code === 'hid-battery') return L('标准 HID 电池', 'Standard HID battery');
+    if (code === 'unsupported') return L('不支持', 'Unsupported');
+    return String(code || '');
+  }
+
+  function wizHoursValue(raw) {
+    var value = Number(raw);
+    return isFinite(value) && value >= 1 && value <= 200 ? value : null;
+  }
+
+  /* The estimate follows the documented rule shared by the three skins (a
+     12-hour reference runtime). It is stored as trust = estimated and is
+     labelled as an estimate everywhere, never as a real reading. */
+  function wizEstPct(hours) {
+    return Math.max(1, Math.min(96, Math.round(hours / 12 * 100)));
+  }
+
+  function wizProbe() {
+    var list = (WIZ.scan && WIZ.scan.devices) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === WIZ.probeId) return list[i];
+    }
+    return null;
+  }
+
+  function wizName() {
+    if (WIZ.deviceId) {
+      var device = RP.byId(WIZ.deviceId);
+      if (device) return RP.nameOf(device);
+    }
+    var probe = wizProbe();
+    if (probe) return String(probe.product || probe.id || '');
+    return '';
+  }
+
+  function wizReading() {
+    if (WIZ.path === 'capture') {
+      if (WIZ.capture && WIZ.capture.ok && typeof WIZ.capture.battery === 'number') {
+        return { battery: Math.max(0, Math.min(100, Math.round(WIZ.capture.battery))), trust: 'verified' };
+      }
+      return null;
+    }
+    if (WIZ.path === 'estimate' && wizHoursValue(WIZ.hours) != null) {
+      return { battery: wizEstPct(WIZ.hours), trust: 'estimated' };
+    }
+    return null;
+  }
+
+  function wizPathLabel() {
+    return WIZ.path === 'estimate' ? t('wizPathEstimate')
+      : WIZ.path === 'capture' ? t('wizPathCapture')
+        : WIZ.path === 'ai' ? t('wizPathAi') : t('wizStep2');
+  }
+
+  function wizSavedPath() {
+    if (WIZ.path) return wizPathLabel();
+    return t(['wizStep1', 'wizStep2', 'wizStep3'][Math.max(0, Math.min(2, WIZ.step - 1))]);
+  }
+
+  function wizCanNext() {
+    if (WIZ.busy || WIZ.parsing || WIZ.scanning) return false;
+    if (WIZ.step === 1) return !!(WIZ.deviceId || WIZ.probeId);
+    if (WIZ.step === 2) {
+      if (!WIZ.path) return false;
+      if (WIZ.path === 'estimate') return WIZ.hoursOk && wizHoursValue(WIZ.hours) != null;
+      if (WIZ.path === 'capture') return !!(WIZ.capture && WIZ.capture.ok);
+      return true;
+    }
+    return false;
+  }
+
+  function wizCanFinish() {
+    return !WIZ.busy && !WIZ.parsing && wizReading() != null;
+  }
+
+  function wizPersist(patch) {
+    var body = { step: WIZ.step };
+    if (WIZ.deviceId) body.deviceId = WIZ.deviceId;
+    body.path = WIZ.path || null;
+    /* store.rs keeps hours inside 0..=168, the wizard accepts 1..=200: a value
+       above 168 stays in this session instead of being rejected outright. */
+    if (WIZ.hoursOk && WIZ.hours > 0 && WIZ.hours <= 168) body.hours = WIZ.hours;
+    if (patch) Object.keys(patch).forEach(function (key) { body[key] = patch[key]; });
+    return RP.wizardSet(body);
+  }
+
+/* A modal dialog must own the tab order: while it is open the page behind it
+     is inert, so Tab walks the wizard controls only. Esc still closes the
+     settings window through the document handler. */
+  function wizInert(on) {
+    ['.top', '.wrap', '.foot'].forEach(function (selector) {
+      var node = document.querySelector(selector);
+      if (node) node.inert = !!on;
+    });
+  }
+
+  function wizFocus(selector) {
+    var node = wizRoot().querySelector(selector);
+    if (!node || !node.focus) return;
+    try { node.focus({ preventScroll: true }); } catch (error) { node.focus(); }
+  }
+
+  function openWizard(deviceId) {
+    var saved = RP.wizard || {};
+    WIZ.open = true;
+    WIZ.step = Number(saved.step) >= 1 && Number(saved.step) <= 3 ? Number(saved.step) : 1;
+    WIZ.path = saved.path === 'estimate' || saved.path === 'capture' || saved.path === 'ai' ? saved.path : null;
+    WIZ.hours = wizHoursValue(saved.hours) || 6;
+    WIZ.hoursOk = true;
+    WIZ.deviceId = null;
+    WIZ.probeId = null;
+    WIZ.capture = null;
+    WIZ.captureText = '';
+    WIZ.captureMsg = '';
+    WIZ.captureKind = '';
+    WIZ.error = '';
+    WIZ.applied = false;
+    WIZ.busy = false;
+    WIZ.copied = false;
+    WIZ.scan = null;
+    WIZ.scanError = '';
+    WIZ.scanning = false;
+    var want = deviceId || saved.deviceId || '';
+    if (want && RP.byId(want)) WIZ.deviceId = want;
+    if (!WIZ.deviceId) {
+      var unreadable = RP.visible().filter(function (device) { return isUnknown(device); });
+      var first = unreadable[0] || RP.visible()[0] || RP.devices[0] || null;
+      WIZ.deviceId = first ? first.id : null;
+    }
+    renderWizard();
+    wizFocus('[data-f="wz:scan"]');
+  }
+
+  function closeWizard() {
+    WIZ.open = false;
+    renderWizard();
+    if (doc && doc.focus) {
+      try { doc.focus({ preventScroll: true }); } catch (error) { doc.focus(); }
+    }
+  }
+
+  function wizMove(delta) {
+    if (WIZ.busy) return;
+    var target = Math.max(1, Math.min(3, WIZ.step + delta));
+    if (target === WIZ.step) return;
+    WIZ.busy = true;
+    WIZ.error = '';
+    renderWizard();
+    wizPersist({ step: target }).then(function () {
+      WIZ.busy = false;
+      WIZ.step = target;
+      renderWizard();
+      wizFocus('[data-f="wz:next"]');
+    }).catch(function (error) {
+      WIZ.busy = false;
+      WIZ.error = L('步骤没保存：', 'Step not saved: ') + errText(error);
+      renderWizard();
+    });
+  }
+
+  function wizScanOnce() {
+    if (typeof RP.scan !== 'function') {
+      return Promise.reject(new Error(L('rp.js 没有 RP.scan：扫描命令还没接进来',
+        'rp.js has no RP.scan: the scan command is not wired yet')));
+    }
+    return Promise.resolve(RP.scan()).then(function (result) {
+      WIZ.scan = result || { devices: [], errors: [] };
+      /* The device table can change under the scan (a receiver just plugged in),
+         so the local state is re-read before the list is drawn. */
+      return RP.reload().catch(function () { return null; });
+    });
+  }
+
+  function wizDoScan() {
+    if (WIZ.scanning) return;
+    WIZ.scanning = true;
+    WIZ.scanError = '';
+    renderWizard();
+    wizScanOnce().then(function () {
+      WIZ.scanning = false;
+      renderWizard();
+      wizFocus('[data-f="wz:scan"]');
+    }).catch(function (error) {
+      WIZ.scanning = false;
+      WIZ.scanError = errText(error);
+      renderWizard();
+    });
+  }
+
+  function wizPickDevice(id) {
+    if (!id) return;
+    WIZ.deviceId = id;
+    WIZ.probeId = null;
+    WIZ.capture = null;
+    WIZ.captureMsg = '';
+    WIZ.captureKind = '';
+    WIZ.applied = false;
+    WIZ.error = '';
+    renderWizard();
+    wizPersist({ deviceId: id }).catch(function () { /* the step still works unsaved */ });
+  }
+
+  function wizPickProbe(id) {
+    var list = (WIZ.scan && WIZ.scan.devices) || [];
+    var probe = null;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) probe = list[i];
+    if (!probe || probe.protocol === 'unsupported') return;
+    WIZ.probeId = id;
+    WIZ.deviceId = probe.knownDeviceId && RP.byId(probe.knownDeviceId) ? probe.knownDeviceId : null;
+    WIZ.capture = null;
+    WIZ.captureMsg = '';
+    WIZ.captureKind = '';
+    WIZ.applied = false;
+    WIZ.error = '';
+    renderWizard();
+    if (WIZ.deviceId) wizPersist({ deviceId: WIZ.deviceId }).catch(function () {});
+  }
+
+  function wizPickPath(path) {
+    if (path !== 'estimate' && path !== 'capture' && path !== 'ai') return;
+    WIZ.path = path;
+    WIZ.error = '';
+    renderWizard();
+    wizPersist({ path: path }).catch(function () { /* the step still works unsaved */ });
+    wizFocus('[data-act="wizHours"], [data-act="wizReport"], [data-act="wizCopy"]');
+  }
+
+  function wizSetHours(input) {
+    var value = wizHoursValue(input ? input.value : WIZ.hours);
+    WIZ.hoursOk = value != null;
+    if (WIZ.hoursOk) WIZ.hours = value;
+    var root = wizRoot();
+    var preview = root.querySelector('[data-wz="preview"]');
+    if (preview) preview.textContent = WIZ.hoursOk ? '\u2248 ' + wizEstPct(WIZ.hours) + '%' : '\u2014';
+    var message = root.querySelector('[data-wz="hourserr"]');
+    if (message) {
+      message.textContent = WIZ.hoursOk ? '' : t('wizHoursRange');
+      message.className = 'wzmsg' + (WIZ.hoursOk ? '' : ' err');
+    }
+    var next = root.querySelector('[data-act="wizNext"]');
+    if (next) next.disabled = !wizCanNext();
+  }
+
+  function wizCommitHours(input) {
+    var value = wizHoursValue(input ? input.value : WIZ.hours);
+    WIZ.hoursOk = value != null;
+    if (!WIZ.hoursOk) return;
+    WIZ.hours = value;
+    wizPersist({}).catch(function () { /* the session value still drives the estimate */ });
+  }
+
+  function wizParse() {
+    if (WIZ.parsing) return;
+    var input = wizRoot().querySelector('[data-act="wizReport"]');
+    var text = input ? String(input.value || '') : WIZ.captureText;
+    WIZ.captureText = text;
+    WIZ.captureMsg = '';
+    WIZ.captureKind = '';
+    if (!text.trim()) {
+      WIZ.capture = null;
+      WIZ.captureMsg = t('wizCaptureEmpty');
+      WIZ.captureKind = 'err';
+      renderWizard();
+      wizFocus('[data-act="wizReport"]');
+      return;
+    }
+    if (typeof RP.wizardParseCapture !== 'function') {
+      WIZ.capture = null;
+      WIZ.captureMsg = L('rp.js 没有 RP.wizardParseCapture：解析命令还没接进来',
+        'rp.js has no RP.wizardParseCapture: the parse command is not wired yet');
+      WIZ.captureKind = 'err';
+      renderWizard();
+      return;
+    }
+    WIZ.parsing = true;
+    WIZ.error = '';
+    renderWizard();
+    Promise.resolve(RP.wizardParseCapture(text)).then(function (result) {
+      WIZ.parsing = false;
+      WIZ.capture = result || null;
+      if (result && result.ok && typeof result.battery === 'number') {
+        WIZ.captureMsg = t('wizRealRead', { pct: Math.round(result.battery) });
+        WIZ.captureKind = 'ok';
+      } else {
+        WIZ.captureMsg = t('wizCaptureFail', {
+          reason: String((result && result.reason) || L('未知原因', 'unknown reason'))
+        });
+        WIZ.captureKind = 'err';
+      }
+      renderWizard();
+      wizFocus('[data-act="wizParse"]');
+    }).catch(function (error) {
+      WIZ.parsing = false;
+      WIZ.capture = null;
+      WIZ.captureMsg = t('wizCaptureFail', { reason: errText(error) });
+      WIZ.captureKind = 'err';
+      renderWizard();
+    });
+  }
+
+  function wizPromptText() {
+    var probe = wizProbe();
+    var device = WIZ.deviceId ? RP.byId(WIZ.deviceId) : null;
+    var vidpid = (device && device.vidpid) || (probe && probe.vidpid) || '';
+    return 'Adapt a 2.4 GHz device battery report for VOV. VOV is read-only.\n' +
+      'Device: ' + (wizName() || 'unknown receiver') + (vidpid ? ' (' + vidpid + ')' : '') + '\n' +
+      'VOV only ever sends queries: never write lighting, DPI, polling rate, macros or firmware.\n' +
+      'Give me, in order:\n' +
+      '1) which HID collection and usage page to open for this receiver;\n' +
+      '2) a byte-level decode of one report that carries the battery level, including where the charging flag lives;\n' +
+      '3) a provider skeleton that answers one reading at a time and rejects any report it does not recognise.';
+  }
+
+  function wizCopy() {
+    copyText(wizPromptText()).then(function () {
+      WIZ.copied = true;
+      pushToast({ kind: 'info', title: t('wizCopyPrompt'), body: t('saved') });
+      renderWizard();
+      wizFocus('[data-act="wizCopy"]');
+    }).catch(function (error) {
+      WIZ.error = L('复制失败：', 'Copy failed: ') + errText(error);
+      renderWizard();
+    });
+  }
+
+  function wizApply() {
+    if (WIZ.busy) return;
+    var reading = wizReading();
+    if (!reading) {
+      WIZ.error = t('wizVerifyFail');
+      renderWizard();
+      return;
+    }
+    if (typeof RP.wizardFinish !== 'function') {
+      WIZ.error = L('rp.js 没有 RP.wizardFinish：写入命令还没接进来',
+        'rp.js has no RP.wizardFinish: the write command is not wired yet');
+      renderWizard();
+      return;
+    }
+    WIZ.busy = true;
+    WIZ.error = '';
+    renderWizard();
+    var payload = {
+      deviceId: WIZ.deviceId || null,
+      probeId: WIZ.probeId || null,
+      battery: reading.battery,
+      hours: WIZ.hoursOk ? WIZ.hours : 0,
+      path: WIZ.path
+    };
+    Promise.resolve(RP.wizardFinish(payload)).then(function () {
+      WIZ.busy = false;
+      WIZ.applied = true;
+      WIZ.step = 1;
+      WIZ.capture = null;
+      WIZ.captureText = '';
+      WIZ.captureMsg = '';
+      WIZ.captureKind = '';
+      WIZ.error = '';
+      renderWizard();
+      pushToast({ kind: 'info', title: t('wizApplied'), body: wizName() });
+      wizPersist({ step: 1 }).catch(function () { /* the device row is already written */ });
+      wizFocus('[data-f="wz:next"]');
+    }).catch(function (error) {
+      WIZ.busy = false;
+      WIZ.error = L('写入失败：', 'Write failed: ') + errText(error);
+      renderWizard();
+    });
+  }
+
+  /* ---------- wizard markup ---------- */
+
+  function wizSteps() {
+    var items = [[1, 'wizStep1'], [2, 'wizStep2'], [3, 'wizStep3']];
+    return '<div class="wzsteps">' + items.map(function (item) {
+      var on = WIZ.step === item[0];
+      var done = WIZ.step > item[0];
+      return '<div class="' + (on ? 'on' : done ? 'done' : '') + '"><b>' +
+        (done ? '\u2713' : String(item[0])) + '</b>' + esc(t(item[1])) + '</div>';
+    }).join('') + '</div>';
+  }
+
+  function wizDeviceRow(device) {
+    var on = WIZ.deviceId === device.id && !WIZ.probeId;
+    var brand = brandOf(device);
+    var pct = pctOf(device);
+    var meta = [RP.typeLabel(device), device.provider || '', pct === '\u2014' ? L('读不到', 'no reading') : pct + '%'];
+    return '<button type="button" class="wzpick' + (on ? ' on' : '') + '" data-act="wizDev" data-v="' + esc(device.id) +
+      '" data-f="wz:dev:' + esc(device.id) + '" aria-pressed="' + on + '">' +
+      '<span class="lg" style="--bc:' + esc(brand.color) + '">' + esc(brand.abbr) + '</span>' +
+      '<span class="wztx"><b>' + esc(RP.nameOf(device)) +
+      (device.hidden ? ' <em class="wzflag">' + esc(L('已隐藏', 'hidden')) + '</em>' : '') + '</b>' +
+      '<span>' + esc(meta.filter(function (value) { return value && value !== '\u2014'; }).join(' \u00b7 ')) + '</span></span>' +
+      '<em class="wztrust">' + esc(t(wizTrustKey(device.trust))) + '</em></button>';
+  }
+
+  function wizProbeRow(probe) {
+    var on = WIZ.probeId === probe.id;
+    var unsupported = probe.protocol === 'unsupported';
+    var known = probe.knownDeviceId ? RP.byId(probe.knownDeviceId) : null;
+    var meta = [wizProtoText(probe.protocol)];
+    if (probe.vidpid) meta.push(probe.vidpid);
+    if (probe.battery != null) meta.push(Math.round(probe.battery) + '%');
+    if (known) meta.push(L('设备表里已有', 'already in the device list'));
+    return '<button type="button" class="wzpick probe' + (on ? ' on' : '') + '" data-act="wizProbe" data-v="' + esc(probe.id) +
+      '" data-f="wz:probe:' + esc(probe.id) + '" aria-pressed="' + on + '"' +
+      (unsupported ? ' disabled aria-disabled="true"' : '') + '>' +
+      '<span class="lg">' + esc(String(probe.brand || '?').slice(0, 3).toUpperCase()) + '</span>' +
+      '<span class="wztx"><b>' + esc(probe.product || probe.id) + '</b>' +
+      '<span>' + esc(meta.filter(function (value) { return value && value !== '\u2014'; }).join(' \u00b7 ')) + '</span>' +
+      (probe.note ? '<span class="wznote">' + esc(probe.note) + '</span>' : '') + '</span>' +
+      '<em class="wztrust">' + esc(unsupported ? L('不支持', 'Unsupported') : wizProtoText(probe.protocol)) + '</em></button>';
+  }
+
+  function wizScanStatus() {
+    if (WIZ.scanning) {
+      return '<span class="wzmsg" role="status">' + esc(t('scanRunning', {
+        n: (WIZ.scan && WIZ.scan.devices) ? WIZ.scan.devices.length : 0
+      })) + '</span>';
+    }
+    if (WIZ.scanError) {
+      return '<span class="wzmsg err" role="status">' + esc(t('wizScanFail', { reason: WIZ.scanError })) + '</span>';
+    }
+    if (!WIZ.scan) return '';
+    var found = (WIZ.scan.devices || []).length;
+    var out = '<span class="wzmsg' + (found ? '' : ' warn') + '" role="status">' +
+      esc(found ? t('wizScanFound', { n: found }) : t('wizScanNone')) + '</span>';
+    if (WIZ.scan.errors && WIZ.scan.errors.length) {
+      out += '<span class="wzmsg warn">' + esc(WIZ.scan.errors.join(' \u00b7 ')) + '</span>';
+    }
+    return out;
+  }
+
+  function wizStepOne() {
+    var probes = (WIZ.scan && WIZ.scan.devices) || [];
+    var rows = RP.devices.map(wizDeviceRow).join('');
+    if (!RP.devices.length) rows = '<div class="wzempty">' + esc(t('noDevicesHint')) + '</div>';
+    var detected = probes.length
+      ? probes.map(wizProbeRow).join('')
+      : (WIZ.scan ? '<div class="wzempty">' + esc(t('wizScanNone')) + '</div>' : '');
+    return '<div class="wzlist">' + rows +
+      '<div class="wzgrp"><span>' + esc(t('wizDetected')) + '</span><em>' + esc(t('wizProto')) + '</em></div>' +
+      detected +
+      '<div class="wzscanrow">' +
+      '<button type="button" class="btn" data-act="wizScan" data-f="wz:scan"' + (WIZ.scanning ? ' disabled' : '') + '>' +
+      esc(WIZ.scanning ? t('scanRunning', { n: probes.length }) : t('rescan')) + '</button>' +
+      wizScanStatus() + '</div>' +
+      '<p class="wzsub">' + esc(t('addDeviceHint')) + '</p>' +
+      '</div>';
+  }
+
+  function wizStepTwo() {
+    var paths = [
+      ['estimate', t('wizPathEstimate'), t('wizPathEstimateSub'), false],
+      ['capture', t('wizPathCapture'), t('wizPathCaptureSub'), true],
+      ['ai', t('wizPathAi'), t('wizPathAiSub'), false]
+    ];
+    var head = '<div class="wzpaths">' + paths.map(function (item) {
+      var on = WIZ.path === item[0];
+      return '<button type="button" class="wzpath' + (on ? ' on' : '') + '" data-act="wizPath" data-v="' + item[0] +
+        '" data-f="wz:path:' + item[0] + '" aria-pressed="' + on + '">' +
+        '<span><b>' + esc(item[1]) + '</b><span>' + esc(item[2]) + '</span></span>' +
+        (item[3] ? '<span class="rec">' + esc(t('wizRecommended')) + '</span>' : '<span></span>') +
+        '</button>';
+    }).join('') + '</div>';
+
+    var body = '';
+    if (WIZ.path === 'estimate') {
+      body = '<div class="wzbox"><p>' + esc(t('wizEstimateBody')) + '</p>' +
+        '<label class="wzlab" for="wzHours">' + esc(t('wizHours')) + '</label>' +
+        '<div class="wzline"><input id="wzHours" class="wzin" type="number" min="1" max="200" step="1" value="' +
+        esc(WIZ.hoursOk ? WIZ.hours : '') + '" data-act="wizHours" data-f="wz:hours" aria-label="' + esc(t('wizHours')) +
+        '" aria-describedby="wzHoursErr">' +
+        '<span class="wzprev" data-wz="preview">' + (WIZ.hoursOk ? '\u2248 ' + wizEstPct(WIZ.hours) + '%' : '\u2014') + '</span></div>' +
+        '<span class="wzmsg' + (WIZ.hoursOk ? '' : ' err') + '" id="wzHoursErr" data-wz="hourserr" role="status">' +
+        (WIZ.hoursOk ? '' : esc(t('wizHoursRange'))) + '</span></div>';
+    } else if (WIZ.path === 'capture') {
+      body = '<div class="wzbox"><p>' + esc(t('wizCaptureBody')) + '</p>' +
+        '<textarea class="wzin wzta" rows="3" data-act="wizReport" data-f="wz:report" placeholder="0x02 06 00 54 ..." aria-label="' +
+        esc(L('HID 报文', 'HID report')) + '">' + esc(WIZ.captureText) + '</textarea>' +
+        '<div class="wzline"><button type="button" class="btn" data-act="wizParse" data-f="wz:parse"' +
+        (WIZ.parsing ? ' disabled' : '') + '>' + esc(WIZ.parsing ? L('解析中…', 'Parsing…') : L('解析', 'Parse')) + '</button>' +
+        '<span class="wzmsg' + (WIZ.captureKind ? ' ' + WIZ.captureKind : '') + '" role="status">' + esc(WIZ.captureMsg) + '</span></div>' +
+        (WIZ.capture && WIZ.capture.example && WIZ.captureKind === 'err'
+          ? '<pre class="wzex" aria-label="' + esc(L('示例报文', 'Example report')) + '">' + esc(WIZ.capture.example) + '</pre>'
+          : '') +
+        '</div>';
+    } else if (WIZ.path === 'ai') {
+      body = '<div class="wzbox"><p>' + esc(t('wizAiBody')) + '</p>' +
+        '<textarea class="wzin wzta wzmono" rows="5" readonly data-act="wizPrompt" data-f="wz:prompt" aria-label="' +
+        esc(t('wizCopyPrompt')) + '">' + esc(wizPromptText()) + '</textarea>' +
+        '<div class="wzline"><button type="button" class="btn" data-act="wizCopy" data-f="wz:copy">' + esc(t('wizCopyPrompt')) + '</button>' +
+        '<span class="wzmsg ok" role="status">' + esc(WIZ.copied ? t('saved') : '') + '</span></div></div>';
+    } else {
+      // Nothing picked yet: the cards above already say what to do, so an empty
+      // box would only add a stray label (the copy lives in the header).
+      body = '';
+    }
+    return head + body;
+  }
+
+  function wizStepThree() {
+    var reading = wizReading();
+    var out = '<div class="wzbox"><p class="wzh">' + esc(t('wizVerify')) + '</p>';
+    if (reading) {
+      out += '<div class="wzdone"><b>' + reading.battery + '<i>%</i></b>' +
+        '<span>' + esc(t('wizTrust', { t: t(wizTrustKey(reading.trust)) })) + '</span></div>';
+    } else {
+      out += '<p class="wzmsg warn" role="status">' + esc(t('wizVerifyFail')) + '</p>';
+    }
+    out += '<p class="wzsub">' + esc(t('trustHint')) + ' \u00b7 ' + esc(t('wizDoneBody')) + '</p></div>';
+    return out;
+  }
+
+  function wizMarkup() {
+    var body = WIZ.step === 1 ? wizStepOne() : WIZ.step === 2 ? wizStepTwo() : wizStepThree();
+    var footer = '<div class="wzfoot"><span class="wzwho">' + esc(wizName() || t('wizPick')) + '</span><span class="wzsp"></span>' +
+      '<button type="button" class="btn" data-act="wizClose" data-f="wz:cancel">' + esc(t('wizCancel')) + '</button>' +
+      (WIZ.step > 1
+        ? '<button type="button" class="btn" data-act="wizBack" data-f="wz:back"' + (WIZ.busy ? ' disabled' : '') + '>' +
+          esc(t('wizPrev')) + '</button>'
+        : '') +
+      (WIZ.step < 3
+        ? '<button type="button" class="btn solid" data-act="wizNext" data-f="wz:next"' + (wizCanNext() ? '' : ' disabled') + '>' +
+          esc(t('wizNext')) + '</button>'
+        : '<button type="button" class="btn solid" data-act="wizFinish" data-f="wz:finish"' + (wizCanFinish() ? '' : ' disabled') + '>' +
+          esc(WIZ.busy ? L('写入中…', 'Writing…') : t('wizFinish')) + '</button>') +
+      '</div>';
+    return '<div class="wz" role="dialog" aria-modal="true" aria-label="' + esc(t('wizTitle')) + '">' +
+      '<div class="wzhd"><div><h3>' + esc(t('wizTitle')) + '</h3><p>' + esc(t('wizSub')) + '</p></div>' +
+      '<button type="button" class="wzx" data-act="wizClose" data-f="wz:x" aria-label="' + esc(t('close')) + '">\u2715</button></div>' +
+      wizSteps() +
+      '<div class="wzsave"><i></i>' + esc(t('wizSaved', { n: WIZ.step, p: wizSavedPath() })) + '</div>' +
+      (WIZ.applied ? '<div class="wzapplied" role="status">' + esc(t('wizApplied')) + '</div>' : '') +
+      (WIZ.error ? '<div class="wzerr" role="status">' + esc(WIZ.error) + '</div>' : '') +
+      '<div class="wzbody">' + body + '</div>' + footer + '</div>';
+  }
+
+  function renderWizard() {
+    var root = wizRoot();
+    root.hidden = !WIZ.open;
+    root.className = 'vovwiz' + (WIZ.open ? ' on' : '');
+    wizInert(WIZ.open);
+    if (!WIZ.open) {
+      root.innerHTML = '';
+      return;
+    }
+    var scrolled = 0;
+    var body = root.querySelector('.wzbody');
+    if (body) scrolled = body.scrollTop;
+    root.innerHTML = wizMarkup();
+    body = root.querySelector('.wzbody');
+    if (body) body.scrollTop = scrolled;
+  }
+
   /* ---------------- events ---------------- */
 
   document.addEventListener('click', function (event) {
@@ -1361,6 +1994,14 @@
       var opacity = parseInt(target.value, 10);
       if (!(opacity >= 60 && opacity <= 100)) return;
       written('panelOpacity', opacity);
+      return;
+    }
+    if (act === 'wizHours') {
+      wizCommitHours(target);
+      return;
+    }
+    if (act === 'wizReport') {
+      WIZ.captureText = target.value;
       return;
     }
     if (act === 'dndFrom' || act === 'dndTo') {
@@ -1383,6 +2024,14 @@
     if (target.getAttribute('data-act') === 'opacity') {
       var out = doc.querySelector('[data-val="opacity"]');
       if (out) out.textContent = target.value + '%';
+      return;
+    }
+    if (target.getAttribute('data-act') === 'wizHours') {
+      wizSetHours(target);
+      return;
+    }
+    if (target.getAttribute('data-act') === 'wizReport') {
+      WIZ.captureText = target.value;
     }
   });
 

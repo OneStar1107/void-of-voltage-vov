@@ -1,0 +1,12 @@
+[package]
+name = "vov-hidprobe"
+version = "0.2.0"
+edition = "2021"
+description = "Developer probe for the VOV M6 readers: list HID collections, read the Bluetooth battery property, run a full scan"
+license = "LicenseRef-VOV-Personal-1.0"
+publish = false
+
+[dependencies]
+vov-hid = { path = "../vov-hid" }
+vov-core = { path = "../vov-core" }
+serde_json = "1"

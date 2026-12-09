@@ -403,17 +403,6 @@ pub fn reset_position(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-pub fn toggle(app: &AppHandle) {
-    let visible = app
-        .state::<AppState>()
-        .store
-        .lock()
-        .map(|store| store.widget().visible)
-        .unwrap_or(false);
-    if let Err(error) = set_visible(app, !visible) {
-        eprintln!("{error}");
-    }
-}
 
 /// Start a drag from the current pointer. Runs off the event loop and writes
 /// the snapped position back when the button is released.
