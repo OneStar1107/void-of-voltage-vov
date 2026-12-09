@@ -320,13 +320,32 @@ unsafe fn make_hicon(
     if !bits.is_null() {
         unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits as *mut u8, pixels.len()) };
     }
-    let mask: HBITMAP = unsafe { CreateBitmap(size, size, 1, 1, std::ptr::null()) };
+    // 1bpp mask: bit set means "leave the screen alone". Without it Windows
+    // ignores the colour bitmap's alpha and the icon draws as an empty box,
+    // which is exactly what the first build did.
+    let stride = ((size + 31) / 32 * 4) as usize;
+    let mut mask_bits = vec![0u8; stride * size as usize];
+    for y in 0..size {
+        for x in 0..size {
+            let alpha = pixels[((y * size + x) * 4 + 3) as usize];
+            if alpha == 0 {
+                let index = y as usize * stride + (x / 8) as usize;
+                mask_bits[index] |= 0x80 >> (x % 8);
+            }
+        }
+    }
+    let mask: HBITMAP = unsafe {
+        CreateBitmap(size, size, 1, 1, mask_bits.as_ptr() as *const std::ffi::c_void)
+    };
     unsafe { ReleaseDC(std::ptr::null_mut(), hdc) };
     let mut icon_info: ICONINFO = unsafe { std::mem::zeroed() };
     icon_info.fIcon = 1;
     icon_info.hbmColor = color;
     icon_info.hbmMask = mask;
     let icon = unsafe { CreateIconIndirect(&icon_info) };
+    if icon.is_null() {
+        eprintln!("E_TRAYDEV: CreateIconIndirect failed");
+    }
     unsafe {
         DeleteObject(color as HGDIOBJ);
         DeleteObject(mask as HGDIOBJ);
