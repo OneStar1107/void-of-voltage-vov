@@ -106,9 +106,27 @@ cargo build -p vov
 - 左侧固定布局规则：每项 **45px 槽位**、槽间 **3px**，品牌图标与数字贴紧；充电/满电/未知徽标叠在品牌图标右上角，不占横向槽位。右侧模式当前贴在通知区域左侧（Deskband11Lib 的 `BeforeNotificationArea`），尚未做到插到隐藏图标 `^` 右边并让 `^` 自动左移。
 - **点击任务栏任意设备 chip**：打开当前皮肤面板，面板水平锚定点击位置，并在列表中滚动、聚焦到被点设备；`+N` 只负责展开面板。透明任务栏子窗口不接收指针，点击由 `WH_MOUSE_LL` 钩子按 chip 命中区映射到设备。
 
+### 发布包（0.1.0 · 便携版）
+
+```powershell
+cd app/src-tauri
+cargo build --release      # 需 MSVC + Windows SDK；本机用 E:\sdk-nuget\build-vov.bat build --release
+# 产物：dist/VOV-0.1.0-win64/（目录）与 dist/VOV-0.1.0-win64.zip
+```
+
+- 包内必须同时有 `vov.exe` 与 `deskband11lib.dll`（原生任务栏宿主），缺 dll 不会嵌入。
+- 附 `SHA256SUMS.txt`（校验）、`LICENSE`、`README-DIST.md`（运行说明 + 未完成项）。
+- 已实测：从 `dist/VOV-0.1.0-win64/` 直接运行 → 任务栏出现 3 台 chip + `+N`，`^` 与托盘图标在右侧不被覆盖；点 chip → 面板在该 chip 位置展开，并聚焦到对应设备。
+
 **M2 已实现**：托盘、三套 1:1 面板、搜索、固定、刷新反馈、Esc / 关闭按钮 / 点击空白 / 托盘收起。
 **M3 已实现**：四形态、当前皮肤跟随、1–6 台并排、`+N`、点击 chip 打开面板并定位到该设备、按显示器创建窗口；Windows 11 任务栏原生子窗口嵌入（Deskband11Lib 1.6.1，MIT）。
-**M3 未完成/未验证**：自动隐藏任务栏的状态机正在验证；插到隐藏图标 `^` 右边并让 `^` 自动左移（`TrayNotifyWnd` 内的 `^` 没有独立 HWND，Deskband11Lib 只支持 `BeforeNotificationArea`）；本机只有一块屏，双屏分支未实机验证；1280/1440 只按最大内容宽度核算，未真机切分辨率。第三方依赖见 `Cargo.toml`（MIT）。
+**M3 未完成/未验证（因此不算整体完成）**：
+① **插到隐藏图标 `^` 右边并让 `^` 自动左移 —— 当前技术路线做不到**：`^` 由任务栏 XAML 在 `TrayNotifyWnd` 内绘制，没有独立 HWND；实测移动 `TrayNotifyWnd` 只移动窗口矩形，XAML 内容与 `^` 不动；Deskband11Lib 只提供 `Auto / LeftEdge / BeforeNotificationArea / BeforeStartButton` 四种落位，没有"通知区域之后"。右侧模式目前贴在通知区域**左侧**。
+② Windows「自动隐藏任务栏」只做了 `ShowWindow` 隐藏/恢复的跟随测试（子窗口跟随父窗口隐藏），真实自动隐藏设置未切换验证。
+③ 本机只有一块 2560×1600 屏，双屏分支未实机验证。
+④ 1280/1440 未真机切分辨率；已做的是对**实际槽位宽度**（右侧 220、左侧 543 CSS px）跑出货代码的 `maxSlots` 适配检查：4 形态 × 1–30 台设备 × 左右两种落位共 240 组，0 组溢出。
+
+第三方依赖见 `Cargo.toml`（MIT）。
 **M2/M3 未实现**：真实 HID 读数（M6）、设置页（M4）、开机自启（M7）、皮肤持久化（M4）。
 
 ## 下一步（应用化）

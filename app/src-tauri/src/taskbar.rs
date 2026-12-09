@@ -179,8 +179,9 @@ extern "system" {
 /// Host one webview window per real taskbar. Deskband11Lib owns the native
 /// child-window hosting, alignment and Explorer-restart recreation; VOV only
 /// supplies the web content and its slot width.
-pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+pub fn setup(app: &AppHandle) -> Result<(), String> {
     let secondary_count = secondary_taskbar_count();
+    let mut failures: Vec<String> = Vec::new();
     for index in 0..=secondary_count {
         let base_label = format!("taskbar-{index}");
         if app.get_webview_window(&base_label).is_some() {
@@ -244,33 +245,27 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                     scale,
                 );
             }
-            if let HostEvent::ContentBoundsChanged { width, height, .. } = event {
+            if let HostEvent::ContentBoundsChanged { width, .. } = event {
                 let _ = window.eval(format!(
                     "window.__vovTaskbarWidth={width};window.dispatchEvent(new Event('vov-taskbar-bounds'));"
                 ));
-                if let Some(hit) = window.app_handle().get_webview_window(&format!("taskbar-hit-{index}")) {
-                    if let (Ok(position), Ok(size)) = (window.outer_position(), window.outer_size()) {
-                        let _ = hit.set_position(tauri::PhysicalPosition::new(position.x, position.y));
-                        let logical = window.scale_factor().map(|scale| {
-                            tauri::LogicalSize::new(size.width as f64 / scale, size.height as f64 / scale)
-                        });
-                        if let Ok(logical) = logical {
-                            let _ = hit.set_size(logical);
-                        } else {
-                            let _ = hit.set_size(tauri::PhysicalSize::new(size.width, size.height));
-                        }
-                        let _ = hit.show();
-                    }
-                }
-                let _ = height;
             }
         });
         if let Err(error) = controller.start() {
             eprintln!("E_TASKBAR: {base_label_for_window}: {error}");
+            // A half-created host window would make the next attempt skip this
+            // label, so close it and let the retry build a clean one.
+            if let Some(window) = app.get_webview_window(&base_label_for_window) {
+                let _ = window.close();
+            }
+            failures.push(format!("{base_label_for_window}: {error}"));
         }
-
     }
-    Ok(())
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
+    }
 }
 
 pub fn save_align(align: &str) {

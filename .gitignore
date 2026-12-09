@@ -25,6 +25,13 @@ state.json.tmp
 state.json.bak
 state.corrupt-*.json
 
+# Release artifacts and local capture evidence
+/dist/
+/dist-check/
+
+# Local agent workspace state
+.dsh-meow/
+
 # OS and editor files
 .DS_Store
 Thumbs.db
