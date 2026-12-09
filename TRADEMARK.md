@@ -1,6 +1,6 @@
 # 品牌与美术资产声明
 
-Void Of Voltage（VOV）的**源代码**以 GNU GPL v3（GPL-3.0-only）发布，见 [LICENSE](LICENSE)。
+Void Of Voltage（VOV）的**源代码**采用 VOV 个人使用许可 1.0（仅限个人、非商业使用；禁止商用与再分发），见 [LICENSE](LICENSE)。
 
 **以下内容不属于 GPL 授权范围，作者保留所有权利：**
 
@@ -12,7 +12,7 @@ Void Of Voltage（VOV）的**源代码**以 GNU GPL v3（GPL-3.0-only）发布�
 
 ## 二次分发与衍生作品
 
-1. 可以在 GPL-3.0 条款下分发本程序的修改版或衍生版；
+1. 未获作者书面许可，不得分发本程序的修改版或衍生版（本许可禁止再分发）；
 2. 但**必须移除并替换**上表所列的品牌名称、Logo、wordmark 与应用图标，换成你自己独立的名称与图标；
 3. 不得暗示你的版本由本项目作者发布或背书；
 4. 引用本项目时可署名 “based on Void Of Voltage (VOV)”，但不得使用其 Logo 作为你方的标识。
