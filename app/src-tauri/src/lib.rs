@@ -1,8 +1,10 @@
 mod commands;
 mod panel;
 mod taskbar;
+mod brand_marks;
 mod tray;
 mod traydev;
+mod traypromote;
 
 use std::sync::Mutex;
 
@@ -25,9 +27,18 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
             pct: view.device.battery.map(|value| value as f64),
             charging: view.state == "charging",
             tint: view.brand_color.clone(),
+            brand: view.brand_abbr.clone(),
         })
         .collect();
     traydev::sync(app, devices);
+    // Promotion keys only exist after the first NIM_ADD, so give the tray
+    // thread a moment before writing IsPromoted.
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        traypromote::promote_first(0x5100);
+        let _ = handle;
+    });
 }
 
 /// Attach the taskbar host off the setup path: WebView2 rejects a concurrent

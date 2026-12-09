@@ -41,6 +41,7 @@ pub struct TrayDevice {
     /// Brand accent colour as #RRGGBB, so the mark carries brand identity
     /// until per-brand art lands.
     pub tint: String,
+    pub brand: String,
 }
 
 struct Command {
@@ -147,7 +148,7 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
         let existing = live.iter().find(|(id, _)| id == &device.id).map(|(_, uid)| *uid);
         let uid = existing.unwrap_or(0x5100 + index as u32);
         let action = if existing.is_some() { NIM_MODIFY } else { NIM_ADD };
-        let icon = unsafe { draw_icon(device.pct, device.charging, &device.tint) };
+        let icon = unsafe { draw_icon(device.pct, device.charging, &device.tint, &device.brand) };
         let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
         data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
         data.hWnd = hwnd;
@@ -259,15 +260,17 @@ unsafe fn draw_icon(
     pct: Option<f64>,
     charging: bool,
     tint: &str,
+    brand: &str,
 ) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
     let size = ICON_PX;
     let mut pixels = vec![0u8; (size * size * 4) as usize];
     let mark = brand_color(tint);
 
-    for (row, line) in GHOST.iter().enumerate() {
+    let art = crate::brand_marks::mark_for(brand);
+    for (row, line) in art.iter().enumerate() {
         for (col, ch) in line.bytes().enumerate() {
             if ch == b'#' {
-                put(&mut pixels, size, col as i32 + 1, row as i32 + 8, mark);
+                put(&mut pixels, size, col as i32, row as i32 + 7, mark);
             }
         }
     }

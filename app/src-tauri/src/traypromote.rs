@@ -1,0 +1,182 @@
+//! Keep the first device icon on the Windows 11 taskbar and push the rest into
+//! the hidden-icons overflow.
+//!
+//! Windows 11 stores taskbar placement per notifier under
+//! HKCU\Control Panel\NotifyIconSettings: one subkey per notifier whose name is
+//! an opaque hash, plus the values ExecutablePath (REG_SZ), UID (REG_DWORD,
+//! absent for GUID-identified notifiers), InitialTooltip, IconSnapshot,
+//! Publisher, IconGuid and IsPromoted (REG_DWORD).
+//!
+//! IsPromoted semantics, measured on this machine (Windows 11, 134 subkeys):
+//! IsPromoted = 1 keeps the icon visible on the taskbar, IsPromoted = 0 or a
+//! missing value collapses it under the caret. Flipping the value on a live
+//! icon moves it immediately: Explorer re-reads the setting without a restart
+//! and without deleting and re-adding the Shell_NotifyIcon entry.
+//!
+//! Only the process-owned notifiers are touched. Entries of other executables
+//! (and of other builds of this one) are left exactly as they were.
+
+#![cfg(windows)]
+
+use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+use winreg::RegKey;
+
+const SETTINGS_KEY: &str = "Control Panel\\NotifyIconSettings";
+const V_EXE: &str = "ExecutablePath";
+const V_UID: &str = "UID";
+const V_PROMOTED: &str = "IsPromoted";
+
+/// Mark the notifier with this uID as always visible on the taskbar and send
+/// every other notifier of this executable back to the overflow area.
+///
+/// Safe to call with the icons already registered: the change is picked up
+/// live. Nothing here panics; a missing key, a locked key or an unreadable
+/// entry is reported on stderr and skipped.
+pub fn promote_first(uid: u32) {
+    let exe = match std::env::current_exe() {
+        Ok(path) => normalize(&path.to_string_lossy()),
+        Err(err) => {
+            eprintln!("traypromote: cannot resolve the executable path: {err}");
+            return;
+        }
+    };
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let settings = match hkcu.open_subkey_with_flags(SETTINGS_KEY, KEY_READ) {
+        Ok(key) => key,
+        Err(err) => {
+            eprintln!("traypromote: cannot open HKCU\\{SETTINGS_KEY}: {err}");
+            return;
+        }
+    };
+
+    let mut ours: Vec<(String, u32)> = Vec::new();
+    for entry in settings.enum_keys() {
+        let name = match entry {
+            Ok(name) => name,
+            Err(err) => {
+                eprintln!("traypromote: cannot enumerate a subkey name: {err}");
+                continue;
+            }
+        };
+        let sub = match settings.open_subkey_with_flags(&name, KEY_READ | KEY_WRITE) {
+            Ok(key) => key,
+            Err(err) => {
+                eprintln!("traypromote: cannot open subkey {name}: {err}");
+                continue;
+            }
+        };
+        let stored: String = match sub.get_value(V_EXE) {
+            Ok(value) => value,
+            Err(err) => {
+                eprintln!("traypromote: subkey {name} has no usable {V_EXE}: {err}");
+                continue;
+            }
+        };
+        if !stored_path_matches(&stored, &exe) {
+            continue;
+        }
+        // GUID-identified notifiers carry no UID and cannot be positioned by
+        // this function, so they are skipped rather than guessed at.
+        let stored_uid: u32 = match sub.get_value(V_UID) {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        ours.push((name, stored_uid));
+    }
+
+    if ours.is_empty() {
+        eprintln!("traypromote: no NotifyIconSettings entry for {exe} yet");
+        return;
+    }
+    if !ours.iter().any(|(_, stored_uid)| *stored_uid == uid) {
+        // Wiping every other entry would leave the app with nothing on the
+        // taskbar, so an unknown target is a no-op instead of a mass demotion.
+        eprintln!("traypromote: no NotifyIconSettings entry for uID {uid} yet; leaving placement untouched");
+        return;
+    }
+
+    let mut written = 0usize;
+    for (name, stored_uid) in &ours {
+        let want: u32 = if *stored_uid == uid { 1 } else { 0 };
+        let sub = match settings.open_subkey_with_flags(name, KEY_READ | KEY_WRITE) {
+            Ok(key) => key,
+            Err(err) => {
+                eprintln!("traypromote: cannot reopen subkey {name}: {err}");
+                continue;
+            }
+        };
+        let current: u32 = sub.get_value(V_PROMOTED).unwrap_or(0);
+        if current == want {
+            continue;
+        }
+        if let Err(err) = sub.set_value(V_PROMOTED, &want) {
+            eprintln!("traypromote: cannot set {V_PROMOTED} on subkey {name}: {err}");
+            continue;
+        }
+        written += 1;
+    }
+
+    if written > 0 {
+        eprintln!(
+            "traypromote: uID {uid} promoted, {} other notifier(s) demoted",
+            ours.len().saturating_sub(1)
+        );
+    }
+}
+
+/// True when the stored executable path denotes the running executable.
+///
+/// Windows writes well-known roots as a KNOWNFOLDERID placeholder, for example
+/// {6D809377-6AF0-444B-8957-A3773F02200E}\Vendor\App\app.exe for a Program
+/// Files install, so placeholders are expanded before comparing. An unknown
+/// placeholder falls back to a strict path-tail comparison.
+fn stored_path_matches(stored: &str, normalized_exe: &str) -> bool {
+    let stored = normalize(stored);
+    if stored == normalized_exe {
+        return true;
+    }
+    let Some(rest) = stored.strip_prefix('{') else {
+        return false;
+    };
+    let Some(close) = rest.find('}') else {
+        return false;
+    };
+    let guid = &rest[..close];
+    let tail = &rest[close + 1..];
+    if !tail.starts_with('\\') || tail.len() <= 1 {
+        return false;
+    }
+    match known_folder(guid) {
+        Some(root) => normalize(&format!("{root}{tail}")) == normalized_exe,
+        None => {
+            normalized_exe.ends_with(tail) && tail.len() < normalized_exe.len()
+        }
+    }
+}
+
+/// Expand the KNOWNFOLDERID placeholders seen in NotifyIconSettings.
+fn known_folder(guid: &str) -> Option<String> {
+    let var = |name: &str| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
+    match guid.to_ascii_uppercase().as_str() {
+        // FOLDERID_ProgramFilesX64
+        "6D809377-6AF0-444B-8957-A3773F02200E" => var("ProgramFiles"),
+        // FOLDERID_ProgramFilesX86
+        "7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E" => var("ProgramFiles(x86)"),
+        // FOLDERID_Windows
+        "F38BF404-1D43-42F2-9305-67DE0B28FC23" => var("SystemRoot"),
+        // FOLDERID_System
+        "1AC14E77-02E7-4E5D-B744-2EB1AE5198B7" => {
+            var("SystemRoot").map(|root| format!("{root}\\System32"))
+        }
+        _ => None,
+    }
+}
+
+/// Lowercase and unify separators so path comparisons ignore case and slashes.
+fn normalize(path: &str) -> String {
+    path.trim()
+        .trim_end_matches(['\0', ' '])
+        .replace('/', "\\")
+        .to_ascii_lowercase()
+}
