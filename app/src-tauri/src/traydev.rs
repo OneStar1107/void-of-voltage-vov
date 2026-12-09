@@ -240,14 +240,13 @@ const DARK_TASKBAR: Palette = Palette {
     high: [0x37, 0xD6, 0x7A, 0xFF],
 };
 
-/// Light taskbar: near-black ink and darker level colours than the dark-theme
-/// set, so the marks keep at least 4.5:1 against the light taskbar surface
-/// instead of washing out (band tokens match these in taskbar.css).
+/// Light taskbar: near-black ink and the chips' light-theme level colours, so
+/// the same shapes keep their contrast instead of washing out.
 const LIGHT_TASKBAR: Palette = Palette {
     ink: [0x1D, 0x1D, 0x1F, 0xFF],
-    low: [0xC0, 0x23, 0x34, 0xFF],
-    mid: [0x8A, 0x61, 0x00, 0xFF],
-    high: [0x0B, 0x6A, 0x45, 0xFF],
+    low: [0xD9, 0x3A, 0x4A, 0xFF],
+    mid: [0xB8, 0x83, 0x00, 0xFF],
+    high: [0x1F, 0xA4, 0x63, 0xFF],
 };
 
 /// Same low-battery threshold the core applies to the chips (prefs default 20).

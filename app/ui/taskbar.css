@@ -2,8 +2,8 @@
 :root {
   --fg: #1D1D1F;
   --mut: #5F5F66;
-  --mut2: #68686F;
-  --bad: #C02334;
+  --mut2: #85858C;
+  --bad: #D93A4A;
   --line: rgba(29, 29, 31, .16);
   --hover: rgba(29, 29, 31, .07);
   --card: rgba(255, 255, 255, .80);
@@ -11,7 +11,7 @@
   --card-edge: rgba(29, 29, 31, .08);
   --card-shadow: 0 1px 3px rgba(0, 0, 0, .12);
   --num: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --ok: #0B6A45;
+  --ok: #1FA463;
 }
 body[data-theme="dark"] {
   --fg: #F5F5F7;
@@ -65,7 +65,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .tb-chip .tb-num { font-size: 12px; font-weight: 600; }
 .tb-chip .tb-ul { position: absolute; left: 3px; bottom: 4px; height: 1px; display: block; background: var(--fg); opacity: .55; }
 /* type watermark: the device outline behind the chip's content, no extra width */
-.tb-chip .tb-wm { position: absolute; left: 4px; top: 3px; width: 22px; height: 22px; color: var(--fg); opacity: .13; pointer-events: none; }
+.tb-chip .tb-wm { position: absolute; left: 4px; top: 3px; width: 22px; height: 22px; color: var(--fg); opacity: .15; pointer-events: none; }
 .tb-chip .tb-brand, .tb-chip .tb-num { position: relative; z-index: 1; }
 
 /* capsule: 56x20 bar + centered number */

@@ -34,6 +34,9 @@ const CLASS: [u16; 14] = [
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static LAST: AtomicI64 = AtomicI64::new(0);
+/// -1 unknown, 0 dark, 1 light: the last mode acted on, so a repeated broadcast
+/// never repaints the same palette twice.
+static MODE: AtomicI64 = AtomicI64::new(-1);
 
 /// The taskbar follows `SystemUsesLightTheme` ("Windows mode"), not
 /// `AppsUseLightTheme` ("App mode"): on Windows 11 the two can differ, and the
@@ -82,10 +85,10 @@ fn wide_text(pointer: *const u16) -> String {
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_SETTINGCHANGE {
-        let name = wide_text(lp as *const u16);
-        // Colours arrive as "ImmersiveColorSet"; an empty payload is a generic
-        // settings change and is worth one cheap re-read as well.
-        if name.is_empty() || name == "ImmersiveColorSet" {
+        // Only the colour payload matters. Reacting to every settings change
+        // (window metrics, icon changes, session events) made the watcher
+        // repaint the tray in a loop, which is what froze the app.
+        if wide_text(lp as *const u16) == "ImmersiveColorSet" {
             notify();
         }
     }
@@ -102,7 +105,12 @@ fn notify() {
     if now - previous < 250 {
         return;
     }
-    let theme = if system_uses_light() { "light" } else { "dark" };
+    let light = system_uses_light();
+    let mode = if light { 1 } else { 0 };
+    if MODE.swap(mode, Ordering::SeqCst) == mode {
+        return;
+    }
+    let theme = if light { "light" } else { "dark" };
     let _ = app.emit("vov://theme", theme);
     std::thread::spawn(move || {
         let state = app.state::<crate::AppState>();
@@ -111,10 +119,15 @@ fn notify() {
             Err(_) => None,
         };
         if let Some(snapshot) = snapshot {
-            // Repaints the app icon and rebuilds the menu...
-            crate::tray::refresh(&app, &snapshot);
-            // ...and re-draws every device icon from the new palette.
-            crate::push_tray_devices(&app, &snapshot);
+            // Tray and icon updates belong to the event loop; doing them on the
+            // watcher thread risked a deadlock while a WebView was being built.
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                // Repaints the app icon and rebuilds the menu...
+                crate::tray::refresh(&handle, &snapshot);
+                // ...and re-draws every device icon from the new palette.
+                crate::push_tray_devices(&handle, &snapshot);
+            });
         }
     });
 }

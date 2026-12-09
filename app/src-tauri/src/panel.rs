@@ -241,52 +241,59 @@ fn skin_page(skin: &str) -> (&'static str, f64, f64) {
 /// Open (or rebuild) the settings window for the current skin. The window is
 /// created on demand and destroyed on close, so no idle WebView is kept alive
 /// for a surface the user is not looking at.
+/// Open the settings window for the current skin.
+///
+/// The destroy of a previous window is asynchronous and the build must happen on
+/// the event-loop thread: a window built straight from an IPC handler comes up
+/// as an empty white WebView2 on Windows. So the close/wait runs on a worker and
+/// the build is posted to the main thread, which is also what a menu click or
+/// the startup hook goes through.
 pub fn open_settings(app: &AppHandle) -> Result<(), String> {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
+            let _ = window.close();
+            for _ in 0..120 {
+                if app.get_webview_window(SETTINGS_LABEL).is_none() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+        }
+        let handle = app.clone();
+        if let Err(error) = handle.clone().run_on_main_thread(move || {
+            if let Err(error) = create_settings(&handle) {
+                eprintln!("{error}");
+            }
+        }) {
+            eprintln!("E_SETTINGS: cannot reach the event loop: {error}");
+        }
+    });
+    Ok(())
+}
+
+/// Build and focus the settings window. Must run on the event-loop thread.
+fn create_settings(app: &AppHandle) -> Result<(), String> {
     let skin = current_skin();
     let (page, width, height) = skin_page(skin);
-    // The window is rebuilt per open so a skin switch can never leave the
-    // previous skin's document on screen. Destroy is asynchronous, so wait for
-    // the label to be released before building the replacement.
-    if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
-        let _ = window.close();
-        for _ in 0..80 {
-            if app.get_webview_window(SETTINGS_LABEL).is_none() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-    }
     let title = format!("Void Of Voltage · {skin}");
-    let mut last = String::new();
-    for attempt in 0..8 {
-        match tauri::WebviewWindowBuilder::new(
-            app,
-            SETTINGS_LABEL,
-            tauri::WebviewUrl::App(page.into()),
-        )
-        .title(title.clone())
-        .inner_size(width, height)
-        .min_inner_size(900.0, 600.0)
-        .resizable(true)
-        .build()
-        {
-            Ok(window) => {
-                let _ = window.center();
-                window
-                    .set_focus()
-                    .map_err(|error| format!("E_SETTINGS: {error}"))?;
-                let _ = app.emit("vov://settings-open", skin);
-                return Ok(());
-            }
-            Err(error) => {
-                last = error.to_string();
-                if attempt < 7 {
-                    std::thread::sleep(std::time::Duration::from_millis(120));
-                }
-            }
-        }
-    }
-    Err(format!("E_SETTINGS: {last}"))
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        SETTINGS_LABEL,
+        tauri::WebviewUrl::App(page.into()),
+    )
+    .title(title)
+    .inner_size(width, height)
+    .min_inner_size(900.0, 600.0)
+    .resizable(true)
+    .build()
+    .map_err(|error| format!("E_SETTINGS: {error}"))?;
+    let _ = window.center();
+    window
+        .set_focus()
+        .map_err(|error| format!("E_SETTINGS: {error}"))?;
+    let _ = app.emit("vov://settings-open", skin);
+    Ok(())
 }
 
 pub fn close_settings(app: &AppHandle) {
