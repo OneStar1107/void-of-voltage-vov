@@ -5,8 +5,12 @@
 //! the caret never moves for it. A real Shell_NotifyIcon entry is laid out by
 //! Explorer itself, so every device that gets an icon pushes the caret left.
 //!
-//! The icon is drawn here from a block sprite and a 3x5 pixel font: no image
-//! decoder, no font engine, no third-party asset.
+//! The icon is composed here from the embedded brand masks in
+//! `assets/tray/brand-marks.bin` (see `brand_marks`) plus a level bar: no image
+//! decoder, no font engine, no third-party asset at runtime. Windows paints tray
+//! icons at `SM_CXSMICON` (24 px at 150% scaling), so two canvases are compiled
+//! in and the one that matches is used, which keeps the mark at 1:1 pixels
+//! instead of letting the shell resample it.
 
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -25,10 +29,14 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW,
-    PeekMessageW, RegisterClassW, TranslateMessage, ICONINFO, MSG, PM_REMOVE, WNDCLASSW, WM_APP,
+    GetSystemMetrics, PeekMessageW, RegisterClassW, TranslateMessage, ICONINFO, MSG, PM_REMOVE,
+    SM_CXSMICON, WNDCLASSW, WM_APP,
 };
 
-const ICON_PX: i32 = 32;
+/// Tray canvas for a standard taskbar (Windows asks for 24 px at 150% scaling).
+const ICON_24: i32 = 24;
+/// Tray canvas for taskbars that ask for a larger small icon.
+const ICON_32: i32 = 32;
 const CALLBACK_MSG: u32 = WM_APP + 1;
 const WM_LBUTTONUP: usize = 0x0202;
 
@@ -201,36 +209,7 @@ fn write_wide(target: &mut [u16], text: &str) {
     target[take] = 0;
 }
 
-const GHOST: [&str; 12] = [
-    "....####....",
-    "..########..",
-    ".##########.",
-    "############",
-    "##.##..##.##",
-    "##.##..##.##",
-    "############",
-    "############",
-    "############",
-    "############",
-    "#.##.##.##.#",
-    "#..#..#..#..",
-];
-
-const DIGITS: [[&str; 5]; 10] = [
-    ["111", "101", "101", "101", "111"],
-    ["010", "110", "010", "010", "111"],
-    ["111", "001", "111", "100", "111"],
-    ["111", "001", "111", "001", "111"],
-    ["101", "101", "111", "001", "001"],
-    ["111", "100", "111", "001", "111"],
-    ["111", "100", "111", "101", "111"],
-    ["111", "001", "001", "001", "001"],
-    ["111", "101", "111", "101", "111"],
-    ["111", "101", "111", "001", "111"],
-];
-
 const WHITE: [u8; 4] = [0xF2, 0xF4, 0xF7, 0xFF];
-const RED: [u8; 4] = [0x46, 0x2D, 0xFF, 0xFF];
 const GREEN: [u8; 4] = [0x7E, 0xE0, 0xA6, 0xFF];
 const DIM: [u8; 4] = [0x5C, 0x64, 0x6E, 0xFF];
 
@@ -256,72 +235,111 @@ fn brand_color(hex: &str) -> [u8; 4] {
     WHITE
 }
 
+/// Pick the canvas whose mark size matches what the shell paints, so the shell
+/// never has to resample our pixels.
+fn tray_canvas_px() -> i32 {
+    let metric = unsafe { GetSystemMetrics(SM_CXSMICON) };
+    if metric >= 28 {
+        ICON_32
+    } else {
+        ICON_24
+    }
+}
+
 unsafe fn draw_icon(
     pct: Option<f64>,
     charging: bool,
     tint: &str,
     brand: &str,
 ) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
-    let size = ICON_PX;
+    let size = tray_canvas_px();
     let mut pixels = vec![0u8; (size * size * 4) as usize];
     let mark = brand_color(tint);
 
-    let art = crate::brand_marks::mark_for(brand);
-    for (row, line) in art.iter().enumerate() {
-        for (col, ch) in line.bytes().enumerate() {
-            if ch == b'#' {
-                put(&mut pixels, size, col as i32, row as i32 + 7, mark);
-            }
-        }
+    match crate::brand_marks::sprite_for(brand, size as u8) {
+        Some(sprite) => blit(&mut pixels, size, &sprite, mark),
+        None => draw_battery(&mut pixels, size, mark),
     }
-    for (dx, dy) in [(12, 19), (13, 20), (12, 21)] {
-        put(&mut pixels, size, dx, dy, RED);
-    }
-
-    let text = match pct {
-        Some(value) => format!("{:.0}", value.clamp(0.0, 100.0)),
-        None => "--".to_string(),
-    };
-    let scale = 2;
-    let advance = 4 * scale;
-    let total = advance * text.chars().count() as i32 - scale;
-    let mut x = (size - 1 - total).max(15);
-    for ch in text.chars() {
-        if let Some(digit) = ch.to_digit(10) {
-            let glyph = DIGITS[digit as usize];
-            for (line_index, row) in glyph.iter().enumerate() {
-                for (col, bit) in row.bytes().enumerate() {
-                    if bit == b'1' {
-                        for sy in 0..scale {
-                            for sx in 0..scale {
-                                put(
-                                    &mut pixels,
-                                    size,
-                                    x + col as i32 * scale + sx,
-                                    8 + line_index as i32 * scale + sy,
-                                    if charging { GREEN } else { WHITE },
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        x += advance;
-    }
-
-    let bar = match pct {
-        Some(value) => ((value.clamp(0.0, 100.0) / 100.0) * (size - 6) as f64) as i32,
-        None => 0,
-    };
-    for bx in 3..(size - 3) {
-        put(&mut pixels, size, bx, 27, DIM);
-    }
-    for bx in 3..(3 + bar) {
-        put(&mut pixels, size, bx, 27, if charging { GREEN } else { WHITE });
-    }
+    draw_level(&mut pixels, size, pct, charging);
 
     unsafe { make_hicon(size, pixels) }
+}
+
+/// Blend one brand mask into the canvas, horizontally centred in the band above
+/// the level bar. Colour is premultiplied by coverage so antialiased edges stay
+/// clean against whatever the taskbar paints behind the icon.
+fn blit(pixels: &mut [u8], size: i32, sprite: &crate::brand_marks::Sprite, color: [u8; 4]) {
+    let art = sprite.px as i32;
+    let x0 = (size - art) / 2;
+    let y0 = 1;
+    for y in 0..art {
+        for x in 0..art {
+            let coverage = sprite.alpha[(y * art + x) as usize];
+            if coverage == 0 {
+                continue;
+            }
+            let alpha = coverage as u32;
+            let tinted = [
+                ((color[0] as u32 * alpha) / 255) as u8,
+                ((color[1] as u32 * alpha) / 255) as u8,
+                ((color[2] as u32 * alpha) / 255) as u8,
+                coverage,
+            ];
+            put(pixels, size, x0 + x, y0 + y, tinted);
+        }
+    }
+}
+
+/// Neutral battery for a brand the table has no mark for: outline plus nub, sized
+/// to the same box a real mark occupies.
+fn draw_battery(pixels: &mut [u8], size: i32, color: [u8; 4]) {
+    let stroke = 2;
+    let art = if size >= 32 { 28 } else { 20 };
+    let x0 = (size - art) / 2 + 1;
+    let y0 = 1;
+    let body_w = art - 4 - stroke;
+    let body_h = art - 2;
+    let x1 = x0 + body_w;
+    let y1 = y0 + body_h;
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let on_edge = x < x0 + stroke || x > x1 - stroke || y < y0 + stroke || y > y1 - stroke;
+            if on_edge {
+                put(pixels, size, x, y, color);
+            }
+        }
+    }
+    let nub_h = body_h / 3;
+    let nub_top = y0 + body_h / 2 - nub_h / 2;
+    for y in nub_top..=(nub_top + nub_h) {
+        for x in (x1 + 1)..=(x1 + 2).min(size - 1) {
+            put(pixels, size, x, y, color);
+        }
+    }
+}
+
+/// Battery level as a bar under the mark: a dim track always, the filled part in
+/// white, or green while charging. A device whose level cannot be read keeps the
+/// empty track, and the tooltip says `--` instead of inventing a number.
+fn draw_level(pixels: &mut [u8], size: i32, pct: Option<f64>, charging: bool) {
+    let x0 = 2;
+    let x1 = size - 3;
+    let y = size - 3;
+    for x in x0..=x1 {
+        for dy in 0..2 {
+            put(pixels, size, x, y + dy, DIM);
+        }
+    }
+    let Some(value) = pct else {
+        return;
+    };
+    let width = ((value.clamp(0.0, 100.0) / 100.0) * (x1 - x0 + 1) as f64).round() as i32;
+    let color = if charging { GREEN } else { WHITE };
+    for x in x0..(x0 + width).min(x1 + 1) {
+        for dy in 0..2 {
+            put(pixels, size, x, y + dy, color);
+        }
+    }
 }
 
 unsafe fn make_hicon(
