@@ -79,6 +79,7 @@ const PREF_OPTIONS = {
   widgetFilter: ['all', 'featured'],
   ringStyle: ['continuous', 'segmented'],
   displayMode: ['card', 'taskbar', 'right', 'icon'],
+  surfaces: ['both', 'taskbar', 'tray'],
   pet: ['none', 'slime', 'ghost', 'cat', 'robot'],
   density: ['normal', 'dense'],
   refreshMin: [1, 5, 15, 30],

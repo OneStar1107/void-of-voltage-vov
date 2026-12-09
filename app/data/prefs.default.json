@@ -12,6 +12,8 @@
     "widgetFilter": "all",
     "ringStyle": "continuous",
     "displayMode": "card",
+    "surfaces": "both",
+    "trayGlyph": true,
     "miniBar": false,
     "pet": "none",
     "pairedName": true,
@@ -78,6 +80,11 @@
       "taskbar",
       "right",
       "icon"
+    ],
+    "surfaces": [
+      "both",
+      "taskbar",
+      "tray"
     ],
     "pet": [
       "none",

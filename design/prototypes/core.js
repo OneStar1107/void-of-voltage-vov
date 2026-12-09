@@ -111,6 +111,8 @@
     widgetFilter: 'all',       // all | featured（全部 / 精选）
     ringStyle: 'continuous',   // continuous | segmented（连续 / 三段弧）
     displayMode: 'card',       // card | taskbar | right | icon（卡片窗 / 任务栏 / 右侧 / 悬浮图标）
+    surfaces: 'both',          // both | taskbar | tray（任务栏芯片 / 托盘图标 / 两处都显示）
+    trayGlyph: true,           // 托盘图标上标出外设类型（鼠标 / 键盘 / 耳机 …）
     miniBar: false,            // 任务栏旁的迷你条
     pet: 'none',               // none | slime | ghost | cat | robot（角色组件）
     pairedName: true,          // 面板里显示已配对的主机名
@@ -266,6 +268,24 @@
     addDeviceHint:      { zh: '插上接收器，或用蓝牙配对，然后点重新扫描。', en: 'Plug in a receiver or pair over Bluetooth, then rescan.' },
     rescan:             { zh: '重新扫描', en: 'Rescan' },
     scanRunning:        { zh: '扫描中… 已发现 {n} 台', en: 'Scanning… {n} found' },
+
+    /* where the two surfaces show */
+    shownIn:            { zh: '显示在哪', en: 'Shown in' },
+    surfBoth:           { zh: '任务栏 + 托盘', en: 'Taskbar and tray' },
+    surfTaskbar:        { zh: '只看任务栏', en: 'Taskbar only' },
+    surfTray:           { zh: '只看托盘', en: 'Tray only' },
+    trayGlyphLabel:     { zh: '托盘图标标出类型', en: 'Type badge on the tray icon' },
+    chipDevices:        { zh: '任务栏显示哪些', en: 'Devices on the taskbar' },
+    trayDevices:        { zh: '托盘显示哪些', en: 'Devices in the tray' },
+    taskbarPos:         { zh: '任务栏位置', en: 'Taskbar position' },
+    sideLeft:           { zh: '任务栏左侧 · 全部设备', en: 'Left of the taskbar · every device' },
+    sideRight:          { zh: '任务栏右侧 · 3 台 + N', en: 'Right of the taskbar · 3 + N' },
+    alignLabel:         { zh: '内容对齐', en: 'Alignment' },
+    alignLeft:          { zh: '左对齐', en: 'Left' },
+    alignCenter:        { zh: '居中', en: 'Center' },
+    alignRight:         { zh: '右对齐', en: 'Right' },
+    showPinned:         { zh: '只显示已固定', en: 'Show pinned only' },
+    showAllDevices:     { zh: '显示全部设备', en: 'Show every device' },
 
     /* appearance page */
     lookTray:           { zh: '任务栏形态', en: 'Taskbar form' },

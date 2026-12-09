@@ -159,7 +159,11 @@
     document.body.dataset.side = querySide;
     document.body.dataset.align = queryAlign;
 
-    var list = RP.visible().slice().sort(function (a, b) {
+    // Per-device membership: a device the user switched off for the taskbar is
+    // not in the band even though it is still visible everywhere else.
+    var list = RP.visible().filter(function (device) {
+      return device.chipShow !== false;
+    }).sort(function (a, b) {
       if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
       return 0;
     });

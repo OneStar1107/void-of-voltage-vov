@@ -63,6 +63,8 @@ fn sample_device(battery: Option<i32>, charging: bool, asleep: bool) -> Device {
         seen: 0,
         hidden: false,
         host: String::new(),
+        chip_show: true,
+        tray_show: true,
     }
 }
 

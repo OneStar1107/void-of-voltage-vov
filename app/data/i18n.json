@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 267,
+  "keyCount": 283,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -80,6 +80,22 @@
     "addDeviceHint": "插上接收器，或用蓝牙配对，然后点重新扫描。",
     "rescan": "重新扫描",
     "scanRunning": "扫描中… 已发现 {n} 台",
+    "shownIn": "显示在哪",
+    "surfBoth": "任务栏 + 托盘",
+    "surfTaskbar": "只看任务栏",
+    "surfTray": "只看托盘",
+    "trayGlyphLabel": "托盘图标标出类型",
+    "chipDevices": "任务栏显示哪些",
+    "trayDevices": "托盘显示哪些",
+    "taskbarPos": "任务栏位置",
+    "sideLeft": "任务栏左侧 · 全部设备",
+    "sideRight": "任务栏右侧 · 3 台 + N",
+    "alignLabel": "内容对齐",
+    "alignLeft": "左对齐",
+    "alignCenter": "居中",
+    "alignRight": "右对齐",
+    "showPinned": "只显示已固定",
+    "showAllDevices": "显示全部设备",
     "lookTray": "任务栏形态",
     "formChip": "图标 + 数字",
     "formCapsule": "胶囊条",
@@ -349,6 +365,22 @@
     "addDeviceHint": "Plug in a receiver or pair over Bluetooth, then rescan.",
     "rescan": "Rescan",
     "scanRunning": "Scanning… {n} found",
+    "shownIn": "Shown in",
+    "surfBoth": "Taskbar and tray",
+    "surfTaskbar": "Taskbar only",
+    "surfTray": "Tray only",
+    "trayGlyphLabel": "Type badge on the tray icon",
+    "chipDevices": "Devices on the taskbar",
+    "trayDevices": "Devices in the tray",
+    "taskbarPos": "Taskbar position",
+    "sideLeft": "Left of the taskbar · every device",
+    "sideRight": "Right of the taskbar · 3 + N",
+    "alignLabel": "Alignment",
+    "alignLeft": "Left",
+    "alignCenter": "Center",
+    "alignRight": "Right",
+    "showPinned": "Show pinned only",
+    "showAllDevices": "Show every device",
     "lookTray": "Taskbar form",
     "formChip": "Icon + number",
     "formCapsule": "Capsule",
@@ -851,6 +883,70 @@
     "scanRunning": {
       "zh": "扫描中… 已发现 {n} 台",
       "en": "Scanning… {n} found"
+    },
+    "shownIn": {
+      "zh": "显示在哪",
+      "en": "Shown in"
+    },
+    "surfBoth": {
+      "zh": "任务栏 + 托盘",
+      "en": "Taskbar and tray"
+    },
+    "surfTaskbar": {
+      "zh": "只看任务栏",
+      "en": "Taskbar only"
+    },
+    "surfTray": {
+      "zh": "只看托盘",
+      "en": "Tray only"
+    },
+    "trayGlyphLabel": {
+      "zh": "托盘图标标出类型",
+      "en": "Type badge on the tray icon"
+    },
+    "chipDevices": {
+      "zh": "任务栏显示哪些",
+      "en": "Devices on the taskbar"
+    },
+    "trayDevices": {
+      "zh": "托盘显示哪些",
+      "en": "Devices in the tray"
+    },
+    "taskbarPos": {
+      "zh": "任务栏位置",
+      "en": "Taskbar position"
+    },
+    "sideLeft": {
+      "zh": "任务栏左侧 · 全部设备",
+      "en": "Left of the taskbar · every device"
+    },
+    "sideRight": {
+      "zh": "任务栏右侧 · 3 台 + N",
+      "en": "Right of the taskbar · 3 + N"
+    },
+    "alignLabel": {
+      "zh": "内容对齐",
+      "en": "Alignment"
+    },
+    "alignLeft": {
+      "zh": "左对齐",
+      "en": "Left"
+    },
+    "alignCenter": {
+      "zh": "居中",
+      "en": "Center"
+    },
+    "alignRight": {
+      "zh": "右对齐",
+      "en": "Right"
+    },
+    "showPinned": {
+      "zh": "只显示已固定",
+      "en": "Show pinned only"
+    },
+    "showAllDevices": {
+      "zh": "显示全部设备",
+      "en": "Show every device"
     },
     "lookTray": {
       "zh": "任务栏形态",

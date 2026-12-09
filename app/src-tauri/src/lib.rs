@@ -5,7 +5,9 @@ mod brand_marks;
 mod tray;
 mod traydev;
 mod traypromote;
+mod type_marks;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use vov_core::StateStore;
@@ -14,36 +16,84 @@ pub struct AppState {
     pub store: Mutex<StateStore>,
 }
 
-/// Mirror every visible device into its own tray icon, so Explorer lays them
-/// out and pushes the hidden-icons caret left on its own.
+/// The device set the tray is currently showing, so the promotion pass only runs
+/// when the icons it targets actually changed.
+static TRAY_SET: Mutex<Option<String>> = Mutex::new(None);
+/// One taskbar attach at a time; a second request while the retry loop runs is
+/// dropped instead of stacking threads.
+static ATTACHING: AtomicBool = AtomicBool::new(false);
+
+/// Mirror every device the tray should show into its own tray icon, so Explorer
+/// lays them out and pushes the hidden-icons caret left on its own.
+///
+/// Two preferences narrow the list: `surfaces` drops the tray entirely when the
+/// user asked for the taskbar chips alone, and the per-device `trayShow` flag
+/// leaves a device out of the tray without hiding it everywhere else.
 pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) {
-    let devices = snapshot
-        .devices
+    let show_tray = snapshot.prefs.surfaces != "taskbar";
+    let devices: Vec<traydev::TrayDevice> = if show_tray {
+        snapshot
+            .devices
+            .iter()
+            .filter(|view| !view.device.hidden && view.device.tray_show)
+            .map(|view| traydev::TrayDevice {
+                id: view.device.id.clone(),
+                label: view.name_text.clone(),
+                pct: view.device.battery.map(|value| value as f64),
+                charging: view.state == "charging",
+                brand: view.brand_abbr.clone(),
+                kind: view.device.device_type.clone(),
+                badge: snapshot.prefs.tray_glyph,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let signature = devices
         .iter()
-        .filter(|view| !view.device.hidden)
-        .map(|view| traydev::TrayDevice {
-            id: view.device.id.clone(),
-            label: view.name_text.clone(),
-            pct: view.device.battery.map(|value| value as f64),
-            charging: view.state == "charging",
-            brand: view.brand_abbr.clone(),
-        })
-        .collect();
+        .map(|device| device.id.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
     traydev::sync(app, devices);
+    if !show_tray {
+        return;
+    }
+    let unchanged = TRAY_SET
+        .lock()
+        .map(|current| current.as_deref() == Some(signature.as_str()))
+        .unwrap_or(false);
+    if unchanged {
+        return;
+    }
+    if let Ok(mut current) = TRAY_SET.lock() {
+        *current = Some(signature);
+    }
     // Promotion keys only exist after the first NIM_ADD, so give the tray
     // thread a moment before writing IsPromoted.
-    let handle = app.clone();
-    std::thread::spawn(move || {
+    std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_millis(1500));
         traypromote::promote_first(0x5100);
-        let _ = handle;
     });
+}
+
+/// Apply the two display preferences: which surface is shown, and whether the
+/// taskbar band window exists. Safe to call after every state change.
+pub fn apply_surfaces(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) {
+    push_tray_devices(app, snapshot);
+    if snapshot.prefs.surfaces == "tray" {
+        taskbar::teardown(app);
+    } else if !taskbar::present(app) {
+        spawn_taskbar_host(app.clone());
+    }
 }
 
 /// Attach the taskbar host off the setup path: WebView2 rejects a concurrent
 /// environment creation with ERROR_BUSY (0x800700AA), which is what a release
 /// build hits because it reaches the host creation faster than a debug build.
 fn spawn_taskbar_host(app: tauri::AppHandle) {
+    if ATTACHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
     std::thread::spawn(move || {
         for attempt in 0..12u32 {
             std::thread::sleep(std::time::Duration::from_millis(500 + u64::from(attempt) * 400));
@@ -65,11 +115,15 @@ fn spawn_taskbar_host(app: tauri::AppHandle) {
                 return;
             }
             match rx.recv_timeout(std::time::Duration::from_secs(15)) {
-                Ok(Ok(())) => return,
+                Ok(Ok(())) => {
+                    ATTACHING.store(false, Ordering::SeqCst);
+                    return;
+                }
                 Ok(Err(error)) => eprintln!("E_TASKBAR: attempt {attempt}: {error}"),
                 Err(_) => eprintln!("E_TASKBAR: attempt {attempt}: timed out"),
             }
         }
+        ATTACHING.store(false, Ordering::SeqCst);
         eprintln!("E_TASKBAR: giving up after retries");
     });
 }
@@ -113,6 +167,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_panel_skin,
             commands::vov_taskbar_metrics,
             commands::vov_taskbar_hits,
+            commands::vov_set_device_surface,
         ])
         .setup(|app| {
             use tauri::Manager;
@@ -126,11 +181,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 store.snapshot()?
             };
             tray::setup(app.handle(), &snapshot)?;
-            push_tray_devices(app.handle(), &snapshot);
-            // WebView2 refuses a second environment with the same user data
-            // folder while the config windows are still being created, so the
-            // taskbar host is attached after the event loop is up, with retries.
-            spawn_taskbar_host(app.handle().clone());
+            // Both surfaces read the same snapshot: the tray icons right away,
+            // the taskbar band after the event loop is up (WebView2 refuses a
+            // concurrent environment creation, so that attach retries).
+            apply_surfaces(app.handle(), &snapshot);
 
             if let Ok(value) = std::env::var("VOV_SHOW_PANEL") {
                 let skin = if value.is_empty() || value == "1" {

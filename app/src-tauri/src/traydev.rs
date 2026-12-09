@@ -48,6 +48,10 @@ pub struct TrayDevice {
     pub pct: Option<f64>,
     pub charging: bool,
     pub brand: String,
+    /// `device.type` — mouse, keyboard, headset, gamepad or receiver.
+    pub kind: String,
+    /// Whether the type badge is drawn (the user's `trayGlyph` preference).
+    pub badge: bool,
 }
 
 struct Command {
@@ -154,7 +158,15 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
         let existing = live.iter().find(|(id, _)| id == &device.id).map(|(_, uid)| *uid);
         let uid = existing.unwrap_or(0x5100 + index as u32);
         let action = if existing.is_some() { NIM_MODIFY } else { NIM_ADD };
-        let icon = unsafe { draw_icon(device.pct, device.charging, &device.brand) };
+        let icon = unsafe {
+            draw_icon(
+                device.pct,
+                device.charging,
+                &device.brand,
+                &device.kind,
+                device.badge,
+            )
+        };
         let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
         data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
         data.hWnd = hwnd;
@@ -333,61 +345,235 @@ fn tray_canvas_px() -> i32 {
     }
 }
 
-/// Which mask to draw and where to put it.
+/// Where the mark, the bolt and the type badge go on one canvas.
+struct Layout {
+    /// Box the mark mask was rendered at.
+    art: u8,
+    x: i32,
+    y: i32,
+    /// Badge box in pixels, 0 when this canvas draws no badge.
+    badge: u8,
+    /// Bolt box in pixels, always drawn in the top-right corner.
+    bolt: i32,
+}
+
+/// One shared grid for the idle and the charging icon, which is what the user
+/// asked for after seeing the two states side by side: same size, same place.
 ///
-/// Charging shrinks the mark to the 18 px tracing and drops it into the lower
-/// left, so the bolt floats in the empty top-right corner instead of sitting on
-/// top of the logo. Idle keeps the mark as large as the canvas allows.
-fn layout(canvas: i32, charging: bool) -> (u8, i32, i32) {
-    match (canvas, charging) {
-        (24, false) => (crate::brand_marks::ART_24, 1, 1),
-        (24, true) => (crate::brand_marks::ART_CHARGING, 0, 5),
-        (32, false) => (crate::brand_marks::ART_32, 2, 2),
-        _ => (crate::brand_marks::ART_CHARGING, 0, 10),
+/// The mark drops to 20 px (32 px canvas) and the two 13 px badges share the top
+/// band — the type badge on the left, the charging bolt on the right, opposite
+/// corners exactly as requested. Nothing moves when a device starts charging; the
+/// bolt simply appears.
+///
+/// With the badge switched off the old mark-only layout is kept (and the mark
+/// still shrinks while charging, so the bolt has a corner of its own).
+fn layout(canvas: i32, charging: bool, want_badge: bool) -> Layout {
+    match (canvas, want_badge) {
+        (32, true) => Layout {
+            art: MARK_WITH_BADGE_32,
+            x: 6,
+            y: 12,
+            badge: BADGE_32,
+            bolt: 13,
+        },
+        (_, true) => Layout {
+            art: MARK_WITH_BADGE_24,
+            x: 4,
+            y: 9,
+            badge: BADGE_24,
+            bolt: 10,
+        },
+        (32, false) if charging => Layout {
+            art: crate::brand_marks::ART_CHARGING,
+            x: 0,
+            y: 10,
+            badge: 0,
+            bolt: crate::brand_marks::BOLT_32 as i32,
+        },
+        (32, false) => Layout {
+            art: crate::brand_marks::ART_32,
+            x: 2,
+            y: 2,
+            badge: 0,
+            bolt: crate::brand_marks::BOLT_32 as i32,
+        },
+        (_, false) if charging => Layout {
+            art: crate::brand_marks::ART_CHARGING,
+            x: 0,
+            y: 5,
+            badge: 0,
+            bolt: crate::brand_marks::BOLT_24 as i32,
+        },
+        _ => Layout {
+            art: crate::brand_marks::ART_24,
+            x: 1,
+            y: 1,
+            badge: 0,
+            bolt: crate::brand_marks::BOLT_24 as i32,
+        },
     }
 }
+
+/// Mark box beside the badge, on the 32 px canvas. The table has no 20 px mask,
+/// so the 22 px one is resampled once per draw; the marks are bold enough to
+/// survive it and nothing is stretched at paint time.
+const MARK_WITH_BADGE_32: u8 = 20;
+/// Mark box beside the badge, on the 24 px canvas (from the 18 px mask).
+const MARK_WITH_BADGE_24: u8 = 15;
+/// Badge box on the 32 px canvas: big enough that the five types stay apart.
+const BADGE_32: u8 = 13;
+/// Badge box on the 24 px canvas.
+const BADGE_24: u8 = 10;
 
 unsafe fn draw_icon(
     pct: Option<f64>,
     charging: bool,
     brand: &str,
+    kind: &str,
+    badge_wanted: bool,
 ) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
     let size = tray_canvas_px();
     let palette = palette();
     let mut pixels = vec![0u8; (size * size * 4) as usize];
     let level = level_color(pct, palette);
-    let (art, x0, y0) = layout(size, charging);
+    let layout = layout(size, charging, badge_wanted);
 
-    if let Some(sprite) = crate::brand_marks::sprite_for(brand, art) {
-        draw_mark(&mut pixels, size, &sprite, level, pct, x0, y0, palette.ink);
+    if let Some((mask, art)) = mask_for(brand, layout.art) {
+        draw_mark(&mut pixels, size, &mask, art, level, pct, layout.x, layout.y, palette.ink);
     }
     if charging {
         if let Some(bolt) = crate::brand_marks::bolt_for(size as u8) {
-            blit_solid(&mut pixels, size, &bolt, size - bolt.px as i32, 0, palette.high);
+            let want = layout.bolt;
+            let mask = if bolt.px as i32 == want {
+                bolt.alpha.to_vec()
+            } else {
+                resample(bolt.alpha, bolt.px as i32, want)
+            };
+            blit_solid(
+                &mut pixels,
+                size,
+                &mask,
+                want,
+                size - want,
+                0,
+                palette.high,
+            );
         }
+    }
+    if layout.badge > 0 {
+        if let Some(badge) = crate::type_marks::sprite_for(kind, layout.badge) {
+            let px = badge.px as i32;
+            // Left corner, opposite the charging bolt on the right.
+            blit_solid(&mut pixels, size, badge.alpha, px, 0, 0, palette.ink);
+        }
+    }
+
+    if let Ok(dir) = std::env::var("VOV_DUMP_ICON") {
+        let name = format!(
+            "{}-{}-{}",
+            brand.to_ascii_lowercase(),
+            kind,
+            if charging { "charging" } else { "idle" }
+        );
+        dump_icon(&dir, &name, size, &pixels);
     }
 
     unsafe { make_hicon(size, pixels) }
 }
 
+/// Development aid: with VOV_DUMP_ICON=<dir> set, every drawn icon is also
+/// written there as a 32-bit BMP. The tray is drawn off-screen, so this is the
+/// only way to inspect the exact pixels Windows shows without a screenshot of a
+/// taskbar that may be hidden or covered.
+fn dump_icon(dir: &str, name: &str, size: i32, pixels: &[u8]) {
+    let _ = std::fs::create_dir_all(dir);
+    let stride = size as usize * 4;
+    let image_bytes = stride * size as usize;
+    let mut out = Vec::with_capacity(54 + image_bytes);
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&((54 + image_bytes) as u32).to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&54u32.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&32u16.to_le_bytes());
+    for value in [0u32, image_bytes as u32, 2835, 2835, 0, 0] {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    // BMP rows run bottom-up, and the pixels are already BGRA.
+    for row in (0..size).rev() {
+        let start = row as usize * stride;
+        out.extend_from_slice(&pixels[start..start + stride]);
+    }
+    let path = std::path::Path::new(dir).join(format!("{name}.bmp"));
+    if let Err(error) = std::fs::write(&path, out) {
+        eprintln!("E_TRAYDUMP: {}: {error}", path.display());
+    }
+}
+
+/// The mark mask at `art` px. The table holds 18, 22 and 28 px masks; the 20 px
+/// box the badge layout asks for is resampled from the 22 px one, so no new mask
+/// has to be generated (and nothing is stretched at paint time).
+fn mask_for(brand: &str, art: u8) -> Option<(Vec<u8>, i32)> {
+    if let Some(sprite) = crate::brand_marks::sprite_for(brand, art) {
+        return Some((sprite.alpha.to_vec(), sprite.px as i32));
+    }
+    let source = [
+        crate::brand_marks::ART_CHARGING,
+        crate::brand_marks::ART_24,
+        crate::brand_marks::ART_32,
+    ]
+    .into_iter()
+    .find(|size| *size > art)?;
+    let sprite = crate::brand_marks::sprite_for(brand, source)?;
+    let scaled = resample(sprite.alpha, sprite.px as i32, art as i32);
+    Some((scaled, art as i32))
+}
+
+/// Bilinear resample of a square coverage mask.
+fn resample(source: &[u8], from: i32, to: i32) -> Vec<u8> {
+    let mut out = vec![0u8; (to * to) as usize];
+    let ratio = from as f32 / to as f32;
+    for y in 0..to {
+        for x in 0..to {
+            let fx = ((x as f32 + 0.5) * ratio - 0.5).clamp(0.0, (from - 1) as f32);
+            let fy = ((y as f32 + 0.5) * ratio - 0.5).clamp(0.0, (from - 1) as f32);
+            let x0 = fx.floor() as i32;
+            let y0 = fy.floor() as i32;
+            let x1 = (x0 + 1).min(from - 1);
+            let y1 = (y0 + 1).min(from - 1);
+            let tx = fx - x0 as f32;
+            let ty = fy - y0 as f32;
+            let at = |px: i32, py: i32| source[(py * from + px) as usize] as f32;
+            let top = at(x0, y0) * (1.0 - tx) + at(x1, y0) * tx;
+            let bottom = at(x0, y1) * (1.0 - tx) + at(x1, y1) * tx;
+            out[(y * to + x) as usize] = (top * (1.0 - ty) + bottom * ty).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
 /// The icon is the progress bar: the whole mark stays white and the charged
 /// share is filled along the `FILL` axis in the level colour, so the size of the
 /// coloured part is the percentage and no separate bar is needed.
+#[allow(clippy::too_many_arguments)]
 fn draw_mark(
     pixels: &mut [u8],
     size: i32,
-    sprite: &crate::brand_marks::Sprite,
+    mask: &[u8],
+    art: i32,
     level: Option<[u8; 4]>,
     pct: Option<f64>,
     x0: i32,
     y0: i32,
     ink: [u8; 4],
 ) {
-    let art = sprite.px as i32;
     let charged = pct.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0;
     for y in 0..art {
         for x in 0..art {
-            let coverage = sprite.alpha[(y * art + x) as usize];
+            let coverage = mask[(y * art + x) as usize];
             if coverage == 0 {
                 continue;
             }
@@ -417,19 +603,20 @@ fn position(mode: FillMode, art: i32, x: i32, y: i32) -> f64 {
     }
 }
 
-/// Paint a mask in one colour at an explicit origin (used for the bolt).
+/// Paint a mask in one colour at an explicit origin (the charging bolt and the
+/// device-type badge).
 fn blit_solid(
     pixels: &mut [u8],
     size: i32,
-    sprite: &crate::brand_marks::Sprite,
+    mask: &[u8],
+    art: i32,
     x0: i32,
     y0: i32,
     color: [u8; 4],
 ) {
-    let art = sprite.px as i32;
     for y in 0..art {
         for x in 0..art {
-            let coverage = sprite.alpha[(y * art + x) as usize];
+            let coverage = mask[(y * art + x) as usize];
             if coverage == 0 {
                 continue;
             }

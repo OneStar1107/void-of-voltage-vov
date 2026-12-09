@@ -20,6 +20,9 @@ fn finish(app: &AppHandle, store: &StateStore) -> CmdResult<Snapshot> {
         .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
     let _ = app.emit("vov://state", &snapshot);
     crate::tray::refresh(app, &snapshot);
+    // The display surfaces follow the snapshot too: a device can be switched
+    // off for the tray (or the whole tray switched off) in the same gesture.
+    crate::apply_surfaces(app, &snapshot);
     Ok(snapshot)
 }
 
@@ -55,6 +58,34 @@ pub fn set_pref_value(app: &AppHandle, key: &str, value: Value) -> CmdResult<Sna
 #[tauri::command]
 pub fn vov_set_pref(app: AppHandle, key: String, value: Value) -> CmdResult<Snapshot> {
     set_pref_value(&app, &key, value)
+}
+
+/// Shared per-device surface write used by the command and the tray menu.
+pub fn set_device_surface_value(
+    app: &AppHandle,
+    id: &str,
+    surface: &str,
+    on: bool,
+) -> CmdResult<Snapshot> {
+    let state = app.state::<AppState>();
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| "E_STATE_LOCK: state lock poisoned".to_string())?;
+    store
+        .set_surface(id, surface, on)
+        .map_err(|error| format!("E_DEVICE: {error}"))?;
+    finish(app, &store)
+}
+
+#[tauri::command]
+pub fn vov_set_device_surface(
+    app: AppHandle,
+    id: String,
+    surface: String,
+    on: bool,
+) -> CmdResult<Snapshot> {
+    set_device_surface_value(&app, &id, &surface, on)
 }
 
 #[tauri::command]

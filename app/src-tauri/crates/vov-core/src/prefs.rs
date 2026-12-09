@@ -23,6 +23,10 @@ pub struct Prefs {
     pub widget_filter: String,
     pub ring_style: String,
     pub display_mode: String,
+    /// "both" | "taskbar" | "tray": which of the two readout surfaces is shown.
+    pub surfaces: String,
+    /// Draw the device-type badge on the per-device tray icons.
+    pub tray_glyph: bool,
     pub mini_bar: bool,
     pub pet: String,
     pub paired_name: bool,

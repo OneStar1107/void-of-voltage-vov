@@ -83,10 +83,21 @@ pub struct Device {
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub host: String,
+    /// Show this device in the taskbar chips. Absent means yes, so state files
+    /// written before this preference existed keep showing everything.
+    #[serde(default = "default_true", rename = "chipShow")]
+    pub chip_show: bool,
+    /// Show a tray icon for this device. Absent means yes.
+    #[serde(default = "default_true", rename = "trayShow")]
+    pub tray_show: bool,
 }
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Wizard progress. Field names stay deviceId / step / path / hours / done / updatedAt.

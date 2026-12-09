@@ -9,11 +9,11 @@
     ]
   },
   "generatedBy": "tools/extract-data.mjs",
-  "generatedAt": "2026-12-08T21:09:26.700Z",
+  "generatedAt": "2026-12-09T14:59:57.416Z",
   "engine": {
     "file": "design/prototypes/core.js",
-    "bytes": 57043,
-    "sha256": "882f1acea8d559cc4170ab681fb2dd52dfa2fa95f6329021e1e0469145efcd4c",
+    "bytes": 58272,
+    "sha256": "a38b3bae084b6e5118c119eb1d414a553a494d36fc34bedc7543938b9c847aab",
     "skins": [
       "void",
       "aurora",
@@ -43,16 +43,5 @@
     "skinCount": 3,
     "settingsPages": 8,
     "wizardSteps": 3
-  },
-  "decision": {
-    "techRoute": "B",
-    "techRouteName": "Tauri 2 (Rust backend + WebView2 frontend)",
-    "decidedAt": "2026-12-09",
-    "approvedBy": "user",
-    "rationale": "三套皮肤已用 HTML/CSS 验收通过，重写原生成本最高；B 的体积/内存在小工具可接受范围；常驻部分可后续原生化。",
-    "knownLimit": "WebView2 panel-open memory floor ~35-45MB; cannot reach native 10MB without replacing the renderer.",
-    "migrationNote": "Keep domain logic in Rust and UI behind the RP facade so the renderer can be swapped later.",
-    "productName": "Void Of Voltage",
-    "shortName": "VOV"
   }
 }

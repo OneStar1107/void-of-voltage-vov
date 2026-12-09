@@ -15,6 +15,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
+/// Every band window label starts with this; `present` and `teardown` rely on it.
+const BASE_LABEL: &str = "taskbar-";
 const WIDTH_LOGICAL_RIGHT: f64 = 220.0;
 const WIDTH_LOGICAL_LEFT: f64 = 543.0;
 const HEIGHT_LOGICAL: f64 = 54.0;
@@ -183,7 +185,7 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let secondary_count = secondary_taskbar_count();
     let mut failures: Vec<String> = Vec::new();
     for index in 0..=secondary_count {
-        let base_label = format!("taskbar-{index}");
+        let base_label = format!("{BASE_LABEL}{index}");
         if app.get_webview_window(&base_label).is_some() {
             continue;
         }
@@ -289,6 +291,33 @@ fn align_path() -> std::path::PathBuf {
         .unwrap_or_else(std::env::temp_dir)
         .join("VOV")
         .join("taskbar-align.txt")
+}
+
+/// The side the band is placed on ("left" or "right").
+pub fn current_side() -> String {
+    read_side().unwrap_or_else(|| "left".to_string())
+}
+
+/// The alignment the band currently uses.
+pub fn current_align() -> String {
+    read_align().unwrap_or_else(|| "left".to_string())
+}
+
+/// True while at least one taskbar band window exists.
+pub fn present(app: &AppHandle) -> bool {
+    app.webview_windows()
+        .keys()
+        .any(|label| label.starts_with(BASE_LABEL))
+}
+
+/// Close every taskbar band window. Explorer drops the host with them; the next
+/// attach rebuilds it, which is what the "tray only" preference needs.
+pub fn teardown(app: &AppHandle) {
+    for (label, window) in app.webview_windows() {
+        if label.starts_with(BASE_LABEL) {
+            let _ = window.close();
+        }
+    }
 }
 
 pub fn save_side(side: &str) {

@@ -1,75 +1,55 @@
+//! The application tray icon: the panel toggle, the tooltip, and the settings
+//! menu.
+//!
+//! The menu is rebuilt from the current snapshot whenever something it shows
+//! changes (which surfaces are on, the type badge, a device's membership, the
+//! taskbar side or alignment), so every check mark describes the state the app is
+//! actually in instead of a copy taken at startup. The per-device icons the menu
+//! controls are owned by traydev.
+
 use std::f32::consts::{PI, TAU};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
+use serde_json::json;
 use tauri::image::Image;
-use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+use tauri::menu::{CheckMenuItem, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use vov_core::Snapshot;
 
+use crate::AppState;
+
 const TRAY_ID: &str = "vov-tray";
+const SKINS: [(&str, &str); 3] = [
+    ("void", "VOID"),
+    ("aurora", "AURORA"),
+    ("porcelain", "PORCELAIN"),
+];
+const FORMS: [(&str, &str); 4] = [
+    ("chip", "formChip"),
+    ("capsule", "formCapsule"),
+    ("ring", "formRing"),
+    ("dial", "formDial"),
+];
+/// The three display combinations, in menu order.
+const SURFACES: [(&str, &str); 3] = [("both", "surfBoth"), ("taskbar", "surfTaskbar"), ("tray", "surfTray")];
+
 static FILTER_PINNED: AtomicBool = AtomicBool::new(false);
+/// State the menu was last built from; a different value rebuilds it.
+static MENU_SIG: OnceLock<Mutex<String>> = OnceLock::new();
+
+fn menu_sig() -> &'static Mutex<String> {
+    MENU_SIG.get_or_init(|| Mutex::new(String::new()))
+}
 
 pub fn filter_pinned() -> bool {
     FILTER_PINNED.load(Ordering::SeqCst)
 }
 
 pub fn setup(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<()> {
-    let open = MenuItemBuilder::with_id("open", label(snapshot, "panel")).build(app)?;
-    let all = MenuItemBuilder::with_id("show-all", label(snapshot, "all")).build(app)?;
-    let pinned =
-        MenuItemBuilder::with_id("only-pinned", label(snapshot, "pinnedSection")).build(app)?;
-    let quit =
-        MenuItemBuilder::with_id("quit", format!("{} VOV", label(snapshot, "close"))).build(app)?;
-    let void_skin = MenuItemBuilder::with_id("skin:void", "VOID").build(app)?;
-    let aurora_skin = MenuItemBuilder::with_id("skin:aurora", "AURORA").build(app)?;
-    let porcelain_skin = MenuItemBuilder::with_id("skin:porcelain", "PORCELAIN").build(app)?;
-    let skins = SubmenuBuilder::new(app, "皮肤")
-        .item(&void_skin)
-        .item(&aurora_skin)
-        .item(&porcelain_skin)
-        .build()?;
-    let form_chip =
-        MenuItemBuilder::with_id("form:chip", label(snapshot, "formChip")).build(app)?;
-    let form_capsule =
-        MenuItemBuilder::with_id("form:capsule", label(snapshot, "formCapsule")).build(app)?;
-    let form_ring =
-        MenuItemBuilder::with_id("form:ring", label(snapshot, "formRing")).build(app)?;
-    let form_dial =
-        MenuItemBuilder::with_id("form:dial", label(snapshot, "formDial")).build(app)?;
-    let forms = SubmenuBuilder::new(app, "任务栏形态")
-        .item(&form_chip)
-        .item(&form_capsule)
-        .item(&form_ring)
-        .item(&form_dial)
-        .build()?;
-    let side_left = MenuItemBuilder::with_id("side:left", "任务栏左侧 · 全部设备").build(app)?;
-    let side_right = MenuItemBuilder::with_id("side:right", "任务栏右侧 · 3 台 + N").build(app)?;
-    let sides = SubmenuBuilder::new(app, "任务栏位置")
-        .item(&side_left)
-        .item(&side_right)
-        .build()?;
-    let align_left = MenuItemBuilder::with_id("align:left", "左对齐").build(app)?;
-    let align_center = MenuItemBuilder::with_id("align:center", "居中").build(app)?;
-    let align_right = MenuItemBuilder::with_id("align:right", "右对齐").build(app)?;
-    let aligns = SubmenuBuilder::new(app, "内容对齐")
-        .item(&align_left)
-        .item(&align_center)
-        .item(&align_right)
-        .build()?;
-    let menu = MenuBuilder::new(app)
-        .item(&open)
-        .item(&skins)
-        .item(&forms)
-        .item(&sides)
-        .item(&aligns)
-        .separator()
-        .item(&all)
-        .item(&pinned)
-        .separator()
-        .item(&quit)
-        .build()?;
-
+    let menu = build_menu(app, snapshot)?;
+    remember_signature(snapshot);
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon_for(snapshot))
         .tooltip(tooltip(snapshot))
@@ -85,75 +65,303 @@ pub fn setup(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<()> {
                 crate::panel::toggle(tray.app_handle());
             }
         })
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => {
-                if let Err(error) = crate::panel::show(app) {
-                    eprintln!("{error}");
-                }
-            }
-            "skin:void" => crate::panel::switch(app, "void"),
-            "skin:aurora" => crate::panel::switch(app, "aurora"),
-            "skin:porcelain" => crate::panel::switch(app, "porcelain"),
-            "form:chip" => set_taskbar_form(app, "chip"),
-            "form:capsule" => set_taskbar_form(app, "capsule"),
-            "form:ring" => set_taskbar_form(app, "ring"),
-            "form:dial" => set_taskbar_form(app, "dial"),
-            "side:left" => switch_side(app, "left"),
-            "side:right" => switch_side(app, "right"),
-            "align:left" => set_align(app, "left"),
-            "align:center" => set_align(app, "center"),
-            "align:right" => set_align(app, "right"),
-            "show-all" => {
-                FILTER_PINNED.store(false, Ordering::SeqCst);
-                let _ = app.emit("vov://panel-filter", false);
-                if let Err(error) = crate::panel::show(app) {
-                    eprintln!("{error}");
-                }
-            }
-            "only-pinned" => {
-                FILTER_PINNED.store(true, Ordering::SeqCst);
-                let _ = app.emit("vov://panel-filter", true);
-                if let Err(error) = crate::panel::show(app) {
-                    eprintln!("{error}");
-                }
-            }
-            "quit" => app.exit(0),
-            _ => {}
-        })
+        .on_menu_event(|app, event| on_menu(app, event.id.as_ref()))
         .build(app)?;
     Ok(())
 }
 
-/// Redraw the icon and tooltip after every state change.
+/// Redraw the icon and tooltip after every state change, and rebuild the menu
+/// when anything it displays has moved.
 pub fn refresh(app: &AppHandle, snapshot: &Snapshot) {
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_icon(Some(icon_for(snapshot)));
-        let _ = tray.set_tooltip(Some(tooltip(snapshot)));
+    let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
+    let _ = tray.set_icon(Some(icon_for(snapshot)));
+    let _ = tray.set_tooltip(Some(tooltip(snapshot)));
+    let signature = signature(snapshot);
+    let stale = menu_sig()
+        .lock()
+        .map(|current| *current != signature)
+        .unwrap_or(true);
+    if !stale {
+        return;
+    }
+    match build_menu(app, snapshot) {
+        Ok(menu) => {
+            if tray.set_menu(Some(menu)).is_ok() {
+                remember_signature(snapshot);
+            }
+        }
+        Err(error) => eprintln!("E_TRAY_MENU: {error}"),
+    }
+}
+
+fn remember_signature(snapshot: &Snapshot) {
+    if let Ok(mut current) = menu_sig().lock() {
+        *current = signature(snapshot);
+    }
+}
+
+/// Everything the menu renders, so a rebuild only happens when it would differ.
+fn signature(snapshot: &Snapshot) -> String {
+    let mut signature = format!(
+        "{}|{}|{}|{}|{}",
+        snapshot.lang,
+        snapshot.prefs.surfaces,
+        snapshot.prefs.tray_glyph,
+        crate::taskbar::current_side(),
+        crate::taskbar::current_align(),
+    );
+    for view in snapshot.devices.iter().filter(|view| !view.device.hidden) {
+        signature.push_str(&format!(
+            "|{}:{}:{}:{}",
+            view.device.id, view.name_text, view.device.chip_show, view.device.tray_show
+        ));
+    }
+    signature
+}
+
+/// The latest snapshot, or None while the state lock is unavailable.
+fn current(app: &AppHandle) -> Option<Snapshot> {
+    let state = app.state::<AppState>();
+    let store = state.store.lock().ok()?;
+    store.snapshot().ok()
+}
+
+fn check(
+    app: &AppHandle,
+    id: &str,
+    label: &str,
+    on: bool,
+) -> tauri::Result<CheckMenuItem<tauri::Wry>> {
+    CheckMenuItem::with_id(app, id, label, true, on, None::<&str>)
+}
+
+/// Device names are user text, and a lone & would turn into a mnemonic.
+fn plain(text: &str) -> String {
+    text.replace('&', "&&")
+}
+fn build_menu(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<Menu<tauri::Wry>> {
+    let text = |key: &str| -> String {
+        snapshot
+            .i18n
+            .get(key)
+            .cloned()
+            .unwrap_or_else(|| key.to_string())
+    };
+
+    let open = MenuItemBuilder::with_id("open", text("panel")).build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", format!("{} VOV", text("close"))).build(app)?;
+    let all = MenuItemBuilder::with_id("show-all", text("showAllDevices")).build(app)?;
+    let pinned = MenuItemBuilder::with_id("only-pinned", text("showPinned")).build(app)?;
+
+    let mut skin_items = Vec::new();
+    for (id, name) in SKINS {
+        skin_items.push(MenuItemBuilder::with_id(format!("skin:{id}"), name).build(app)?);
+    }
+    let mut skin_menu = SubmenuBuilder::new(app, text("lookSkin"));
+    for item in &skin_items {
+        skin_menu = skin_menu.item(item);
+    }
+    let skins = skin_menu.build()?;
+
+    let mut form_items = Vec::new();
+    for (form, key) in FORMS {
+        form_items.push(check(
+            app,
+            &format!("form:{form}"),
+            &text(key),
+            snapshot.prefs.tray_form == form,
+        )?);
+    }
+    let mut form_menu = SubmenuBuilder::new(app, text("lookTray"));
+    for item in &form_items {
+        form_menu = form_menu.item(item);
+    }
+    let forms = form_menu.build()?;
+
+    let side = crate::taskbar::current_side();
+    let side_left = check(app, "side:left", &text("sideLeft"), side == "left")?;
+    let side_right = check(app, "side:right", &text("sideRight"), side == "right")?;
+    let sides = SubmenuBuilder::new(app, text("taskbarPos"))
+        .item(&side_left)
+        .item(&side_right)
+        .build()?;
+
+    let align = crate::taskbar::current_align();
+    let align_left = check(app, "align:left", &text("alignLeft"), align == "left")?;
+    let align_center = check(app, "align:center", &text("alignCenter"), align == "center")?;
+    let align_right = check(app, "align:right", &text("alignRight"), align == "right")?;
+    let aligns = SubmenuBuilder::new(app, text("alignLabel"))
+        .item(&align_left)
+        .item(&align_center)
+        .item(&align_right)
+        .build()?;
+
+    let mut surface_items = Vec::new();
+    for (value, key) in SURFACES {
+        surface_items.push(check(
+            app,
+            &format!("surf:{value}"),
+            &text(key),
+            snapshot.prefs.surfaces == value,
+        )?);
+    }
+    let mut surface_menu = SubmenuBuilder::new(app, text("shownIn"));
+    for item in &surface_items {
+        surface_menu = surface_menu.item(item);
+    }
+    let surfaces = surface_menu.build()?;
+
+    let glyph = check(
+        app,
+        "tray-glyph",
+        &text("trayGlyphLabel"),
+        snapshot.prefs.tray_glyph,
+    )?;
+
+    let visible: Vec<_> = snapshot
+        .devices
+        .iter()
+        .filter(|view| !view.device.hidden)
+        .collect();
+    let mut chip_items = Vec::new();
+    let mut tray_items = Vec::new();
+    for view in &visible {
+        let label = plain(&format!("{} · {}", view.name_text, view.type_label));
+        chip_items.push(check(
+            app,
+            &format!("chip:{}", view.device.id),
+            &label,
+            view.device.chip_show,
+        )?);
+        tray_items.push(check(
+            app,
+            &format!("tray:{}", view.device.id),
+            &label,
+            view.device.tray_show,
+        )?);
+    }
+    let mut chip_menu = SubmenuBuilder::new(app, text("chipDevices"));
+    for item in &chip_items {
+        chip_menu = chip_menu.item(item);
+    }
+    let chips = chip_menu.build()?;
+    let mut tray_menu = SubmenuBuilder::new(app, text("trayDevices"));
+    for item in &tray_items {
+        tray_menu = tray_menu.item(item);
+    }
+    let trays = tray_menu.build()?;
+
+    MenuBuilder::new(app)
+        .item(&open)
+        .separator()
+        .item(&skins)
+        .item(&forms)
+        .item(&sides)
+        .item(&aligns)
+        .separator()
+        .item(&surfaces)
+        .item(&glyph)
+        .item(&chips)
+        .item(&trays)
+        .separator()
+        .item(&all)
+        .item(&pinned)
+        .separator()
+        .item(&quit)
+        .build()
+}
+
+fn on_menu(app: &AppHandle, id: &str) {
+    match id {
+        "open" => {
+            if let Err(error) = crate::panel::show(app) {
+                eprintln!("{error}");
+            }
+        }
+        "quit" => app.exit(0),
+        "show-all" => {
+            FILTER_PINNED.store(false, Ordering::SeqCst);
+            let _ = app.emit("vov://panel-filter", false);
+            if let Err(error) = crate::panel::show(app) {
+                eprintln!("{error}");
+            }
+        }
+        "only-pinned" => {
+            FILTER_PINNED.store(true, Ordering::SeqCst);
+            let _ = app.emit("vov://panel-filter", true);
+            if let Err(error) = crate::panel::show(app) {
+                eprintln!("{error}");
+            }
+        }
+        "tray-glyph" => {
+            if let Some(snapshot) = current(app) {
+                let next = !snapshot.prefs.tray_glyph;
+                if let Err(error) = crate::commands::set_pref_value(app, "trayGlyph", json!(next)) {
+                    eprintln!("{error}");
+                }
+            }
+        }
+        _ => {
+            if let Some(surface) = id.strip_prefix("surf:") {
+                if let Err(error) = crate::commands::set_pref_value(app, "surfaces", json!(surface)) {
+                    eprintln!("{error}");
+                }
+            } else if let Some(device) = id.strip_prefix("chip:") {
+                toggle_surface(app, device, "chip");
+            } else if let Some(device) = id.strip_prefix("tray:") {
+                toggle_surface(app, device, "tray");
+            } else if let Some(skin) = id.strip_prefix("skin:") {
+                crate::panel::switch(app, skin);
+            } else if let Some(form) = id.strip_prefix("form:") {
+                if let Err(error) = crate::commands::set_pref_value(app, "trayForm", json!(form)) {
+                    eprintln!("{error}");
+                }
+            } else if let Some(side) = id.strip_prefix("side:") {
+                switch_side(app, side);
+            } else if let Some(align) = id.strip_prefix("align:") {
+                set_align(app, align);
+            }
+        }
+    }
+}
+
+fn toggle_surface(app: &AppHandle, device_id: &str, surface: &str) {
+    let Some(snapshot) = current(app) else { return };
+    let Some(view) = snapshot
+        .devices
+        .iter()
+        .find(|view| view.device.id == device_id)
+    else {
+        return;
+    };
+    let on = if surface == "chip" {
+        !view.device.chip_show
+    } else {
+        !view.device.tray_show
+    };
+    if let Err(error) = crate::commands::set_device_surface_value(app, device_id, surface, on) {
+        eprintln!("{error}");
     }
 }
 
 fn set_align(app: &AppHandle, align: &str) {
     crate::taskbar::save_align(align);
     let _ = app.emit("vov://taskbar-align", align);
+    if let Some(snapshot) = current(app) {
+        refresh(app, &snapshot);
+    }
 }
 
 fn switch_side(app: &AppHandle, side: &str) {
     crate::taskbar::save_side(side);
-    // The right slot is anchored to the hidden-icons button: right-align the content
-    // so the last chip touches the button instead of leaving a 90px hole.
+    // The right slot is anchored to the hidden-icons button: right-align the
+    // content so the last chip touches the button instead of leaving a hole.
     crate::taskbar::save_align(if side == "right" { "right" } else { "left" });
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::process::Command::new(exe).spawn();
     }
     app.exit(0);
 }
-
-fn set_taskbar_form(app: &AppHandle, form: &str) {
-    if let Err(error) = crate::commands::set_pref_value(app, "trayForm", serde_json::json!(form)) {
-        eprintln!("{error}");
-    }
-}
-
 fn label(snapshot: &Snapshot, key: &str) -> String {
     snapshot
         .i18n
@@ -198,7 +406,7 @@ fn tooltip(snapshot: &Snapshot) -> String {
         "\u{2014}".to_string()
     };
     format!(
-        "{} · {} · {}\n{}: {}",
+        "{} \u{00b7} {} \u{00b7} {}\n{}: {}",
         device.name_text,
         pct,
         device.state_label,

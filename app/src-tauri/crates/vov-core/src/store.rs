@@ -526,6 +526,26 @@ impl StateStore {
         self.changed()
     }
 
+    /// Which surface a single device appears on. "chip" is the taskbar band,
+    /// "tray" the per-device tray icon; both default to on.
+    pub fn set_surface(&mut self, id: &str, surface: &str, on: bool) -> Result<(), VovError> {
+        let index = self
+            .devices
+            .iter()
+            .position(|device| device.id == id)
+            .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
+        match surface {
+            "chip" => self.devices[index].chip_show = on,
+            "tray" => self.devices[index].tray_show = on,
+            other => {
+                return Err(VovError::InvalidData(format!(
+                    "surface must be chip | tray, got {other}"
+                )))
+            }
+        }
+        self.changed()
+    }
+
     pub fn forget(&mut self, id: &str) -> Result<(), VovError> {
         let index = self
             .devices
