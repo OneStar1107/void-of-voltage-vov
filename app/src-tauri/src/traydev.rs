@@ -25,7 +25,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -44,7 +44,6 @@ const WM_LBUTTONUP: usize = 0x0202;
 #[derive(Clone)]
 pub struct TrayDevice {
     pub id: String,
-    pub label: String,
     pub pct: Option<f64>,
     pub charging: bool,
     pub brand: String,
@@ -171,10 +170,9 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
         data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
         data.hWnd = hwnd;
         data.uID = uid;
-        data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        data.uFlags = NIF_MESSAGE | NIF_ICON;
         data.uCallbackMessage = CALLBACK_MSG;
         data.hIcon = icon;
-        write_wide(&mut data.szTip, &tip_text(device));
         let ok = unsafe { Shell_NotifyIconW(action, &data) } != 0;
         if !ok {
             eprintln!("E_TRAYDEV: notify {} failed", device.id);
@@ -205,19 +203,6 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
     }
 }
 
-fn tip_text(device: &TrayDevice) -> String {
-    match device.pct {
-        Some(value) => format!("{} - {:.0}%", device.label, value),
-        None => format!("{} - --", device.label),
-    }
-}
-
-fn write_wide(target: &mut [u16], text: &str) {
-    let encoded: Vec<u16> = text.encode_utf16().collect();
-    let take = encoded.len().min(target.len().saturating_sub(1));
-    target[..take].copy_from_slice(&encoded[..take]);
-    target[take] = 0;
-}
 
 /// How the charge fills the mark. The user asked for the colour to read
 /// left-to-right rather than bottom-up, so `Horizontal` is the default; the
@@ -270,7 +255,7 @@ const LOW_THRESHOLD: f64 = 20.0;
 const MID_THRESHOLD: f64 = 50.0;
 
 /// Whether the Windows app theme is light, which is what the taskbar follows.
-fn taskbar_is_light() -> bool {
+pub(crate) fn taskbar_is_light() -> bool {
     winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
         .and_then(|key| key.get_value::<u32, _>("AppsUseLightTheme"))

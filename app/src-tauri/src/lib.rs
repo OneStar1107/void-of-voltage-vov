@@ -1,3 +1,4 @@
+mod app_logo;
 mod commands;
 mod panel;
 mod taskbar;
@@ -38,7 +39,6 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
             .filter(|view| !view.device.hidden && view.device.tray_show)
             .map(|view| traydev::TrayDevice {
                 id: view.device.id.clone(),
-                label: view.name_text.clone(),
                 pct: view.device.battery.map(|value| value as f64),
                 charging: view.state == "charging",
                 brand: view.brand_abbr.clone(),
@@ -72,7 +72,7 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
     // thread a moment before writing IsPromoted.
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_millis(1500));
-        traypromote::promote_first(0x5100);
+        traypromote::promote_app_icon();
     });
 }
 

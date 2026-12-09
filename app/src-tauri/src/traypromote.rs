@@ -1,5 +1,5 @@
-//! Keep the first device icon on the Windows 11 taskbar and push the rest into
-//! the hidden-icons overflow.
+//! Keep the app's own tray icon on the Windows 11 taskbar and push the
+//! per-device icons into the hidden-icons overflow.
 //!
 //! Windows 11 stores taskbar placement per notifier under
 //! HKCU\Control Panel\NotifyIconSettings: one subkey per notifier whose name is
@@ -26,13 +26,18 @@ const V_EXE: &str = "ExecutablePath";
 const V_UID: &str = "UID";
 const V_PROMOTED: &str = "IsPromoted";
 
-/// Mark the notifier with this uID as always visible on the taskbar and send
-/// every other notifier of this executable back to the overflow area.
+/// Device icons take uIDs from 0x5100 upwards; anything else this executable
+/// registered is the app's own icon.
+const DEVICE_UID_MIN: u32 = 0x5100;
+const DEVICE_UID_MAX: u32 = 0x51FF;
+
+/// Keep the app's own icon visible on the taskbar and send the per-device icons
+/// back to the overflow area.
 ///
 /// Safe to call with the icons already registered: the change is picked up
 /// live. Nothing here panics; a missing key, a locked key or an unreadable
 /// entry is reported on stderr and skipped.
-pub fn promote_first(uid: u32) {
+pub fn promote_app_icon() {
     let exe = match std::env::current_exe() {
         Ok(path) => normalize(&path.to_string_lossy()),
         Err(err) => {
@@ -89,16 +94,25 @@ pub fn promote_first(uid: u32) {
         eprintln!("traypromote: no NotifyIconSettings entry for {exe} yet");
         return;
     }
-    if !ours.iter().any(|(_, stored_uid)| *stored_uid == uid) {
-        // Wiping every other entry would leave the app with nothing on the
-        // taskbar, so an unknown target is a no-op instead of a mass demotion.
-        eprintln!("traypromote: no NotifyIconSettings entry for uID {uid} yet; leaving placement untouched");
+    let apps: Vec<u32> = ours
+        .iter()
+        .map(|(_, stored_uid)| *stored_uid)
+        .filter(|stored_uid| !(DEVICE_UID_MIN..=DEVICE_UID_MAX).contains(stored_uid))
+        .collect();
+    if apps.is_empty() {
+        // No app icon registered yet: demoting everything would leave the
+        // process with nothing on the taskbar, so this is a no-op.
+        eprintln!("traypromote: no application notifier yet; leaving placement untouched");
         return;
     }
 
     let mut written = 0usize;
     for (name, stored_uid) in &ours {
-        let want: u32 = if *stored_uid == uid { 1 } else { 0 };
+        // Device icons are left exactly as the user set them in Windows.
+        if !apps.contains(stored_uid) {
+            continue;
+        }
+        let want: u32 = 1;
         let sub = match settings.open_subkey_with_flags(name, KEY_READ | KEY_WRITE) {
             Ok(key) => key,
             Err(err) => {
@@ -119,8 +133,9 @@ pub fn promote_first(uid: u32) {
 
     if written > 0 {
         eprintln!(
-            "traypromote: uID {uid} promoted, {} other notifier(s) demoted",
-            ours.len().saturating_sub(1)
+            "traypromote: {} application icon(s) promoted; {} device icon(s) left alone",
+            apps.len(),
+            ours.len().saturating_sub(apps.len())
         );
     }
 }
