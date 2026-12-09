@@ -436,7 +436,6 @@
     h += taskbarPlate();
     h += cl(lab('shownIn'), seg('surfaces', get('surfaces'), [['both', T('surfBoth')], ['taskbar', T('surfTaskbar')], ['tray', T('surfTray')]], T('shownIn')));
     h += cl(lab('trayGlyphLabel'), sw('trayGlyph', T('trayGlyphLabel')));
-    h += cl(lab('miniBar', { hintText: T('miniBarHint') + ' \u00b7 ' + L('未接入：M5 不含迷你条', 'Not wired yet: the mini bar is outside M5') }), sw('miniBar', T('miniBar'), '\u5f85\u63a5\u5165'));
     h += cl(lab('ringStyle', { hintText: L('作用于环形小组件与面板的电量环。', 'Drives the ring widget and the panel ring.') }), seg('ringStyle', get('ringStyle'), [['continuous', T('ringContinuous')], ['segmented', T('ringSegmented')]], T('ringStyle')));
     var op = parseInt(get('panelOpacity'), 10);
     if (isNaN(op)) op = 92;
@@ -473,14 +472,22 @@
       '</span></span>', { msg: 'widget' });
     h += cl(lab('wForm'), samples, { wide: true });
     h += cl(lab('wSize'), seg('widgetSize', get('widgetSize'), [['s', T('sizeS')], ['m', T('sizeM')], ['l', T('sizeL')]], T('wSize')));
+    h += cl(lab('displayMode', { hintText: L('卡片窗可拖动并记住位置；任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。', 'The card is draggable and remembers its place; taskbar, right edge and badge are fixed spots.') }),
+      seg('displayMode', get('displayMode'), [['card', T('dispCard')], ['taskbar', T('dispTaskbar')], ['right', T('dispRight')], ['icon', T('dispIcon')]], T('displayMode')));
     h += cl(lab('widgetFilter', { hintText: L('只看已固定；为空时组件给出去固定的提示。', 'Featured shows pinned devices only; an empty set says how to add one.') }),
       seg('widgetFilter', get('widgetFilter') || 'all', [['all', T('filterAll')], ['featured', T('filterFeatured')]], T('widgetFilter')));
-    h += cl(lab('wLock', { hintText: L('锁定后只读不拖，仍可点开面板。', 'Locked still opens the panel, it just cannot be dragged.') }), sw('widgetLocked', T('wLock')));
+    h += cl(lab('wLock', { hintText: get('widgetLocked')
+      ? L('已固定：保持当前位置，不可拖动，点一下仍开面板。', 'Fixed: stays where it is, cannot be dragged, a click still opens the panel.')
+      : L('可移动：拖到哪就记到哪。', 'Movable: wherever you drop it is remembered.') }), sw('widgetLocked', T('wLock')));
+    h += cl(lab('位置', { hintText: L('固定不动时也可以先关掉锁定、拖好再锁上。', 'To place it while fixed: unlock, drag, lock again.') }),
+      button('widgetReset', null, L('回到默认位置', 'Reset position')) + msgSlot('widgetReset'));
     h += cl(lab('wClick', { hintText: T('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。', 'Lock and click-through together make the widget display-only; turn one off to interact.') : '') }), sw('widgetClickThrough', T('wClick')));
     h += cl(lab('wAnim'), sw('widgetAnim', T('wAnim')));
     h += cl(lab('petWidget', { hint: 'petHint' }), petPicker(get('pet') || 'none'));
-    h += cl(lab('petImport', { hintText: L('照片/GIF 导入未接入：M5 只含 4 个内置像素角色。', 'Photo/GIF import is not wired yet: M5 ships the four built-in pixel characters only.') }),
-      button('petImport', null, T('petImport')) + msgSlot('petImport'));
+    h += cl(lab('petImport', { hintText: L('PNG/GIF/WebP/JPEG，≤4 MB；图片会等比放进角落，不裁切。', 'PNG/GIF/WebP/JPEG up to 4 MB; fitted into the corner, never cropped.') }),
+      button('petImport', null, T('petImport')) +
+      (RP.petImage() ? button('petClear', null, T('petClear')) + mini(RP.petImage().split(/[\\/]/).pop()) : '') +
+      msgSlot('petImport'));
     h += '</div></section>';
     return h;
   }
@@ -915,8 +922,22 @@
       'No update source: this build never checks online, so there is no "up to date" verdict to give.'), '');
   }
   function doPetImport() {
-    setMsg('petImport', L('未接入：照片/GIF 导入还没有做，现在只能选 4 个内置像素角色。',
-      'Not wired yet: photo/GIF import is still missing; the four built-in pixel characters are all there is.'), 'bad');
+    setMsg('petImport', L('打开文件选择…', 'Opening the picker…'), '');
+    RP.pickPetImage().then(function () {
+      setMsg('petImport', L('已换上新图片（PNG/GIF/WebP/JPEG，≤4 MB）', 'New image in place (PNG/GIF/WebP/JPEG, ≤4 MB)'), 'ok');
+      render();
+    }).catch(function (e) {
+      var text = String((e && e.message) || e);
+      setMsg('petImport', text.indexOf('cancelled') >= 0 ? L('已取消选择', 'Picker cancelled')
+        : L('导入失败：', 'Import failed: ') + text, 'bad');
+      render();
+    });
+  }
+  function doPetClear() {
+    RP.clearPetImage().then(function () {
+      setMsg('petImport', L('已移除自定义图片', 'Custom image removed'), 'ok');
+      render();
+    }).catch(function (e) { setMsg('petImport', L('移除失败：', 'Remove failed: ') + errText(e), 'bad'); });
   }
   function doWidgetToggle() {
     var next = !RP.widgetVisible;
@@ -1005,7 +1026,16 @@
       case 'resetConfirm': doReset(); break;
       case 'checkUpdate': doCheckUpdate(); break;
       case 'petImport': doPetImport(); break;
+      case 'petClear': doPetClear(); break;
       case 'widgetToggle': doWidgetToggle(); break;
+      case 'widgetReset': {
+        var reset = RP.resetWidgetPosition();
+        if (reset && reset.catch) {
+          reset.catch(function (e) { setMsg('widgetReset', L('重置失败：', 'Reset failed: ') + errText(e), 'bad'); });
+        }
+        setMsg('widgetReset', L('已回到默认位置', 'Back at the default corner'), 'ok');
+        break;
+      }
       case 'statsDev': ui.statsDev = value; render(); break;
       default: break;
     }

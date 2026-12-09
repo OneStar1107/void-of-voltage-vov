@@ -70,11 +70,19 @@
       '<div class="wdsub" style="margin-top:auto">' + esc(W.remain(device) || RP.t('updatedAt', { t: RP.time(RP.lastRead) })) + '</div></div>';
   }
 
+  function iconMarkup(device) {
+    if (!device) return '<div class="iconbadge unk"><b>\u2014</b><span>' + esc(t('noDevices')) + '</span></div>';
+    return '<div class="iconbadge' + W.stateClass(device) + '"><b>' + esc(W.pct(device)) +
+      (W.unknown(device) ? '' : '<i>%</i>') + '</b><span>' + esc(W.typeText(device)) + '</span></div>';
+  }
+
   function emptyMarkup() {
     return '<div class="card"><div class="empty">' + esc(W.featured() ? t('wNoPin') : t('noDevices')) + '</div></div>';
   }
 
   function petMarkup() {
+    var custom = W.petImage();
+    if (custom) return '<span class="pet custom" aria-hidden="true"><img class="petimg" src="' + custom + '" alt=""></span>';
     var id = W.prefs().pet;
     if (!id || id === 'none') return '';
     var size = W.form() === 'capsule' ? 18 : (W.form() === 'ring' ? 20 : 22);
@@ -85,7 +93,9 @@
     W.layout();
     var data = W.chrome();
     var device = data.device;
-    stage.innerHTML = (device ? markup(data.list, device) : emptyMarkup()) + petMarkup();
+    stage.innerHTML = W.isIcon()
+      ? iconMarkup(device)
+      : (device ? markup(data.list, device) : emptyMarkup()) + petMarkup();
     if (device) {
       var label = W.name(device) + ' \u00b7 ' + W.pct(device) + (W.unknown(device) ? '' : '%') + ' \u00b7 ' + W.stateText(device);
       stage.setAttribute('aria-label', label);

@@ -345,6 +345,27 @@ pub fn vov_widget_hide(app: AppHandle) -> CmdResult<()> {
 }
 
 #[tauri::command]
+pub fn vov_pet_pick(app: AppHandle, window: WebviewWindow) -> CmdResult<Snapshot> {
+    let parent = window.hwnd().map(|hwnd| hwnd.0 as isize).unwrap_or(0);
+    crate::pet::pick(&app, parent)
+}
+
+#[tauri::command]
+pub fn vov_pet_data(app: AppHandle) -> CmdResult<String> {
+    crate::pet::data_url(&app)
+}
+
+#[tauri::command]
+pub fn vov_pet_clear(app: AppHandle) -> CmdResult<Snapshot> {
+    crate::pet::clear(&app)
+}
+
+#[tauri::command]
+pub fn vov_widget_reset_position(app: AppHandle) -> CmdResult<()> {
+    crate::widget::reset_position(&app)
+}
+
+#[tauri::command]
 pub fn vov_widget_drag(app: AppHandle) {
     crate::widget::drag(app, false);
 }

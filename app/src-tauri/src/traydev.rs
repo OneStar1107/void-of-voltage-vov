@@ -230,6 +230,8 @@ struct Palette {
     mid: [u8; 4],
     /// Charge band: plenty left.
     high: [u8; 4],
+    /// Charging bolt: azure on the dark taskbar, a deeper mix on the light one.
+    bolt: [u8; 4],
 }
 
 /// Dark taskbar (the default): white ink, the chips' dark-theme level colours.
@@ -238,6 +240,7 @@ const DARK_TASKBAR: Palette = Palette {
     low: [0xFF, 0x5A, 0x6E, 0xFF],
     mid: [0xF5, 0xC5, 0x42, 0xFF],
     high: [0x37, 0xD6, 0x7A, 0xFF],
+    bolt: [0x7F, 0xD8, 0xFF, 0xFF],
 };
 
 /// Light taskbar: near-black ink and the chips' light-theme level colours, so
@@ -247,6 +250,7 @@ const LIGHT_TASKBAR: Palette = Palette {
     low: [0xD9, 0x3A, 0x4A, 0xFF],
     mid: [0xB8, 0x83, 0x00, 0xFF],
     high: [0x1F, 0xA4, 0x63, 0xFF],
+    bolt: [0x1B, 0x6F, 0xA8, 0xFF],
 };
 
 /// Same low-battery threshold the core applies to the chips (prefs default 20).
@@ -437,7 +441,7 @@ unsafe fn draw_icon(
                 want,
                 size - want,
                 0,
-                palette.high,
+                palette.bolt,
             );
         }
     }

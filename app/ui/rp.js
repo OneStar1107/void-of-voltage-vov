@@ -211,6 +211,7 @@
     /* ---------- desktop widget (M5) ---------- */
     showWidget: function () { return call('vov_widget_show'); },
     hideWidget: function () { return call('vov_widget_hide'); },
+    resetWidgetPosition: function () { return call('vov_widget_reset_position'); },
     widgetToggle: function (on) {
       return (on === undefined ? !RP.widgetVisible : !!on) ? call('vov_widget_show') : call('vov_widget_hide');
     },
@@ -225,11 +226,17 @@
       return invoke('vov_panel_filter');
     },
     setPet: function (id) { return RP.setPref('pet', id); },
-    setPetImage: function () {
-      return Promise.reject(new Error('E_M5: custom pet images land with the widget milestone'));
+    petData: function () {
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return invoke('vov_pet_data');
+    },
+    pickPetImage: function () {
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return invoke('vov_pet_pick');
     },
     clearPetImage: function () {
-      return Promise.reject(new Error('E_M5: custom pet images land with the widget milestone'));
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return invoke('vov_pet_clear');
     },
 
     /* ---------- reads ---------- */

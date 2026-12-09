@@ -617,8 +617,6 @@
         row(t('lookDensity'), seg('density', prefs.density,
           [['normal', t('densityNormal')], ['dense', t('densityDense')]]))) +
       grp(L('细节', 'Details'),
-        row(t('miniBar'), sw('toggle', 'miniBar', !!prefs.miniBar, t('miniBar')),
-          t('miniBarHint') + ' · ' + L('未接入：M5 不含迷你条', 'Not wired yet: the mini bar is outside M5')) +
         row(t('ringStyle'), seg('ringStyle', prefs.ringStyle,
           [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]]),
           L('作用于环形小组件与面板的电量环。', 'Drives the ring widget and the panel ring.')) +
@@ -680,18 +678,30 @@
           [['s', t('sizeS')], ['m', t('sizeM')], ['l', t('sizeL')]]), t('wDragHint'))) +
       grp(L('行为', 'Behaviour'),
         row(t('wLock'), sw('toggle', 'widgetLocked', !!prefs.widgetLocked, t('wLock')),
-          L('锁定后只读不拖，仍可点开面板。', 'Locked still opens the panel, it just cannot be dragged.')) +
+          prefs.widgetLocked
+            ? L('已固定：保持当前位置，不可拖动，点一下仍开面板。', 'Fixed: stays where it is, cannot be dragged, a click still opens the panel.')
+            : L('可移动：拖到哪就记到哪。', 'Movable: wherever you drop it is remembered.')) +
+        row(L('位置', 'Position'),
+          '<button type="button" class="btn" data-act="widgetReset">' + esc(L('回到默认位置', 'Reset position')) + '</button>' +
+          msgHtml('widgetPos'),
+          L('固定不动时也可以先关掉锁定、拖好再锁上。', 'To place it while fixed: unlock, drag, lock again.')) +
         row(t('wClick'), sw('toggle', 'widgetClickThrough', !!prefs.widgetClickThrough, t('wClick')),
           t('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。',
             'Lock and click-through together make the widget display-only; turn one off to interact.') : '')) +
         row(t('wAnim'), sw('toggle', 'widgetAnim', !!prefs.widgetAnim, t('wAnim')), '') +
         row(t('widgetFilter'), seg('widgetFilter', prefs.widgetFilter,
           [['all', t('filterAll')], ['featured', t('filterFeatured')]]),
-          L('只看已固定；为空时组件给出去固定的提示。', 'Featured shows pinned devices only; an empty set says how to add one.'))) +
+          L('只看已固定；为空时组件给出去固定的提示。', 'Featured shows pinned devices only; an empty set says how to add one.')) +
+        row(t('displayMode'), seg('displayMode', prefs.displayMode,
+          [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]]),
+          L('卡片窗可拖动并记住位置；任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。',
+            'The card is draggable and remembers its place; taskbar, right edge and badge are fixed spots.'))) +
       grp(L('角色', 'Pet'),
         row(t('pet'), petPicker(), t('petHint')) +
         row(t('petImport'),
           '<button type="button" class="btn" data-act="petImport">' + esc(t('petImport')) + '</button>' +
+          (RP.petImage() ? '<button type="button" class="btn" data-act="petClear">' + esc(t('petClear')) + '</button>' : '') +
+          (RP.petImage() ? '<span class="mini">' + esc(RP.petImage().split(/[\\/]/).pop()) + '</span>' : '') +
           msgHtml('petImport'),
           L('照片/GIF 导入未接入：M5 只含 4 个内置像素角色。', 'Photo/GIF import is not wired yet: M5 ships the four built-in pixel characters only.')) +
         '<div class="note">' + esc(t('wPreview')) + ' \u2192</div>') +
@@ -1218,6 +1228,15 @@
       case 'widgetFilter':
         written('widgetFilter', value);
         break;
+      case 'displayMode':
+        written('displayMode', value);
+        break;
+      case 'widgetReset': {
+        var reset = RP.resetWidgetPosition();
+        if (reset && reset.catch) reset.catch(function (error) { toastFail(error); });
+        setMsg('widgetPos', L('已回到默认位置', 'Back at the default corner'), 'ok');
+        break;
+      }
       case 'widgetToggle': {
         var next = !RP.widgetVisible;
         var call = next ? RP.showWidget() : RP.hideWidget();
@@ -1264,8 +1283,24 @@
         render();
         break;
       case 'petImport':
-        setMsg('petImport', L('E_M5：导入角色图（自定义图片）在 M5 接入。', 'E_M5: importing a custom pet image lands in M5.'), 'warn');
+        setMsg('petImport', L('打开文件选择…', 'Opening the picker…'), '');
         render();
+        RP.pickPetImage().then(function () {
+          setMsg('petImport', L('已换上新图片（PNG/GIF/WebP/JPEG，≤4 MB）', 'New image in place (PNG/GIF/WebP/JPEG, ≤4 MB)'), 'ok');
+          render();
+        }).catch(function (error) {
+          var text = String((error && error.message) || error);
+          setMsg('petImport', text.indexOf('cancelled') >= 0
+            ? L('已取消选择', 'Picker cancelled')
+            : L('导入失败：', 'Import failed: ') + text, 'warn');
+          render();
+        });
+        break;
+      case 'petClear':
+        RP.clearPetImage().then(function () {
+          setMsg('petImport', L('已移除自定义图片', 'Custom image removed'), 'ok');
+          render();
+        }).catch(function (error) { toastFail(error); });
         break;
       case 'rescan':
         doRescan();

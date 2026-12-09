@@ -3,6 +3,7 @@ mod commands;
 mod metrics;
 mod theme;
 mod panel;
+mod pet;
 mod taskbar;
 mod widget;
 mod brand_marks;
@@ -178,6 +179,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_widget_show,
             commands::vov_widget_hide,
             commands::vov_widget_drag,
+            commands::vov_widget_reset_position,
+            commands::vov_pet_pick,
+            commands::vov_pet_data,
+            commands::vov_pet_clear,
             commands::vov_widget_open_panel,
             commands::vov_app_metrics,
         ])
@@ -226,6 +231,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     eprintln!("{error}");
                 }
             }
+
+            // Verification hook: run a pet import without driving the OS dialog.
+            // A path written to %APPDATA%\VOV\pet-import.txt is imported once and
+            // the marker is removed, so it can be used with app_launch (which
+            // cannot pass environment variables).
+            pet::import_marker(app.handle());
 
             // M5 widget: verification hooks first (a dev form/size override),
             // then the persisted on/off state.

@@ -6,7 +6,7 @@
     "panelAccent": 0,
     "widgetForm": "multi",
     "widgetSize": "m",
-    "widgetLocked": false,
+    "widgetLocked": true,
     "widgetClickThrough": false,
     "widgetAnim": true,
     "widgetFilter": "all",

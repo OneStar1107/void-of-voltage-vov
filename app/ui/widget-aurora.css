@@ -212,6 +212,7 @@ svg { display: block; }
 
 /* ---------- pet ---------- */
 .pet { position: absolute; right: 8px; bottom: 7px; color: var(--ink); opacity: .9; pointer-events: none; }
+.petimg { display: block; width: 26px; height: 26px; object-fit: contain; border-radius: 6px; }
 .pet svg { filter: drop-shadow(0 6px 8px rgba(29, 29, 31, .18)); }
 .mood-low .pet { opacity: .6; transform: scaleY(.9) translateY(1px); transform-origin: bottom; }
 .mood-asleep .pet, .mood-unknown .pet { opacity: .3; }
@@ -219,6 +220,31 @@ svg { display: block; }
 body.w-capsule .pet { right: 12px; bottom: 10px; }
 body.w-ring .pet { right: 3px; bottom: 3px; }
 body.w-multi .mfoot, body.w-digits .wdsub, body.w-capsule .nm { padding-right: 22px; }
+
+/* ---------- icon placement ---------- */
+.iconbadge {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 22px 40px -22px rgba(29, 29, 31, .5), inset 0 0 0 1.5px rgba(110, 139, 255, .55);
+  backdrop-filter: blur(20px) saturate(1.5);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+}
+.iconbadge b { display: flex; align-items: flex-start; font: 300 22px/1 var(--disp); letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+.iconbadge b i { font: 600 7px/1 var(--disp); font-style: normal; color: var(--mut); margin-top: 3px; }
+.iconbadge span { font: 500 6.5px/1.1 var(--sans); letter-spacing: .04em; color: var(--mut); max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iconbadge.low { box-shadow: 0 22px 40px -22px rgba(29, 29, 31, .5), inset 0 0 0 1.5px rgba(255, 59, 48, .65); }
+.iconbadge.low b, .iconbadge.low b i { color: var(--bad); }
+.iconbadge.unk b, .iconbadge.unk b i { color: var(--mut2); }
+body.mode-taskbar .grip, body.mode-right .grip, body.mode-icon .grip { display: none !important; }
+body.mode-taskbar, body.mode-right, body.mode-icon { cursor: default; }
+body.mode-icon .pet { display: none; }
 
 /* ---------- charging ---------- */
 body.has-charge .wbolt { animation: wbolt 1.6s linear infinite; }

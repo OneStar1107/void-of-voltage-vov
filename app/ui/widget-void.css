@@ -236,6 +236,7 @@ body.w-digits .card { padding: 6px 9px 7px; }
   filter: drop-shadow(0 0 5px rgba(255, 255, 255, .16));
 }
 .pet svg { display: block; }
+.petimg { display: block; width: 26px; height: 26px; object-fit: contain; border-radius: 3px; }
 .mood-low .pet { opacity: .55; transform: scaleY(.88) translateY(1px); transform-origin: bottom; }
 .mood-asleep .pet, .mood-unknown .pet { opacity: .35; }
 .mood-none .pet { display: none; }
@@ -245,6 +246,29 @@ body.w-ring .pet { right: 3px; bottom: 2px; }
 body.w-digits .pet { right: 6px; bottom: 4px; }
 body.w-battery .pet { right: 5px; bottom: 4px; }
 body.w-multi .foot, body.w-battery .battfoot, body.w-digits .wdname, body.w-capsule .nm { padding-right: 24px; }
+
+/* ---------- icon placement ---------- */
+.iconbadge {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  box-shadow: 0 14px 28px -18px #000, 0 2px 8px rgba(0, 0, 0, .55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+.iconbadge b { display: flex; align-items: flex-start; font: 600 20px/1 var(--disp); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.iconbadge b i { font: 600 7px/1 var(--disp); font-style: normal; color: var(--mut2); margin-top: 2px; }
+.iconbadge span { font: 500 6.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut2); max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iconbadge.low b, .iconbadge.low b i { color: var(--red); }
+.iconbadge.unk b, .iconbadge.unk b i { color: var(--mut2); }
+body.mode-taskbar .grip, body.mode-right .grip, body.mode-icon .grip { display: none !important; }
+body.mode-taskbar, body.mode-right, body.mode-icon { cursor: default; }
+body.mode-icon .pet { display: none; }
 
 /* ---------- charging ---------- */
 .wbolt { transition: opacity 200ms ease; }

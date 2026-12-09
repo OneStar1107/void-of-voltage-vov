@@ -415,9 +415,7 @@
     h += card(t('lookTray'),
       row('trayForm', t('lookTray'), seg('trayForm', 'seg', prefs.trayForm, forms), '') +
       '<div class="note" style="align-items:center;gap:10px"><span class="mini">' + esc(t('taskbar')) + '</span>' +
-      '<span class="band" style="margin-left:auto">' + band + '</span></div>' +
-      row('miniBar', t('miniBar'), tgl('miniBar', t('miniBar')),
-      t('miniBarHint') + ' · ' + L('未接入：M5 不含迷你条', 'Not wired yet: the mini bar is outside M5'), '待接入'), '');
+      '<span class="band" style="margin-left:auto">' + band + '</span></div>', '');
     h += card(t('ringStyle'),
       '<div class="srow" data-row="ringStyle">' +
       '<div class="sl"><b>' + esc(t('ringStyle')) + '</b><span>' +
@@ -528,13 +526,28 @@
         L('精选 = 只显示已固定的设备', 'Featured = pinned devices only')) +
       '<div class="dmstate"><span>' + esc(L('当前显示', 'Showing')) + ' <b>' + shownN + '</b> / ' + RP.visible().length +
       ' \u00b7 ' + esc(L('已固定', 'pinned')) + ' ' + RP.pinned().length + '</span></div>', '');
+    h += card(t('displayMode'),
+      row('displayMode', t('displayMode'), seg('displayMode', 'seg', prefs.displayMode,
+        [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]], true),
+        L('卡片窗可拖动并记住位置；任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。',
+          'The card is draggable and remembers its place; taskbar, right edge and badge are fixed spots.')), '');
     h += card(t('petWidget'),
       row('pet', t('petWidget'), '<div class="petctl">' + petPicker(prefs.pet) +
         (pet ? '<span class="petdemo" aria-hidden="true">' + esc(pet.glyph) + '</span>' : '') + '</div>', t('petHint')) +
-      row('petImport', t('petImport'), btn('petImport', t('petImport')),
-        L('照片/GIF 导入未接入：M5 只含 4 个内置像素角色。', 'Photo/GIF import is not wired yet: M5 ships the four built-in pixel characters only.')), '');
+      row('petImport', t('petImport'),
+        '<div class="petctl">' + btn('petImport', t('petImport')) +
+        (RP.petImage() ? btn('petClear', t('petClear')) : '') +
+        (RP.petImage() ? '<span class="mini">' + esc(RP.petImage().split(/[\\/]/).pop()) + '</span>' : '') +
+        '</div>',
+        L('PNG/GIF/WebP/JPEG，≤4 MB；图片会等比放进角落，不裁切。',
+          'PNG/GIF/WebP/JPEG up to 4 MB; it is fitted into the corner, never cropped.')), '');
     h += card(t('wLock'),
-      row('widgetLocked', t('wLock'), tgl('widgetLocked', t('wLock')), t('wDragHint')) +
+      row('widgetLocked', t('wLock'), tgl('widgetLocked', t('wLock')),
+        RP.getPref('widgetLocked')
+          ? L('已固定：保持当前位置，不可拖动，点一下仍开面板。', 'Fixed: stays where it is, cannot be dragged, a click still opens the panel.')
+          : L('可移动：拖到哪就记到哪。', 'Movable: wherever you drop it is remembered.')) +
+      row('widgetReset', L('位置', 'Position'), btn('widgetReset', L('回到默认位置', 'Reset position')),
+        L('固定不动时也可以先关掉锁定、拖好再锁上。', 'To place it while fixed: unlock, drag, lock again.')) +
       row('widgetClickThrough', t('wClick'), tgl('widgetClickThrough', t('wClick')),
         t('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。',
           'Lock and click-through together make the widget display-only; turn one off to interact.') : '')) +
@@ -1078,10 +1091,31 @@
           'The adapter wizard lands in M6; clicking here never pretends to find a device.');
         return;
       case 'petImport':
-        say('petImport',
-          '未接入：照片/GIF 导入还没有做，现在只能选 4 个内置像素角色。',
-          'Not wired yet: photo/GIF import is still missing; the four built-in pixel characters are all there is.');
+        say('petImport', L('打开文件选择…', 'Opening the picker…'), '');
+        RP.pickPetImage().then(function () {
+          say('petImport', L('已换上新图片（PNG/GIF/WebP/JPEG，≤4 MB）', 'New image in place (PNG/GIF/WebP/JPEG, ≤4 MB)'), 'good');
+          render();
+        }).catch(function (error) {
+          var text = String((error && error.message) || error);
+          say('petImport', text.indexOf('cancelled') >= 0 ? L('已取消选择', 'Picker cancelled')
+            : L('导入失败：', 'Import failed: ') + text, 'bad');
+          render();
+        });
         return;
+      case 'petClear':
+        RP.clearPetImage().then(function () {
+          say('petImport', L('已移除自定义图片', 'Custom image removed'), 'good');
+          render();
+        }).catch(function (error) { say('petImport', String((error && error.message) || error), 'bad'); });
+        return;
+      case 'widgetReset': {
+        var reset = RP.resetWidgetPosition();
+        if (reset && reset.catch) {
+          reset.catch(function (error) { say('widgetReset', String((error && error.message) || error), 'bad'); });
+        }
+        say('widgetReset', L('已回到默认位置', 'Back at the default corner'), 'ok');
+        return;
+      }
       case 'widgetToggle': {
         var next = !RP.widgetVisible;
         var pending = next ? RP.showWidget() : RP.hideWidget();

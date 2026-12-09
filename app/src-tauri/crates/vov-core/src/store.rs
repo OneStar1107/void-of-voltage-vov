@@ -591,6 +591,34 @@ impl StateStore {
         self.changed()
     }
 
+    /// Remember a custom pet image. The path lives under %APPDATA%\VOV\pet and
+    /// is rendered through the asset protocol, never inline as a data URL.
+    pub fn set_pet_image(&mut self, path: &str, name: &str) -> Result<(), VovError> {
+        self.pet.image = path.to_string();
+        self.pet.name = name.to_string();
+        self.changed()
+    }
+
+    pub fn clear_pet_image(&mut self) -> Result<(), VovError> {
+        if self.pet.image.is_empty() && self.pet.name.is_empty() {
+            return Ok(());
+        }
+        self.pet.image.clear();
+        self.pet.name.clear();
+        self.changed()
+    }
+
+    /// Forget the remembered position: the next place() falls back to the
+    /// default corner and a restart keeps doing so.
+    pub fn clear_widget_position(&mut self) -> Result<(), VovError> {
+        if self.widget.x.is_none() && self.widget.y.is_none() {
+            return Ok(());
+        }
+        self.widget.x = None;
+        self.widget.y = None;
+        self.changed()
+    }
+
     /// Turn the desktop widget on or off. Off keeps the last position so the
     /// next show lands where the user left it.
     pub fn set_widget_visible(&mut self, on: bool) -> Result<(), VovError> {

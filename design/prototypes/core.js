@@ -105,7 +105,7 @@
     panelAccent: 0,            // 3 dots in the panel
     widgetForm: 'multi',       // multi | ring | squircle | capsule | battery | digits
     widgetSize: 'm',           // s | m | l
-    widgetLocked: false,
+    widgetLocked: true,
     widgetClickThrough: false,
     widgetAnim: true,
     widgetFilter: 'all',       // all | featured（全部 / 精选）

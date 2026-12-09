@@ -84,10 +84,52 @@ fn page(skin: &str) -> &'static str {
     }
 }
 
-pub fn logical_size(snapshot: &Snapshot) -> (f64, f64) {
+/// Compact badge used by the "icon" placement.
+const ICON_BOX: f64 = 64.0;
+
+pub fn mode_of(snapshot: &Snapshot) -> &str {
+    snapshot.prefs.display_mode.as_str()
+}
+
+/// The card's own geometry, before the transparent padding.
+fn content_size(snapshot: &Snapshot) -> (f64, f64) {
+    if mode_of(snapshot) == "icon" {
+        return (ICON_BOX, ICON_BOX);
+    }
     let (width, height) = base(&snapshot.prefs.widget_form);
     let k = factor(&snapshot.prefs.widget_size);
-    (width * k + MARGIN * 2.0, height * k + MARGIN * 2.0)
+    (width * k, height * k)
+}
+
+pub fn logical_size(snapshot: &Snapshot) -> (f64, f64) {
+    let (width, height) = content_size(snapshot);
+    (width + MARGIN * 2.0, height + MARGIN * 2.0)
+}
+
+/// The three fixed placements. "card" is free and remembers its drag, so it
+/// answers None and the caller keeps the stored position.
+fn anchored(window: &WebviewWindow, snapshot: &Snapshot, width: i32, height: i32, scale: f64) -> Option<(i32, i32)> {
+    let monitor = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten())?;
+    let area = monitor.work_area();
+    let left = area.position.x;
+    let top = area.position.y;
+    let right = left + area.size.width as i32;
+    let bottom = top + area.size.height as i32;
+    let inset = (24.0 * scale) as i32;
+    let gap = (16.0 * scale) as i32;
+    match mode_of(snapshot) {
+        "taskbar" => Some((left + (area.size.width as i32 - width) / 2, bottom - height - inset)),
+        "right" => Some((right - width - inset, top + (area.size.height as i32 - height) / 2)),
+        "icon" => Some((right - width - inset, top + inset)),
+        _ => {
+            let _ = gap;
+            None
+        }
+    }
 }
 
 /// Reconcile the window with the snapshot. Safe to call after every state
@@ -162,6 +204,16 @@ fn create(app: &AppHandle, snapshot: &Snapshot) -> Result<(), String> {
     .visible(false)
     .build()
     .map_err(|error| format!("E_WIDGET: {error}"))?;
+    // The builder's logical size is not honoured as-is for this transparent,
+    // non-resizable window (the width came back wider than asked), so pin the
+    // physical size once the window exists.
+    if let Ok(scale) = window.scale_factor() {
+        let wanted = tauri::PhysicalSize::new(
+            (width * scale).round() as u32,
+            (height * scale).round() as u32,
+        );
+        let _ = window.set_size(wanted);
+    }
     place(&window, snapshot)?;
     window
         .set_ignore_cursor_events(snapshot.prefs.widget_click_through)
@@ -178,9 +230,12 @@ fn place(window: &WebviewWindow, snapshot: &Snapshot) -> Result<(), String> {
         .outer_size()
         .map_err(|error| format!("E_WIDGET: size: {error}"))?;
     let (width, height) = (size.width as i32, size.height as i32);
-    let (x, y) = match (snapshot.widget.x, snapshot.widget.y) {
-        (Some(x), Some(y)) => (x, y),
-        _ => default_position(window, width, height, scale),
+    let (x, y) = match anchored(window, snapshot, width, height, scale) {
+        Some(position) => position,
+        None => match (snapshot.widget.x, snapshot.widget.y) {
+            (Some(x), Some(y)) => (x, y),
+            _ => default_position(window, width, height, scale),
+        },
     };
     let (x, y) = clamp(window, x, y, width, height, scale);
     window
@@ -262,6 +317,18 @@ fn sync(_app: &AppHandle, window: &WebviewWindow, snapshot: &Snapshot) {
         || (current.height as i64 - want_h_px as i64).abs() > 1;
     if size_changed {
         let _ = window.set_size(tauri::LogicalSize::new(want_w, want_h));
+        // set_size is asynchronous; placing with the old width would leave the
+        // badge off its corner, so wait for the shell to report the new size.
+        for _ in 0..12 {
+            if let Ok(size) = window.outer_size() {
+                if (size.width as i64 - want_w_px as i64).abs() <= 1
+                    && (size.height as i64 - want_h_px as i64).abs() <= 1
+                {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
     APPLYING.store(true, Ordering::SeqCst);
     let size = window
@@ -271,9 +338,12 @@ fn sync(_app: &AppHandle, window: &WebviewWindow, snapshot: &Snapshot) {
     let current_pos = window
         .outer_position()
         .unwrap_or(PhysicalPosition::new(0, 0));
-    let (x, y) = match (snapshot.widget.x, snapshot.widget.y) {
-        (Some(x), Some(y)) => (x, y),
-        _ => (current_pos.x, current_pos.y),
+    let (x, y) = match anchored(window, snapshot, width, height, scale) {
+        Some(position) => position,
+        None => match (snapshot.widget.x, snapshot.widget.y) {
+            (Some(x), Some(y)) => (x, y),
+            _ => (current_pos.x, current_pos.y),
+        },
     };
     let (x, y) = clamp(window, x, y, width, height, scale);
     if (current_pos.x - x).abs() > 1 || (current_pos.y - y).abs() > 1 {
@@ -310,6 +380,29 @@ pub fn set_visible(app: &AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Put the widget back at its default corner and forget the drag, so the next
+/// launch also comes up there.
+pub fn reset_position(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let snapshot = {
+        let mut store = state
+            .store
+            .lock()
+            .map_err(|_| "E_STATE_LOCK: state lock poisoned".to_string())?;
+        store
+            .clear_widget_position()
+            .map_err(|error| format!("E_WIDGET: {error}"))?;
+        store
+            .snapshot()
+            .map_err(|error| format!("E_WIDGET: {error}"))?
+    };
+    let _ = app.emit("vov://state", &snapshot);
+    if let Some(window) = app.get_webview_window(LABEL) {
+        place(&window, &snapshot)?;
+    }
+    Ok(())
+}
+
 pub fn toggle(app: &AppHandle) {
     let visible = app
         .state::<AppState>()
@@ -336,13 +429,13 @@ pub fn drag(app: AppHandle, from_grip: bool) {
         GRIP_HELD.store(false, Ordering::SeqCst);
         return;
     };
-    let locked = app
+    let (locked, free) = app
         .state::<AppState>()
         .store
         .lock()
-        .map(|store| store.prefs().widget_locked)
-        .unwrap_or(true);
-    if locked {
+        .map(|store| (store.prefs().widget_locked, store.prefs().display_mode == "card"))
+        .unwrap_or((true, false));
+    if locked || !free {
         DRAGGING.store(false, Ordering::SeqCst);
         GRIP_HELD.store(false, Ordering::SeqCst);
         return;

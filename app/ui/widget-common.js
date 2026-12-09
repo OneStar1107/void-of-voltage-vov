@@ -19,6 +19,7 @@
     digits: [140, 56]
   };
   var FACTOR = { s: 0.8, m: 1, l: 1.25 };
+  var ICON_BOX = 64;
   var PAD = 8;
   var EMBED = /(^|[?&])embed=1(&|$)/.test(location.search);
 
@@ -34,6 +35,8 @@
 
   function prefs() { return (RP && RP.prefs) || {}; }
   function form() { return prefs().widgetForm || 'multi'; }
+  function mode() { return prefs().displayMode || 'card'; }
+  function isIcon() { return mode() === 'icon'; }
   function factor() { return FACTOR[prefs().widgetSize] || 1; }
   function featured() { return prefs().widgetFilter === 'featured'; }
   function locked() { return !!prefs().widgetLocked; }
@@ -108,6 +111,31 @@
     return out;
   }
 
+  /// A custom pet is one picture shown in a small corner: it is fetched once as
+  /// a data URL and cached for this widget session, so a state broadcast does not
+  /// carry the bytes again.
+  var customPetSrc = '';
+  var customPetPath = '';
+
+  function petImage() {
+    if (!RP || !RP.petImage || !RP.petImage()) return '';
+    return customPetSrc;
+  }
+
+  function syncPetImage(done) {
+    var path = (RP && RP.petImage) ? RP.petImage() : '';
+    if (path === customPetPath) return;
+    customPetPath = path;
+    customPetSrc = '';
+    if (!path || !invoke) return;
+    invoke('vov_pet_data').then(function (src) {
+      if (src) {
+        customPetSrc = src;
+        if (done) done();
+      }
+    }).catch(function () {});
+  }
+
   function petSvg(id, size) {
     var grid = PET_PIX[id] || PET_PIX.slime;
     var cell = 2;
@@ -143,6 +171,7 @@
     var body = document.body;
     body.className = [
       'w-' + form(),
+      'mode-' + mode(),
       'k-' + (p.widgetSize || 'm'),
       locked() ? 'is-locked' : '',
       clickThrough() ? 'is-click' : '',
@@ -159,8 +188,8 @@
   function layout() {
     var stage = document.getElementById('stage');
     if (!stage) return;
-    var base = BASE[form()] || BASE.multi;
-    var k = factor();
+    var base = isIcon() ? [ICON_BOX, ICON_BOX] : (BASE[form()] || BASE.multi);
+    var k = isIcon() ? 1 : factor();
     stage.style.width = base[0] + 'px';
     stage.style.height = base[1] + 'px';
     stage.style.zoom = k;
@@ -207,16 +236,23 @@
   function boot(render) {
     if (!RP) return;
     RP.ready.then(function () {
+      function paint() {
+        syncPetImage(paint);
+        layout();
+        chrome();
+        render();
+      }
       layout();
       chrome();
       render();
+      syncPetImage(function () { render(); });
       if (global.__TAURI__ && global.__TAURI__.event) {
         global.__TAURI__.event.listen('vov://widget-shown', function () {
           layout();
           render();
         });
       }
-      bind(render);
+      bind(function () { layout(); chrome(); render(); });
     }).catch(function (error) {
       console.error(error);
     });
@@ -227,6 +263,8 @@
     BASE: BASE,
     factor: factor,
     form: form,
+    mode: mode,
+    isIcon: isIcon,
     prefs: prefs,
     scoped: scoped,
     primary: primary,
@@ -246,6 +284,8 @@
     bolt: bolt,
     ringSegments: ringSegments,
     petSvg: petSvg,
+    petImage: petImage,
+    syncPetImage: syncPetImage,
     mood: mood,
     chrome: chrome,
     layout: layout,

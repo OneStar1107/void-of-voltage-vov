@@ -12,6 +12,9 @@
   --card-shadow: 0 1px 3px rgba(0, 0, 0, .12);
   --num: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --ok: #1FA463;
+  /* Charging mark: azure, not the green level colour. Light taskbar needs the
+     deeper mix to stay legible on white. */
+  --bolt: #1B6FA8;
 }
 body[data-theme="dark"] {
   --fg: #F5F5F7;
@@ -19,6 +22,7 @@ body[data-theme="dark"] {
   --mut2: #8E8E96;
   --bad: #FF6675;
   --ok: #37D67A;
+  --bolt: #7FD8FF;
   --line: rgba(255, 255, 255, .18);
   --hover: rgba(255, 255, 255, .10);
   --card: rgba(30, 30, 32, .78);
@@ -37,7 +41,7 @@ body[data-side="left"] .tb-chip .tb-num { width: 24px; text-align: left; font-si
 body[data-side="right"] .tb-chip { width: auto; min-width: 44px; padding: 0 4px; gap: 3px; justify-content: center; }
 .tb-brand { position: relative; flex: 0 0 14px; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; }
 .tb-state { position: absolute; right: -4px; top: -3px; width: 8px; height: 8px; display: inline-flex; align-items: center; justify-content: center; }
-.tb-state .tb-mk { width: 7px; height: 7px; font-size: 8px; color: var(--ok); }
+.tb-state .tb-mk { width: 7px; height: 7px; font-size: 8px; color: var(--bolt); }
 .tb-state .tb-mk.q { color: var(--mut2); }
 body[data-align="left"] { justify-content: flex-start; }
 body[data-align="center"] { justify-content: center; }
