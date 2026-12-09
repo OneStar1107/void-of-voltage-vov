@@ -2,6 +2,7 @@ mod commands;
 mod panel;
 mod taskbar;
 mod tray;
+mod traydev;
 
 use std::sync::Mutex;
 
@@ -9,6 +10,23 @@ use vov_core::StateStore;
 
 pub struct AppState {
     pub store: Mutex<StateStore>,
+}
+
+/// Mirror every visible device into its own tray icon, so Explorer lays them
+/// out and pushes the hidden-icons caret left on its own.
+pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) {
+    let devices = snapshot
+        .devices
+        .iter()
+        .filter(|view| !view.device.hidden)
+        .map(|view| traydev::TrayDevice {
+            id: view.device.id.clone(),
+            label: view.name_text.clone(),
+            pct: view.device.battery.map(|value| value as f64),
+            charging: view.state == "charging",
+        })
+        .collect();
+    traydev::sync(app, devices);
 }
 
 /// Attach the taskbar host off the setup path: WebView2 rejects a concurrent
@@ -97,6 +115,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 store.snapshot()?
             };
             tray::setup(app.handle(), &snapshot)?;
+            push_tray_devices(app.handle(), &snapshot);
             // WebView2 refuses a second environment with the same user data
             // folder while the config windows are still being created, so the
             // taskbar host is attached after the event loop is up, with retries.
