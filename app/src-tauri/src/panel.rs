@@ -277,10 +277,16 @@ fn create_settings(app: &AppHandle) -> Result<(), String> {
     let skin = current_skin();
     let (page, width, height) = skin_page(skin);
     let title = format!("Void Of Voltage · {skin}");
+    // Verification deep link (same family as VOV_SHOW_SETTINGS): open the window
+    // on one page so a screenshot can check that page without scripting clicks.
+    let url = match std::env::var("VOV_SETTINGS_PAGE") {
+        Ok(page_id) if !page_id.is_empty() => format!("{page}?page={page_id}"),
+        _ => page.to_string(),
+    };
     let window = tauri::WebviewWindowBuilder::new(
         app,
         SETTINGS_LABEL,
-        tauri::WebviewUrl::App(page.into()),
+        tauri::WebviewUrl::App(url.into()),
     )
     .title(title)
     .inner_size(width, height)

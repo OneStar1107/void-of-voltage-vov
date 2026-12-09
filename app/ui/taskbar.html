@@ -4,15 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VOV · Taskbar</title>
+  <link rel="stylesheet" href="vov-band.css">
   <link rel="stylesheet" href="taskbar.css">
 </head>
-<body data-theme="light" data-form="chip">
+<body data-theme="light" data-form="chip" data-skin="void">
   <div class="band" id="band" role="toolbar" aria-label="任务栏电量区">
-    <div class="items" id="items"></div>
+    <div class="items vovband" id="items" data-skin="void" data-theme="dark" data-form="chip"></div>
   </div>
   <script src="brand-marks.js"></script>
   <script src="type-marks.js"></script>
   <script src="rp.js"></script>
+  <script src="vov-band.js"></script>
   <script src="taskbar.js"></script>
 </body>
 </html>

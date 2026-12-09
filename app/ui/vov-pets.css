@@ -1,0 +1,34 @@
+/* VOV · per-skin pet artwork (shared) — size and ink only, layout stays local */
+.vov-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+
+/* VOID: crisp pixel ghost, no smoothing */
+.vov-pet-pix { display: block; shape-rendering: crispEdges; }
+.vov-pet-pix rect { shape-rendering: crispEdges; }
+
+/* AURORA: a ribbon of light held inside glass */
+.vov-pet-au { display: block; overflow: visible; }
+.vov-pet-au .pet-glass { opacity: .9; }
+.vov-pet-au .pet-spec { fill: none; stroke: rgba(255, 255, 255, .72); stroke-width: .9; stroke-linecap: round; }
+.vov-pet-au .rib-soft { fill: none; stroke: url(#vovAuRib); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; opacity: .2; filter: url(#vovAuSoft); }
+.vov-pet-au .rib-body { fill: none; stroke: url(#vovAuRib); stroke-width: 5.4; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
+.vov-pet-au .rib-core { fill: none; stroke: #FFFFFF; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; opacity: .72; }
+.vov-pet-au .rib-wisp { fill: none; stroke: url(#vovAuRib); stroke-width: 2; stroke-linecap: round; opacity: .5; }
+.vov-pet-au .rib-flow { fill: none; stroke: #F4FEFF; stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 7 34; opacity: .9; animation: vovAuFlow 1200ms cubic-bezier(.45, 0, .55, 1) infinite; }
+.vov-pet-au .pet-eyes { transform-box: fill-box; transform-origin: center; animation: vovPetBlink 7.4s steps(1, end) infinite; }
+.vov-pet-au .eye { fill: #FBFFFF; }
+.vov-pet-au .eye-halo { fill: #CFF6FF; opacity: .3; }
+.vov-pet-au .au-mote { animation: vovAuMote 1200ms cubic-bezier(.45, 0, .55, 1) infinite alternate; }
+.vov-pet-au { animation: vovAuSway 4600ms cubic-bezier(.45, 0, .55, 1) infinite alternate; }
+
+/* PORCELAIN: printed ink line */
+.vov-pet-ink { display: block; }
+.vov-pet-ink path, .vov-pet-ink circle, .vov-pet-ink rect { vector-effect: non-scaling-stroke; }
+
+@keyframes vovAuFlow { from { stroke-dashoffset: 41; } to { stroke-dashoffset: -41; } }
+@keyframes vovAuSway { from { transform: translateY(0) rotate(-2.4deg); } to { transform: translateY(-3.5px) rotate(2.4deg); } }
+@keyframes vovAuMote { from { opacity: .25; } to { opacity: .95; } }
+@keyframes vovPetBlink { 0%, 91%, 100% { opacity: 1; } 93%, 96% { opacity: .15; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .vov-pet-au, .vov-pet-au .pet-eyes, .vov-pet-au .rib-flow, .vov-pet-au .au-mote { animation: none !important; }
+}

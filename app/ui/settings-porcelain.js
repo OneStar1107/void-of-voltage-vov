@@ -48,7 +48,8 @@
   /* ---------------- state that must survive a re-render ---------------- */
   var ui = {
     boot: false, fatal: false, renaming: null, renameDraft: '', statsDays: 7, statsDev: null,
-    metrics: null, metricsState: 0, resetArmed: false, focusKey: null, cur: 'devices'
+    metrics: null, metricsState: 0, resetArmed: false, focusKey: null, cur: 'devices',
+    bandTheme: 'dark', bandWidth: 543, bandSide: 'left'
   };
   var MSG = {};
   var ruleSeen = {};
@@ -316,6 +317,9 @@
       '<div class="wn">' + (list[0] ? esc(RP.remainText(list[0]) || '') : '') + '</div>' + hostLine + '</div>';
   }
   function petPicker(cur) {
+    var preview = cur !== 'none'
+      ? '<span class="petbig" aria-hidden="true">' + VOVPets.svg(cur, 'porcelain', 42) + '</span>'
+      : '';
     return '<span class="petsel" role="group" aria-label="' + esc(T('pet')) + '">' +
       '<button type="button" data-act="seg" data-k="s:pet" data-v="none" class="' + (cur === 'none' ? 'on' : '') +
       '" aria-pressed="' + (cur === 'none') + '">' + esc(T('petNone')) + '</button>' +
@@ -323,9 +327,8 @@
         var name = RP.lang === 'en' ? q.en : q.zh;
         return '<button type="button" data-act="seg" data-k="s:pet" data-v="' + q.id + '" class="' + (cur === q.id ? 'on' : '') +
           '" aria-pressed="' + (cur === q.id) + '" aria-label="' + esc(name) + '" title="' + esc(name) + '">' +
-          (PET_SVG[q.id] ? '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + PET_SVG[q.id] + '</svg>' : esc(q.glyph || '?')) +
-          '</button>';
-      }).join('') + '</span>';
+          VOVPets.svg(q.id, 'porcelain', 22) + '</button>';
+      }).join('') + '</span>' + preview;
   }
 
   /* ---------------- 01 devices ---------------- */
@@ -385,28 +388,29 @@
 
   /* ---------------- 02 look ---------------- */
   function taskbarPlate() {
-    var all = RP.pinned(), shown = all.slice(0, RP.MAX_TASKBAR), extra = all.length - shown.length;
-    var items = shown.map(function (d) { return bandItem(d, get('trayForm')); }).join('');
-    if (!items) items = '<span class="tb-more">' + esc(T('noDevices')) + '</span>';
-    if (extra > 0) items += '<span class="tb-more">+' + extra + '</span>';
-    var lowest = null, min = 101;
-    RP.visible().forEach(function (d) { if (d.battery != null && d.battery < min) { min = d.battery; lowest = d; } });
-    var glyph = on('trayGlyph') && lowest ? '<span class="try-glyph">' + (TI[lowest.type] || '') + '</span>' : '';
-    var tray = '<span class="tb-tray"><span class="try' + (lowest && min <= (get('threshold') || 20) ? ' low' : '') + '"><b>' +
-      (lowest ? RP.fmtPct(lowest) : '\u2014') + '</b>' + glyph + '</span></span>';
+    // The plate is the real taskbar band, drawn by the shared renderer at 1:1:
+    // what the settings show is what the band draws, in the same skin language.
+    var form = get('trayForm');
+    var visible = RP.visible();
+    var plateMax = Math.max(1, VOVBand.maxSlots(visible.length, form, 'porcelain', ui.bandWidth, ui.bandSide));
+    var all = RP.pinned(), shownN = Math.min(all.length, plateMax);
+    var items = VOVBand.itemsHtml(visible, {
+      form: form, skin: 'porcelain', max: plateMax, open: false
+    });
+    var theme = ui.bandTheme || 'dark';
     var when = new Date();
-    var clock = RP.time() + ' · ' + when.getFullYear() + '.' + ('0' + (when.getMonth() + 1)).slice(-2) + '.' + ('0' + when.getDate()).slice(-2);
-    return '<figure class="fig"><figcaption class="figcap"><span><b>PLATE 01</b> — ' + esc(T('lookTray')) + '</span><span>' +
-      esc(T(surfKey(get('surfaces')))) + ' · ' + esc(formLabel(get('trayForm'))) + '</span></figcaption>' +
-      '<div class="plate"><div class="tb">' +
+    var clock = RP.time() + ' \u00b7 ' + when.getFullYear() + '.' + ('0' + (when.getMonth() + 1)).slice(-2) + '.' + ('0' + when.getDate()).slice(-2);
+    return '<figure class="fig"><figcaption class="figcap"><span><b>PLATE 01</b> \u2014 ' + esc(T('lookTray')) + '</span><span>' +
+      esc(T(surfKey(get('surfaces')))) + ' \u00b7 ' + esc(formLabel(get('trayForm'))) + '</span></figcaption>' +
+      '<div class="plate"><div class="tb" data-bandtheme="' + theme + '">' +
       '<span class="tb-start" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
       '<span class="tb-ic" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg></span>' +
       '<span class="tb-ic" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7h6l2 2h10v10H3z"/></svg></span>' +
-      '<div class="tb-band">' + items + '</div>' + tray +
-      '<span class="tb-clock" aria-label="' + esc(clock) + '"><span>' + esc(RP.time()) + '</span><b>' + esc(clock.split(' · ')[1] || '') + '</b></span>' +
-      '</div></div><div class="figfoot"><span>' + esc(L('实时预览：形态、托盘图标、阈值配色都跟随当前设置。',
-        'Live preview: form, tray glyph and threshold colour follow the current settings.')) +
-      '</span><em>' + esc(T('devicesN', { n: shown.length })) + '</em></div></figure>';
+      '<div class="tb-band vovband" data-skin="porcelain" data-theme="' + theme + '" data-form="' + esc(get('trayForm')) + '">' + items + '</div>' +
+      '<span class="tb-clock" aria-label="' + esc(clock) + '"><span data-clock>' + esc(RP.time()) + '</span><b>' + esc(clock.split(' \u00b7 ')[1] || '') + '</b></span>' +
+      '</div></div><div class="figfoot"><span>' + esc(L('实时预览：与真实任务栏同一份渲染，底色跟随 Windows 明暗。',
+        'Live preview: the same renderer as the real band; the surface follows the Windows mode.')) +
+      '</span><em>' + esc(T('devicesN', { n: RP.visible().length })) + '</em></div></figure>';
   }
   function formLabel(id) {
     for (var i = 0; i < FORMS.length; i++) if (FORMS[i][0] === id) return T(FORMS[i][1]);
@@ -423,13 +427,7 @@
         '" aria-pressed="' + (hit ? 'true' : 'false') + '"><span class="sbox">' +
         (demo ? bandItem(demo, f[0]) : '<span class="mini">\u2014</span>') + '</span><em>' + esc(T(f[1])) + '</em></button>';
     }).join('') + '</div>';
-    var skins = '<div class="skins">' + RP.SKINS.map(function (s) {
-      var c = SKINCOL[s.id] || ['#141414', '#FAFAF8'];
-      var hit = get('skin') === s.id;
-      return '<button type="button" class="skin' + (hit ? ' on' : '') + '" data-act="skin" data-v="' + s.id + '" data-k="k:' + s.id +
-        '" aria-pressed="' + (hit ? 'true' : 'false') + '"><span class="sw" style="background:' + c[0] + '"><i style="background:' + c[1] + '"></i></span>' +
-        '<b>' + esc(T(s.key)) + '</b><span>' + esc(hit ? T('saved') : s.id.toUpperCase()) + '</span></button>';
-    }).join('') + '</div>';
+    var skins = VOVSkinCards.html(get('skin'));
     var h = chapter('02', 'navLook', 'APPEARANCE');
     h += '<div class="cx">';
     h += cl(lab('lookTray'), specs, { wide: true });
@@ -479,7 +477,7 @@
     h += cl(lab('wLock', { hintText: get('widgetLocked')
       ? L('已固定：保持当前位置，不可拖动，点一下仍开面板。', 'Fixed: stays where it is, cannot be dragged, a click still opens the panel.')
       : L('可移动：拖到哪就记到哪。', 'Movable: wherever you drop it is remembered.') }), sw('widgetLocked', T('wLock')));
-    h += cl(lab('位置', { hintText: L('固定不动时也可以先关掉锁定、拖好再锁上。', 'To place it while fixed: unlock, drag, lock again.') }),
+    h += cl('<span>' + esc(L('位置', 'Position')) + '</span><i>' + esc(L('固定不动时也可以先关掉锁定、拖好再锁上。', 'To place it while fixed: unlock, drag, lock again.')) + '</i>',
       button('widgetReset', null, L('回到默认位置', 'Reset position')) + msgSlot('widgetReset'));
     h += cl(lab('wClick', { hintText: T('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。', 'Lock and click-through together make the widget display-only; turn one off to interact.') : '') }), sw('widgetClickThrough', T('wClick')));
     h += cl(lab('wAnim'), sw('widgetAnim', T('wAnim')));
@@ -695,6 +693,21 @@
     }
     var badge = document.getElementById('roBadge');
     if (badge) badge.textContent = T('readOnlyBadge');
+    // The stamp's label follows the page language; the ESC hint never changes.
+    var closeBtn = document.getElementById('closeBtn');
+    if (closeBtn) {
+      closeBtn.setAttribute('aria-label', L('关闭设置（Esc）', 'Close settings (Esc)'));
+      closeBtn.setAttribute('title', L('关闭设置（Esc）', 'Close settings (Esc)'));
+      var closeLabel = document.getElementById('closeLabel');
+      if (closeLabel) closeLabel.textContent = L('关闭', 'Close');
+      var minBtn = document.getElementById('minBtn');
+      if (minBtn) {
+        minBtn.setAttribute('aria-label', L('最小化设置', 'Minimize settings'));
+        minBtn.setAttribute('title', L('最小化设置', 'Minimize settings'));
+        var minLabel = document.getElementById('minLabel');
+        if (minLabel) minLabel.textContent = L('最小化', 'Minimize');
+      }
+    }
   }
 
   function render() {
@@ -1007,6 +1020,8 @@
         if (lp && lp.then) lp.then(null, function (e) { toast(L('语言没切换', 'LANGUAGE NOT CHANGED'), T('genLang'), errText(e)); });
         break;
       case 'jump': jump(value); break;
+      case 'close': RP.hideSettings().catch(function () { /* the shell may already be closing */ }); break;
+      case 'minimize': RP.minimizeSettings().catch(function () { /* the window may already be down */ }); break;
       case 'toggle': toggleKey(value); break;
       case 'pin': var pd = devById(value); if (pd) RP.pin(pd.id, !pd.pinned); break;
       case 'hide': var hd = devById(value); if (hd) RP.hide(hd.id, !hd.hidden); break;
@@ -1130,6 +1145,27 @@
     render();
     window.setTimeout(loadMetrics, 300);
     updateCurrent();
+    var deep = /[?&]page=([a-z]+)/.exec(window.location.search || '');
+    if (deep) window.setTimeout(function () {
+      var target = document.getElementById(deep[1]);
+      if (target) target.scrollIntoView({ block: 'start' });
+      ui.cur = deep[1];
+      updateCurrent();
+    }, 100);
+    // The plate draws on the real taskbar theme, so it cannot claim a surface
+    // the band will not actually get.
+    RP.taskbarMetrics().then(function (metrics) {
+      if (!metrics) return;
+      var changed = false;
+      if (metrics.theme && metrics.theme !== ui.bandTheme) { ui.bandTheme = metrics.theme; changed = true; }
+      if (metrics.bandWidth && metrics.bandWidth !== ui.bandWidth) { ui.bandWidth = metrics.bandWidth; changed = true; }
+      if (metrics.side && metrics.side !== ui.bandSide) { ui.bandSide = metrics.side; changed = true; }
+      if (changed) render();
+    }).catch(function () {});
+    window.setInterval(function () {
+      var clock = document.querySelector('[data-clock]');
+      if (clock) clock.textContent = RP.time();
+    }, 30000);
   }
 
   RP.on(function () { render(); });

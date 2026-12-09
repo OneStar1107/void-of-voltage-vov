@@ -48,6 +48,7 @@ struct Taskbar {
 }
 
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TaskbarMetrics {
     /// Horizontal space between the taskbar app list and the tray, in CSS px.
     pub available: f64,
@@ -55,6 +56,10 @@ pub struct TaskbarMetrics {
     pub height: f64,
     /// "light" or "dark", read from Windows personalization.
     pub theme: String,
+    /// Width of the band window itself: the limit the band actually lays out in.
+    pub band_width: f64,
+    /// "left" or "right": which side of the taskbar the band sits on.
+    pub side: String,
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -406,10 +411,18 @@ pub fn metrics(window: &WebviewWindow) -> Result<TaskbarMetrics, String> {
         }
         _ => (fallback_width.max(80.0), HEIGHT_LOGICAL),
     };
+    let side = read_side().unwrap_or_else(|| "left".to_string());
+    let band_width = if side == "right" {
+        WIDTH_LOGICAL_RIGHT
+    } else {
+        WIDTH_LOGICAL_LEFT
+    };
     Ok(TaskbarMetrics {
         available,
         height,
         theme: theme(),
+        band_width,
+        side,
     })
 }
 

@@ -51,6 +51,8 @@ pub struct TrayDevice {
     pub kind: String,
     /// Whether the type badge is drawn (the user's `trayGlyph` preference).
     pub badge: bool,
+    /// Current skin id: void | aurora | porcelain. Drives the icon's frame.
+    pub skin: String,
 }
 
 struct Command {
@@ -164,6 +166,7 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
                 &device.brand,
                 &device.kind,
                 device.badge,
+                &device.skin,
             )
         };
         let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
@@ -416,12 +419,19 @@ unsafe fn draw_icon(
     brand: &str,
     kind: &str,
     badge_wanted: bool,
+    skin: &str,
 ) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
     let size = tray_canvas_px();
     let palette = palette();
     let mut pixels = vec![0u8; (size * size * 4) as usize];
     let level = level_color(pct, palette);
     let layout = layout(size, charging, badge_wanted);
+
+    // The frame is part of the skin, drawn under the mark so it only shows at
+    // the icon's edge: VOID has none (the filled mark is the whole reading),
+    // AURORA gets a hairline halo that fills clockwise, PORCELAIN a printed
+    // double-ring seal.
+    draw_skin_frame(&mut pixels, size, skin, level, pct, palette.ink);
 
     if let Some((mask, art)) = mask_for(brand, layout.art) {
         draw_mark(&mut pixels, size, &mask, art, level, pct, layout.x, layout.y, palette.ink);
@@ -464,6 +474,81 @@ unsafe fn draw_icon(
     }
 
     unsafe { make_hicon(size, pixels) }
+}
+
+
+/// Distance-to-radius coverage, used to paint the per-skin frame.
+fn ring_segment(
+    pixels: &mut [u8],
+    size: i32,
+    radius: f32,
+    thickness: f32,
+    color: [u8; 4],
+    sweep_deg: f32,
+    alpha: u8,
+) {
+    let center = size as f32 / 2.0;
+    let reach = (radius + thickness).ceil() as i32 + 1;
+    let start = (center as i32 - reach).max(0);
+    let end = (center as i32 + reach).min(size - 1);
+    for y in start..=end {
+        for x in start..=end {
+            let dx = x as f32 + 0.5 - center;
+            let dy = y as f32 + 0.5 - center;
+            let distance = (dx * dx + dy * dy).sqrt();
+            let edge = (thickness / 2.0 + 0.5 - (distance - radius).abs()).clamp(0.0, 1.0);
+            if edge <= 0.0 {
+                continue;
+            }
+            if sweep_deg < 359.5 {
+                let angle = dy.atan2(dx).to_degrees();
+                let from_top = (angle + 90.0).rem_euclid(360.0);
+                if from_top > sweep_deg {
+                    continue;
+                }
+            }
+            let coverage = (edge * alpha as f32).round().clamp(0.0, 255.0) as u8;
+            blend(pixels, size, x, y, color, coverage);
+        }
+    }
+}
+
+/// A skin's tray frame. Drawn before the mark, so the mark keeps its silhouette
+/// and the frame reads as a rim.
+fn draw_skin_frame(
+    pixels: &mut [u8],
+    size: i32,
+    skin: &str,
+    level: Option<[u8; 4]>,
+    pct: Option<f64>,
+    ink: [u8; 4],
+) {
+    let scale = size as f32 / 24.0;
+    match skin {
+        "aurora" => {
+            // A faint full ring plus a clockwise hairline arc: the AURORA band
+            // uses the same single-colour arc, so the tray and the bar agree.
+            ring_segment(pixels, size, 10.6 * scale, 0.9 * scale, ink, 360.0, 46);
+            let sweep = pct.unwrap_or(0.0).clamp(0.0, 100.0) as f32 * 3.6;
+            if sweep > 0.5 {
+                ring_segment(
+                    pixels,
+                    size,
+                    10.6 * scale,
+                    1.1 * scale,
+                    level.unwrap_or(ink),
+                    sweep,
+                    255,
+                );
+            }
+        }
+        "porcelain" => {
+            // Printed seal: two concentric rules, no coloured arc.
+            ring_segment(pixels, size, 10.3 * scale, 0.65 * scale, ink, 360.0, 170);
+            ring_segment(pixels, size, 11.2 * scale, 0.45 * scale, ink, 360.0, 90);
+        }
+        _ => {}
+    }
 }
 
 /// Development aid: with VOV_DUMP_ICON=<dir> set, every drawn icon is also

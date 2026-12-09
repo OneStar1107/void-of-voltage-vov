@@ -136,7 +136,14 @@
     }).catch(function () {});
   }
 
+  /* The pet is drawn by the skin's own language (see vov-pets.js): VOID pixels,
+     AURORA a ribbon of light, PORCELAIN a printed ink line. One switch, so the
+     settings picker and the widget cannot show two different characters. */
   function petSvg(id, size) {
+    var skin = prefs().skin;
+    var style = skin === 'aurora' || skin === 'porcelain' ? skin : 'void';
+    var px = size || 24;
+    if (global.VOVPets) return global.VOVPets.svg(id || 'slime', style, px);
     var grid = PET_PIX[id] || PET_PIX.slime;
     var cell = 2;
     var cells = '';
@@ -147,8 +154,7 @@
         }
       }
     }
-    var px = size || 28;
-    return '<svg viewBox="0 0 ' + (8 * cell) + ' ' + (8 * cell) + '" width="' + px + '" height="' + px +
+    return '<svg viewBox="0 0 16 16" width="' + px + '" height="' + px +
       '" shape-rendering="crispEdges" aria-hidden="true" focusable="false" fill="currentColor">' + cells + '</svg>';
   }
 

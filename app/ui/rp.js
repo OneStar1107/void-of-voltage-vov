@@ -208,6 +208,10 @@
     /* ---------- settings window (M4) ---------- */
     showSettings: function () { return call('vov_settings_show'); },
     hideSettings: function () { return call('vov_settings_hide'); },
+    minimizeSettings: function () {
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return invoke('vov_settings_minimize');
+    },
     /* ---------- desktop widget (M5) ---------- */
     showWidget: function () { return call('vov_widget_show'); },
     hideWidget: function () { return call('vov_widget_hide'); },
@@ -218,6 +222,10 @@
     appMetrics: function () {
       if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
       return invoke('vov_app_metrics');
+    },
+    taskbarMetrics: function () {
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return invoke('vov_taskbar_metrics');
     },
     showPanel: function (deviceId) { return call('vov_panel_show', { deviceId: deviceId || null }); },
     panelFocusTarget: function () { return call('vov_panel_focus_target'); },

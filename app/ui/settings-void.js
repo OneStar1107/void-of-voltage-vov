@@ -16,6 +16,7 @@
   var brandName = document.getElementById('brandName');
   var footBrand = document.getElementById('footBrand');
   var closeLabel = document.getElementById('closeLabel');
+  var minLabel = document.getElementById('minLabel');
   var kbMove = document.getElementById('kbMove');
   var kbClose = document.getElementById('kbClose');
   var kbCommit = document.getElementById('kbCommit');
@@ -59,7 +60,10 @@
     metrics: null,
     metricsError: null,
     metricsAsked: false,
-    bootError: null
+    bootError: null,
+    bandTheme: 'dark',
+    bandWidth: 543,
+    bandSide: 'left'
   };
 
   /* ---------------- helpers ---------------- */
@@ -377,38 +381,28 @@
     var showTray = surfaces !== 'taskbar';
     var device = previewDevices(1)[0] || null;
     var narrow = window.innerWidth < 1020;
-    var bandLimit = window.innerWidth < 1150 ? 3 : 4;
-    if (narrow) bandLimit = 2;
-    var list = previewDevices(bandLimit);
+    // The same list the real band sees, so the +N count matches the taskbar.
+    var bandList = RP.visible().filter(function (item) { return item.chipShow !== false; });
+    var bandLimit = window.VOVBand
+      ? VOVBand.maxSlots(bandList.length, form, 'void', ui.bandWidth || 543, ui.bandSide || 'left')
+      : (narrow ? 2 : 4);
+    var list = bandList.slice(0, bandLimit);
     var lowest = lowestDevice();
     var lowValue = lowest && lowest.battery != null ? lowest.battery : 0;
     var lowDeg = Math.round(lowValue * 3.6);
-    var bandForm = form;
-    var band = list.length
-      ? list.map(function (item) { return bandItem(item, bandForm); }).join('') +
-        (previewDevices().length > list.length ? '<span class="bmore">+' + (previewDevices().length - list.length) + '</span>' : '')
-      : '<span class="mini">' + esc(t('noDevices')) + '</span>';
+    // Same renderer as the real band: the preview cannot drift from what the
+    // taskbar shows, including the skin's own drawing language.
+    var band = window.VOVBand ? VOVBand.itemsHtml(bandList, {
+      form: form, skin: 'void', max: bandLimit, open: false, watermark: true
+    }) : '';
+    var bandTheme = ui.bandTheme || 'dark';
 
-    var tray = '';
-    if (showTray) {
-      tray = '<span class="tbtray" aria-hidden="true">' +
-        '<span class="trayring' + (lowOf(lowest || {}) ? ' low' : '') + '" style="background:conic-gradient(' +
-        (lowOf(lowest || {}) ? 'var(--red)' : '#F2F2F5') + ' 0 ' + lowDeg + 'deg,rgba(255,255,255,.16) ' +
-        lowDeg + 'deg 360deg)"></span></span>';
-      if (RP.getPref('trayGlyph')) {
-        var typed = RP.visible().slice(0, 1).map(function (item) {
-          var letter = TYPE_LETTER[item.type] || '?';
-          return '<i title="' + esc(RP.nameOf(item) + ' \u00b7 ' + (RP.typeLabel(item) || item.type)) + '">' + letter + '</i>';
-        }).join('');
-        if (typed) tray += '<span class="trayglyphs" aria-hidden="true">' + typed + '</span>';
-      }
-    }
 
     var pet = '';
     var petId = RP.getPref('pet') || 'none';
     if (petId !== 'none') {
       pet = '<div class="pet" role="img" aria-label="' + esc(t('pet') + ' \u00b7 ' + petName(petId)) + '">' +
-        petSvg(petId, 3, 30) + '</div>';
+        VOVPets.svg(petId, 'void', 30) + '</div>';
     }
 
     var minibar = '';
@@ -437,12 +431,11 @@
         '<div class="wallabel">WALLPAPER \u00b7 ' + esc(t('wallLabel')) + '</div>' +
         '<div class="widgets"><div class="widget">' + widgetCard(RP.getPref('widgetForm'), device) + '</div></div>' +
         minibar + pet +
-        '<div class="taskbar">' +
+        '<div class="taskbar" data-bandtheme="' + bandTheme + '">' +
           '<span class="tbstart" aria-hidden="true"><span class="tbwin"><i></i><i></i><i></i><i></i></span></span>' +
           '<span class="tbsearch" aria-hidden="true">\u2315</span>' +
-          (showBand ? '<div class="band">' + band + '</div>' : '<div class="band"></div>') +
-          tray +
-          '<span class="clock">' + esc(RP.time()) + '</span>' +
+          (showBand ? '<div class="band vovband" data-skin="void" data-theme="' + bandTheme + '" data-form="' + form + '">' + band + '</div>' : '') +
+          '<span class="clock" data-clock>' + esc(RP.time()) + '</span>' +
         '</div>' +
       '</div>' +
       '<div class="livefoot"><span>' + esc(footLeft) + '</span><span>' + esc(footRight) + '</span></div>' +
@@ -579,15 +572,7 @@
 
   function skinsHtml() {
     var current = RP.getPref('skin');
-    return '<div class="skins">' + (RP.SKINS || []).map(function (skin) {
-      var swatch = SKIN_SWATCH[skin.id] || ['#111', '#fff'];
-      var on = skin.id === current;
-      return '<button type="button" class="skin' + (on ? ' cur' : '') + '" data-act="skin" data-v="' + esc(skin.id) +
-        '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
-        '<span class="swc" style="background:' + swatch[0] + '"><i style="background:' + swatch[1] + '"></i></span>' +
-        '<b>' + esc(t(skin.key)) + '</b>' +
-        '<span>' + esc(on ? L('当前', 'CURRENT') : L('切换', 'SWITCH')) + '</span></button>';
-    }).join('') + '</div>';
+    return VOVSkinCards.html(current);
   }
 
   function renderLook() {
@@ -645,17 +630,24 @@
     var current = RP.getPref('pet') || 'none';
     var options = [{ id: 'none', label: t('petNone') }];
     (RP.PETS || []).forEach(function (pet) {
-      options.push({ id: pet.id, label: petName(pet.id), glyph: pet.glyph });
+      options.push({ id: pet.id, label: petName(pet.id) });
     });
+    // The picker shows the drawing itself, not a character from the system font:
+    // the five-switch row used to render as unrelated glyphs, which is what made
+    // the chosen pet look like it had disappeared.
+    var preview = current !== 'none'
+      ? '<span class="petbig" aria-hidden="true">' + VOVPets.svg(current, 'void', 40) + '</span>'
+      : '';
     return '<div class="petprev"><div class="petseg" role="group" aria-label="' + esc(t('pet')) + '">' +
       options.map(function (option) {
         var on = current === option.id;
+        var body = option.id === 'none'
+          ? esc(option.label)
+          : '<span class="pgl" aria-hidden="true">' + VOVPets.svg(option.id, 'void', 18) + '</span>';
         return '<button type="button" data-act="pet" data-v="' + esc(option.id) + '" class="' + (on ? 'on' : '') +
           '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(option.label) + '" title="' +
-          esc(option.label) + '">' +
-          (option.glyph ? '<span class="pgl" aria-hidden="true">' + esc(option.glyph) + '</span>' : esc(option.label)) +
-          '</button>';
-      }).join('') + '</div>' +
+          esc(option.label) + '">' + body + '</button>';
+      }).join('') + '</div>' + preview +
       '<span class="mini">' + esc(current === 'none' ? t('petNone') : petName(current)) + '</span>' +
       msgHtml('pet') + '</div>';
   }
@@ -703,7 +695,8 @@
           (RP.petImage() ? '<button type="button" class="btn" data-act="petClear">' + esc(t('petClear')) + '</button>' : '') +
           (RP.petImage() ? '<span class="mini">' + esc(RP.petImage().split(/[\\/]/).pop()) + '</span>' : '') +
           msgHtml('petImport'),
-          L('照片/GIF 导入未接入：M5 只含 4 个内置像素角色。', 'Photo/GIF import is not wired yet: M5 ships the four built-in pixel characters only.')) +
+          L('导入 PNG/GIF/WebP/JPEG（≤4 MB）会替换上面的角色；移除后回到像素角色。',
+            'PNG/GIF/WebP/JPEG up to 4 MB replaces the character above; removing it restores the pixel pets.')) +
         '<div class="note">' + esc(t('wPreview')) + ' \u2192</div>') +
       '</section>';
   }
@@ -999,6 +992,7 @@
 
     brandName.textContent = t('appName');
     closeLabel.textContent = L('关闭', 'Close');
+    if (minLabel) minLabel.textContent = L('最小化', 'Minimize');
     kbMove.textContent = L('切换控件', 'Move between controls');
     kbClose.textContent = L('关闭设置', 'Close settings');
     kbCommit.textContent = L('提交改名', 'Commit rename');
@@ -1203,6 +1197,9 @@
         break;
       case 'close':
         RP.hideSettings().catch(function (error) { toastFail(error); });
+        break;
+      case 'minimize':
+        RP.minimizeSettings().catch(function (error) { toastFail(error); });
         break;
       case 'toggle':
         written(value, !prefs[value]);
@@ -1446,6 +1443,23 @@
     render();
     RP.on(function () { render(); });
     loadMetrics();
+    // Verification deep link: ?page=widget opens the document at that section.
+    var deep = /[?&]page=([a-z]+)/.exec(window.location.search || '');
+    if (deep) window.setTimeout(function () { scrollToSection(deep[1]); }, 80);
+    // The preview draws its band with the real taskbar theme, not a guess.
+    RP.taskbarMetrics().then(function (metrics) {
+      if (!metrics) return;
+      var changed = false;
+      if (metrics.theme && metrics.theme !== ui.bandTheme) { ui.bandTheme = metrics.theme; changed = true; }
+      if (metrics.bandWidth && metrics.bandWidth !== ui.bandWidth) { ui.bandWidth = metrics.bandWidth; changed = true; }
+      if (metrics.side && metrics.side !== ui.bandSide) { ui.bandSide = metrics.side; changed = true; }
+      if (changed) render();
+    }).catch(function () {});
+    // A clock that never moves is the opposite of a live preview.
+    window.setInterval(function () {
+      var clock = document.querySelector('[data-clock]');
+      if (clock) clock.textContent = RP.time();
+    }, 30000);
   }
 
   if (RP && RP.ready && typeof RP.ready.then === 'function') {

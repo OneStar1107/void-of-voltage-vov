@@ -211,7 +211,18 @@ svg { display: block; }
 }
 
 /* ---------- pet ---------- */
-.pet { position: absolute; right: 8px; bottom: 7px; color: var(--ink); opacity: .9; pointer-events: none; }
+.pet {
+  position: absolute;
+  right: 7px;
+  bottom: 6px;
+  color: var(--ink);
+  opacity: .95;
+  pointer-events: none;
+  padding: 3px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 30%, #1B2842 0%, #0A101C 80%);
+  box-shadow: 0 6px 12px -6px rgba(10, 16, 30, .65);
+}
 .petimg { display: block; width: 26px; height: 26px; object-fit: contain; border-radius: 6px; }
 .pet svg { filter: drop-shadow(0 6px 8px rgba(29, 29, 31, .18)); }
 .mood-low .pet { opacity: .6; transform: scaleY(.9) translateY(1px); transform-origin: bottom; }
@@ -275,3 +286,4 @@ body.is-click.is-locked .grip { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.pet .vov-pet-au { animation: none; }

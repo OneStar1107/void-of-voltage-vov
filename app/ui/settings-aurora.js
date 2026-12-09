@@ -50,6 +50,9 @@
     metrics: null,
     metricsErr: '',
     metricsAt: 0,
+    bandTheme: 'dark',
+    bandWidth: 543,
+    bandSide: 'left',
     updating: false,
     exportPath: '',
     copied: false,
@@ -406,8 +409,10 @@
   function pageLook() {
     var prefs = RP.prefs || {};
     var forms = [['chip', t('formChip')], ['capsule', t('formCapsule')], ['ring', t('formRing')], ['dial', t('formDial')]];
-    var first = RP.pinned().length ? RP.pinned() : RP.visible();
-    var band = first.slice(0, 2).map(bandItem).join('') || '<span class="mini">\u2014</span>';
+    var first = RP.visible();
+    var bandTheme = state.bandTheme || 'dark';
+    var sampleMax = VOVBand.maxSlots(first.length, prefs.trayForm, 'aurora', state.bandWidth, state.bandSide);
+    var band = VOVBand.itemsHtml(first, { form: prefs.trayForm, skin: 'aurora', max: Math.max(1, Math.min(3, sampleMax)) });
     var demo = minDev();
     var demoP = demo && demo.battery != null ? demo.battery : null;
     var h = '';
@@ -415,7 +420,9 @@
     h += card(t('lookTray'),
       row('trayForm', t('lookTray'), seg('trayForm', 'seg', prefs.trayForm, forms), '') +
       '<div class="note" style="align-items:center;gap:10px"><span class="mini">' + esc(t('taskbar')) + '</span>' +
-      '<span class="band" style="margin-left:auto">' + band + '</span></div>', '');
+      '<span class="vovband-wrap" data-theme="' + bandTheme + '" style="margin-left:auto">' +
+      '<span class="band vovband" data-skin="aurora" data-theme="' + bandTheme + '" data-form="' + esc(prefs.trayForm) + '">' +
+      band + '</span></span></div>', '');
     h += card(t('ringStyle'),
       '<div class="srow" data-row="ringStyle">' +
       '<div class="sl"><b>' + esc(t('ringStyle')) + '</b><span>' +
@@ -452,18 +459,7 @@
         }).join('') + '</div>', ''), '');
 
     h += card(t('lookSkin'),
-      '<div class="skingrid">' + RP.SKINS.map(function (s) {
-        var map = { void: ['#0A0A0C', '#FF002C'], aurora: ['#F5F5F7', '#6E8BFF'], porcelain: ['#FAFAF8', '#141414'] };
-        var c = map[s.id] || ['#111111', '#FFFFFF'];
-        var cur = s.id === (prefs.skin || 'aurora');
-        return '<button type="button" class="skinbtn' + (cur ? ' cur' : '') + '" data-act="skin" data-v="' + esc(s.id) + '"' +
-          ' data-f="skin:' + esc(s.id) + '" aria-label="' + esc(t(s.key)) + '"' + (cur ? ' aria-current="true"' : '') + '>' +
-          '<span class="sth" style="background:' + c[0] + '">' +
-          '<i style="width:16px;height:3px;left:6px;top:8px;background:' + c[1] + '"></i>' +
-          '<i style="width:26px;height:10px;left:6px;top:15px;background:rgba(255,255,255,.5)"></i></span>' +
-          '<b>' + esc(t(s.key)) + '</b><span class="skst">' + esc(cur ? L('当前', 'Current') : L('切换', 'Switch')) + '</span>' +
-          (cur ? '<span class="ckk">\u2713</span>' : '') + '</button>';
-      }).join('') + '</div>' + noteFor('skin', '') +
+      VOVSkinCards.html(prefs.skin || 'aurora') + noteFor('skin', '') +
       note('切换皮肤会写入偏好；Rust 用新皮肤重开这个设置窗口，所以本窗口会被替换（预期行为）。',
         'Switching writes the pref; Rust reopens this window with that skin, so this one is replaced.'), '');
 
@@ -487,9 +483,12 @@
       var on = cur === p.id;
       return '<button type="button" data-act="pet" data-v="' + esc(p.id) + '" data-f="pet:' + esc(p.id) + '"' +
         (on ? ' class="on"' : '') + ' aria-label="' + esc(label) + '" aria-pressed="' + on + '" title="' + esc(label) + '">' +
-        '<span class="glyph" aria-hidden="true">' + esc(p.glyph) + '</span></button>';
+        '<span class="glyph" aria-hidden="true">' + VOVPets.svg(p.id, 'aurora', 22) + '</span></button>';
     }).join('');
-    return h + '</span>';
+    var demo = cur !== 'none'
+      ? '<span class="petdemo" aria-hidden="true">' + VOVPets.svg(cur, 'aurora', 44) + '</span>'
+      : '';
+    return '<span class="petwrapx">' + h + '</span>' + demo;
   }
 
   function pageWidget() {
@@ -769,19 +768,23 @@
   /* ---------- right column: live preview ---------- */
   function previewHtml() {
     var prefs = RP.prefs || {};
-    var first = RP.pinned().length ? RP.pinned() : RP.visible();
-    var band = first.slice(0, 2).map(bandItem).join('') || '<span class="mini">\u2014</span>';
+    var first = RP.visible();
+    var bandTheme = state.bandTheme || 'dark';
+    var previewMax = Math.max(1, VOVBand.maxSlots(first.length, prefs.trayForm, 'aurora', state.bandWidth, state.bandSide));
+    var band = VOVBand.itemsHtml(first, { form: prefs.trayForm, skin: 'aurora', max: previewMax });
     var w = widgetWidth(prefs.widgetForm, prefs.widgetSize);
     var scale = Math.min(1, 205 / w);
     var pet = RP.petOf();
+    var bandTheme = state.bandTheme || 'dark';
     var h = '';
     h += '<div class="pvtitle">' + esc(t('wPreview')) + '<span>' + esc(L('跟随设置', 'follows settings')) + '</span></div>';
     h += '<div class="pvstage"><div class="pblk a"></div><div class="pblk b"></div>' +
       '<div class="pvw" style="width:' + w + 'px;transform:scale(' + scale.toFixed(3) + ')">' + wgMarkup() + '</div>' +
-      '<div class="pvtaskbar"><span class="tbwin"><i></i><i></i><i></i><i></i></span>' +
-      '<span class="band">' + band + '</span>' +
-      '<span class="tray"><span class="tray-ring"><span class="tray-dot"></span></span></span>' +
-      '<span class="clock">' + esc(RP.time(Date.now())) + '</span></div></div>';
+      (pet ? '<span class="pvpet" aria-hidden="true">' + VOVPets.svg(pet.id, 'aurora', 54) + '</span>' : '') +
+      '<div class="pvtaskbar" data-bandtheme="' + bandTheme + '"><span class="tbwin"><i></i><i></i><i></i><i></i></span>' +
+      '<span class="band vovband" data-skin="aurora" data-theme="' + bandTheme + '" data-form="' + esc(prefs.trayForm) + '" style="margin-left:auto">' +
+      band + '</span>' +
+      '<span class="clock" data-clock>' + esc(RP.time(Date.now())) + '</span></div></div>';
     var rows = [
       [t('taskbar'), formLabel(prefs.trayForm)],
       [t('navWidget'), wformLabel(prefs.widgetForm) + ' \u00b7 ' + sizeLabel(prefs.widgetSize)],
@@ -870,6 +873,11 @@
     var cb = document.getElementById('closeBtn');
     cb.setAttribute('aria-label', t('close'));
     cb.setAttribute('title', t('close'));
+    var mb = document.getElementById('minBtn');
+    if (mb) {
+      mb.setAttribute('aria-label', L('最小化', 'Minimize'));
+      mb.setAttribute('title', L('最小化', 'Minimize'));
+    }
 
     navEl.innerHTML = navHtml();
     paneEl.innerHTML = pageHtml();
@@ -1000,6 +1008,11 @@
       case 'close':
         RP.hideSettings().catch(function (err) {
           toast(L('关闭失败', 'Close failed'), errText(err), 'bad');
+        });
+        return;
+      case 'minimize':
+        RP.minimizeSettings().catch(function (err) {
+          toast(L('最小化失败', 'Minimize failed'), errText(err), 'bad');
         });
         return;
       case 'seg':
@@ -1309,6 +1322,18 @@
     RP.on(function () { render(); });
     if (state.page === 'about') loadMetrics(true);
     render();
+    RP.taskbarMetrics().then(function (metrics) {
+      if (!metrics) return;
+      var changed = false;
+      if (metrics.theme && metrics.theme !== state.bandTheme) { state.bandTheme = metrics.theme; changed = true; }
+      if (metrics.bandWidth && metrics.bandWidth !== state.bandWidth) { state.bandWidth = metrics.bandWidth; changed = true; }
+      if (metrics.side && metrics.side !== state.bandSide) { state.bandSide = metrics.side; changed = true; }
+      if (changed) render();
+    }).catch(function () {});
+    window.setInterval(function () {
+      var clock = document.querySelector('[data-clock]');
+      if (clock) clock.textContent = RP.time();
+    }, 30000);
   }).catch(function (err) {
     var message = errText(err);
     headTitle.textContent = 'VOV \u00b7 AURORA';

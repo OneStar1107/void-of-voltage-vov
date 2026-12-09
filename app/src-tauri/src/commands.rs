@@ -383,6 +383,15 @@ pub fn vov_settings_hide(app: AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
+/// Minimize the settings window without closing it. The window is recreated on
+/// the next open, so a minimized one is simply reused until then.
+#[tauri::command]
+pub fn vov_settings_minimize(window: tauri::WebviewWindow) -> CmdResult<()> {
+    window
+        .minimize()
+        .map_err(|error| format!("E_SETTINGS: cannot minimize: {error}"))
+}
+
 #[tauri::command]
 pub fn vov_app_metrics() -> crate::metrics::AppMetrics {
     crate::metrics::collect()

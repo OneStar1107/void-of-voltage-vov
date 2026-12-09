@@ -50,6 +50,10 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
                 brand: view.brand_abbr.clone(),
                 kind: view.device.device_type.clone(),
                 badge: snapshot.prefs.tray_glyph,
+                // The tray icon is part of the skin's language: a filled chip
+                // in VOID, a hairline halo in AURORA, a printed seal in
+                // PORCELAIN. Redrawn whenever the skin preference changes.
+                skin: snapshot.prefs.skin.clone(),
             })
             .collect()
     } else {
@@ -176,6 +180,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_set_device_surface,
             commands::vov_settings_show,
             commands::vov_settings_hide,
+            commands::vov_settings_minimize,
             commands::vov_widget_show,
             commands::vov_widget_hide,
             commands::vov_widget_drag,

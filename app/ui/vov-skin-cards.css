@@ -1,0 +1,64 @@
+/* VOV · skin chooser cards — a strip of the real band per skin */
+.skincards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.skincard {
+  cursor: pointer;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 7px;
+  padding: 0;
+  text-align: left;
+  border: 1px solid var(--line, rgba(128, 128, 128, .28));
+  border-radius: 5px;
+  background: transparent;
+  overflow: hidden;
+  min-width: 0;
+}
+.skincard:hover { border-color: var(--line2, rgba(128, 128, 128, .46)); }
+.skincard:focus-visible { outline: 1.5px solid var(--fg, var(--ink, #1D1D1F)); outline-offset: 2px; }
+.skincard.cur { border-color: var(--fg, var(--ink, #8A8A8A)); }
+.sc-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 8px 8px;
+  min-height: 62px;
+  overflow: hidden;
+}
+.sc-surface[data-skin="void"] {
+  background: radial-gradient(120% 150% at 84% 0%, rgba(255, 0, 44, .18), transparent 62%), linear-gradient(160deg, #141418, #09090B 70%);
+  border-bottom: 1px solid rgba(255, 255, 255, .07);
+}
+.sc-surface[data-skin="aurora"] {
+  background: linear-gradient(160deg, #FFFFFF, #EEF1F7 72%);
+  border-bottom: 1px solid rgba(29, 29, 31, .08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9);
+}
+.sc-surface[data-skin="porcelain"] {
+  background: #FAFAF8;
+  border-bottom: 1px solid rgba(20, 20, 20, .16);
+  box-shadow: inset 0 -3px 0 -2px rgba(20, 20, 20, .14);
+}
+.sc-strip { display: flex; align-items: center; }
+.sc-strip .vovband { gap: 4px; }
+.sc-surface[data-skin="void"] .sc-strip .vovband { gap: 3px; }
+.sc-specimen {
+  font-family: var(--disp, "Segoe UI Variable Display", "Segoe UI", sans-serif);
+  font-size: 11px;
+  letter-spacing: -.02em;
+  color: rgba(255, 255, 255, .38);
+  line-height: 1;
+}
+.sc-specimen u { text-decoration: none; font-size: 7px; }
+.sc-surface[data-skin="aurora"] .sc-specimen { font-weight: 300; color: rgba(29, 29, 31, .34); }
+.sc-surface[data-skin="porcelain"] .sc-specimen { font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif; color: rgba(20, 20, 20, .42); }
+.sc-meta { display: flex; flex-direction: column; gap: 2px; padding: 0 9px 9px; min-width: 0; }
+.sc-meta b { font: 600 10px/1.2 var(--mono, ui-monospace, Consolas, monospace); letter-spacing: .06em; }
+.sc-meta span { font: 500 8px/1.2 var(--mono, ui-monospace, Consolas, monospace); letter-spacing: .12em; color: var(--mut2, #8A8A93); }
+.sc-meta em { font: 400 9px/1.4 var(--sans, system-ui, sans-serif); font-style: normal; color: var(--mut, #9A9AA4); }
+.sc-meta i { font: 500 8.5px/1.2 var(--sans, system-ui, sans-serif); font-style: normal; color: var(--mut2, #8A8A93); letter-spacing: .06em; margin-top: 2px; }
+.skincard.cur .sc-meta i { color: var(--fg, var(--ink, #1D1D1F)); }
+@media (max-width: 720px) {
+  .skincards { grid-template-columns: 1fr; }
+}

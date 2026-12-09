@@ -1,103 +1,33 @@
-/* VOV · taskbar band · native transparent overlay inside Windows taskbar */
-:root {
-  --fg: #1D1D1F;
-  --mut: #5F5F66;
-  --mut2: #85858C;
-  --bad: #D93A4A;
-  --line: rgba(29, 29, 31, .16);
-  --hover: rgba(29, 29, 31, .07);
-  --card: rgba(255, 255, 255, .80);
-  --card-hover: rgba(255, 255, 255, .93);
-  --card-edge: rgba(29, 29, 31, .08);
-  --card-shadow: 0 1px 3px rgba(0, 0, 0, .12);
-  --num: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --ok: #1FA463;
-  /* Charging mark: azure, not the green level colour. Light taskbar needs the
-     deeper mix to stay legible on white. */
-  --bolt: #1B6FA8;
-}
-body[data-theme="dark"] {
-  --fg: #F5F5F7;
-  --mut: #BCBCC4;
-  --mut2: #8E8E96;
-  --bad: #FF6675;
-  --ok: #37D67A;
-  --bolt: #7FD8FF;
-  --line: rgba(255, 255, 255, .18);
-  --hover: rgba(255, 255, 255, .10);
-  --card: rgba(30, 30, 32, .78);
-  --card-hover: rgba(44, 44, 47, .92);
-  --card-edge: rgba(255, 255, 255, .12);
-  --card-shadow: 0 1px 3px rgba(0, 0, 0, .35);
-}
-
+/* VOV · taskbar host layout. The band items themselves are styled by
+   vov-band.css, which the settings previews load too — one source, no drift. */
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
-body { display: flex; align-items: center; justify-content: flex-end; color: var(--fg); font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
-body[data-side="left"] .items { gap: 3px; }
-body[data-side="left"] .tb-chip { width: 45px; padding: 0; gap: 2px; justify-content: center; }
-body[data-side="left"] .tb-chip .tb-mark { width: 14px; height: 14px; }
-body[data-side="left"] .tb-chip .tb-num { width: 24px; text-align: left; font-size: 9.5px; }
-body[data-side="right"] .tb-chip { width: auto; min-width: 44px; padding: 0 4px; gap: 3px; justify-content: center; }
-.tb-brand { position: relative; flex: 0 0 14px; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; }
-.tb-state { position: absolute; right: -4px; top: -3px; width: 8px; height: 8px; display: inline-flex; align-items: center; justify-content: center; }
-.tb-state .tb-mk { width: 7px; height: 7px; font-size: 8px; color: var(--bolt); }
-.tb-state .tb-mk.q { color: var(--mut2); }
+body {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: #F5F5F7;
+  font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
 body[data-align="left"] { justify-content: flex-start; }
 body[data-align="center"] { justify-content: center; }
 body[data-align="right"] { justify-content: flex-end; }
-button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 
-/* The band itself has no panel. Each item carries a small frosted card so it stays readable over any desktop content. */
-.band { height: 36px; width: max-content; max-width: 100%; display: flex; align-items: center; padding: 0 4px; background: transparent; border: 0; box-shadow: none; overflow: hidden; }
-.items { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
-
-.tb-item { position: relative; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 3px; border-radius: 7px; border: 0; background: transparent; box-shadow: none; transition: background 140ms ease; }
-.tb-item:hover { background: var(--hover); }
-.tb-item:focus-visible { outline: 1.5px solid var(--fg); outline-offset: 1px; }
-.tb-mark { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; color: var(--fg); }
-.tb-mark .bmark { display: block; }
-.tb-num { font-family: var(--num); font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1; white-space: nowrap; }
-.tb-num u { text-decoration: none; font-size: .58em; color: var(--mut2); margin-left: .06em; }
-.tb-mk { display: inline-flex; align-items: center; justify-content: center; width: .9em; height: .9em; color: var(--mut); font-size: .8em; line-height: 1; }
-.tb-mk svg { display: block; width: 100%; height: 100%; }
-.tb-item.asleep { opacity: .55; }
-
-/* chip: brand mark + number, fixed 46px slot */
-.tb-chip { width: 46px; height: 30px; padding: 0 3px; justify-content: flex-start; gap: 4px; }
-.tb-chip .tb-mark { width: 14px; height: 14px; }
-.tb-chip .tb-num { font-size: 12px; font-weight: 600; }
-.tb-chip .tb-ul { position: absolute; left: 3px; bottom: 4px; height: 1px; display: block; background: var(--fg); opacity: .55; }
-/* type watermark: the device outline behind the chip's content, no extra width */
-.tb-chip .tb-wm { position: absolute; left: 4px; top: 3px; width: 22px; height: 22px; color: var(--fg); opacity: .17; pointer-events: none; }
-.tb-chip .tb-brand, .tb-chip .tb-num { position: relative; z-index: 1; }
-
-/* capsule: 56x20 bar + centered number */
-.tb-capsule { width: 56px; height: 20px; padding: 0 4px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; gap: 3px; }
-.tb-capsule .tb-mark { width: 12px; height: 12px; position: relative; z-index: 1; opacity: .9; }
-.tb-capsule .tb-num { position: relative; z-index: 1; font-size: 10.5px; font-weight: 600; }
-.tb-capsule .tb-fill { position: absolute; left: 1px; bottom: 1px; height: 2px; border-radius: 999px; background: var(--fg); opacity: .4; }
-.tb-capsule .tb-mk { position: absolute; right: 3px; top: 2px; font-size: 7px; z-index: 2; }
-
-/* ring: 24px fixed, 3px arc */
-.tb-ring { width: 24px; height: 24px; padding: 0; }
-.tb-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.tb-ring .tb-num { position: relative; z-index: 1; font-size: 6.8px; font-weight: 600; }
-.tb-ring .tb-num u { font-size: 4.4px; margin-left: .04em; }
-
-/* dial: 26px fixed, 12 ticks + needle */
-.tb-dial { width: 26px; height: 26px; padding: 0; }
-.tb-dial svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.tb-dial .tb-needle { position: absolute; left: 50%; bottom: 50%; width: 1px; height: 8px; border-radius: 1px; background: var(--fg); transform-origin: 50% 100%; }
-.tb-dial .tb-num { position: absolute; left: -3px; right: -3px; bottom: 2px; text-align: center; font-size: 6.2px; font-weight: 600; }
-
-.tb-more { min-width: 28px; height: 24px; padding: 0 5px; color: var(--mut); font-family: var(--num); font-size: 10px; font-variant-numeric: tabular-nums; border: 0; border-radius: 7px; background: transparent; }
-.tb-empty { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 5px; color: var(--mut); font-size: 11px; }
-.tb-empty i { font-style: normal; color: var(--mut2); font-size: 9px; letter-spacing: .04em; }
-
-.tb-chip.low .tb-num, .tb-chip.low .tb-ul, .tb-capsule.low .tb-num, .tb-ring.low .tb-num, .tb-dial.low .tb-num { color: var(--bad); }
-.tb-chip.low .tb-ul, .tb-capsule.low .tb-fill { background: var(--bad); }
-
-@media (prefers-reduced-motion: reduce) {
-  .tb-item { transition: none; }
+.band {
+  height: 36px;
+  width: max-content;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: hidden;
 }
+.items { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+body[data-side="left"] .items { gap: 3px; }
+
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }

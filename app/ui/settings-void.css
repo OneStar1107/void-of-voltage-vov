@@ -579,7 +579,27 @@ kbd {
 .petseg button:hover { color: var(--fg); }
 .petseg button.on { color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
 .petseg .pgl { font: 600 15px/1 var(--sans); }
-.petprev { display: flex; align-items: center; gap: 8px; }
+.petprev { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.petbig {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .03);
+  color: var(--fg);
+}
+.petbig svg { display: block; }
+.petseg .pgl { display: grid; place-items: center; width: 20px; height: 20px; }
+.petseg .pgl svg { display: block; }
+.traycount {
+  flex: 0 0 auto;
+  font: 500 8.5px/1 var(--mono);
+  letter-spacing: .12em;
+  color: var(--mut2);
+  padding: 0 2px;
+}
 .petprev svg { display: block; color: var(--fg); }
 
 /* ---------- tray form preview (look page) ---------- */
@@ -736,7 +756,7 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font: 500 8px/1 var(--mono);
+  font: 500 8px/1.4 var(--mono);
   letter-spacing: .12em;
   color: var(--mut2);
   text-transform: uppercase;
@@ -752,16 +772,18 @@ kbd {
 }
 .wcard .wnum i { font: 600 11px/1 var(--disp); font-style: normal; color: var(--mut2); }
 .wcard .wnum.low, .wcard .wnum.low i { color: var(--red); }
-.wmulti { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 7px; }
+.wmulti { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 8px; }
 .wmulti div {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 4px;
-  font: 600 10px/1 var(--mono);
+  /* CJK glyphs are taller than one em: line-height 1 plus overflow:hidden
+     sheared the top of names like 战刃. Give the row a real line box. */
+  font: 600 10px/1.55 var(--mono);
   color: var(--mut);
   min-width: 0;
-  overflow: hidden;
+  padding: 1px 0;
 }
 .wmulti div span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wmulti div b { flex: 0 0 auto; font: 600 12px/1 var(--disp); color: var(--fg); letter-spacing: -.02em; }
@@ -1058,3 +1080,12 @@ button.link { padding: 0 0 2px; background: none; }
   .toast { animation: none; }
   .toast .bar { animation: none; }
 }
+
+
+/* The live taskbar strip follows the real Windows mode, so the preview is not
+   quietly showing a dark bar while the band is drawn on a light one. */
+.taskbar[data-bandtheme="light"] { background: #F3F3F3; color: #1D1D1F; border-top-color: rgba(29, 29, 31, .10); }
+.taskbar[data-bandtheme="light"] .tbstart,
+.taskbar[data-bandtheme="light"] .tbsearch,
+.taskbar[data-bandtheme="light"] .clock,
+.taskbar[data-bandtheme="light"] .traycount { color: #5F5F66; }
