@@ -1,0 +1,14 @@
+# 发布流程
+
+每次公开更新都带版本号与更新说明，顺序如下。
+
+1. **改版本号**：`app/src-tauri/Cargo.toml` 与 `app/src-tauri/tauri.conf.json` 的 `version` 同步改为新版本（SemVer）。
+2. **写更新说明**：在 `CHANGELOG.md` 顶部加一节，日期用当天，列出新增/修复/已知限制。Release 说明直接用这一节。
+3. **构建**：`cmd /c "E:\sdk-nuget\build-vov.bat build --release"`（工作目录 `app/src-tauri`，先把运行中的 `vov.exe` 停掉）。
+4. **打包**：把 `vov.exe`、`deskband11lib.dll`、`README.md`、`CHANGELOG.md`、`LICENSE`、`TRADEMARK.md`、`RUN.txt` 放进 `dist/VOV-<版本>-win64/`，生成 `SHA256SUMS.txt`，压缩成同名 zip。
+5. **跑一遍**：解压后的 `vov.exe` 必须能启动、任务栏与小组件正常，再发布。
+6. **提交与打标签**：`git commit` → `git tag v<版本>` → `git push origin main --tags`。
+7. **发 Release**：`gh release create v<版本> dist/VOV-<版本>-win64.zip --title "VOV <版本>" --notes-file CHANGELOG.md`。
+8. **核对**：Release 页面里的 zip 可下载、大小正确；About 的 homepage 指向 latest release。
+
+不在仓库里放构建产物：可下载的东西只通过 Release 附件提供。
