@@ -18,7 +18,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
-  BOLT_24, BOLT_32, BRAND_IDS, MARK_24, MARK_32, expectedLength, pack, standaloneSvg,
+  ART_24, ART_32, ART_CHARGING, BOLT_24, BOLT_32, BRAND_IDS, COMPACT_IDS,
+  expectedLength, pack, standaloneSvg,
 } from './tray-marks-core.mjs';
 
 const require = createRequire(import.meta.url);
@@ -34,7 +35,14 @@ const outDir = path.join(root, 'assets', 'tray');
 const sandbox = {};
 new Function('window', markSource)(sandbox);
 const brandMark = sandbox.brandMark;
+const brandMarkCompact = sandbox.brandMarkCompact;
 if (typeof brandMark !== 'function') throw new Error('app/ui/brand-marks.js did not expose brandMark()');
+
+/** The svg for one brand at one box size, small-size substitute where needed. */
+function markSvg(id, px) {
+  const compact = COMPACT_IDS.includes(id) && typeof brandMarkCompact === 'function';
+  return standaloneSvg(compact ? brandMarkCompact(id, px) : brandMark(id, px), px);
+}
 
 /**
  * Rasterise one svg to a square coverage mask.
@@ -71,8 +79,9 @@ const records = [];
 for (const id of BRAND_IDS) {
   records.push({
     id,
-    mask24: await maskOf(standaloneSvg(brandMark(id, MARK_24), MARK_24), MARK_24),
-    mask28: await maskOf(standaloneSvg(brandMark(id, MARK_32), MARK_32), MARK_32),
+    maskCharging: await maskOf(markSvg(id, ART_CHARGING), ART_CHARGING),
+    mask24: await maskOf(markSvg(id, ART_24), ART_24),
+    mask28: await maskOf(markSvg(id, ART_32), ART_32),
   });
 }
 const bolt = boltSvg();
@@ -99,9 +108,9 @@ for (let i = 0; i < width * height; i += 1) {
 for (let n = 0; n < records.length; n += 1) {
   const ox = (n % cols) * cell + 4;
   const oy = Math.floor(n / cols) * cell + 4;
-  for (let y = 0; y < MARK_24; y += 1) {
-    for (let x = 0; x < MARK_24; x += 1) {
-      const a = records[n].mask24[y * MARK_24 + x] / 255;
+  for (let y = 0; y < ART_24; y += 1) {
+    for (let x = 0; x < ART_24; x += 1) {
+      const a = records[n].mask24[y * ART_24 + x] / 255;
       if (a === 0) continue;
       for (let zy = 0; zy < zoom; zy += 1) {
         for (let zx = 0; zx < zoom; zx += 1) {

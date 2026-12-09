@@ -12,6 +12,13 @@
     mchose: '<path d="M4 19V7.4c0-.62.73-.94 1.16-.5L12 13.2l6.84-6.3c.43-.44 1.16-.12 1.16.5V19h-3.3v-6.6L12 16.6l-4.7-4.2V19H4Z"/>'
   };
   var BRAND_ANY = '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6"/>';
+  /* 小尺寸替代标：字标在 24px 以下必然糊成一条线（Nintendo 的 "Nintendo" 字标外面还套着一个
+     圆角框，缩到 24px 只剩一根横条），所以给托盘这种小尺寸准备一套几何替身，和 mchose 用几何
+     M 代标是同一套做法。只在尺寸小于 18px 或调用方显式要求时使用，界面大尺寸仍然用真字标。 */
+  var BRAND_COMPACT = {
+    nintendo: '<rect x="3.2" y="3.2" width="17.6" height="17.6" rx="4.6"/>' +
+      '<path d="M8.8 16.4V7.6l6.4 8.8V7.6"/>'
+  };
   /* 官方矢量标（Simplified brand marks, Simple Icons / CC0）: ROG eye, logitech G, Razer snake,
      SteelSeries target, Nintendo, Xbox sphere, PlayStation. mchose 无公开矢量，用几何 M 代标。 */
   function brandMark(id, size) {
@@ -25,5 +32,15 @@
     return '<svg class="bmark" viewBox="0 0 24 24" width="' + n + '" height="' + n + '" fill="currentColor" aria-hidden="true">' +
       BRAND_MARK[k] + '</svg>';
   }
+  /* 小尺寸用的几何替身；没有替身的品牌回落到正常标。 */
+  function brandMarkCompact(id, size) {
+    var k = BRAND_COMPACT[id] ? id : (BRAND_MARK[id] ? id : 'any');
+    if (!BRAND_COMPACT[k]) return brandMark(k === 'any' ? 'any' : k, size);
+    var n = size || 14;
+    return '<svg class="bmark" viewBox="0 0 24 24" width="' + n + '" height="' + n + '" fill="none" ' +
+      'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      BRAND_COMPACT[k] + '</svg>';
+  }
   global.brandMark = brandMark;
+  global.brandMarkCompact = brandMarkCompact;
 })(window);

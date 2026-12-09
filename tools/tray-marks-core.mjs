@@ -24,6 +24,12 @@ export const RECORD_LEN =
 /** Header: magic + version + count + bolt sizes. */
 export const HEADER_LEN = 8;
 
+/**
+ * Brands whose mark is a wordmark: at tray size the letters collapse into a
+ * smudge, so the tray asks the UI module for the compact substitute.
+ */
+export const COMPACT_IDS = ['nintendo'];
+
 /** Brand ids in the order they are stored. `app/ui/brand-marks.js` is the source. */
 export const BRAND_IDS = [
   'rog', 'logitech', 'razer', 'steelseries', 'nintendo',

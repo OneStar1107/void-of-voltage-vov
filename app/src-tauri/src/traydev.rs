@@ -221,18 +221,58 @@ enum FillMode {
     Angular,
 }
 
-/// The mark's base colour: the same white the brand marks are shown in, so the
-/// shape reads as a solid silhouette on the dark taskbar.
-const BASE: [u8; 4] = [0xF2, 0xF4, 0xF7, 0xFF];
-/// Charge colour bands, low to full. The 20 % edge is the same threshold the
-/// core uses for the chips; the rest is a traffic-light ramp so the icon says
-/// roughly how much is left without reading a number.
-const BAND_0: [u8; 4] = [0xFF, 0x5A, 0x6E, 0xFF]; // <= 20 %
-const BAND_1: [u8; 4] = [0xFF, 0x9F, 0x43, 0xFF]; // 21-40 %
-const BAND_2: [u8; 4] = [0xF5, 0xC5, 0x42, 0xFF]; // 41-60 %
-const BAND_3: [u8; 4] = [0x37, 0xD6, 0x7A, 0xFF]; // 61-100 %
+/// Colours for one taskbar theme. The taskbar follows the Windows app theme, and
+/// a white mark simply disappears on a light taskbar, so the ink and the level
+/// colours are chosen per theme instead of assuming dark.
+struct Palette {
+    /// The mark's base colour: the whole silhouette when nothing is charged.
+    ink: [u8; 4],
+    /// Charge band: at or below the low threshold.
+    low: [u8; 4],
+    /// Charge band: healthy but not full.
+    mid: [u8; 4],
+    /// Charge band: plenty left.
+    high: [u8; 4],
+}
+
+/// Dark taskbar (the default): white ink, the chips' dark-theme level colours.
+const DARK_TASKBAR: Palette = Palette {
+    ink: [0xF2, 0xF4, 0xF7, 0xFF],
+    low: [0xFF, 0x5A, 0x6E, 0xFF],
+    mid: [0xF5, 0xC5, 0x42, 0xFF],
+    high: [0x37, 0xD6, 0x7A, 0xFF],
+};
+
+/// Light taskbar: near-black ink and the chips' light-theme level colours, so
+/// the same shapes keep their contrast instead of washing out.
+const LIGHT_TASKBAR: Palette = Palette {
+    ink: [0x1D, 0x1D, 0x1F, 0xFF],
+    low: [0xD9, 0x3A, 0x4A, 0xFF],
+    mid: [0xB8, 0x83, 0x00, 0xFF],
+    high: [0x1F, 0xA4, 0x63, 0xFF],
+};
+
 /// Same low-battery threshold the core applies to the chips (prefs default 20).
 const LOW_THRESHOLD: f64 = 20.0;
+/// Above this share the charge reads as healthy.
+const MID_THRESHOLD: f64 = 50.0;
+
+/// Whether the Windows app theme is light, which is what the taskbar follows.
+fn taskbar_is_light() -> bool {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
+        .and_then(|key| key.get_value::<u32, _>("AppsUseLightTheme"))
+        .map(|value| value == 1)
+        .unwrap_or(false)
+}
+
+fn palette() -> &'static Palette {
+    if taskbar_is_light() {
+        &LIGHT_TASKBAR
+    } else {
+        &DARK_TASKBAR
+    }
+}
 /// Charge fills the mark left-to-right (see `FillMode`).
 const FILL: FillMode = FillMode::Horizontal;
 
@@ -268,18 +308,17 @@ fn blend(pixels: &mut [u8], size: i32, x: i32, y: i32, color: [u8; 4], coverage:
     );
 }
 
-/// Colour of the charged share, by band. A device whose level cannot be read
-/// has no charged share at all.
-fn level_color(pct: Option<f64>) -> Option<[u8; 4]> {
+/// Colour of the charged share: red at or below the low threshold, yellow while
+/// it is only half full, green once there is plenty left. A device whose level
+/// cannot be read has no charged share at all.
+fn level_color(pct: Option<f64>, palette: &Palette) -> Option<[u8; 4]> {
     let value = pct?;
     if value <= LOW_THRESHOLD {
-        Some(BAND_0)
-    } else if value <= 40.0 {
-        Some(BAND_1)
-    } else if value <= 60.0 {
-        Some(BAND_2)
+        Some(palette.low)
+    } else if value <= MID_THRESHOLD {
+        Some(palette.mid)
     } else {
-        Some(BAND_3)
+        Some(palette.high)
     }
 }
 
@@ -314,16 +353,17 @@ unsafe fn draw_icon(
     brand: &str,
 ) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
     let size = tray_canvas_px();
+    let palette = palette();
     let mut pixels = vec![0u8; (size * size * 4) as usize];
-    let level = level_color(pct);
+    let level = level_color(pct, palette);
     let (art, x0, y0) = layout(size, charging);
 
     if let Some(sprite) = crate::brand_marks::sprite_for(brand, art) {
-        draw_mark(&mut pixels, size, &sprite, level, pct, x0, y0);
+        draw_mark(&mut pixels, size, &sprite, level, pct, x0, y0, palette.ink);
     }
     if charging {
         if let Some(bolt) = crate::brand_marks::bolt_for(size as u8) {
-            blit_solid(&mut pixels, size, &bolt, size - bolt.px as i32, 0, BAND_3);
+            blit_solid(&mut pixels, size, &bolt, size - bolt.px as i32, 0, palette.high);
         }
     }
 
@@ -341,6 +381,7 @@ fn draw_mark(
     pct: Option<f64>,
     x0: i32,
     y0: i32,
+    ink: [u8; 4],
 ) {
     let art = sprite.px as i32;
     let charged = pct.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0;
@@ -352,7 +393,7 @@ fn draw_mark(
             }
             let color = match level {
                 Some(color) if position(FILL, art, x, y) <= charged => color,
-                _ => BASE,
+                _ => ink,
             };
             blend(pixels, size, x0 + x, y0 + y, color, coverage);
         }
