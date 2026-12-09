@@ -1,54 +1,63 @@
 //! Brand marks for the per-device tray icons.
 //!
-//! Each mark is one of the vendor SVGs shipped with the design prototype
-//! (`design/prototypes/logos/`), rasterised ahead of time by
-//! `tools/build-tray-marks.mjs` into an 8-bit
-//! coverage mask and embedded from `assets/tray/brand-marks.bin`. The marks are
-//! the vendors' trademarks, used only to label the matching device; see
-//! `TRADEMARK.md`. Only coverage is stored: the colour comes from the device's
-//! brand accent at draw time, the
-//! same way the chip in the panel is tinted, so one mask serves every brand hue.
-//! Nothing is decoded or scaled at runtime, so a mark is never blurrier than the
-//! mask that was embedded.
+//! The marks are not a tray-only set: `app/ui/brand-marks.js` is the single
+//! source of truth, and the same path data draws the taskbar chips, the panel
+//! and these icons. `tools/build-tray-marks.mjs` evaluates that module,
+//! rasterises every mark to the box it occupies on the tray canvas and packs
+//! the coverage masks into `assets/tray/brand-marks.bin`. Nothing is decoded or
+//! scaled at runtime, and a mark can never drift between the UI and the tray.
 //!
-//! File layout (no alignment, all little endian where it matters):
+//! File layout (little endian where it matters, no alignment):
 //!
 //! ```text
-//! 0  "VOVM"
-//! 4  u8   format version (1)
-//! 5  u8   record count
-//! 6  u8   reserved
-//! 7  u8   reserved
-//! 8  record 0
-//! 8 + n * RECORD  record n
+//! 0   "VOVM"
+//! 4   u8  format version (2)
+//! 5   u8  record count
+//! 6   u8  charging bolt box on the 24 px canvas
+//! 7   u8  charging bolt box on the 32 px canvas
+//! 8   bolt mask (11 x 11)
+//! 129 bolt mask (14 x 14)
+//! 325 record 0
+//! 325 + n * 1280  record n
 //!
-//! record = key[8] (ASCII, space padded) || mask(20 x 20) || mask(28 x 28)
+//! record = key[12] (ASCII, space padded) || mask(22 x 22) || mask(28 x 28)
 //! ```
 //!
-//! 20 px is the mark box on the 24 px tray canvas Windows asks for at 150%
-//! scaling; 28 px is the box on the 32 px canvas used at higher DPIs. Both are
-//! square and row-major, so drawing is a straight lookup.
+//! 22 px is the mark box on the 24 px canvas Windows asks for at 150% scaling;
+//! 28 px is the box on the 32 px canvas used at higher DPIs. Both are square and
+//! row-major, so drawing is a straight lookup with no interpolation.
 
-/// Mark size on the 24 px tray canvas.
-pub const ART_24: u8 = 20;
-/// Mark size on the 32 px tray canvas.
-pub const ART_32: u8 = 28;
+/// Mark box on the 24 px tray canvas.
+pub const MARK_24: u8 = 22;
+/// Mark box on the 32 px tray canvas.
+pub const MARK_32: u8 = 28;
+/// Charging bolt box on the 24 px canvas.
+pub const BOLT_24: u8 = 11;
+/// Charging bolt box on the 32 px canvas.
+pub const BOLT_32: u8 = 14;
 
-const KEY_LEN: usize = 8;
-const RECORD: usize = KEY_LEN + (ART_24 as usize * ART_24 as usize) + (ART_32 as usize * ART_32 as usize);
+const KEY_LEN: usize = 12;
+const HEADER: usize = 8;
+const BOLTS: usize = (BOLT_24 as usize).pow(2) + (BOLT_32 as usize).pow(2);
+const RECORD: usize = KEY_LEN + (MARK_24 as usize).pow(2) + (MARK_32 as usize).pow(2);
 
 const BIN: &[u8] = include_bytes!("../../../assets/tray/brand-marks.bin");
 
-/// The embedded table is checked at compile time, so a stale or truncated
+/// The table is checked at compile time, so a stale or truncated
 /// `brand-marks.bin` fails the build instead of drawing nonsense in the tray.
 const _: () = {
-    assert!(BIN.len() > 8, "brand-marks.bin is truncated");
+    assert!(BIN.len() > HEADER, "brand-marks.bin is truncated");
     assert!(BIN[0] == b'V' && BIN[1] == b'O' && BIN[2] == b'V' && BIN[3] == b'M');
-    assert!(BIN[4] == 1, "unsupported brand-marks.bin version");
-    assert!(BIN.len() == 8 + BIN[5] as usize * RECORD, "brand-marks.bin size mismatch");
+    assert!(BIN[4] == 2, "unsupported brand-marks.bin version");
+    assert!(BIN[6] as usize == BOLT_24 as usize, "bolt size mismatch");
+    assert!(BIN[7] as usize == BOLT_32 as usize, "bolt size mismatch");
+    assert!(
+        BIN.len() == HEADER + BOLTS + BIN[5] as usize * RECORD,
+        "brand-marks.bin size mismatch"
+    );
 };
 
-/// One brand's mask, ready to blit.
+/// One square coverage mask, ready to blit.
 #[derive(Clone, Copy)]
 pub struct Sprite {
     /// Width and height of the square mask.
@@ -57,91 +66,102 @@ pub struct Sprite {
     pub alpha: &'static [u8],
 }
 
-/// Map the device's brand abbreviation to the key stored in the table.
-///
-/// The app carries the short code the panel shows ("ROG", "RAZ", "LOG"), and
-/// the longer vendor names are accepted as aliases so a caller that only has a
-/// display name still lands on the right mark. Brands with no mark of their own
-/// return `None`, and the caller draws the neutral battery instead of inventing
-/// a logo for them.
+/// The key the tray shows for a brand whose mark is not known: the neutral
+/// rounded tile with a dash, the same mark the chips use.
+const ANY: &str = "ANY";
+
+/// Map the brand abbreviation the core hands over to the key stored in the
+/// table. The abbreviations come from `app/data/brands.json` ("ROG", "LOG",
+/// "SSC" ...), and the longer ids and names are accepted too so a caller with
+/// only a display string still lands on the right mark.
 fn key_for(brand: &str) -> Option<&'static str> {
     let key = brand.trim().to_ascii_uppercase();
     Some(match key.as_str() {
-        "ROG" | "ASUSROG" | "ASUS ROG" | "REPUBLIC" | "REPUBLIC OF GAMERS" | "REPUBLICOFGAMERS" => "REPUBLIC",
-        "ASUS" => "ASUS",
+        "ROG" | "ASUSROG" | "ASUS ROG" | "REPUBLIC OF GAMERS" | "REPUBLICOFGAMERS" => "ROG",
+        "LOG" | "LOGI" | "LOGITECH" => "LOGITECH",
         "RAZ" | "RZR" | "RAZER" => "RAZER",
-        // The gaming "G" is what the Logitech mice and keyboards in the seed
-        // data carry; the plain "logi" wordmark is stored as its own record for
-        // the day a non-gaming Logitech device shows up.
-        "LOG" | "LOGI" | "LOGITECH" | "LOGITECG" | "LOGITECHG" | "G" => "LOGITECG",
-        "SS" | "SSC" | "STEELSERIES" | "STEEL SERIES" | "STEELSER" => "STEELSER",
-        "HYP" | "HX" | "HYPERX" | "HYPER X" => "HYPERX",
-        "COR" | "CORSAIR" => "CORSAIR",
+        "SSC" | "SS" | "STEELSERIES" | "STEEL SERIES" => "STEELSERIES",
         "NS" | "NIN" | "NINTENDO" | "SWITCH" => "NINTENDO",
         "XBX" | "XBOX" => "XBOX",
+        "MCH" | "MCHOSE" => "MCHOSE",
         "SNY" | "SONY" => "SONY",
-        "PS" | "PLAYSTATION" | "PLAYSTAT" => "PLAYSTAT",
+        "XIB" | "SIB" | "XIBERIA" | "SIBERIA" => "SIBERIA",
         _ => return None,
     })
 }
 
-/// Return the mask for `brand` drawn on a `canvas` px tray icon.
-///
-/// Only the two canvases that exist are accepted; any other size returns `None`
-/// so the caller falls back to the neutral battery rather than stretching a mask.
-pub fn sprite_for(brand: &str, canvas: u8) -> Option<Sprite> {
-    let want = key_for(brand)?;
+fn record_alpha(index: usize, canvas: u8) -> Option<Sprite> {
     let art = match canvas {
-        24 => ART_24 as usize,
-        32 => ART_32 as usize,
+        24 => MARK_24 as usize,
+        32 => MARK_32 as usize,
         _ => return None,
     };
-    let count = *BIN.get(5)? as usize;
+    let base = HEADER + BOLTS + index * RECORD;
+    let start = if canvas == 24 {
+        base + KEY_LEN
+    } else {
+        base + KEY_LEN + (MARK_24 as usize).pow(2)
+    };
+    let alpha = BIN.get(start..start + art * art)?;
+    Some(Sprite { px: art as u8, alpha })
+}
+
+fn lookup(key: &str, canvas: u8) -> Option<Sprite> {
+    let count = BIN[5] as usize;
     for index in 0..count {
-        let base = 8 + index * RECORD;
-        let key = BIN.get(base..base + KEY_LEN)?;
-        // Keys are stored space padded to eight bytes, so a short key such as
-        // "ASUS" matches its record rather than a longer one that starts the same.
-        if !key.starts_with(want.as_bytes())
-            || !key[want.len()..].iter().all(|byte| *byte == b' ' || *byte == 0)
-        {
-            continue;
+        let base = HEADER + BOLTS + index * RECORD;
+        let stored = BIN.get(base..base + KEY_LEN)?;
+        let want = key.as_bytes();
+        if stored.starts_with(want) && stored[want.len()..].iter().all(|byte| *byte == b' ') {
+            return record_alpha(index, canvas);
         }
-        let art24 = ART_24 as usize * ART_24 as usize;
-        let start = if canvas == 24 {
-            base + KEY_LEN
-        } else {
-            base + KEY_LEN + art24
-        };
-        let alpha = BIN.get(start..start + art * art)?;
-        return Some(Sprite { px: art as u8, alpha });
     }
     None
 }
 
-/// The brands the embedded table can draw. Test-only: the icon path looks a
-/// mark up by brand, never the other way round.
-#[cfg(test)]
-pub fn known_keys() -> Vec<String> {
-    let count = BIN[5] as usize;
-    (0..count)
-        .filter_map(|index| {
-            let base = 8 + index * RECORD;
-            let bytes = BIN.get(base..base + KEY_LEN)?;
-            std::str::from_utf8(bytes).ok().map(|key| key.trim_end().to_string())
-        })
-        .collect()
+/// Return the mask for `brand` drawn on a `canvas` px tray icon. Brands the
+/// table does not know fall back to the neutral `any` tile rather than to an
+/// invented logo, and an unsupported canvas returns `None` so the caller keeps
+/// the shell's own placeholder instead of stretching a mask.
+pub fn sprite_for(brand: &str, canvas: u8) -> Option<Sprite> {
+    match key_for(brand).and_then(|key| lookup(key, canvas)) {
+        Some(sprite) => Some(sprite),
+        None => lookup(ANY, canvas),
+    }
+}
+
+/// The charging bolt that sits in the top-right corner while a device charges.
+pub fn bolt_for(canvas: u8) -> Option<Sprite> {
+    let (box_px, start) = match canvas {
+        24 => (BOLT_24 as usize, HEADER),
+        32 => (BOLT_32 as usize, HEADER + (BOLT_24 as usize).pow(2)),
+        _ => return None,
+    };
+    let alpha = BIN.get(start..start + box_px * box_px)?;
+    Some(Sprite { px: box_px as u8, alpha })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn keys() -> Vec<String> {
+        (0..BIN[5] as usize)
+            .filter_map(|index| {
+                let base = HEADER + BOLTS + index * RECORD;
+                std::str::from_utf8(BIN.get(base..base + KEY_LEN)?)
+                    .ok()
+                    .map(|key| key.trim_end().to_string())
+            })
+            .collect()
+    }
+
     #[test]
-    fn every_record_is_non_empty_and_correctly_sized() {
-        for key in known_keys() {
+    fn every_record_has_ink_at_both_sizes() {
+        for key in keys() {
             for canvas in [24u8, 32u8] {
-                let sprite = sprite_for(&key, canvas).unwrap_or_else(|| panic!("{key} missing at {canvas}"));
+                let sprite = sprite_for(&key, canvas)
+                    .unwrap_or_else(|| panic!("{key} missing at {canvas}"));
                 assert_eq!(sprite.alpha.len(), (sprite.px as usize).pow(2));
                 let ink = sprite.alpha.iter().filter(|value| **value > 40).count();
                 assert!(ink > 20, "{key} at {canvas} px has only {ink} ink pixels");
@@ -150,19 +170,33 @@ mod tests {
     }
 
     #[test]
-    fn aliases_land_on_the_same_mark() {
-        assert_eq!(key_for("ROG"), key_for("Republic of Gamers"));
-        assert_eq!(key_for(" raz "), key_for("RAZER"));
-        assert_eq!(key_for("log"), key_for("Logitech"));
-        assert_eq!(key_for("mchose"), None);
-        assert_eq!(key_for("siberia"), None);
+    fn abbreviations_from_the_brand_table_land_on_their_mark() {
+        assert!(sprite_for("ROG", 24).is_some());
+        assert!(sprite_for("MCH", 24).is_some());
+        assert!(sprite_for("XIB", 24).is_some());
+        assert!(sprite_for("SNY", 24).is_some());
+        assert_eq!(
+            sprite_for("MCH", 24).map(|s| s.alpha.as_ptr()),
+            sprite_for("mchose", 24).map(|s| s.alpha.as_ptr())
+        );
     }
 
     #[test]
-    fn unknown_brand_and_canvas_have_no_sprite() {
-        assert!(sprite_for("NO-SUCH-BRAND", 24).is_none());
-        assert!(sprite_for("RAZER", 16).is_none());
-        assert!(sprite_for("RAZER", 24).is_some());
-        assert!(sprite_for("RAZER", 32).is_some());
+    fn unknown_brand_falls_back_to_the_neutral_tile() {
+        let unknown = sprite_for("NO-SUCH-BRAND", 24).expect("fallback tile");
+        let any = sprite_for(ANY, 24).expect("any tile");
+        assert_eq!(unknown.alpha.as_ptr(), any.alpha.as_ptr());
+        assert!(sprite_for("ROG", 16).is_none(), "unsupported canvas must not stretch");
+    }
+
+    #[test]
+    fn bolt_masks_exist_for_both_canvases() {
+        for (canvas, px) in [(24u8, BOLT_24), (32u8, BOLT_32)] {
+            let bolt = bolt_for(canvas).expect("bolt");
+            assert_eq!(bolt.px, px);
+            let ink = bolt.alpha.iter().filter(|value| **value > 40).count();
+            assert!(ink > 10, "bolt at {canvas} px has only {ink} ink pixels");
+        }
+        assert!(bolt_for(16).is_none());
     }
 }

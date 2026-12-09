@@ -26,7 +26,6 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
             label: view.name_text.clone(),
             pct: view.device.battery.map(|value| value as f64),
             charging: view.state == "charging",
-            tint: view.brand_color.clone(),
             brand: view.brand_abbr.clone(),
         })
         .collect();

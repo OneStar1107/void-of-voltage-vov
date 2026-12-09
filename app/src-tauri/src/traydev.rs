@@ -5,12 +5,13 @@
 //! the caret never moves for it. A real Shell_NotifyIcon entry is laid out by
 //! Explorer itself, so every device that gets an icon pushes the caret left.
 //!
-//! The icon is composed here from the embedded brand masks in
-//! `assets/tray/brand-marks.bin` (see `brand_marks`) plus a level bar: no image
-//! decoder, no font engine, no third-party asset at runtime. Windows paints tray
-//! icons at `SM_CXSMICON` (24 px at 150% scaling), so two canvases are compiled
-//! in and the one that matches is used, which keeps the mark at 1:1 pixels
-//! instead of letting the shell resample it.
+//! The icon is the brand mark itself, used as the progress bar: the silhouette
+//! stays white and the charged share is filled bottom-up in the level colour,
+//! with a bolt in the corner while charging. No image decoder, no font engine,
+//! no third-party asset at runtime. Windows paints tray icons at
+//! `SM_CXSMICON` (24 px at 150% scaling), so two canvases are compiled in and
+//! the one that matches is used, which keeps the mark at 1:1 pixels instead of
+//! letting the shell resample it.
 
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -46,9 +47,6 @@ pub struct TrayDevice {
     pub label: String,
     pub pct: Option<f64>,
     pub charging: bool,
-    /// Brand accent colour as #RRGGBB, so the mark carries brand identity
-    /// until per-brand art lands.
-    pub tint: String,
     pub brand: String,
 }
 
@@ -156,7 +154,7 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
         let existing = live.iter().find(|(id, _)| id == &device.id).map(|(_, uid)| *uid);
         let uid = existing.unwrap_or(0x5100 + index as u32);
         let action = if existing.is_some() { NIM_MODIFY } else { NIM_ADD };
-        let icon = unsafe { draw_icon(device.pct, device.charging, &device.tint, &device.brand) };
+        let icon = unsafe { draw_icon(device.pct, device.charging, &device.brand) };
         let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
         data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
         data.hWnd = hwnd;
@@ -209,9 +207,17 @@ fn write_wide(target: &mut [u16], text: &str) {
     target[take] = 0;
 }
 
-const WHITE: [u8; 4] = [0xF2, 0xF4, 0xF7, 0xFF];
-const GREEN: [u8; 4] = [0x7E, 0xE0, 0xA6, 0xFF];
-const DIM: [u8; 4] = [0x5C, 0x64, 0x6E, 0xFF];
+/// The mark's base colour: the same white the brand marks are shown in, so the
+/// shape reads as a solid silhouette on the dark taskbar.
+const BASE: [u8; 4] = [0xF2, 0xF4, 0xF7, 0xFF];
+/// Charge level, healthy: the chips' `--ok` on the dark taskbar.
+const OK: [u8; 4] = [0x37, 0xD6, 0x7A, 0xFF];
+/// Charge level at or below the low-battery threshold: the chips' `--bad`.
+const BAD: [u8; 4] = [0xFF, 0x66, 0x75, 0xFF];
+/// Same low-battery threshold the core applies to the chips (prefs default 20).
+const LOW_THRESHOLD: f64 = 20.0;
+/// Charge fills the mark left-to-right (see `FillMode`).
+const FILL: FillMode = FillMode::Horizontal;
 
 fn put(pixels: &mut [u8], size: i32, x: i32, y: i32, color: [u8; 4]) {
     if x < 0 || y < 0 || x >= size || y >= size {
@@ -221,18 +227,36 @@ fn put(pixels: &mut [u8], size: i32, x: i32, y: i32, color: [u8; 4]) {
     pixels[index..index + 4].copy_from_slice(&color);
 }
 
-fn brand_color(hex: &str) -> [u8; 4] {
-    let raw = hex.trim().trim_start_matches('#');
-    if raw.len() >= 6 {
-        let red = u8::from_str_radix(&raw[0..2], 16).unwrap_or(0xF2);
-        let green = u8::from_str_radix(&raw[2..4], 16).unwrap_or(0xF4);
-        let blue = u8::from_str_radix(&raw[4..6], 16).unwrap_or(0xF7);
-        // Lift very dark brand colours so the mark stays visible on the dark
-        // taskbar the same way the chip does in the panel.
-        let lift = |value: u8| -> u8 { value.max(0x6A) };
-        return [lift(blue), lift(green), lift(red), 0xFF];
+/// Paint one coverage pixel, premultiplied, so antialiased edges stay clean
+/// against whatever the taskbar draws behind the icon.
+fn blend(pixels: &mut [u8], size: i32, x: i32, y: i32, color: [u8; 4], coverage: u8) {
+    let alpha = coverage as u32;
+    put(
+        pixels,
+        size,
+        x,
+        y,
+        [
+            ((color[0] as u32 * alpha) / 255) as u8,
+            ((color[1] as u32 * alpha) / 255) as u8,
+            ((color[2] as u32 * alpha) / 255) as u8,
+            coverage,
+        ],
+    );
+}
+
+/// Colour of the charged share: green normally, red at or below the low
+/// threshold, green while charging (the bolt is what says "charging"). A device
+/// whose level cannot be read has no charged share at all.
+fn level_color(pct: Option<f64>, charging: bool) -> Option<[u8; 4]> {
+    if charging {
+        return Some(OK);
     }
-    WHITE
+    match pct {
+        Some(value) if value <= LOW_THRESHOLD => Some(BAD),
+        Some(_) => Some(OK),
+        None => None,
+    }
 }
 
 /// Pick the canvas whose mark size matches what the shell paints, so the shell
@@ -249,95 +273,99 @@ fn tray_canvas_px() -> i32 {
 unsafe fn draw_icon(
     pct: Option<f64>,
     charging: bool,
-    tint: &str,
     brand: &str,
 ) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
     let size = tray_canvas_px();
     let mut pixels = vec![0u8; (size * size * 4) as usize];
-    let mark = brand_color(tint);
+    let level = level_color(pct, charging);
 
-    match crate::brand_marks::sprite_for(brand, size as u8) {
-        Some(sprite) => blit(&mut pixels, size, &sprite, mark),
-        None => draw_battery(&mut pixels, size, mark),
+    if let Some(sprite) = crate::brand_marks::sprite_for(brand, size as u8) {
+        draw_mark(&mut pixels, size, &sprite, level, pct);
     }
-    draw_level(&mut pixels, size, pct, charging);
+    if charging {
+        if let Some(bolt) = crate::brand_marks::bolt_for(size as u8) {
+            // Top-right corner, the same place the panel and the chips put the
+            // charging bolt.
+            blit_solid(&mut pixels, size, &bolt, size - bolt.px as i32, 0, OK);
+        }
+    }
 
     unsafe { make_hicon(size, pixels) }
 }
 
-/// Blend one brand mask into the canvas, horizontally centred in the band above
-/// the level bar. Colour is premultiplied by coverage so antialiased edges stay
-/// clean against whatever the taskbar paints behind the icon.
-fn blit(pixels: &mut [u8], size: i32, sprite: &crate::brand_marks::Sprite, color: [u8; 4]) {
+/// How the charge fills the mark. The user asked for the colour to read
+/// left-to-right rather than bottom-up, so `Horizontal` is the default; the
+/// other two are kept because the right answer depends on the glyph.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // only the selected mode is constructed; the others are the comparison set
+enum FillMode {
+    /// Left edge to right edge.
+    Horizontal,
+    /// Bottom edge upwards, like a battery column.
+    Vertical,
+    /// Clockwise sweep from twelve o'clock.
+    Angular,
+}
+fn draw_mark(
+    pixels: &mut [u8],
+    size: i32,
+    sprite: &crate::brand_marks::Sprite,
+    level: Option<[u8; 4]>,
+    pct: Option<f64>,
+) {
     let art = sprite.px as i32;
     let x0 = (size - art) / 2;
-    let y0 = 1;
+    let y0 = (size - art) / 2;
+    let charged = pct.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0;
     for y in 0..art {
         for x in 0..art {
             let coverage = sprite.alpha[(y * art + x) as usize];
             if coverage == 0 {
                 continue;
             }
-            let alpha = coverage as u32;
-            let tinted = [
-                ((color[0] as u32 * alpha) / 255) as u8,
-                ((color[1] as u32 * alpha) / 255) as u8,
-                ((color[2] as u32 * alpha) / 255) as u8,
-                coverage,
-            ];
-            put(pixels, size, x0 + x, y0 + y, tinted);
+            let color = match level {
+                Some(color) if position(FILL, art, x, y) <= charged => color,
+                _ => BASE,
+            };
+            blend(pixels, size, x0 + x, y0 + y, color, coverage);
         }
     }
 }
 
-/// Neutral battery for a brand the table has no mark for: outline plus nub, sized
-/// to the same box a real mark occupies.
-fn draw_battery(pixels: &mut [u8], size: i32, color: [u8; 4]) {
-    let stroke = 2;
-    let art = if size >= 32 { 28 } else { 20 };
-    let x0 = (size - art) / 2 + 1;
-    let y0 = 1;
-    let body_w = art - 4 - stroke;
-    let body_h = art - 2;
-    let x1 = x0 + body_w;
-    let y1 = y0 + body_h;
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let on_edge = x < x0 + stroke || x > x1 - stroke || y < y0 + stroke || y > y1 - stroke;
-            if on_edge {
-                put(pixels, size, x, y, color);
+/// Where a pixel sits on the fill axis, 0 at the empty end and 1 at the full end.
+fn position(mode: FillMode, art: i32, x: i32, y: i32) -> f64 {
+    match mode {
+        FillMode::Horizontal => (x + 1) as f64 / art as f64,
+        FillMode::Vertical => (art - y) as f64 / art as f64,
+        FillMode::Angular => {
+            let half = art as f64 / 2.0;
+            let dx = x as f64 + 0.5 - half;
+            let dy = y as f64 + 0.5 - half;
+            // atan2 measured from twelve o'clock, normalised to 0..1 clockwise.
+            let angle = dx.atan2(-dy);
+            let turns = if angle < 0.0 { angle + std::f64::consts::TAU } else { angle };
+            turns / std::f64::consts::TAU
+        }
+    }
+}
+
+/// Paint a mask in one colour at an explicit origin (used for the bolt).
+fn blit_solid(
+    pixels: &mut [u8],
+    size: i32,
+    sprite: &crate::brand_marks::Sprite,
+    x0: i32,
+    y0: i32,
+    color: [u8; 4],
+) {
+    let art = sprite.px as i32;
+    for y in 0..art {
+        for x in 0..art {
+            let coverage = sprite.alpha[(y * art + x) as usize];
+            if coverage == 0 {
+                continue;
             }
-        }
-    }
-    let nub_h = body_h / 3;
-    let nub_top = y0 + body_h / 2 - nub_h / 2;
-    for y in nub_top..=(nub_top + nub_h) {
-        for x in (x1 + 1)..=(x1 + 2).min(size - 1) {
-            put(pixels, size, x, y, color);
-        }
-    }
-}
-
-/// Battery level as a bar under the mark: a dim track always, the filled part in
-/// white, or green while charging. A device whose level cannot be read keeps the
-/// empty track, and the tooltip says `--` instead of inventing a number.
-fn draw_level(pixels: &mut [u8], size: i32, pct: Option<f64>, charging: bool) {
-    let x0 = 2;
-    let x1 = size - 3;
-    let y = size - 3;
-    for x in x0..=x1 {
-        for dy in 0..2 {
-            put(pixels, size, x, y + dy, DIM);
-        }
-    }
-    let Some(value) = pct else {
-        return;
-    };
-    let width = ((value.clamp(0.0, 100.0) / 100.0) * (x1 - x0 + 1) as f64).round() as i32;
-    let color = if charging { GREEN } else { WHITE };
-    for x in x0..(x0 + width).min(x1 + 1) {
-        for dy in 0..2 {
-            put(pixels, size, x, y + dy, color);
+            blend(pixels, size, x0 + x, y0 + y, color, coverage);
         }
     }
 }

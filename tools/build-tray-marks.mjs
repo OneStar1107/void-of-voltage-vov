@@ -1,116 +1,117 @@
 #!/usr/bin/env node
-// Build assets/tray/brand-marks.bin from design/prototypes/logos/*.svg.
+// Build assets/tray/brand-marks.bin from the marks the UI already draws.
 //
-// The tray icon is 24 px on a 150% taskbar, so every mark is rasterised to the
-// two sizes the icon can use and stored as an 8-bit alpha mask: the colour is
-// decided at runtime from the device's brand accent, exactly like the chip in
-// the panel. PNG/PNG-ish decoding at runtime is not needed, and the binary is
-// small enough to embed with include_bytes!.
+// `app/ui/brand-marks.js` is the single source of truth for which brand has
+// which mark: the taskbar chips, the panel and now the tray icon all draw the
+// same path data, so a mark can never drift between the UI and the tray.
 //
-// Requires sharp (generation-time only): npm install --no-save sharp
+// The tray paints a 24 px icon at 150% scaling, so each mark is rasterised to
+// the box it actually occupies on that canvas and stored as an 8-bit coverage
+// mask; the colour is decided at draw time (white base, level colour fill).
+//
+// Requires sharp (generation-time only, never shipped):
+//   npm install --no-save sharp
 // Run: node tools/build-tray-marks.mjs
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import sharp from 'sharp';
+import {
+  BOLT_24, BOLT_32, BRAND_IDS, MARK_24, MARK_32, expectedLength, pack, standaloneSvg,
+} from './tray-marks-core.mjs';
+
+const require = createRequire(import.meta.url);
+const sharp = require('sharp');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const markSource = fs.readFileSync(path.join(root, 'app', 'ui', 'brand-marks.js'), 'utf8');
 const logoDir = path.join(root, 'design', 'prototypes', 'logos');
 const outDir = path.join(root, 'assets', 'tray');
 
-// File stem -> tray key. Eight bytes, A-Z0-9 only: the key is stored verbatim.
-const keys = [
-  ['ASUS', 'asus.svg'],
-  ['CORSAIR', 'corsair.svg'],
-  ['HYPERX', 'hyperx.svg'],
-  ['LOGITECH', 'logitech.svg'],
-  ['LOGITECG', 'logitechg.svg'],
-  ['NINTENDO', 'nintendo.svg'],
-  ['PLAYSTAT', 'playstation.svg'],
-  ['RAZER', 'razer.svg'],
-  ['REPUBLIC', 'republicofgamers.svg'],
-  ['SONY', 'sony.svg'],
-  ['STEELSER', 'steelseries.svg'],
-  ['XBOX', 'xbox.svg'],
-];
+// The UI module only needs a `window`; running it here keeps the tray and the
+// chips on one implementation instead of a second copy of the path data.
+const sandbox = {};
+new Function('window', markSource)(sandbox);
+const brandMark = sandbox.brandMark;
+if (typeof brandMark !== 'function') throw new Error('app/ui/brand-marks.js did not expose brandMark()');
 
-// Art sizes: 20 px for the 24 px tray canvas, 18 px for the 32 px canvas.
-// The tray paints a 24 px icon at 150% scaling, so 20 px is the size that is
-// actually used on this machine; 18 px is the room the 32 px canvas leaves once
-// the percentage digits sit beside the mark.
-const SIZES = [20, 18];
-
-async function maskOf(file, size) {
-  const source = fs.readFileSync(path.join(logoDir, file));
-  const { data, info } = await sharp(source, { density: 384 })
-    .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+/**
+ * Rasterise one svg to a square coverage mask.
+ *
+ * The coverage is gamma-lifted because a 24 px icon only has ~20 px for the
+ * mark: thin strokes (Razer's snakes, Nintendo's wordmark) come out of the
+ * rasteriser at 30-40% average coverage and would read as dim grey on the dark
+ * taskbar. Lift keeps solid areas solid and pulls the antialiased edges up.
+ */
+async function maskOf(svg, box) {
+  const { data, info } = await sharp(Buffer.from(svg), { density: 512 })
+    .resize(box, box, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
-  if (info.width !== size || info.height !== size) throw new Error(`${file}: rendered ${info.width}x${info.height}`);
-  const out = Buffer.alloc(size * size);
-  for (let i = 0; i < size * size; i += 1) out[i] = data[i * 4 + 3];
-  return out;
+  if (info.width !== box || info.height !== box) throw new Error(`rendered ${info.width}x${info.height}`);
+  const mask = Buffer.alloc(box * box);
+  for (let i = 0; i < box * box; i += 1) {
+    const alpha = data[i * 4 + 3];
+    mask[i] = alpha === 0 ? 0 : Math.round(255 * Math.pow(alpha / 255, 0.45));
+  }
+  return mask;
 }
 
-const header = Buffer.alloc(8);
-header.write('VOVM', 0, 'ascii');
-header.writeUInt8(1, 4);            // format version
-header.writeUInt8(keys.length, 5);  // record count
-// bytes 6..7 reserved, zero
-
-const masks = [];
-for (const [key, file] of keys) {
-  if (!fs.existsSync(path.join(logoDir, file))) throw new Error(`missing ${file}`);
-  const bySize = {};
-  for (const size of SIZES) bySize[size] = await maskOf(file, size);
-  masks.push({ key, bySize });
+/** The lightning bolt: reuses the bolt path from the project's own icon set. */
+function boltSvg() {
+  const source = fs.readFileSync(path.join(root, 'assets', 'icons', 'color-05-bolt.svg'), 'utf8');
+  const match = source.match(/<path d="(M110 44[^"]+)"/);
+  if (!match) throw new Error('bolt path not found in assets/icons/color-05-bolt.svg');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="60 40 104 128"><path d="${match[1]}" fill="#fff"/></svg>`;
 }
 
-const parts = [header];
-for (const { key, bySize } of masks) {
-  const keyBytes = Buffer.alloc(8, 0x20); // space padded, so the key reads as text
-  keyBytes.write(key, 0, 'ascii');
-  parts.push(keyBytes);
-  for (const size of SIZES) parts.push(bySize[size]);
+const records = [];
+for (const id of BRAND_IDS) {
+  records.push({
+    id,
+    mask24: await maskOf(standaloneSvg(brandMark(id, MARK_24), MARK_24), MARK_24),
+    mask28: await maskOf(standaloneSvg(brandMark(id, MARK_32), MARK_32), MARK_32),
+  });
 }
+const bolt = boltSvg();
+const bolt24 = await maskOf(bolt, BOLT_24);
+const bolt28 = await maskOf(bolt, BOLT_32);
 
+const bin = pack({ records, bolt24, bolt28 });
+const expected = expectedLength(records.length);
+if (bin.length !== expected) throw new Error(`packed ${bin.length} bytes, expected ${expected}`);
 fs.mkdirSync(outDir, { recursive: true });
-const bin = Buffer.concat(parts);
 fs.writeFileSync(path.join(outDir, 'brand-marks.bin'), bin);
 
-// Human-readable contact sheet, white on the taskbar's own dark tone, with each
-// mark at the size the tray actually paints.
-const zoom = 6;
-const cell = 120;
-const cols = 4;
-const rows = Math.ceil(masks.length / cols);
+/** Contact sheet: every mark at the mask size it is drawn at, white on dark. */
+const zoom = 5;
+const cell = 44;
+const cols = 5;
+const rows = Math.ceil(records.length / cols);
 const width = cols * cell;
 const height = rows * cell;
-const sheet = Buffer.alloc(width * height * 3, 0x1f);
-for (let i = 0; i < width * height; i += 1) { sheet[i * 3] = 0x1f; sheet[i * 3 + 1] = 0x23; sheet[i * 3 + 2] = 0x30; }
-for (let n = 0; n < masks.length; n++) {
-  const { bySize } = masks[n];
-  const cx = (n % cols) * cell;
-  const cy = Math.floor(n / cols) * cell;
-  for (const size of SIZES) {
-    const src = bySize[size];
-    const ox = cx + 8 + (size === 24 ? 0 : 34);
-    const oy = cy + 8;
-    for (let y = 0; y < size; y += 1) {
-      for (let x = 0; x < size; x += 1) {
-        const a = src[y * size + x] / 255;
-        for (let zy = 0; zy < zoom; zy += 1) {
-          for (let zx = 0; zx < zoom; zx += 1) {
-            const px = ox + x * zoom + zx;
-            const py = oy + y * zoom + zy;
-            if (px >= width || py >= height) continue;
-            const idx = (py * width + px) * 3;
-            sheet[idx] = Math.round(sheet[idx] * (1 - a) + 0xf2 * a);
-            sheet[idx + 1] = Math.round(sheet[idx + 1] * (1 - a) + 0xf4 * a);
-            sheet[idx + 2] = Math.round(sheet[idx + 2] * (1 - a) + 0xf7 * a);
-          }
+const sheet = Buffer.alloc(width * height * 3);
+for (let i = 0; i < width * height; i += 1) {
+  sheet[i * 3] = 0x1f; sheet[i * 3 + 1] = 0x23; sheet[i * 3 + 2] = 0x30;
+}
+for (let n = 0; n < records.length; n += 1) {
+  const ox = (n % cols) * cell + 4;
+  const oy = Math.floor(n / cols) * cell + 4;
+  for (let y = 0; y < MARK_24; y += 1) {
+    for (let x = 0; x < MARK_24; x += 1) {
+      const a = records[n].mask24[y * MARK_24 + x] / 255;
+      if (a === 0) continue;
+      for (let zy = 0; zy < zoom; zy += 1) {
+        for (let zx = 0; zx < zoom; zx += 1) {
+          const px = ox + x * zoom + zx;
+          const py = oy + y * zoom + zy;
+          if (px >= width || py >= height) continue;
+          const idx = (py * width + px) * 3;
+          sheet[idx] = Math.round(sheet[idx] * (1 - a) + 0xf2 * a);
+          sheet[idx + 1] = Math.round(sheet[idx + 1] * (1 - a) + 0xf4 * a);
+          sheet[idx + 2] = Math.round(sheet[idx + 2] * (1 - a) + 0xf7 * a);
         }
       }
     }
@@ -120,4 +121,4 @@ await sharp(sheet, { raw: { width, height, channels: 3 } })
   .png()
   .toFile(path.join(outDir, 'brand-marks-preview.png'));
 
-console.log(`wrote ${bin.length} bytes for ${masks.length} marks -> assets/tray/brand-marks.bin`);
+console.log(`wrote ${bin.length} bytes for ${records.length} marks -> assets/tray/brand-marks.bin`);
