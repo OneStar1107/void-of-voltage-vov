@@ -1,5 +1,5 @@
 /* ==========================================================================
-   VOV · M4 settings · skin 01 VOID
+   VOV · M4 settings · skin VOID
    Reads and writes only through window.RP (app/ui/rp.js). Classic script, no
    modules, no globals: everything lives inside this IIFE.
    Layout baseline: design/prototypes/01-void.html (index rail / long document /
@@ -381,7 +381,8 @@
     var showTray = surfaces !== 'taskbar';
     var device = previewDevices(1)[0] || null;
     var narrow = window.innerWidth < 1020;
-    // The same list the real band sees, so the +N count matches the taskbar.
+    // The same list the real band sees, so the preview cannot promise a slot the
+    // taskbar will not draw (there is no overflow button to absorb the rest).
     var bandList = RP.visible().filter(function (item) { return item.chipShow !== false; });
     var bandLimit = window.VOVBand
       ? VOVBand.maxSlots(bandList.length, form, 'void', ui.bandWidth || 543, ui.bandSide || 'left')
@@ -997,7 +998,7 @@
     kbClose.textContent = L('关闭设置', 'Close settings');
     kbCommit.textContent = L('提交改名', 'Commit rename');
     var brandShort = (RP.app && RP.app.short) ? RP.app.short : 'VOV';
-    footBrand.innerHTML = '<b>' + esc(brandShort) + '</b> \u00b7 01 VOID \u00b7 ' +
+    footBrand.innerHTML = '<b>' + esc(brandShort) + '</b> \u00b7 VOID \u00b7 ' +
       esc(L('只读 \u00b7 零遥测 \u00b7 不联网', 'read-only \u00b7 zero telemetry \u00b7 offline'));
 
     Array.prototype.forEach.call(document.querySelectorAll('.lang button'), function (button) {

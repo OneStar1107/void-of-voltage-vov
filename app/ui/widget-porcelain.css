@@ -206,7 +206,7 @@ svg { display: block; }
 .mood-none .pet { display: none; }
 body.w-capsule .pet { right: 10px; bottom: 12px; }
 body.w-ring .pet { right: 4px; bottom: 6px; }
-body.w-multi .rows, body.w-battery .bsub, body.w-digits .wdsub, body.w-capsule span { padding-right: 20px; }
+body.has-pet.w-multi .rows, body.has-pet.w-battery .bsub, body.has-pet.w-digits .wdsub, body.has-pet.w-capsule span { padding-right: 20px; }
 
 /* ---------- icon placement ---------- */
 .iconbadge {
@@ -235,7 +235,6 @@ body.mode-icon .pet { display: none; }
 /* ---------- charging ---------- */
 body.has-charge .wbolt { animation: prcBolt 1.6s linear infinite; }
 @keyframes prcBolt { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-body.has-charge .r.charging > b { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 
 /* ---------- grip ---------- */
 .grip {

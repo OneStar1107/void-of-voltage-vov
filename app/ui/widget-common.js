@@ -33,6 +33,26 @@
   var RP = global.RP;
   var invoke = global.__TAURI__ && global.__TAURI__.core && global.__TAURI__.core.invoke;
 
+  /// A widget that cannot boot used to be a transparent window with no clue.
+  /// Surface the error in the window itself (and in the OS title, which a
+  /// screenshot of the window also shows) instead of failing silently.
+  function bootError(error) {
+    var message = String(error && (error.stack || error.message) || error || 'E_WIDGET_BOOT');
+    try { document.title = 'VOV widget error: ' + message; } catch (ignored) {}
+    var stage = document.getElementById('stage');
+    if (stage) {
+      stage.style.cssText = 'display:block;width:auto;height:auto;padding:8px;background:#111;color:#fff;' +
+        'font:10px/1.4 Consolas,monospace;white-space:pre-wrap;overflow:hidden;';
+      stage.textContent = 'WIDGET ERROR\n' + message;
+    }
+  }
+  global.addEventListener('error', function (event) {
+    if (event && event.message) bootError(event.message);
+  });
+  global.addEventListener('unhandledrejection', function (event) {
+    bootError(event && event.reason);
+  });
+
   function prefs() { return (RP && RP.prefs) || {}; }
   function form() { return prefs().widgetForm || 'multi'; }
   function mode() { return prefs().displayMode || 'card'; }
@@ -96,17 +116,31 @@
     var width = opts.width;
     var circ = 2 * Math.PI * r;
     var third = circ / 3;
-    var gap = (opts.gap == null ? circ * 0.025 : opts.gap);
+    /* 8 degrees of daylight between arcs: any tighter and the three pieces read
+       as one ring on the light skins. */
+    var gap = (opts.gap == null ? circ * 8 / 360 : opts.gap);
+    var span = Math.max(0, third - gap);
+    /* Each third gets its own pale track first. Without it the arcs sit on the
+       card's own paper (white on white for AURORA) and the ring looks absent. */
+    var track = opts.track || 'rgba(255,255,255,.18)';
     var out = '';
     for (var i = 0; i < 3; i += 1) {
       var start = i * 33.3333;
       var frac = Math.max(0, Math.min(1, (value - start) / 33.3333));
-      if (frac <= 0) continue;
-      var len = Math.max(0, (third - gap) * frac);
+      /* Each arc is rotated to its own start (12 o'clock + i*120 + half the gap)
+         rather than shifted with dashoffset, so a fill always begins exactly
+         where its own track begins. */
+      var rot = 'rotate(' + (-90 + i * 120 + 4).toFixed(2) + ' ' + cx + ' ' + cy + ')';
+      out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + track +
+        '" stroke-width="' + width + '" stroke-linecap="butt"' +
+        ' stroke-dasharray="' + span.toFixed(1) + ' ' + (circ - span).toFixed(1) + '"' +
+        ' transform="' + rot + '"/>';
+      var len = span * frac;
+      if (len <= 0.2) continue;
       out += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + opts.color +
         '" stroke-width="' + width + '" stroke-linecap="' + (opts.round ? 'round' : 'butt') + '"' +
         ' stroke-dasharray="' + len.toFixed(1) + ' ' + (circ - len).toFixed(1) + '"' +
-        ' stroke-dashoffset="' + (-(i * third)).toFixed(1) + '" transform="rotate(-90 ' + cx + ' ' + cy + ')"/>';
+        ' transform="' + rot + '"/>';
     }
     return out;
   }
@@ -175,6 +209,9 @@
     var list = scoped();
     var d = primary();
     var body = document.body;
+    /* has-pet gates the room reserved for the character: without it every form
+       paid 22px for a pet that was never drawn and clipped its own name. */
+    var petOn = !isIcon() && !!((RP && RP.petImage && RP.petImage()) || (p.pet && p.pet !== 'none'));
     body.className = [
       'w-' + form(),
       'mode-' + mode(),
@@ -183,6 +220,7 @@
       clickThrough() ? 'is-click' : '',
       p.reduceMotion ? 'motion-off' : '',
       anim() && list.some(charging) ? 'has-charge' : '',
+      petOn ? 'has-pet' : '',
       list.length ? '' : 'is-empty',
       d ? 'mood-' + mood() : 'mood-none'
     ].join(' ').replace(/\s+/g, ' ').trim();
@@ -261,6 +299,7 @@
       bind(function () { layout(); chrome(); render(); });
     }).catch(function (error) {
       console.error(error);
+      bootError(error);
     });
   }
 

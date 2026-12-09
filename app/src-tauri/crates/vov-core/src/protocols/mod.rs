@@ -1,4 +1,4 @@
-//! Protocol parsers for the three M6 readers (HID++, ASUS Omni, standard battery).
+//! Protocol parsers for the real readers (HID++, ASUS Omni, XIBERIA T7, standard battery).
 //!
 //! Nothing in this module touches the OS. A driver is handed the bytes a device
 //! answered with and returns the next byte-level step, so every layout stays
@@ -12,6 +12,7 @@
 pub mod asus_omni;
 pub mod hid_battery;
 pub mod hidpp;
+pub mod xiberia;
 
 /// A battery reading that a protocol actually produced.
 #[derive(Clone, Debug, PartialEq, Eq)]

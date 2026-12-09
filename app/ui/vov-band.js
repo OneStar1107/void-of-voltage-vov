@@ -48,8 +48,9 @@
     var state = RP.stateOf(device);
     if (state === 'charging') return '<span class="vb-bolt" aria-hidden="true">' + boltSvg() + '</span>';
     if (state === 'full') return '<span class="vb-ok" aria-hidden="true">\u2713</span>';
-    if (state === 'asleep') return '<span class="vb-dot" aria-hidden="true">\u00b7</span>';
-    if (state === 'unknown') return '<span class="vb-dot q" aria-hidden="true">?</span>';
+    // "asleep" is already carried by the dimmed row and the em dash; the old
+    // trailing middle dot added a second, unexplained mark after the number.
+    if (state === 'unknown') return '<span class="vb-q" aria-hidden="true">?</span>';
     return '';
   }
   function titleFor(device) {
@@ -76,6 +77,17 @@
     }
     var rule = skin === 'aurora' ? '' :
       '<span class="vb-ul" style="width:' + underline.toFixed(0) + 'px"></span>';
+    /* PORCELAIN prints the figure on its own ink rule (the design's .b-chip
+       .bnw column): number and 1px line share one vertical stack, so the rule
+       sits under the digits instead of stranded on the chip's bottom edge.
+       VOID keeps the rule pinned to the edge as the dark chip's waterline. */
+    if (skin === 'porcelain') {
+      return '<button' + attrs(device, 'chip') + '>' +
+        '<span class="vb-mark">' + mark + '</span>' +
+        '<span class="vb-stack">' + numHtml(device) + rule + '</span>' +
+        stateMark(device) +
+        '</button>';
+    }
     return '<button' + attrs(device, 'chip') + '>' + watermark +
       '<span class="vb-mark">' + mark + '</span>' +
       numHtml(device) +
@@ -93,31 +105,67 @@
       '</button>';
   }
 
+  /* ringStyle = "segmented" (the preference every preview and the taskbar read):
+     three arcs with a clear 8 degree gap. The track is drawn arc by arc, not as
+     one full circle, so the three pieces read as three on a light sheet; each
+     arc then fills with its share of the reading. */
+  function ringSegs(r, value, width, trackOpacity) {
+    var circ = 2 * Math.PI * r;
+    var span = circ / 3 - circ * 8 / 360;
+    var out = '';
+    for (var i = 0; i < 3; i += 1) {
+      var frac = Math.max(0, Math.min(1, (value - i * 100 / 3) / (100 / 3)));
+      var len = span * frac;
+      /* Rotate each arc to its own start (12 o'clock + i*120 + half the gap)
+         instead of shifting the dash pattern with dashoffset, so the fill always
+         begins where its track begins. */
+      var rot = 'rotate(' + (-90 + i * 120 + 4).toFixed(2) + ' 12 12)';
+      out += '<circle cx="12" cy="12" r="' + r + '" fill="none" stroke="currentColor" stroke-opacity="' + trackOpacity +
+        '" stroke-width="' + width + '" stroke-linecap="butt" stroke-dasharray="' + span.toFixed(1) + ' ' +
+        (circ - span).toFixed(1) + '" transform="' + rot + '"/>';
+      if (len > 0.2) {
+        out += '<circle cx="12" cy="12" r="' + r + '" fill="none" stroke="currentColor" stroke-width="' + width +
+          '" stroke-linecap="butt" stroke-dasharray="' + len.toFixed(1) + ' ' + (circ - len).toFixed(1) +
+          '" transform="' + rot + '"/>';
+      }
+    }
+    return out;
+  }
+
   function ringSvg(device, skin) {
     var p = rawPct(device);
     var unknown = p == null;
     var value = unknown ? 0 : p;
+    var segmented = pref('ringStyle') === 'segmented';
     var out = '<svg class="vb-rings" viewBox="0 0 24 24" aria-hidden="true" focusable="false">';
     var r = 9.1;
     var circ = 2 * Math.PI * r;
     var len = circ * value / 100;
     if (skin === 'porcelain') {
       out += '<circle cx="12" cy="12" r="11.1" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width=".55"/>';
-      out += '<circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-opacity=".16" stroke-width="1"/>';
-      if (!unknown) {
-        out += '<circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"' +
-          ' stroke-dasharray="' + (2 * Math.PI * 8.4 * value / 100).toFixed(1) + ' ' + (2 * Math.PI * 8.4).toFixed(1) +
-          '" transform="rotate(-90 12 12)"/>';
+      if (segmented) {
+        out += ringSegs(8.4, value, '1.6', '.16');
+      } else {
+        out += '<circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-opacity=".16" stroke-width="1"/>';
+        if (!unknown) {
+          out += '<circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"' +
+            ' stroke-dasharray="' + (2 * Math.PI * 8.4 * value / 100).toFixed(1) + ' ' + (2 * Math.PI * 8.4).toFixed(1) +
+            '" transform="rotate(-90 12 12)"/>';
+        }
       }
       out += '</svg>';
       return out;
     }
-    out += '<circle cx="12" cy="12" r="' + r + '" fill="none" stroke="currentColor" stroke-opacity="' +
-      (skin === 'aurora' ? '.12' : '.16') + '" stroke-width="' + (skin === 'aurora' ? '2' : '2.6') + '"/>';
-    if (!unknown) {
-      out += '<circle cx="12" cy="12" r="' + r + '" fill="none" stroke="currentColor" stroke-width="' +
-        (skin === 'aurora' ? '1.7' : '2.6') + '" stroke-linecap="round" stroke-dasharray="' + len.toFixed(1) + ' ' +
-        circ.toFixed(1) + '" transform="rotate(-90 12 12)"/>';
+    if (segmented) {
+      out += ringSegs(r, value, skin === 'aurora' ? '1.7' : '2.6', skin === 'aurora' ? '.12' : '.16');
+    } else {
+      out += '<circle cx="12" cy="12" r="' + r + '" fill="none" stroke="currentColor" stroke-opacity="' +
+        (skin === 'aurora' ? '.12' : '.16') + '" stroke-width="' + (skin === 'aurora' ? '2' : '2.6') + '"/>';
+      if (!unknown) {
+        out += '<circle cx="12" cy="12" r="' + r + '" fill="none" stroke="currentColor" stroke-width="' +
+          (skin === 'aurora' ? '1.7' : '2.6') + '" stroke-linecap="round" stroke-dasharray="' + len.toFixed(1) + ' ' +
+          circ.toFixed(1) + '" transform="rotate(-90 12 12)"/>';
+      }
     }
     out += '</svg>';
     return out;
@@ -134,16 +182,18 @@
     var out = '<svg class="vb-dials" viewBox="0 0 26 26" aria-hidden="true" focusable="false">';
     for (var i = 0; i < count; i += 1) {
       var angle = (start + sweep * i / count) * Math.PI / 180;
-      var major = (skin === 'porcelain' ? (i % 3 === 0) : (i % 3 === 0));
-      var inner = major ? 8.5 : 9.7;
+      /* The last tick closes the 100% end of the sweep, so it is a major tick
+         too: without it the scale stops one step short of full. */
+      var major = (i % 3 === 0) || (i === count - 1);
+      var inner = major ? 8.2 : 9.5;
       var outer = skin === 'porcelain' ? 11.3 : 11.2;
       var x1 = (center + inner * Math.cos(angle)).toFixed(2);
       var y1 = (center + inner * Math.sin(angle)).toFixed(2);
       var x2 = (center + outer * Math.cos(angle)).toFixed(2);
       var y2 = (center + outer * Math.sin(angle)).toFixed(2);
       out += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
-        '" stroke="currentColor" stroke-opacity="' + (major ? '.62' : (skin === 'aurora' ? '.18' : '.26')) +
-        '" stroke-width="' + (major ? (skin === 'porcelain' ? '1' : '1.1') : '.6') + '"/>';
+        '" stroke="currentColor" stroke-opacity="' + (major ? '.82' : (skin === 'aurora' ? '.34' : '.42')) +
+        '" stroke-width="' + (major ? '1.3' : '.85') + '"/>';
     }
     out += '</svg>';
     return out;
@@ -164,9 +214,9 @@
 
   function slot(form, skin) {
     var table = {
-      void: { chip: 46, capsule: 56, ring: 24, dial: 26 },
-      aurora: { chip: 58, capsule: 64, ring: 26, dial: 28 },
-      porcelain: { chip: 54, capsule: 58, ring: 26, dial: 28 }
+      void: { chip: 46, capsule: 56, ring: 24, dial: 30 },
+      aurora: { chip: 58, capsule: 64, ring: 26, dial: 30 },
+      porcelain: { chip: 54, capsule: 58, ring: 26, dial: 30 }
     };
     return (table[skin] || table.void)[form] || 46;
   }
@@ -184,12 +234,10 @@
     });
     var max = opts.max == null ? list.length : Math.max(0, opts.max);
     var shown = list.slice(0, max);
+    /* No "+N" overflow control: it had no destination, so a full band would show
+       a button that ignored every click. A capped band simply draws the items
+       that fit and the panel is the way to the rest. */
     var html = shown.map(function (device) { return item(device, form, skin, opts); }).join('');
-    var extra = list.length - shown.length;
-    if (extra > 0) {
-      html += '<button type="button" class="vb vb-more"' + (opts.open ? ' data-open="1"' : '') +
-        ' title="' + esc(RP.t('all')) + '">+' + Math.min(99, extra) + '</button>';
-    }
     if (!list.length) {
       html = '<button type="button" class="vb vb-empty"' + (opts.open ? ' data-open="1"' : '') + '>' +
         esc(RP.t('noDevices')) + '</button>';
@@ -223,8 +271,7 @@
     var limit = side === 'right' ? Math.min(3, count) : count;
     var gap = side === 'left' ? 3 : 8;
     for (var n = limit; n >= 1; n -= 1) {
-      var extra = count - n;
-      var total = 8 + n * item + Math.max(0, n - 1) * gap + (extra > 0 ? 8 + 28 : 0);
+      var total = 8 + n * item + Math.max(0, n - 1) * gap;
       if (total <= available) return n;
     }
     return 1;

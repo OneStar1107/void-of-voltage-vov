@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
 
-use vov_core::protocols::{self, asus_omni, hidpp, Step};
+use vov_core::protocols::{self, asus_omni, hidpp, xiberia, Step};
 use vov_core::{Device, LocalizedText, Snapshot, StateStore};
 
 use crate::AppState;
@@ -21,7 +21,12 @@ type CmdResult<T> = Result<T, String>;
 pub struct ScanDevice {
     pub id: String,
     pub vidpid: String,
+    /// The endpoint's own product string, verbatim.
     pub product: String,
+    /// The name the device table would carry: localized, and the model's real
+    /// name when the product string is an OEM code (crocis T7 GT).
+    pub name_zh: String,
+    pub name_en: String,
     pub brand: String,
     pub kind: String,
     pub protocol: String,
@@ -71,8 +76,13 @@ fn brand_for(vidpid: &str, product: &str) -> String {
         "057E" => "nintendo",
         "045E" => "xbox",
         "054C" => "sony",
+        // 36F9 is XIBERIA's own vendor id (the 西伯利亚 T7 GT reports it).
+        "36F9" => "siberia",
         "35F0" => "siberia",
         "373B" => "mchose",
+        // 37D7 (FlyDigi) is deliberately not mapped: brands.json has no flydigi
+        // entry, and inventing one here would fail the device schema. It falls
+        // through to "unknown", which is a legal brand.
         _ => "",
     };
     if !known.is_empty() {
@@ -89,6 +99,7 @@ fn provider_label(protocol: &str) -> String {
     match protocol {
         asus_omni::ID => "ASUS Omni · report 0x02 / 0x03".to_string(),
         hidpp::ID => "Logitech HID++ 2.0".to_string(),
+        xiberia::ID => "XIBERIA T7 · 55 65 query".to_string(),
         _ => "Windows PnP · Bluetooth battery".to_string(),
     }
 }
@@ -99,6 +110,16 @@ fn known_for(store: &StateStore, candidate: &vov_hid::scan::Candidate) -> Option
     if candidate.vidpid.is_empty() {
         return None;
     }
+    // The row this endpoint created keeps the candidate id, so an exact id hit is
+    // the same hardware and is reused first. It also keeps two receivers that
+    // serve one device each from collapsing onto the first vidpid+kind match.
+    if store.by_id(&candidate.id).is_some() {
+        return Some(candidate.id.clone());
+    }
+    // A known kind must match the row's kind. The old any-kind fallback merged
+    // the mouse channel of one receiver into the keyboard row (both share
+    // 0B05:1ACE), so the mouse disappeared from the table. An unknown candidate
+    // may still borrow the first row of the same vidpid.
     let mut fallback = None;
     for device in store.devices() {
         if !device.vidpid.eq_ignore_ascii_case(&candidate.vidpid) {
@@ -107,7 +128,7 @@ fn known_for(store: &StateStore, candidate: &vov_hid::scan::Candidate) -> Option
         if device.device_type == candidate.kind {
             return Some(device.id.clone());
         }
-        if fallback.is_none() {
+        if candidate.kind == "unknown" && fallback.is_none() {
             fallback = Some(device.id.clone());
         }
     }
@@ -122,6 +143,8 @@ fn view(store: &StateStore, scan: vov_hid::scan::Scan) -> ScanView {
             id: candidate.id.clone(),
             vidpid: candidate.vidpid.clone(),
             product: candidate.product.clone(),
+            name_zh: candidate.name_zh.clone(),
+            name_en: candidate.name_en.clone(),
             brand: brand_for(&candidate.vidpid, &candidate.product),
             kind: candidate.kind.clone(),
             protocol: candidate.protocol.clone(),
@@ -348,10 +371,20 @@ fn slug(text: &str) -> String {
         .to_string()
 }
 
-/// One real read: scan, fold every answer into the row that owns it, remember
-/// when it happened and log what moved. This is the only path the 立即读取 button
-/// and the tray's 立即刷新 take.
-pub fn refresh_now(app: &AppHandle) -> CmdResult<Snapshot> {
+/// Scan, then make the device table match the hardware that was read.
+///
+/// One path for every reader action: the tray's 立即刷新 and the settings' 重新扫描
+/// both land here, so "real hardware only" holds whichever button was pressed.
+/// Three steps, in order:
+///
+/// 1. purge the M1 sample rows (the devices.seed.json ids). VOV shows what it
+///    actually read, so the sample table is a migration, not content;
+/// 2. fold every answer into the row that already covers the endpoint, or create
+///    the row the endpoint is missing. A device the receiver says is paired but
+///    which does not answer (asleep/off) keeps its last level and only goes
+///    asleep — it is never treated as 0%;
+/// 3. record the read, log what moved, and refresh the tray and the UI.
+pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
     let started = std::time::Instant::now();
     let scan = vov_hid::scan::scan();
     let state = app.state::<AppState>();
@@ -360,51 +393,114 @@ pub fn refresh_now(app: &AppHandle) -> CmdResult<Snapshot> {
         .lock()
         .map_err(|_| "E_STATE_LOCK: state lock poisoned".to_string())?;
 
+    let purged = store
+        .purge_seed_devices()
+        .map_err(|error| format!("E_DISCOVER: {error}"))?;
+
     let mut applied = 0usize;
+    let mut added = 0usize;
     let mut quiet = 0usize;
+    let mut failed = 0usize;
     for candidate in &scan.devices {
-        let Some(value) = candidate.battery else {
-            continue;
-        };
-        let Some(id) = known_for(&store, candidate) else {
-            continue;
-        };
-        match store.apply_reading(
-            &id,
-            Some(value),
-            candidate.charging,
-            !candidate.connected,
-            &candidate.trust,
-            &provider_label(&candidate.protocol),
-        ) {
-            Ok(true) => applied += 1,
-            Ok(false) => quiet += 1,
-            Err(_) => {}
+        let provider = provider_label(&candidate.protocol);
+        match known_for(&store, candidate) {
+            Some(id) => match candidate.battery {
+                Some(value) => match store.apply_reading(
+                    &id,
+                    Some(value),
+                    candidate.charging,
+                    !candidate.connected,
+                    &candidate.trust,
+                    &provider,
+                ) {
+                    Ok(true) => applied += 1,
+                    Ok(false) => quiet += 1,
+                    Err(error) => {
+                        eprintln!("E_DISCOVER: cannot update {id}: {error}");
+                        failed += 1;
+                    }
+                },
+                None => match store.mark_presence(&id, !candidate.connected) {
+                    Ok(true) => applied += 1,
+                    Ok(false) => quiet += 1,
+                    Err(error) => {
+                        eprintln!("E_DISCOVER: cannot mark {id}: {error}");
+                        failed += 1;
+                    }
+                },
+            },
+            None => {
+                let device = Device {
+                    id: candidate.id.clone(),
+                    name: LocalizedText {
+                        zh: candidate.name_zh.clone(),
+                        en: candidate.name_en.clone(),
+                    },
+                    brand: brand_for(&candidate.vidpid, &candidate.product),
+                    device_type: if candidate.kind == "unknown" {
+                        "receiver".to_string()
+                    } else {
+                        candidate.kind.clone()
+                    },
+                    conn: candidate.conn.clone(),
+                    bt: if candidate.conn == "bt" {
+                        "Bluetooth".to_string()
+                    } else {
+                        "2.4G".to_string()
+                    },
+                    // A paired device that did not answer has no level: the row
+                    // is created empty and asleep instead of at 0%.
+                    battery: candidate.battery.map(|value| value.clamp(0, 100)),
+                    charging: candidate.charging,
+                    asleep: !candidate.connected,
+                    pinned: false,
+                    trust: candidate.trust.clone(),
+                    drain: 2.6,
+                    provider: provider.clone(),
+                    vidpid: candidate.vidpid.clone(),
+                    seen: 0,
+                    hidden: false,
+                    host: String::new(),
+                    chip_show: true,
+                    tray_show: true,
+                };
+                match store.upsert_device(device) {
+                    Ok(()) => added += 1,
+                    Err(error) => {
+                        eprintln!("E_DISCOVER: cannot add {}: {error}", candidate.id);
+                        failed += 1;
+                    }
+                }
+            }
         }
     }
+
     let elapsed = started.elapsed().as_millis() as i64;
     store
         .record_read(elapsed)
         .map_err(|error| format!("E_READ: {error}"))?;
+    let purge_zh = if purged { " · 已清理示例设备" } else { "" };
+    let purge_en = if purged { " · sample devices purged" } else { "" };
     let zh = format!(
-        "读取完成：{} 台更新 · {} 个端点 · {}ms",
-        applied,
-        scan.devices.len(),
-        elapsed
+        "读取完成：{applied} 台更新 · {added} 台新增 · {quiet} 台无变化 · {failed} 次写入失败 · {} 个端点 · {elapsed}ms{purge_zh}",
+        scan.devices.len()
     );
     let en = format!(
-        "Read done: {} updated · {} endpoints · {}ms",
-        applied,
-        scan.devices.len(),
-        elapsed
+        "Read done: {applied} updated · {added} added · {quiet} unchanged · {failed} write failures · {} endpoints · {elapsed}ms{purge_en}",
+        scan.devices.len()
     );
     store
         .add_log("read", &zh, &en)
         .map_err(|error| format!("E_LOG: {error}"))?;
-    let _ = quiet;
     let snapshot = store.snapshot().map_err(|error| format!("E_SNAPSHOT: {error}"))?;
     drop(store);
     let _ = app.emit("vov://state", &snapshot);
     crate::tray::refresh(app, &snapshot);
     Ok(snapshot)
+}
+
+/// The 立即读取 / 立即刷新 entry point. The command layer and the tray already call
+/// this name; it is the same discover pass, so both buttons behave identically.
+pub fn refresh_now(app: &AppHandle) -> CmdResult<Snapshot> {
+    discover(app)
 }

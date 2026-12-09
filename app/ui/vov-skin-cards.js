@@ -8,10 +8,13 @@
 (function (global) {
   'use strict';
 
+  /* No ordinal in front of a skin name: the number was short for the check-in
+     order of a printed document, not for the skin, so it read as "no. 09" and
+     meant nothing in a chooser. Order is carried by ORDER alone. */
   var META = {
-    void: { no: '01', name: 'VOID', kind: 'WORKBENCH', zh: '深色工作台', note: '数字索引 · 徽标+数字 · 色带水位', theme: 'dark' },
-    aurora: { no: '02', name: 'AURORA', kind: 'GLASS WINDOW', zh: '浅色玻璃', note: '轻数字 · 单色细弧 · 无水位线', theme: 'light' },
-    porcelain: { no: '09', name: 'PORCELAIN', kind: 'EDITORIAL', zh: '纸白编辑', note: '衬线数字 · 双线环 · 墨线水位', theme: 'light' }
+    void: { name: 'VOID', kind: 'WORKBENCH', zh: '深色工作台', note: '数字索引 · 徽标+数字 · 色带水位', theme: 'dark' },
+    aurora: { name: 'AURORA', kind: 'GLASS WINDOW', zh: '浅色玻璃', note: '轻数字 · 单色细弧 · 无水位线', theme: 'light' },
+    porcelain: { name: 'PORCELAIN', kind: 'EDITORIAL', zh: '纸白编辑', note: '衬线数字 · 双线环 · 墨线水位', theme: 'light' }
   };
   var ORDER = ['void', 'aurora', 'porcelain'];
 
@@ -32,12 +35,12 @@
       skin: id, theme: meta.theme, form: 'chip', max: 2, watermark: id === 'void', passive: true
     });
     return '<div class="skincard' + (on ? ' cur' : '') + '" role="button" tabindex="0" data-act="skin" data-v="' + id +
-      '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + meta.no + ' ' + meta.name + ' · ' + meta.zh + '">' +
+      '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + meta.name + ' · ' + meta.zh + '">' +
       '<span class="sc-surface" data-skin="' + id + '" aria-hidden="true">' +
         '<span class="sc-strip">' + band + '</span>' +
         '<span class="sc-specimen">Aa 86<u>%</u></span>' +
       '</span>' +
-      '<span class="sc-meta"><b>' + meta.no + ' / ' + meta.name + '</b>' +
+      '<span class="sc-meta"><b>' + meta.name + '</b>' +
         '<span>' + meta.kind + '</span>' +
         '<em>' + meta.zh + ' · ' + meta.note + '</em>' +
         '<i>' + (on ? (RP.lang === 'en' ? 'CURRENT' : '当前') : (RP.lang === 'en' ? 'SWITCH' : '切换')) + '</i>' +

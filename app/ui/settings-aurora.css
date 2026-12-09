@@ -1,5 +1,5 @@
 /* ==========================================================================
-   VOV · M4 settings · AURORA 02
+   VOV · M4 settings · AURORA
    Structure: 胶囊导航 + 卡片正文 + 实时预览（design/prototypes/02-aurora.html）
    Tokens mirror app/ui/aurora.css so both windows read as one skin.
    ========================================================================== */
@@ -61,6 +61,19 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .apphead .sp { flex: 1; }
 .hero { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 0 0 auto; }
 .hero-tx { min-width: 0; }
+/* Our own mark, used as a mask so it takes the header's ink (currentColor)
+   instead of shipping a second coloured copy of the file. */
+.vovlogo {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+  background: currentColor;
+  -webkit-mask: url(vov-mark.svg) center / contain no-repeat;
+  mask: url(vov-mark.svg) center / contain no-repeat;
+  flex: 0 0 20px;
+  align-self: center;
+}
 .hero-tx b { display: block; font: 600 16px/1.2 var(--disp); letter-spacing: -.015em; }
 .hero-tx span {
   display: block;
@@ -572,11 +585,13 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .petsel button.on { color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .petsel .glyph { font: 500 15px/1 var(--disp); display: block; }
 
+/* The role preview is the character itself: no plate, no glow. A dark radial
+   disc under a light-skin character turned it into a badge floating on the page. */
 .petdemo {
   width: 46px;
   height: 46px;
   border-radius: 14px;
-  background: #f7f7fa;
+  background: transparent;
   display: grid;
   place-items: center;
   flex: 0 0 46px;
@@ -585,6 +600,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 }
 
 .ringctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.srow.block .ringctl { justify-content: flex-start; }
 .ringdemo {
   position: relative;
   width: 46px;
@@ -905,10 +921,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .petsel .glyph svg { display: block; width: 22px; height: 22px; }
 .petsel .pet-glass, .petsel .eye-halo { display: none; }
 .petwrapx { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.petdemo {
-  background: radial-gradient(120% 120% at 50% 0%, #13203A, #080D1A 70%);
-  box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14);
-}
+.petdemo { background: transparent; }
 .petdemo .vov-pet-au { animation: none; }
 .pvstage .pvpet {
   position: absolute;
@@ -935,7 +948,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .pvtaskbar[data-bandtheme="dark"] .traycount { color: #9B9BA3; }
 
 /* ==========================================================================
-   Adapt wizard (M6) · AURORA 02
+   Adapt wizard (M6) · AURORA
    Structure + class names follow design/prototypes/02-aurora.html: a floating
    .wizwrap sheet, numbered .wstep pills, .devpick rows, numbered .wpath cards
    and a .wizresult verdict. Scoped to #vovwiz so nothing leaks into the page.

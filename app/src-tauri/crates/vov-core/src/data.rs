@@ -296,9 +296,9 @@ pub fn validate_devices(
     brands: &BTreeMap<String, Brand>,
     types: &BTreeMap<String, LocalizedText>,
 ) -> Result<(), VovError> {
-    if devices.is_empty() {
-        return Err(VovError::Schema("device list is empty".into()));
-    }
+    // An empty list is a legal state, not a schema error: VOV now shows only
+    // devices it actually read, and "nothing attached yet" is a real answer.
+    // Every entry that *is* present still has to satisfy the contract below.
     let mut errors = Vec::new();
     let mut ids = std::collections::BTreeSet::new();
     for (index, device) in devices.iter().enumerate() {

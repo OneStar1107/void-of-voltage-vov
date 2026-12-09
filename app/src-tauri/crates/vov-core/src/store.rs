@@ -79,7 +79,10 @@ impl StateStore {
     pub fn open_with_data(state_path: PathBuf, data: DataBundle) -> Result<Self, VovError> {
         let mut store = Self {
             prefs: data.prefs_defaults.clone(),
-            devices: data.seed.devices.clone(),
+            // A fresh install starts with no device rows. The seed list is kept
+            // only as the id source for the one-time purge; every visible row
+            // must come from a real scan (or the wizard).
+            devices: Vec::new(),
             wizard: Wizard::default(),
             log: Vec::new(),
             pet: PetState::default(),
@@ -226,7 +229,9 @@ impl StateStore {
 
     fn reset_in_memory(&mut self) {
         self.prefs = self.data.prefs_defaults.clone();
-        self.devices = self.data.seed.devices.clone();
+        // A reset starts from "no device read yet", not from the prototype's
+        // seed list: VOV shows real hardware, and the seed rows were samples.
+        self.devices = Vec::new();
         self.wizard = Wizard::default();
         self.log.clear();
         self.pet = PetState::default();
@@ -245,7 +250,7 @@ impl StateStore {
 
         // When state.json already owns a device list it is authoritative. Re-adding
         // missing seed devices here would resurrect a device the user forgot.
-        let mut devices = match &state.devices {
+        let devices = match &state.devices {
             Some(value) => {
                 serde_json::from_value::<Vec<Device>>(value.clone()).map_err(|error| {
                     VovError::StateInvalid {
@@ -254,11 +259,13 @@ impl StateStore {
                     }
                 })?
             }
-            None => self.data.seed.devices.clone(),
+            // A state file without a device list is a fresh install: it starts
+            // from "nothing read yet", not from the prototype's sample table.
+            None => Vec::new(),
         };
-        if devices.is_empty() {
-            devices = self.data.seed.devices.clone();
-        }
+        // An empty array is kept empty on purpose. Every row VOV shows is a row
+        // it actually read; re-adding the seed list here would resurrect the
+        // eleven sample devices the moment the table was purged.
         validate_devices(&devices, &self.data.brands, &self.data.types).map_err(|error| {
             VovError::StateInvalid {
                 path: self.state_path.clone(),
@@ -961,6 +968,51 @@ impl StateStore {
             device.provider = provider.to_string();
         }
         device.seen = 0;
+        self.changed()?;
+        Ok(true)
+    }
+
+    /// Update only whether a device is currently reachable, keeping the last
+    /// level it reported.
+    ///
+    /// This is the 0xFF02/FF AA case: the pairing table proves the keyboard is
+    /// paired to the receiver, the battery channel answers "no answer" because
+    /// the keyboard is asleep or switched off. Overwriting the level with null
+    /// would erase the last real reading the panel is allowed to grey out.
+    pub fn mark_presence(&mut self, id: &str, asleep: bool) -> Result<bool, VovError> {
+        let index = self
+            .devices
+            .iter()
+            .position(|device| device.id == id)
+            .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
+        if self.devices[index].asleep == asleep {
+            return Ok(false);
+        }
+        self.devices[index].asleep = asleep;
+        self.changed()?;
+        Ok(true)
+    }
+
+    /// Remove every row that came from devices.seed.json.
+    ///
+    /// The seed list was the M1 sample table. Once real hardware is discovered
+    /// those ids are exactly the rows that must go, so the migration is a delete
+    /// by id instead of editing the data file or the user's state by hand.
+    /// Returns whether anything was removed.
+    pub fn purge_seed_devices(&mut self) -> Result<bool, VovError> {
+        let seed_ids: std::collections::BTreeSet<&str> = self
+            .data
+            .seed
+            .devices
+            .iter()
+            .map(|device| device.id.as_str())
+            .collect();
+        let before = self.devices.len();
+        self.devices
+            .retain(|device| !seed_ids.contains(device.id.as_str()));
+        if self.devices.len() == before {
+            return Ok(false);
+        }
         self.changed()?;
         Ok(true)
     }

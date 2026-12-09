@@ -1,5 +1,5 @@
 /* ==========================================================================
-   VOV · SETTINGS · 09 PORCELAIN (M4) — eight pages, one printed document.
+   VOV · SETTINGS · PORCELAIN (M4) — eight pages, one printed document.
    Every number comes from RP; every control writes a real preference; every
    capability that is not wired yet says so in the row instead of pretending.
    Classic script, no modules, one IIFE, nothing leaks but window.VOVSettings.
@@ -662,14 +662,14 @@
     var pinnedCount = RP.pinned().length;
     var now = new Date();
     var stamp = now.getFullYear() + '.' + ('0' + (now.getMonth() + 1)).slice(-2) + '.' + ('0' + now.getDate()).slice(-2);
-    var h = '<div class="kick"><i></i>09 / PORCELAIN<i></i>' + esc(T('appName')) + '<i></i>WHITE PAPER, BLACK TYPE</div>' +
+    var h = '<div class="kick"><i></i>PORCELAIN<i></i>' + esc(T('appName')) + '<i></i>WHITE PAPER, BLACK TYPE</div>' +
       '<h1 class="title">' + esc(T('settingsTitle')) + '</h1>' +
       '<div class="fmeta"><span>Void Of Voltage · ' + esc(T('readOnlyBadge')) + '</span><span>' + esc(T('devicesN', { n: RP.visible().length })) + '</span>' +
       '<span>' + esc(T('pinnedN', { n: pinnedCount })) + '</span><span>' + esc(stamp + ' ' + RP.time()) + '</span></div>';
     h += secDevices() + secLook() + secWidget() + secAlert() + secRead() + secGeneral() + secStats() + secAbout();
     h += '<div class="foot"><div class="kb"><span><kbd>Esc</kbd> ' + esc(T('close')) + '</span>' +
       '<span><kbd>Tab</kbd> ' + esc(L('按顺序走完每一行', 'walks every row in order')) + '</span></div>' +
-      '<div>Void Of Voltage · 09 PORCELAIN · ' + esc(T('readOnlyBadge')) + ' · v' + esc((RP.app || {}).version || '\u2014') + '</div></div>';
+      '<div>Void Of Voltage · PORCELAIN · ' + esc(T('readOnlyBadge')) + ' · v' + esc((RP.app || {}).version || '\u2014') + '</div></div>';
     return h;
   }
   function renderMargin() {
@@ -682,7 +682,7 @@
     }
     var foot = document.getElementById('marginFoot');
     if (foot) {
-      foot.innerHTML = 'Void Of Voltage · ' + esc(T('readOnlyBadge')) + '<br>09 PORCELAIN · v' + esc((RP.app || {}).version || '\u2014');
+      foot.innerHTML = 'Void Of Voltage · ' + esc(T('readOnlyBadge')) + '<br>PORCELAIN · v' + esc((RP.app || {}).version || '\u2014');
     }
     var lang = RP.lang;
     var btns = document.querySelectorAll('.lang button');
@@ -1776,7 +1776,7 @@
     ui.fatal = true;
     var doc = document.getElementById('doc');
     if (!doc) return;
-    doc.innerHTML = '<div class="kick"><i></i>09 / PORCELAIN<i></i>ERROR</div>' +
+    doc.innerHTML = '<div class="kick"><i></i>PORCELAIN<i></i>ERROR</div>' +
       '<h1 class="title">' + esc(L('打不开设置', 'Settings cannot load')) + '</h1>' +
       '<p class="lead">' + esc(L('这一页要从应用外壳里打开：前端只通过 window.RP 读数据，没有外壳就拿不到任何读数。',
         'This page must be opened by the app shell: the front end reads through window.RP only, so without the shell there is no data.')) + '</p>' +

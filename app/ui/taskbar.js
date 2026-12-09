@@ -56,28 +56,59 @@
     items.setAttribute('data-skin', skin);
     items.setAttribute('data-theme', theme);
     items.setAttribute('data-form', form);
-    items.innerHTML = VOVBand.itemsHtml(list, {
-      form: form,
-      skin: skin,
-      max: max,
-      open: true,
-      watermark: true
-    });
+    // The slot table is an estimate; the real chip widths depend on the font and
+    // the numbers on screen. Measure the result and drop a slot until the row
+    // genuinely fits, so centre/right alignment has empty room to move into
+    // instead of silently clipping the last chip.
+    for (var attempt = 0; attempt < 14; attempt += 1) {
+      items.innerHTML = VOVBand.itemsHtml(list, {
+        form: form,
+        skin: skin,
+        max: max,
+        open: true,
+        watermark: true
+      });
+      var room = band.clientWidth - 8;
+      if (max <= 1 || !room || items.scrollWidth <= room + 1) break;
+      max -= 1;
+    }
     band.setAttribute('aria-label', t('taskbar') + ' · ' + t('devicesN').replace('{n}', String(list.length)));
     reportHits();
   }
 
+  function tipText(device) {
+    if (!device) return '';
+    var pct = RP.fmtPct(device);
+    return RP.nameOf(device) + ' \u00b7 ' + pct + (pct === '\u2014' ? '' : '%') +
+      ' \u00b7 ' + t(RP.stateKey(device));
+  }
   function reportHits() {
     if (!invoke) return;
     var rects = [];
     Array.prototype.forEach.call(items.querySelectorAll('.vb[data-id]'), function (el) {
       if (!el.dataset.id) return;
       var rect = el.getBoundingClientRect();
-      rects.push({ id: el.dataset.id, x: rect.left, y: rect.top, w: rect.width, h: rect.height });
+      var device = RP.byId(el.dataset.id);
+      rects.push({
+        id: el.dataset.id,
+        x: rect.left,
+        y: rect.top,
+        w: rect.width,
+        h: rect.height,
+        tip: tipText(device),
+        state: device ? RP.stateOf(device) : ''
+      });
     });
     invoke('vov_taskbar_hits', { hits: rects }).catch(function () {});
   }
 
+  // Hover is driven by Rust's low-level mouse hook, not by DOM mouse events:
+  // the hosted band is transparent to the pointer, so a page mouseleave used to
+  // hide the label the moment it appeared. This handler is only for cleanup
+  // when a click opens the panel.
+  function hideTip() {
+    if (invoke) invoke('vov_tooltip_hide').catch(function () {});
+  }
   function openPanel(deviceId) {
     if (RP && RP.showPanel) RP.showPanel(deviceId || null).catch(function () {});
   }
@@ -87,6 +118,7 @@
     if (!target) return;
     event.preventDefault();
     event.stopPropagation();
+    hideTip();
     openPanel(target.getAttribute('data-id'));
   });
 

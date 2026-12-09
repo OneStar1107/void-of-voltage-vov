@@ -9,6 +9,7 @@ use tauri_plugin_deskband11lib::{
     taskbar_window_builder,
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, FindWindowW, GetWindowRect,
 };
@@ -69,6 +70,12 @@ pub struct TaskbarHit {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    /// Hover label: "name · 82% · state". Supplied by the page because only the
+    /// snapshot knows the localized name and state word.
+    #[serde(default)]
+    pub tip: String,
+    #[serde(default)]
+    pub state: String,
 }
 
 #[derive(Clone, Copy)]
@@ -94,6 +101,11 @@ fn surfaces() -> &'static Mutex<HashMap<String, HitSurface>> {
 pub fn set_hits(label: &str, next: Vec<TaskbarHit>) {
     if let Ok(mut map) = hits().lock() {
         map.insert(label.to_string(), next);
+    }
+    // A re-layout can move a chip out from under the pointer; the next move
+    // re-resolves the hover label from the new rectangles.
+    if let Ok(mut hover) = HOVER.lock() {
+        *hover = None;
     }
 }
 
@@ -123,12 +135,18 @@ struct MsllHookStruct {
 }
 
 const WH_MOUSE_LL: i32 = 14;
+const WM_MOUSEMOVE: usize = 0x0200;
 const WM_LBUTTONDOWN: usize = 0x0201;
 const WM_LBUTTONUP: usize = 0x0202;
 
 /// The widget grip has to swallow both the press and its release, otherwise the
 /// desktop or the window below it would see half a gesture.
 static GRIP_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The chip the pointer is currently over, so a hover label is only rebuilt when
+/// the pointer crosses into a different chip. The band window itself is hosted
+/// over the taskbar and does not receive reliable DOM mouse events, which is why
+/// hover is driven by the same low-level hook as the clicks.
+static HOVER: Mutex<Option<(String, String, String, i32, i32)>> = Mutex::new(None);
 
 unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) -> isize {
     if code >= 0 && lparam != 0 {
@@ -144,14 +162,17 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
                 return 1;
             }
             on_global_click(info.x, info.y);
+        } else if wparam == WM_MOUSEMOVE {
+            on_global_move(info.x, info.y);
         }
     }
     unsafe { CallNextHookEx(0, code, wparam, lparam) }
 }
 
-fn on_global_click(x: i32, y: i32) {
-    let Ok(surfaces) = surfaces().lock() else { return };
-    let Ok(hits) = hits().lock() else { return };
+/// The chip under a screen point: id, hover label and state.
+fn hit_at(x: i32, y: i32) -> Option<(String, String, String, i32, i32)> {
+    let Ok(surfaces) = surfaces().lock() else { return None };
+    let Ok(hits) = hits().lock() else { return None };
     for (label, surface) in surfaces.iter() {
         if x < surface.x || x >= surface.x + surface.w || y < surface.y || y >= surface.y + surface.h {
             continue;
@@ -162,18 +183,57 @@ fn on_global_click(x: i32, y: i32) {
             if let Some(hit) = list.iter().find(|hit| {
                 cx >= hit.x && cx <= hit.x + hit.w && cy >= hit.y && cy <= hit.y + hit.h
             }) {
-                let id = hit.id.clone();
-                if let Some(app) = CLICK_APP.get() {
-                    let app = app.clone();
-                    let anchor_x = x;
-                    let _ = app.clone().run_on_main_thread(move || {
-                        let _ = crate::panel::show_for_at(&app, &id, Some(anchor_x));
-                    });
-                }
-                return;
+                let anchor_x = surface.x + ((hit.x + hit.w / 2.0) * surface.scale) as i32;
+                let anchor_y = surface.y + (hit.y * surface.scale) as i32;
+                return Some((
+                    hit.id.clone(),
+                    hit.tip.clone(),
+                    hit.state.clone(),
+                    anchor_x,
+                    anchor_y,
+                ));
             }
         }
     }
+    None
+}
+
+fn on_global_click(x: i32, y: i32) {
+    let Some((id, _, _, _, _)) = hit_at(x, y) else { return };
+    if let Some(app) = CLICK_APP.get() {
+        let app = app.clone();
+        let anchor_x = x;
+        let _ = app.clone().run_on_main_thread(move || {
+            let _ = crate::tooltip::hide(&app);
+            let _ = crate::panel::show_for_at(&app, &id, Some(anchor_x));
+        });
+    }
+}
+
+/// Move the hover label with the pointer, one update per chip crossing.
+fn on_global_move(x: i32, y: i32) {
+    let next = hit_at(x, y);
+    let next_id = next.as_ref().map(|(id, _, _, _, _)| id.clone());
+    let changed = HOVER
+        .lock()
+        .map(|mut current| {
+            let same = current.as_ref().map(|(id, _, _, _, _)| Some(id.clone())) == Some(next_id.clone());
+            if !same {
+                *current = next.clone();
+            }
+            !same
+        })
+        .unwrap_or(false);
+    if !changed {
+        return;
+    }
+    let Some(app) = CLICK_APP.get().cloned() else { return; };
+    let _ = app.clone().run_on_main_thread(move || match next {
+        Some((_, tip, state, anchor_x, anchor_y)) => {
+            let _ = crate::tooltip::show(&app, &tip, &state, Some((anchor_x, anchor_y)));
+        }
+        None => crate::tooltip::hide(&app),
+    });
 }
 
 /// Install the one global mouse hook the app uses. Idempotent: the taskbar host
@@ -220,7 +280,17 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
             .ok()
             .or_else(read_side)
             .unwrap_or_else(|| "left".to_string());
-        let width = if side == "right" { WIDTH_LOGICAL_RIGHT } else { WIDTH_LOGICAL_LEFT };
+        // A fixed 543 px band could only ever move a little when the user asked
+        // for centre/right alignment: the empty part of the taskbar was outside
+        // the window. Ask for the whole free stretch between the app list and the
+        // notification area, so alignment has real room; the host still shrinks
+        // it when the taskbar has less space or the app list grows.
+        let available = available_width_logical();
+        let width = if side == "right" {
+            WIDTH_LOGICAL_RIGHT.min(available.max(160.0))
+        } else {
+            available.clamp(220.0, 1200.0)
+        };
         let align = read_align().unwrap_or_else(|| "left".to_string());
         let placement = if side == "right" {
             TaskbarContentPlacement::BeforeNotificationArea
@@ -344,6 +414,10 @@ pub fn present(app: &AppHandle) -> bool {
 /// Close every taskbar band window. Explorer drops the host with them; the next
 /// attach rebuilds it, which is what the "tray only" preference needs.
 pub fn teardown(app: &AppHandle) {
+    if let Ok(mut hover) = HOVER.lock() {
+        *hover = None;
+    }
+    crate::tooltip::hide(app);
     for (label, window) in app.webview_windows() {
         if label.starts_with(BASE_LABEL) {
             let _ = window.close();
@@ -412,11 +486,17 @@ pub fn metrics(window: &WebviewWindow) -> Result<TaskbarMetrics, String> {
         _ => (fallback_width.max(80.0), HEIGHT_LOGICAL),
     };
     let side = read_side().unwrap_or_else(|| "left".to_string());
-    let band_width = if side == "right" {
-        WIDTH_LOGICAL_RIGHT
-    } else {
-        WIDTH_LOGICAL_LEFT
-    };
+    // The band is laid out in its real window, not the preferred width: the host
+    // may have shrunk it because the app list or the notification area moved.
+    let band_width = window
+        .outer_size()
+        .map(|size| size.width as f64 / scale)
+        .unwrap_or(if side == "right" {
+            WIDTH_LOGICAL_RIGHT
+        } else {
+            WIDTH_LOGICAL_LEFT
+        })
+        .max(80.0);
     Ok(TaskbarMetrics {
         available,
         height,
@@ -424,6 +504,42 @@ pub fn metrics(window: &WebviewWindow) -> Result<TaskbarMetrics, String> {
         band_width,
         side,
     })
+}
+
+/// The empty stretch between the end of the app list and the notification area,
+/// in CSS px. Centre/right alignment moves the chips inside this stretch, so the
+/// band must actually own it; a fixed 543 px window only ever moved a little.
+fn available_width_logical() -> f64 {
+    let Some(taskbar) = taskbar() else {
+        return WIDTH_LOGICAL_LEFT;
+    };
+    let scale = unsafe { GetDpiForWindow(taskbar.hwnd) } as f64 / 96.0;
+    if !scale.is_finite() || scale <= 0.0 {
+        return WIDTH_LOGICAL_LEFT;
+    }
+    // On Windows 11's centred taskbar the whole left stretch before the Start
+    // button is empty. That is the region the user means by "left, centre it":
+    // a band placed at x=0 must be as wide as that stretch, or centre alignment
+    // only moves a few pixels inside a small box near Start.
+    let start_left = child_rect(taskbar.hwnd, "Start").map(|rect| rect.left);
+    let tray_left = child_rect(taskbar.hwnd, "TrayNotifyWnd")
+        .map(|rect| rect.left)
+        .unwrap_or(taskbar.rect.right - (220.0 * scale) as i32);
+    let apps_right = child_rect(taskbar.hwnd, "MSTaskSwWClass")
+        .or_else(|| child_rect(taskbar.hwnd, "ReBarWindow32"))
+        .map(|rect| rect.right)
+        .unwrap_or(taskbar.rect.left);
+    let region = if let Some(start_left) = start_left {
+        let logical = (start_left as f64) / scale;
+        if logical > 220.0 {
+            logical - 8.0
+        } else {
+            (tray_left - apps_right) as f64 / scale - 12.0
+        }
+    } else {
+        (tray_left - apps_right) as f64 / scale - 12.0
+    };
+    region.max(120.0)
 }
 
 fn taskbar() -> Option<Taskbar> {

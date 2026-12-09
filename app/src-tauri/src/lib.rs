@@ -4,6 +4,7 @@ mod commands;
 mod probe;
 mod metrics;
 mod theme;
+mod tooltip;
 mod panel;
 mod pet;
 mod taskbar;
@@ -47,6 +48,11 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
             .filter(|view| !view.device.hidden && view.device.tray_show)
             .map(|view| traydev::TrayDevice {
                 id: view.device.id.clone(),
+                // The tooltip reads the same localized name and state word the
+                // panel shows, so hovering the icon answers "which device, how
+                // much, what state" without opening anything.
+                name: view.name_text.clone(),
+                state: view.state_label.clone(),
                 pct: view.device.battery.map(|value| value as f64),
                 charging: view.state == "charging",
                 brand: view.brand_abbr.clone(),
@@ -85,6 +91,9 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_millis(1500));
         traypromote::promote_app_icon();
+        // Device icons default to the overflow area; this runs once and then
+        // leaves the placement to the user (see traypromote).
+        traypromote::hide_device_icons_once();
     });
 }
 
@@ -227,6 +236,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_pet_clear,
             commands::vov_widget_open_panel,
             commands::vov_app_metrics,
+            commands::vov_tooltip_show,
+            commands::vov_tooltip_hide,
         ])
         .setup(|app| {
             use tauri::Manager;
@@ -258,6 +269,32 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // the taskbar band after the event loop is up (WebView2 refuses a
             // concurrent environment creation, so that attach retries).
             apply_surfaces(app.handle(), &snapshot);
+            // One transparent window for chip hover labels; created after the
+            // taskbar host has settled so the two WebView2 environments do not
+            // race (ERROR_BUSY), then hidden until a chip asks for it.
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(4000));
+                    let target = handle.clone();
+                    let _ = handle.run_on_main_thread(move || {
+                        let _ = tooltip::ensure(&target);
+                    });
+                });
+            }
+
+            // The first real scan: VOV now starts with what is actually attached
+            // instead of the prototype's sample table. It runs off the setup path
+            // because a protocol read can wait on a sleeping device.
+            if std::env::var_os("VOV_READ_NOW").is_none() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1200));
+                    if let Err(error) = probe::discover(&handle) {
+                        eprintln!("E_DISCOVER: {error}");
+                    }
+                });
+            }
 
             // Verification hook: run one real read shortly after boot so a build
             // can be checked from the command line without clicking 立即刷新.

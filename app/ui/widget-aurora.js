@@ -22,9 +22,12 @@
     var value = W.unknown(device) ? 0 : W.fill(device);
     var dash = (value / 100) * RING_C;
     var color = W.low(device) ? '#ff3b30' : (W.charging(device) ? '#34c759' : '#6e8bff');
-    var track = '<circle cx="41" cy="41" r="' + RING_R + '" fill="none" stroke="#eef0f4" stroke-width="6"/>';
-    var body = W.prefs().ringStyle === 'segmented'
-      ? W.ringSegments(value, { r: RING_R, cx: 41, cy: 41, width: 6, color: color, round: true })
+    var segmented = W.prefs().ringStyle === 'segmented';
+    var track = segmented ? '' : '<circle cx="41" cy="41" r="' + RING_R + '" fill="none" stroke="#eef0f4" stroke-width="6"/>';
+    var body = segmented
+      /* Three arcs, each on its own pale track and 8 degrees apart, so the
+         preference is visible on the white card too. */
+      ? W.ringSegments(value, { r: RING_R, cx: 41, cy: 41, width: 6, color: color, track: '#eef0f4' })
       : '<circle cx="41" cy="41" r="' + RING_R + '" fill="none" stroke="' + color + '" stroke-width="6" stroke-linecap="round" ' +
         'stroke-dasharray="' + dash.toFixed(1) + ' ' + (RING_C - dash).toFixed(1) + '" transform="rotate(-90 41 41)"/>';
     return '<svg viewBox="0 0 82 82" aria-hidden="true" focusable="false">' + track + body + '</svg>';

@@ -21,9 +21,11 @@
     var value = W.unknown(device) ? 0 : W.fill(device);
     var dash = (value / 100) * RING_C;
     var color = W.low(device) ? '#e4442f' : '#141414';
-    var track = '<circle cx="39" cy="39" r="' + RING_R + '" fill="none" stroke="#e6e6e2" stroke-width="1"/>';
-    var body = W.prefs().ringStyle === 'segmented'
-      ? W.ringSegments(value, { r: RING_R, cx: 39, cy: 39, width: 2.5, color: color })
+    var segmented = W.prefs().ringStyle === 'segmented';
+    var track = segmented ? '' : '<circle cx="39" cy="39" r="' + RING_R + '" fill="none" stroke="#e6e6e2" stroke-width="1"/>';
+    var body = segmented
+      /* Three ink arcs on their own light rule, 8 degrees apart. */
+      ? W.ringSegments(value, { r: RING_R, cx: 39, cy: 39, width: 2.5, color: color, track: '#e6e6e2' })
       : '<circle cx="39" cy="39" r="' + RING_R + '" fill="none" stroke="' + color + '" stroke-width="2.5" ' +
         'stroke-dasharray="' + dash.toFixed(1) + ' ' + (RING_C - dash).toFixed(1) + '" transform="rotate(-90 39 39)"/>';
     return '<svg viewBox="0 0 78 78" aria-hidden="true" focusable="false">' + track + body + '</svg>';

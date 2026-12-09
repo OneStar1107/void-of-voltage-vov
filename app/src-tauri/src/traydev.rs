@@ -25,7 +25,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -44,6 +44,11 @@ const WM_LBUTTONUP: usize = 0x0202;
 #[derive(Clone)]
 pub struct TrayDevice {
     pub id: String,
+    /// Localized device name, shown in the hover tooltip.
+    pub name: String,
+    /// Localized state word ("正常" / "充电中" / "—"), from the same snapshot the
+    /// panel renders, so the tooltip never invents its own vocabulary.
+    pub state: String,
     pub pct: Option<f64>,
     pub charging: bool,
     pub brand: String,
@@ -173,9 +178,10 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
         data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
         data.hWnd = hwnd;
         data.uID = uid;
-        data.uFlags = NIF_MESSAGE | NIF_ICON;
+        data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         data.uCallbackMessage = CALLBACK_MSG;
         data.hIcon = icon;
+        set_tip(&mut data, &tip_text(device));
         let ok = unsafe { Shell_NotifyIconW(action, &data) } != 0;
         if !ok {
             eprintln!("E_TRAYDEV: notify {} failed", device.id);
@@ -207,8 +213,49 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
 }
 
 
+/// The hover text of one device icon: "名字 · 82% · 充电中".
+///
+/// The level is the same number the chip and the panel show, and an unread
+/// device keeps the em dash instead of a fake 0% (PRD hard rule 2).
+fn tip_text(device: &TrayDevice) -> String {
+    let level = match device.pct {
+        Some(value) => format!("{}%", value.round() as i64),
+        None => "—".to_string(),
+    };
+    let state = device.state.trim();
+    if state.is_empty() {
+        format!("{} · {level}", device.name.trim())
+    } else {
+        format!("{} · {level} · {state}", device.name.trim())
+    }
+}
+
+/// Copy a tip into NOTIFYICONDATAW.szTip, which is a fixed 128 UTF-16 buffer.
+///
+/// Truncation is by code unit with one unit reserved for the NUL, so a name that
+/// does not fit is cut instead of writing past the buffer. The buffer is
+/// zero-filled first so no stale tail survives a shorter tip.
+fn set_tip(data: &mut NOTIFYICONDATAW, text: &str) {
+    let capacity = data.szTip.len();
+    if capacity == 0 {
+        return;
+    }
+    for unit in data.szTip.iter_mut() {
+        *unit = 0;
+    }
+    let limit = capacity - 1;
+    let mut written = 0usize;
+    for unit in text.encode_utf16() {
+        if written >= limit {
+            break;
+        }
+        data.szTip[written] = unit;
+        written += 1;
+    }
+}
+
 /// How the charge fills the mark. The user asked for the colour to read
-/// left-to-right rather than bottom-up, so `Horizontal` is the default; the
+/// left-to-right rather than bottom-up, so Horizontal is the default; the
 /// other two are kept because the right answer depends on the glyph.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)] // only the selected mode is constructed; the others are the comparison set

@@ -23,8 +23,8 @@
     var color = W.low(device) ? '#FF002C' : '#F2F2F5';
     var body = segmented
       ? '<div class="wring seg"><svg viewBox="0 0 70 70" aria-hidden="true" focusable="false">' +
-        '<circle cx="35" cy="35" r="30" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="5"/>' +
-        W.ringSegments(W.unknown(device) ? 0 : W.fill(device), { r: 30, cx: 35, cy: 35, width: 5, color: color }) +
+        W.ringSegments(W.unknown(device) ? 0 : W.fill(device),
+          { r: 30, cx: 35, cy: 35, width: 5, color: color, track: 'rgba(255,255,255,.10)' }) +
         '</svg></div>'
       : '<div class="wring ' + cls + '" style="--deg:' + deg + 'deg"><i></i></div>';
     return '<div class="ringwrap">' + body +

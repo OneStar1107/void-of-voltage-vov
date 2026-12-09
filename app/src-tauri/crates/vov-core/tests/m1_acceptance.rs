@@ -34,7 +34,18 @@ fn bundle() -> DataBundle {
 }
 
 fn open() -> StateStore {
-    StateStore::open_with_data(temp_dir().join("state.json"), bundle()).expect("open store")
+    open_at(temp_dir().join("state.json"))
+}
+
+/// Open a store at a known path and seed the M1 sample table explicitly. The
+/// real app now starts with no rows; tests that were written against the sample
+/// table ask for it here instead of relying on a production fallback.
+fn open_at(path: PathBuf) -> StateStore {
+    let mut store = StateStore::open_with_data(path, bundle()).expect("open store");
+    for device in store.data().seed.devices.clone() {
+        store.upsert_device(device).expect("seed row");
+    }
+    store
 }
 
 fn reopen(path: &Path) -> StateStore {
@@ -353,7 +364,7 @@ fn wizard_progress_survives_a_reopen() {
     let dir = temp_dir();
     let path = dir.join("state.json");
     {
-        let mut store = StateStore::open_with_data(path.clone(), bundle()).expect("open");
+        let mut store = open_at(path.clone());
         store
             .wizard_set(&json!({
                 "deviceId": "d6",
@@ -396,7 +407,9 @@ fn stored_prefs_are_merged_and_sanitized_against_the_options() {
     assert_eq!(store.prefs().panel_opacity, 92);
     assert!(store.prefs().read_only);
     assert!(!store.prefs().telemetry);
-    assert_eq!(store.devices().len(), 11);
+    // A state file with no device list means "nothing read yet": the prototype's
+    // eleven sample devices are no longer injected as the starting table.
+    assert!(store.devices().is_empty());
 }
 
 #[test]
@@ -416,7 +429,78 @@ fn invalid_stored_device_quarantines_the_state_file() {
     .expect("write invalid device");
     let store = StateStore::open_with_data(path, bundle()).expect("recover invalid device");
     assert!(store.recovered().is_some());
+    // Recovery resets to "nothing read yet", not to the sample table.
+    assert!(store.devices().is_empty());
+}
+
+#[test]
+fn an_empty_device_list_is_a_legal_state() {
+    let data = bundle();
+    // Nothing attached yet is a real answer, so the schema accepts it. Every row
+    // that *is* present still has to satisfy the contract below.
+    validate_devices(&[], &data.brands, &data.types).expect("empty list is legal");
+}
+
+#[test]
+fn an_empty_array_in_state_is_kept_empty() {
+    let dir = temp_dir();
+    let path = dir.join("state.json");
+    fs::write(&path, r#"{"schemaVersion":1,"rp.devices.v3":[]}"#).expect("write empty table");
+    let store = StateStore::open_with_data(path, bundle()).expect("open empty table");
+    assert!(store.recovered().is_none(), "an empty table is not corruption");
+    assert!(
+        store.devices().is_empty(),
+        "the seed table must not be refilled into an empty state"
+    );
+}
+
+#[test]
+fn purge_seed_devices_empties_the_table_and_survives_a_restart() {
+    let dir = temp_dir();
+    let path = dir.join("state.json");
+    let mut store = StateStore::open_with_data(path.clone(), bundle()).expect("open store");
+    // Insert the sample rows explicitly (a fresh app install starts empty), then
+    // prove the one-time migration removes them and keeps it removed.
+    for device in bundle().seed.devices {
+        store.upsert_device(device).expect("seed row");
+    }
     assert_eq!(store.devices().len(), 11);
+    assert!(store.purge_seed_devices().expect("purge"), "11 rows removed");
+    assert!(store.devices().is_empty());
+    assert!(
+        !store.purge_seed_devices().expect("second purge"),
+        "a second purge must be a no-op"
+    );
+    drop(store);
+    let reopened = StateStore::open_with_data(path, bundle()).expect("reopen");
+    assert!(
+        reopened.devices().is_empty(),
+        "the purged table must stay empty after a restart"
+    );
+    assert!(reopened.recovered().is_none());
+}
+
+#[test]
+fn mark_presence_keeps_the_last_reading() {
+    let mut store = open();
+    // d12 is the awake one in the sample table; d5 ships asleep, which is the
+    // state this function is asked to produce.
+    let before = store.by_id("d12").expect("d12").battery;
+    assert!(before.is_some(), "d12 ships with a level");
+    assert!(store.mark_presence("d12", true).expect("asleep"));
+    let device = store.by_id("d12").expect("d12");
+    assert!(device.asleep);
+    assert_eq!(
+        device.battery, before,
+        "a device that stopped answering keeps its last level"
+    );
+    assert!(
+        !store.mark_presence("d12", true).expect("already asleep"),
+        "no change is reported as no change"
+    );
+    assert!(store.mark_presence("d12", false).expect("awake"));
+    assert!(!store.by_id("d12").expect("d12").asleep);
+    assert!(store.mark_presence("nope", true).is_err(), "unknown id");
 }
 
 #[test]
@@ -456,7 +540,7 @@ fn hide_unpins_and_forget_removes_persistently() {
     let dir = temp_dir();
     let path = dir.join("state.json");
     {
-        let mut store = StateStore::open_with_data(path.clone(), bundle()).expect("open");
+        let mut store = open_at(path.clone());
         store.hide("d1", true).expect("hide");
         assert!(!store.by_id("d1").expect("d1").pinned);
         assert!(store.by_id("d1").expect("d1").hidden);
@@ -476,7 +560,7 @@ fn rename_trims_to_32_characters_and_persists() {
     let path = dir.join("state.json");
     let long = "x".repeat(40);
     {
-        let mut store = StateStore::open_with_data(path.clone(), bundle()).expect("open");
+        let mut store = open_at(path.clone());
         store.rename("d1", &long).expect("rename");
         let renamed = store.by_id("d1").expect("d1");
         assert_eq!(renamed.name.zh.chars().count(), 32);
@@ -492,7 +576,7 @@ fn prefs_and_language_survive_a_reopen() {
     let dir = temp_dir();
     let path = dir.join("state.json");
     {
-        let mut store = StateStore::open_with_data(path.clone(), bundle()).expect("open");
+        let mut store = open_at(path.clone());
         store.set_pref("threshold", &json!(30)).expect("threshold");
         store.set_lang("en").expect("lang");
     }
@@ -512,7 +596,7 @@ fn state_file_uses_the_prototype_storage_keys_from_meta() {
     let dir = temp_dir();
     let path = dir.join("state.json");
     {
-        let mut store = StateStore::open_with_data(path.clone(), bundle()).expect("open");
+        let mut store = open_at(path.clone());
         store.pin("d5", true).expect("write");
     }
     let raw = fs::read_to_string(&path).expect("state file");
@@ -534,7 +618,7 @@ fn log_is_capped_at_200_and_persists() {
     let dir = temp_dir();
     let path = dir.join("state.json");
     {
-        let mut store = StateStore::open_with_data(path.clone(), bundle()).expect("open");
+        let mut store = open_at(path.clone());
         for index in 0..205 {
             store
                 .add_log("test", &format!("entry {index}"), &format!("entry {index}"))
@@ -570,7 +654,7 @@ fn battery_null_round_trips_as_null() {
     let dir = temp_dir();
     let path = dir.join("state.json");
     {
-        let mut store = StateStore::open_with_data(path.clone(), bundle()).expect("open");
+        let mut store = open_at(path.clone());
         assert_eq!(store.set_battery("d6", None).expect("set null"), None);
         assert_eq!(
             store.set_battery("d1", Some(250)).expect("clamp"),
@@ -605,7 +689,12 @@ fn corrupt_state_is_quarantined_and_defaults_are_used() {
     fs::write(&path, "{ this is not json").expect("write corrupt");
     let store = StateStore::open_with_data(path.clone(), bundle()).expect("recover");
     assert!(store.recovered().is_some());
-    assert_eq!(store.by_id("d6").expect("seed restored").battery, None);
+    // Recovery resets to "nothing read yet"; the eleven sample devices are no
+    // longer what a reset restores.
+    assert!(
+        store.devices().is_empty(),
+        "a quarantined file must reset to no devices"
+    );
     let backups: Vec<_> = fs::read_dir(&dir)
         .expect("read dir")
         .filter_map(Result::ok)
@@ -634,7 +723,10 @@ fn a_state_file_that_is_not_utf8_is_quarantined_instead_of_blocking_startup() {
         .recovered()
         .expect("a reason is reported")
         .contains("UTF-8"));
-    assert_eq!(store.by_id("d6").expect("seed restored").battery, None);
+    assert!(
+        store.devices().is_empty(),
+        "a quarantined file must reset to no devices"
+    );
     assert!(path.exists(), "a fresh state file replaces the quarantined one");
     let backups = fs::read_dir(&dir)
         .expect("read dir")
@@ -749,7 +841,7 @@ fn prefs_defaults_match_the_json_file_field_by_field() {
 #[test]
 fn widget_state_is_opt_in_and_survives_a_reload() {
     let path = temp_dir().join("state.json");
-    let mut store = StateStore::open_with_data(path.clone(), bundle()).expect("open");
+    let mut store = open_at(path.clone());
     assert!(!store.widget().visible, "the desktop widget is opt-in");
     assert_eq!(store.widget().x, None);
 

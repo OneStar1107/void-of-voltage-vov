@@ -1,5 +1,5 @@
 /* ==========================================================================
-   VOV · M4 settings · skin 01 VOID
+   VOV · M4 settings · skin VOID
    Structure follows design/prototypes/01-void.html (index rail / single long
    document / sticky desktop preview). Tokens follow app/ui/panel.css.
    ========================================================================== */
@@ -1091,7 +1091,7 @@ button.link { padding: 0 0 2px; background: none; }
 .taskbar[data-bandtheme="light"] .traycount { color: #5F5F66; }
 
 /* ==========================================================================
-   Adapt wizard (M6) · 01 VOID
+   Adapt wizard (M6) · VOID
    Layout + class names come from design/prototypes/01-void.html (scrim + .wz
    dialog, numbered step bar, pick rows, path cards, footer). Every rule is
    scoped to #vovwiz so the document behind it keeps its own .wz-free styles.

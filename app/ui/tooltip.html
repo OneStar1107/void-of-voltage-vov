@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOV · tooltip</title>
+  <style>
+/* VOV · taskbar/tray hover tooltip. A separate transparent window so the
+   taskbar band (clipped to the taskbar) can still show a label above it. */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body { display: flex; align-items: center; justify-content: center; }
+.tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 6px);
+  padding: 7px 12px 7px 10px;
+  border-radius: 7px;
+  background: #1E1E22;
+  color: #F5F5F7;
+  border: 1px solid rgba(255, 255, 255, .10);
+  box-shadow: 0 8px 22px -10px rgba(0, 0, 0, .65);
+  font: 500 12px/1.2 "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tip .d { width: 6px; height: 6px; border-radius: 50%; background: #8A8A93; flex: 0 0 6px; }
+.tip .d.ok { background: #37D67A; }
+.tip .d.low { background: #FF5A6E; }
+.tip .d.charging { background: #7FD8FF; }
+.tip .d.asleep, .tip .d.unknown { background: #8A8A93; }
+#text { overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-color-scheme: light) {
+  .tip { background: #FFFFFF; color: #1D1D1F; border-color: rgba(29, 29, 31, .14); box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .35); }
+}
+  </style>
+</head>
+<body>
+  <div class="tip" id="tip" role="tooltip"><span class="d" id="dot" aria-hidden="true"></span><span id="text">—</span></div>
+  <script>
+/* VOV · tooltip window. Text arrives from Rust; this page only paints it. */
+(function () {
+  'use strict';
+  var tip = document.getElementById('tip');
+  var text = document.getElementById('text');
+  var dot = document.getElementById('dot');
+  function paint(payload) {
+    var value = payload && typeof payload === 'object' ? payload : { text: String(payload || '') };
+    text.textContent = value.text || '\u2014';
+    dot.className = 'd ' + (value.state || '');
+  }
+  var tauri = window.__TAURI__;
+  if (tauri && tauri.event && tauri.event.listen) {
+    tauri.event.listen('vov://tooltip-text', function (event) { paint(event.payload); });
+  }
+  window.addEventListener('vov-tooltip', function (event) { paint(event.detail); });
+})();
+  </script>
+</body>
+</html>

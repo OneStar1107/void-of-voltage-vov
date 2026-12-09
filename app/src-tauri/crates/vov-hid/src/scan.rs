@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use serde::Serialize;
-use vov_core::protocols::{asus_omni, hid_battery, hidpp, Reading, Step};
+use vov_core::protocols::{asus_omni, hid_battery, hidpp, xiberia, Reading, Step};
 
 use crate::hid;
 
@@ -18,13 +18,18 @@ pub struct Candidate {
     /// Stable probe id, safe to persist and to hand back to the app.
     pub id: String,
     pub vidpid: String,
+    /// The endpoint's own product string, verbatim, so the diagnostic stays
+    /// traceable. Display text is [Candidate::name_zh] / [Candidate::name_en].
     pub product: String,
+    /// Localized display name the device table should carry.
+    pub name_zh: String,
+    pub name_en: String,
     pub instance: String,
-    /// `asus-omni` | `hidpp` | `hid-battery` | `unsupported`
+    /// asus-omni | hidpp | xiberia | hid-battery
     pub protocol: String,
-    /// `mouse` | `keyboard` | `headset` | `gamepad` | `receiver` | `unknown`
+    /// mouse | keyboard | headset | gamepad | receiver | unknown
     pub kind: String,
-    /// `rf` | `bt` | `usb`
+    /// rf | bt | usb
     pub conn: String,
     pub battery: Option<i32>,
     pub charging: bool,
@@ -77,6 +82,15 @@ impl Driver for hid_battery::Driver {
     }
 }
 
+impl Driver for xiberia::Driver {
+    fn start(&mut self) -> Step {
+        xiberia::Driver::start(self)
+    }
+    fn feed(&mut self, report: &[u8]) -> Step {
+        xiberia::Driver::feed(self, report)
+    }
+}
+
 /// Drive one protocol conversation: write what it asks for, hand back what comes
 /// in, stop when it produces a reading or refuses.
 fn converse(driver: &mut dyn Driver, info: &hid::DeviceInfo, timeout_ms: u32) -> Result<Reading, String> {
@@ -107,7 +121,7 @@ fn kind_for_page(page: u16) -> &'static str {
 }
 
 /// Peripheral kind from the product name. This is a naming heuristic on purpose:
-/// it only picks the icon and the type label, and an honest `unknown` is better
+/// it only picks the icon and the type label, and an honest "unknown" is better
 /// than a wrong guess, so an unmatched name stays unknown.
 fn kind_from_name(name: &str) -> &'static str {
     let lower = name.to_ascii_lowercase();
@@ -142,22 +156,220 @@ fn peripheral_profile(services: &[u16]) -> bool {
         .any(|service| matches!(service, 0x1812 | 0x1108 | 0x110B | 0x111E | 0x184E | 0x111F | 0x1843))
 }
 
+// ---------- ASUS Omni pairing table ----------
+
+/// The product ids this build knows inside a pairing table, and the channel each
+/// one answers on.
+///
+/// 0x1C25 is the ROG Azoth X keyboard (the 夜魔 X sold here), 0x1A72 the ROG
+/// Gladius III Wireless AimPoint mouse. Both were read out of the pairing table
+/// of the receiver on this machine: 01 A0 00 00 answered
+/// 01 A0 00 02 00 | 25 1C 02 04 | 72 1A 03 05 ...
+pub const PAIRED_KEYBOARD_PID: u16 = 0x1C25;
+pub const PAIRED_MOUSE_PID: u16 = 0x1A72;
+
+/// The channel a known product id belongs to.
+fn known_pid_page(pid: u16) -> Option<u16> {
+    match pid {
+        PAIRED_KEYBOARD_PID => Some(asus_omni::PAGE_KEYBOARD),
+        PAIRED_MOUSE_PID => Some(asus_omni::PAGE_MOUSE),
+        _ => None,
+    }
+}
+
+/// The pairing-table slot that belongs to one battery channel.
+///
+/// Two independent signals, both observed on the receiver here: the slot's
+/// channel byte names the report id of the channel that answers for the device
+/// (0x02 keyboard, 0x03 mouse) and therefore its usage page, and the product id
+/// is a known keyboard or mouse. A receiver with only a mouse paired therefore
+/// has no keyboard slot, which is exactly what keeps a phantom keyboard row out
+/// of the table.
+fn paired_slot_for(slots: &[asus_omni::PairedSlot], page: u16) -> Option<asus_omni::PairedSlot> {
+    slots.iter().copied().find(|slot| {
+        slot.channel_page() == Some(page) || known_pid_page(slot.pid) == Some(page)
+    })
+}
+
+/// The receiver a collection belongs to.
+///
+/// [crate::hid::DeviceInfo::key] drops the &colNN segment, but the interface path
+/// still ends in &0&000N: on the receiver here 0xFF02 reports ...&0&0000, 0xFF00
+/// ...&0&0001 and 0xFF01 ...&0&0002. Cutting at &0& leaves the interface path of
+/// the receiver itself, which all three channels share, while two different
+/// receivers keep their own instance hash and stay apart.
+fn receiver_key(key: &str) -> &str {
+    key.split("&0&").next().unwrap_or(key)
+}
+
+/// Read one receiver's pairing table.
+///
+/// The answer is not a battery reading, so this does not go through the driver:
+/// it writes the documented query, reads one 64-byte report and hands it to the
+/// parser. An answer without a single slot is an error, not an empty receiver.
+fn read_pairing_table(info: &hid::DeviceInfo) -> Result<Vec<asus_omni::PairedSlot>, String> {
+    let device = hid::open(&info.path)?;
+    let length = info.input_len.max(asus_omni::REPORT_LEN as u16) as usize;
+    device.write_report(&asus_omni::pairing_query())?;
+    std::thread::sleep(std::time::Duration::from_millis(8));
+    let answer = device.read_report(length, 500)?;
+    let slots = asus_omni::parse_paired_slots(&answer);
+    if slots.is_empty() {
+        return Err("the pairing table answered without a slot".to_string());
+    }
+    Ok(slots)
+}
+
+/// Localized name for a receiver channel.
+fn asus_names(pid: Option<u16>, page: u16) -> (String, String) {
+    match pid {
+        Some(PAIRED_KEYBOARD_PID) => ("ROG 夜魔 X".to_string(), "ROG Azoth X".to_string()),
+        // 28 characters: validate_devices caps a device name at 32, and the full
+        // "ROG Gladius III Wireless AimPoint" is 33, which would make the row
+        // fail validation and never reach the table.
+        Some(PAIRED_MOUSE_PID) => (
+            "ROG 战刃 3 AP".to_string(),
+            "ROG Gladius III Wireless AP".to_string(),
+        ),
+        _ => match kind_for_page(page) {
+            "mouse" => ("ROG 鼠标".to_string(), "ROG Mouse".to_string()),
+            _ => ("ROG 键盘".to_string(), "ROG Keyboard".to_string()),
+        },
+    }
+}
+
+/// Kind for a receiver channel: the paired product id wins over the channel,
+/// because that is what the device actually is.
+fn asus_kind(pid: Option<u16>, page: u16) -> &'static str {
+    match pid {
+        Some(PAIRED_KEYBOARD_PID) => "keyboard",
+        Some(PAIRED_MOUSE_PID) => "mouse",
+        _ => kind_for_page(page),
+    }
+}
+
+// ---------- XIBERIA T7 ----------
+
+/// Localized name for a XIBERIA endpoint.
+///
+/// The T7 GT ships as "crocis T7 GT" in its HID product string, which is not the
+/// name the owner knows it by, so the display name is fixed per model instead of
+/// echoed.
+fn xiberia_names(pid: u16, product: &str) -> (String, String) {
+    let lower = product.to_ascii_lowercase();
+    match pid {
+        xiberia::PID_T7_GT => ("西伯利亚 T7 GT".to_string(), "XIBERIA T7 GT".to_string()),
+        xiberia::PID_T7 => ("西伯利亚 T7".to_string(), "XIBERIA T7".to_string()),
+        _ if lower.contains("t7") => ("西伯利亚 T7".to_string(), "XIBERIA T7".to_string()),
+        _ => (product.to_string(), product.to_string()),
+    }
+}
+
+// ---------- Bluetooth ----------
+
+/// Product ids whose Bluetooth row already has a name the owner recognises.
+fn bt_localized(vidpid: &str, product: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    let vidpid = vidpid.to_ascii_uppercase();
+    let lower = product.to_ascii_lowercase();
+    if vidpid == "37D7:1002" || lower.contains("flydigi") {
+        return Some(("飞智 BS2 Pro", "FlyDigi BS2 Pro", "gamepad"));
+    }
+    if vidpid == "045E:0B13" || lower.contains("xbox") {
+        return Some((
+            "Xbox 无线手柄",
+            "Xbox Wireless Controller",
+            "gamepad",
+        ));
+    }
+    if vidpid == "0B05:1A87" || lower.contains("azoth") {
+        return Some(("ROG 夜魔 X", "ROG Azoth X", "keyboard"));
+    }
+    None
+}
+
+/// Drop a Bluetooth candidate that the 2.4 GHz receiver candidate already covers.
+///
+/// One physical device can be visible twice: paired over Bluetooth and attached
+/// through its own dongle. Both rows would carry the same localized name and
+/// kind, so the Bluetooth copy is only kept when Windows says it is currently
+/// connected — that is the state in which the user really has both paths open.
+/// The receiver copy is kept even while it answers FF AA (asleep/off), because
+/// the pairing table proves the device exists there.
+fn drop_stale_bluetooth(devices: Vec<Candidate>) -> Vec<Candidate> {
+    let received: Vec<(String, String, String)> = devices
+        .iter()
+        .filter(|candidate| candidate.conn != "bt")
+        .map(|candidate| {
+            (
+                candidate.name_zh.clone(),
+                candidate.name_en.clone(),
+                candidate.kind.clone(),
+            )
+        })
+        .collect();
+    devices
+        .into_iter()
+        .filter(|candidate| {
+            if candidate.conn != "bt" || candidate.connected {
+                return true;
+            }
+            !received.iter().any(|(zh, en, kind)| {
+                *zh == candidate.name_zh && *en == candidate.name_en && *kind == candidate.kind
+            })
+        })
+        .collect()
+}
+
 /// Everything one scan found. Never fails: a device that cannot be read lands in
-/// `errors` so the UI can say why instead of silently showing nothing.
+/// "errors" so the UI can say why instead of silently showing nothing.
 pub fn scan() -> Scan {
     let started = Instant::now();
     let mut devices = Vec::new();
     let mut errors = Vec::new();
     let collections = hid::list();
 
-    // 1. ASUS ROG Omni receiver: one channel per device class.
+    // 1. ASUS ROG Omni receiver. The pairing table of every receiver is read
+    //    first, because it is what proves which device classes are attached: a
+    //    channel that answers FF AA can still be a real, paired device (asleep
+    //    or switched off), while a channel with no slot behind it must not
+    //    become a row at all.
+    let mut pairing_tables: Vec<(String, Vec<asus_omni::PairedSlot>)> = Vec::new();
     for info in &collections {
-        if info.vid != 0x0B05 || info.pid != 0x1ACE || info.output_len == 0 {
+        if info.vid != asus_omni::VID_ASUS
+            || info.pid != asus_omni::PID_OMNI_RECEIVER
+            || info.output_len == 0
+        {
             continue;
         }
-        if info.usage_page != 0xFF00 && info.usage_page != 0xFF01 {
+        if info.usage_page != asus_omni::PAGE_PAIRING {
             continue;
         }
+        match read_pairing_table(info) {
+            Ok(slots) => pairing_tables.push((receiver_key(&info.key).to_string(), slots)),
+            Err(error) => errors.push(format!("{} {}: {error}", info.vidpid(), info.label())),
+        }
+    }
+
+    for info in &collections {
+        if info.vid != asus_omni::VID_ASUS
+            || info.pid != asus_omni::PID_OMNI_RECEIVER
+            || info.output_len == 0
+        {
+            continue;
+        }
+        if info.usage_page != asus_omni::PAGE_KEYBOARD && info.usage_page != asus_omni::PAGE_MOUSE {
+            continue;
+        }
+        // The slot of *this* receiver, matched by the receiver part of the
+        // collection key, so two receivers each use their own table.
+        let key = receiver_key(&info.key);
+        let paired = pairing_tables
+            .iter()
+            .find(|(paired_key, _)| paired_key == key)
+            .and_then(|(_, slots)| paired_slot_for(slots, info.usage_page));
+        let paired_pid = paired.map(|slot| slot.pid);
+        let (name_zh, name_en) = asus_names(paired_pid, info.usage_page);
+        let kind = asus_kind(paired_pid, info.usage_page).to_string();
         let mut driver = asus_omni::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
         let id = format!(
             "hid-{:04x}-{:04x}-{:04x}-{}",
@@ -174,15 +386,86 @@ pub fn scan() -> Scan {
             answer = converse(&mut driver, info, 500);
         }
         match answer {
-            Ok(reading) => {
-                let kind = kind_for_page(info.usage_page).to_string();
-                devices.push(Candidate {
+            Ok(reading) => devices.push(Candidate {
+                id,
+                vidpid: info.vidpid(),
+                product: name_en.clone(),
+                name_zh,
+                name_en,
+                instance: info.key.clone(),
+                protocol: asus_omni::ID.to_string(),
+                kind,
+                conn: "rf".to_string(),
+                battery: Some(reading.battery as i32),
+                charging: reading.charging,
+                trust: "verified".to_string(),
+                connected: true,
+                note: reading.note,
+            }),
+            Err(error) => match paired_pid {
+                // Paired but silent: the device exists, the level is unknown.
+                // 0% would be a lie, so battery stays None and the row is asleep.
+                Some(pid) => devices.push(Candidate {
                     id,
                     vidpid: info.vidpid(),
-                    product: format!("ROG Omni · {kind}"),
+                    product: name_en.clone(),
+                    name_zh,
+                    name_en,
                     instance: info.key.clone(),
                     protocol: asus_omni::ID.to_string(),
                     kind,
+                    conn: "rf".to_string(),
+                    battery: None,
+                    charging: false,
+                    trust: "documented".to_string(),
+                    connected: false,
+                    note: format!(
+                        "paired pid {pid:04X}, no answer (asleep/off): {error}"
+                    ),
+                }),
+                // No slot on this receiver: this channel belongs to nothing, so
+                // reporting it would invent a device.
+                None => errors.push(format!(
+                    "{} {}: {error} (no paired slot for this channel)",
+                    info.vidpid(),
+                    info.label()
+                )),
+            },
+        }
+    }
+
+    // 2. XIBERIA T7 headset: 36F9:F009 on 0xFF90 and 36F9:F008 on 0xFF00, both
+    //    asked one 55 65 00 query. A headset that does not answer is an error;
+    //    the scan must not block on it, so the read timeout is 300ms.
+    for info in &collections {
+        if info.vid != xiberia::VID_XIBERIA || info.output_len == 0 {
+            continue;
+        }
+        if !xiberia::matches(info.vid, info.pid, info.usage_page) {
+            continue;
+        }
+        let mut driver =
+            xiberia::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
+        let id = format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        );
+        match converse(&mut driver, info, 300) {
+            Ok(reading) => {
+                let (name_zh, name_en) = xiberia_names(info.pid, &info.product);
+                devices.push(Candidate {
+                    id,
+                    vidpid: info.vidpid(),
+                    product: if info.product.is_empty() {
+                        name_en.clone()
+                    } else {
+                        info.product.clone()
+                    },
+                    name_zh,
+                    name_en,
+                    instance: info.key.clone(),
+                    protocol: xiberia::ID.to_string(),
+                    kind: "headset".to_string(),
                     conn: "rf".to_string(),
                     battery: Some(reading.battery as i32),
                     charging: reading.charging,
@@ -195,7 +478,7 @@ pub fn scan() -> Scan {
         }
     }
 
-    // 2. Logitech HID++ endpoints.
+    // 3. Logitech HID++ endpoints.
     for info in &collections {
         if info.vid != 0x046D || info.output_len == 0 {
             continue;
@@ -214,33 +497,38 @@ pub fn scan() -> Scan {
             info.vid, info.pid, info.usage_page, info.usage
         );
         match converse(&mut driver, info, 700) {
-            Ok(reading) => devices.push(Candidate {
-                id,
-                vidpid: info.vidpid(),
-                product: if info.product.is_empty() {
+            Ok(reading) => {
+                let product = if info.product.is_empty() {
                     "Logitech".to_string()
                 } else {
                     info.product.clone()
-                },
-                instance: info.key.clone(),
-                protocol: hidpp::ID.to_string(),
-                kind: "unknown".to_string(),
-                conn: "rf".to_string(),
-                battery: Some(reading.battery as i32),
-                charging: reading.charging,
-                trust: "documented".to_string(),
-                connected: true,
-                note: reading.note,
-            }),
+                };
+                devices.push(Candidate {
+                    id,
+                    vidpid: info.vidpid(),
+                    product: product.clone(),
+                    name_zh: product.clone(),
+                    name_en: product,
+                    instance: info.key.clone(),
+                    protocol: hidpp::ID.to_string(),
+                    kind: "unknown".to_string(),
+                    conn: "rf".to_string(),
+                    battery: Some(reading.battery as i32),
+                    charging: reading.charging,
+                    trust: "documented".to_string(),
+                    connected: true,
+                    note: reading.note,
+                });
+            }
             Err(error) => errors.push(format!("{} {}: {error}", info.vidpid(), info.label())),
         }
     }
 
-    // 3. Bluetooth battery Windows already knows about. Only peripherals: a
-    // paired phone also publishes a battery level, and a peripheral battery tool
-    // listing somebody's phone would be wrong. A device qualifies when Windows
-    // saw a HID or audio profile on it, when it is currently one of the HID
-    // collections below, or when its name is a peripheral name.
+    // 4. Bluetooth battery Windows already knows about. Only peripherals: a
+    //    paired phone also publishes a battery level, and a peripheral battery
+    //    tool listing somebody's phone would be wrong. A device qualifies when
+    //    Windows saw a HID or audio profile on it, when it is currently one of
+    //    the HID collections below, or when its name is a peripheral name.
     let hid_vidpids: Vec<String> = collections.iter().map(|info| info.vidpid()).collect();
     for node in crate::bt::read_all() {
         let by_profile = peripheral_profile(&node.services);
@@ -253,30 +541,39 @@ pub fn scan() -> Scan {
         if !by_profile && !by_hid && named == "unknown" {
             continue;
         }
-        let kind = if named != "unknown" {
-            named
-        } else if node.services.contains(&0x1812) {
-            // A HID peripheral whose name we do not recognise: ask the live HID
-            // collection of the same vendor/product what it is.
-            node.vidpid
-                .as_ref()
-                .and_then(|vidpid| {
-                    collections.iter().find(|info| &info.vidpid() == vidpid)
-                })
-                .map(|info| match info.usage {
-                    0x02 => "mouse",
-                    0x06 => "keyboard",
-                    0x05 => "gamepad",
-                    _ => "unknown",
-                })
-                .unwrap_or("unknown")
-        } else if !node.services.is_empty()
-            && !node.services.contains(&0x1812)
-            && peripheral_profile(&node.services)
-        {
-            "headset"
-        } else {
-            "unknown"
+        let recognized = node
+            .vidpid
+            .as_deref()
+            .and_then(|vidpid| bt_localized(vidpid, &node.name));
+        let kind = match recognized {
+            Some((_, _, kind)) => kind,
+            None => {
+                if named != "unknown" {
+                    named
+                } else if node.services.contains(&0x1812) {
+                    // A HID peripheral whose name we do not recognise: ask the
+                    // live HID collection of the same vendor/product what it is.
+                    node.vidpid
+                        .as_ref()
+                        .and_then(|vidpid| {
+                            collections.iter().find(|info| &info.vidpid() == vidpid)
+                        })
+                        .map(|info| match info.usage {
+                            0x02 => "mouse",
+                            0x06 => "keyboard",
+                            0x05 => "gamepad",
+                            _ => "unknown",
+                        })
+                        .unwrap_or("unknown")
+                } else if !node.services.is_empty()
+                    && !node.services.contains(&0x1812)
+                    && peripheral_profile(&node.services)
+                {
+                    "headset"
+                } else {
+                    "unknown"
+                }
+            }
         };
         let reading = node
             .level
@@ -284,14 +581,21 @@ pub fn scan() -> Scan {
                 hid_battery::from_windows_property(level, node.connected.unwrap_or(false)).ok()
             })
             .map(|reading| reading.battery as i32);
+        let product = if node.name.is_empty() {
+            "Bluetooth".to_string()
+        } else {
+            node.name.clone()
+        };
+        let (name_zh, name_en) = match recognized {
+            Some((zh, en, _)) => (zh.to_string(), en.to_string()),
+            None => (product.clone(), product.clone()),
+        };
         devices.push(Candidate {
             id: format!("bt-{}", node.key),
             vidpid: node.vidpid.clone().unwrap_or_default(),
-            product: if node.name.is_empty() {
-                "Bluetooth".to_string()
-            } else {
-                node.name.clone()
-            },
+            product,
+            name_zh,
+            name_en,
             instance: node.instance.clone(),
             protocol: hid_battery::ID.to_string(),
             kind: kind.to_string(),
@@ -310,9 +614,184 @@ pub fn scan() -> Scan {
         });
     }
 
+    // 5. One physical device must not be listed twice. A Bluetooth copy that is
+    //    currently disconnected is the stale duplicate of the receiver row.
+    let devices = drop_stale_bluetooth(devices);
+
     Scan {
         devices,
         errors,
         elapsed_ms: started.elapsed().as_millis() as u64,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn candidate(name_zh: &str, name_en: &str, kind: &str, conn: &str, connected: bool) -> Candidate {
+        Candidate {
+            id: format!("id-{name_en}"),
+            vidpid: "0B05:1ACE".to_string(),
+            product: name_en.to_string(),
+            name_zh: name_zh.to_string(),
+            name_en: name_en.to_string(),
+            instance: "instance".to_string(),
+            protocol: "test".to_string(),
+            kind: kind.to_string(),
+            conn: conn.to_string(),
+            battery: None,
+            charging: false,
+            trust: "documented".to_string(),
+            connected,
+            note: String::new(),
+        }
+    }
+
+    #[test]
+    fn paired_product_ids_map_to_the_names_the_owner_sees() {
+        assert_eq!(
+            asus_names(Some(PAIRED_KEYBOARD_PID), asus_omni::PAGE_KEYBOARD),
+            ("ROG 夜魔 X".to_string(), "ROG Azoth X".to_string())
+        );
+        assert_eq!(
+            asus_names(Some(PAIRED_MOUSE_PID), asus_omni::PAGE_MOUSE),
+            (
+                "ROG 战刃 3 AP".to_string(),
+                "ROG Gladius III Wireless AP".to_string()
+            )
+        );
+        // An unknown product id falls back to the channel's generic name instead
+        // of inventing a model.
+        assert_eq!(
+            asus_names(None, asus_omni::PAGE_KEYBOARD),
+            ("ROG 键盘".to_string(), "ROG Keyboard".to_string())
+        );
+        assert_eq!(
+            asus_names(Some(0x9999), asus_omni::PAGE_MOUSE),
+            ("ROG 鼠标".to_string(), "ROG Mouse".to_string())
+        );
+        assert_eq!(asus_kind(Some(PAIRED_KEYBOARD_PID), asus_omni::PAGE_MOUSE), "keyboard");
+        assert_eq!(asus_kind(None, asus_omni::PAGE_MOUSE), "mouse");
+    }
+
+    #[test]
+    fn every_mapped_name_fits_the_schema_limit() {
+        // devices.json validation rejects a name over 32 characters, so a longer
+        // string here would silently keep the device out of the table.
+        let names = [
+            asus_names(Some(PAIRED_KEYBOARD_PID), asus_omni::PAGE_KEYBOARD),
+            asus_names(Some(PAIRED_MOUSE_PID), asus_omni::PAGE_MOUSE),
+            asus_names(None, asus_omni::PAGE_KEYBOARD),
+            asus_names(None, asus_omni::PAGE_MOUSE),
+            xiberia_names(xiberia::PID_T7_GT, "crociris T7 GT"),
+            xiberia_names(xiberia::PID_T7, "crociris T7"),
+        ];
+        for (zh, en) in names {
+            assert!(!zh.trim().is_empty(), "empty zh name");
+            assert!(!en.trim().is_empty(), "empty en name");
+            assert!(zh.chars().count() <= 32, "zh name too long: {zh}");
+            assert!(en.chars().count() <= 32, "en name too long: {en}");
+        }
+        let (zh, en, kind) = bt_localized("37D7:1002", "FlyDigi BS2PRO").expect("flydigi");
+        assert_eq!((zh, en, kind), ("飞智 BS2 Pro", "FlyDigi BS2 Pro", "gamepad"));
+        assert!(zh.chars().count() <= 32 && en.chars().count() <= 32);
+        let (zh, en, kind) = bt_localized("045E:0B13", "Xbox Wireless Controller").expect("xbox");
+        assert_eq!((zh, en, kind), ("Xbox 无线手柄", "Xbox Wireless Controller", "gamepad"));
+        assert!(zh.chars().count() <= 32 && en.chars().count() <= 32);
+        let (zh, en, kind) = bt_localized("0B05:1A87", "ROG AZOTH X").expect("azoth");
+        assert_eq!((zh, en, kind), ("ROG 夜魔 X", "ROG Azoth X", "keyboard"));
+        assert!(zh.chars().count() <= 32 && en.chars().count() <= 32);
+    }
+
+    #[test]
+    fn the_t7_product_string_becomes_the_model_the_owner_knows() {
+        // The headset answers "crociris T7 GT" (its OEM string) on this machine.
+        assert_eq!(
+            xiberia_names(xiberia::PID_T7_GT, "crociris T7 GT"),
+            ("西伯利亚 T7 GT".to_string(), "XIBERIA T7 GT".to_string())
+        );
+        assert_eq!(
+            xiberia_names(xiberia::PID_T7, ""),
+            ("西伯利亚 T7".to_string(), "XIBERIA T7".to_string())
+        );
+    }
+
+    #[test]
+    fn bluetooth_names_fall_back_to_the_product_string() {
+        assert_eq!(bt_localized("0B05:1A87", "ROG AZOTH X").map(|item| item.0), Some("ROG 夜魔 X"));
+        assert!(bt_localized("1234:5678", "Some Headset").is_none());
+    }
+
+    #[test]
+    fn a_receiver_key_ignores_the_trailing_interface_index() {
+        let pairing = "hid#vid_0b05&pid_1ace&mi_02&38e7c7c5&0&0000";
+        let keyboard = "hid#vid_0b05&pid_1ace&mi_02&38e7c7c5&0&0001";
+        let mouse = "hid#vid_0b05&pid_1ace&mi_02&38e7c7c5&0&0002";
+        assert_eq!(receiver_key(pairing), receiver_key(keyboard));
+        assert_eq!(receiver_key(keyboard), receiver_key(mouse));
+        // A second receiver keeps its own instance hash.
+        let other = "hid#vid_0b05&pid_1ace&mi_02&11111111&0&0001";
+        assert_ne!(receiver_key(keyboard), receiver_key(other));
+    }
+
+    #[test]
+    fn a_paired_slot_belongs_to_its_channel() {
+        let slots = [
+            asus_omni::PairedSlot {
+                pid: PAIRED_KEYBOARD_PID,
+                raw: [0x25, 0x1C, 0x02, 0x04],
+            },
+            asus_omni::PairedSlot {
+                pid: PAIRED_MOUSE_PID,
+                raw: [0x72, 0x1A, 0x03, 0x05],
+            },
+        ];
+        assert_eq!(
+            paired_slot_for(&slots, asus_omni::PAGE_KEYBOARD).map(|slot| slot.pid),
+            Some(PAIRED_KEYBOARD_PID)
+        );
+        assert_eq!(
+            paired_slot_for(&slots, asus_omni::PAGE_MOUSE).map(|slot| slot.pid),
+            Some(PAIRED_MOUSE_PID)
+        );
+        // A mouse-only receiver has no keyboard slot, which is what keeps a
+        // phantom keyboard row out of the table.
+        let mouse_only = [slots[1]];
+        assert!(paired_slot_for(&mouse_only, asus_omni::PAGE_KEYBOARD).is_none());
+    }
+
+    #[test]
+    fn a_disconnected_bluetooth_copy_is_dropped_when_the_receiver_covers_it() {
+        let devices = vec![
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", false),
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "bt", false),
+            candidate("Xbox 无线手柄", "Xbox Wireless Controller", "gamepad", "bt", true),
+        ];
+        let kept = drop_stale_bluetooth(devices);
+        assert_eq!(kept.len(), 2, "the asleep Bluetooth duplicate is gone");
+        assert!(kept.iter().any(|item| item.conn == "rf"), "the receiver row stays");
+        assert!(
+            kept.iter().any(|item| item.conn == "bt" && item.connected),
+            "a connected Bluetooth device is a real second path"
+        );
+    }
+
+    #[test]
+    fn a_connected_bluetooth_copy_is_kept_next_to_the_receiver() {
+        let devices = vec![
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", false),
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "bt", true),
+        ];
+        assert_eq!(drop_stale_bluetooth(devices).len(), 2);
+    }
+
+    #[test]
+    fn a_bluetooth_row_without_a_receiver_twin_is_kept() {
+        let devices = vec![
+            candidate("飞智 BS2 Pro", "FlyDigi BS2 Pro", "gamepad", "bt", false),
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", false),
+        ];
+        assert_eq!(drop_stale_bluetooth(devices).len(), 2);
     }
 }

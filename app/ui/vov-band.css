@@ -84,11 +84,10 @@
 .vovband .vb-bolt { display: inline-flex; align-items: center; color: var(--vb-bolt); }
 .vovband .vb-bolt svg { display: block; width: 9px; height: 9px; }
 .vovband .vb-ok { font-size: .8em; color: var(--vb-mut); }
-.vovband .vb-dot { font-size: .9em; color: var(--vb-mut2); line-height: 1; }
+.vovband .vb-q { font-size: .9em; color: var(--vb-mut2); line-height: 1; }
 .vovband .vb.asleep { opacity: .55; }
 .vovband .vb.low { color: var(--vb-bad); }
 .vovband .vb.unk .vb-num { color: var(--vb-mut2); }
-.vovband .vb-more,
 .vovband .vb-empty {
   display: inline-flex;
   align-items: center;
@@ -98,7 +97,6 @@
   color: var(--vb-mut);
   font-variant-numeric: tabular-nums;
 }
-.vovband .vb-more { min-width: 28px; font-size: 10px; }
 .vovband .vb-empty { font-size: 10.5px; }
 
 /* ---------------- VOID · instrument chip ---------------- */
@@ -152,8 +150,8 @@
 .vovband[data-skin="void"] .vb-ring { width: 24px; height: 24px; }
 .vovband[data-skin="void"] .vb-ring .vb-num { position: relative; z-index: 1; font-size: 6.8px; }
 .vovband[data-skin="void"] .vb-ring .vb-num u { font-size: 4.4px; margin-left: .04em; }
-.vovband[data-skin="void"] .vb-dial { width: 26px; height: 26px; }
-.vovband[data-skin="void"] .vb-dial .vb-num { position: absolute; left: -3px; right: -3px; bottom: 2px; justify-content: center; font-size: 6.2px; }
+.vovband[data-skin="void"] .vb-dial { width: 30px; height: 30px; }
+.vovband[data-skin="void"] .vb-dial .vb-num { position: absolute; left: -3px; right: -3px; bottom: 3px; justify-content: center; font-size: 7.2px; }
 
 /* ---------------- AURORA · light glass reading ---------------- */
 .vovband[data-skin="aurora"] { gap: 6px; }
@@ -187,9 +185,8 @@
 .vovband[data-skin="aurora"] .vb-ring { width: 26px; height: 26px; }
 .vovband[data-skin="aurora"] .vb-ring .vb-num { position: relative; z-index: 1; font-size: 7px; font-weight: 500; }
 .vovband[data-skin="aurora"] .vb-ring .vb-num u { font-size: 4.4px; }
-.vovband[data-skin="aurora"] .vb-dial { width: 28px; height: 28px; }
-.vovband[data-skin="aurora"] .vb-dial .vb-num { position: absolute; left: -3px; right: -3px; bottom: 3px; justify-content: center; font-size: 6.4px; font-weight: 500; }
-.vovband[data-skin="aurora"] .vb-needle { width: 1px; height: 7px; }
+.vovband[data-skin="aurora"] .vb-dial { width: 30px; height: 30px; }
+.vovband[data-skin="aurora"] .vb-dial .vb-num { position: absolute; left: -3px; right: -3px; bottom: 3px; justify-content: center; font-size: 7.4px; font-weight: 500; }
 
 /* ---------------- PORCELAIN · printed ledger ---------------- */
 .vovband[data-skin="porcelain"] { gap: 4px; }
@@ -200,16 +197,27 @@
 .vovband[data-skin="porcelain"] .vb-chip { height: 28px; padding: 0 6px 0 5px; gap: 5px; }
 .vovband[data-skin="porcelain"] .vb-chip .vb-mark { margin-top: 1px; }
 .vovband[data-skin="porcelain"] .vb-bolt svg { width: 8.5px; height: 8.5px; }
+/* No pill and no plate: PORCELAIN prints straight on the bar, and only hover
+   tints the row (the design's .b-chip / .b-chip:hover #F2F1EC). */
+.vovband[data-skin="porcelain"] .vb-chip { background: transparent; }
+.vovband[data-skin="porcelain"] .vb-chip:hover { background: var(--vb-hover); }
+.vovband[data-skin="porcelain"][data-theme="light"] .vb-chip:hover { background: #F2F1EC; }
+/* The figure and its rule are one vertical stack (design .b-chip .bnw), so the
+   ink line sits 1-2px under the digits instead of on the chip's bottom edge. */
+.vovband[data-skin="porcelain"] .vb-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1.5px;
+  min-width: 0;
+}
 .vovband[data-skin="porcelain"] .vb-ul {
-  position: absolute;
-  left: 5px;
-  right: 6px;
-  bottom: 3px;
+  display: block;
   height: 1px;
   background: var(--vb-ink);
   opacity: .82;
 }
-.vovband[data-skin="porcelain"] .vb.low .vb-ul { background: var(--vb-bad); }
+.vovband[data-skin="porcelain"] .vb.low .vb-ul { background: var(--vb-bad); opacity: .92; }
 .vovband[data-skin="porcelain"] .vb-cap {
   width: 58px;
   height: 20px;
@@ -232,9 +240,8 @@
 .vovband[data-skin="porcelain"] .vb-ring { width: 26px; height: 26px; }
 .vovband[data-skin="porcelain"] .vb-ring .vb-num { position: relative; z-index: 1; font-size: 7.4px; }
 .vovband[data-skin="porcelain"] .vb-ring .vb-num u { font-size: 4.4px; }
-.vovband[data-skin="porcelain"] .vb-dial { width: 28px; height: 28px; }
-.vovband[data-skin="porcelain"] .vb-dial .vb-num { position: absolute; left: -3px; right: -3px; bottom: 2px; justify-content: center; font-size: 7px; color: var(--vb-ink); }
-.vovband[data-skin="porcelain"] .vb-needle { width: 1px; height: 7.5px; }
+.vovband[data-skin="porcelain"] .vb-dial { width: 30px; height: 30px; }
+.vovband[data-skin="porcelain"] .vb-dial .vb-num { position: absolute; left: -3px; right: -3px; bottom: 3px; justify-content: center; font-size: 7.6px; color: var(--vb-ink); }
 
 /* shared circle + needle */
 .vovband .vb-rings,
@@ -245,7 +252,9 @@
   position: absolute;
   left: 50%;
   bottom: 50%;
+  width: 1.4px;
   height: 8px;
+  margin-left: -.7px;
   border-radius: 1px;
   background: currentColor;
   transform-origin: 50% 100%;

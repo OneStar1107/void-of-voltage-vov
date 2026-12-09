@@ -144,7 +144,26 @@ pub fn apply(app: &AppHandle, snapshot: &Snapshot) {
         return;
     }
     match app.get_webview_window(LABEL) {
-        Some(window) => sync(app, &window, snapshot),
+        Some(window) => {
+            // The widget page is per skin. A skin write used to resize the old
+            // page and leave VOID's card on an AURORA desktop; swap the document
+            // in place so the card follows the skin immediately.
+            let want = page(&snapshot.prefs.skin);
+            let current = window
+                .url()
+                .ok()
+                .map(|url| url.path().trim_start_matches('/').to_string())
+                .unwrap_or_default();
+            if !current.ends_with(want) {
+                if let Ok(mut target) = window.url() {
+                    target.set_path(want);
+                    target.set_query(None);
+                    let _ = window.navigate(target);
+                    std::thread::sleep(Duration::from_millis(180));
+                }
+            }
+            sync(app, &window, snapshot)
+        }
         None => build(app.clone(), snapshot.clone()),
     }
 }

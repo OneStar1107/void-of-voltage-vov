@@ -1,5 +1,5 @@
 /* ==========================================================================
-   VOV · M4 settings · AURORA 02
+   VOV · M4 settings · AURORA
    8 pages. Every control reads RP and writes RP.setPref (immediate persist).
    Capabilities that land later (M5/M6/M7) keep their real preference write but
    carry an M badge and answer a click with an honest inline line — never a fake
@@ -158,19 +158,27 @@
     var c = 2 * Math.PI * r;
     var v = p == null ? 0 : Math.max(0, Math.min(100, p));
     var out = '<svg viewBox="0 0 ' + size + ' ' + size + '" width="' + size + '" height="' + size + '" aria-hidden="true">';
-    out += '<circle cx="' + cx + '" cy="' + cx + '" r="' + r.toFixed(2) + '" fill="none" stroke="rgba(29,29,31,.10)" stroke-width="' + w.toFixed(2) + '"/>';
     if (style === 'segmented') {
-      var GAP = 6, SPAN = 120 - GAP, segLen = c * SPAN / 360, step = 100 / 3;
+      /* Three arcs, each with its own pale track, and an 8 degree gap. A single
+         full circle under two hairlines read as one continuous ring on AURORA's
+         white sheet, which is why "三段弧" looked like it was missing. */
+      var GAP = 8, step = 100 / 3, span = c / 3 - c * GAP / 360;
       for (var i = 0; i < 3; i++) {
         var fill = Math.max(0, Math.min(1, (v - i * step) / step));
         var rot = (-90 + i * 120 + GAP / 2).toFixed(2);
-        out += '<circle cx="' + cx + '" cy="' + cx + '" r="' + r.toFixed(2) + '" fill="none" stroke="' + color + '" stroke-width="' + w.toFixed(2) + '" stroke-linecap="butt" stroke-dasharray="' + (segLen * fill).toFixed(2) + ' ' + c.toFixed(2) + '" transform="rotate(' + rot + ' ' + cx + ' ' + cx + ')"/>';
+        out += '<circle cx="' + cx + '" cy="' + cx + '" r="' + r.toFixed(2) + '" fill="none" stroke="rgba(29,29,31,.10)" stroke-width="' + w.toFixed(2) + '" stroke-linecap="butt" stroke-dasharray="' + span.toFixed(2) + ' ' + (c - span).toFixed(2) + '" transform="rotate(' + rot + ' ' + cx + ' ' + cx + ')"/>';
+        if (fill <= 0) continue;
+        out += '<circle cx="' + cx + '" cy="' + cx + '" r="' + r.toFixed(2) + '" fill="none" stroke="' + color + '" stroke-width="' + w.toFixed(2) + '" stroke-linecap="butt" stroke-dasharray="' + (span * fill).toFixed(2) + ' ' + (c - span * fill).toFixed(2) + '" transform="rotate(' + rot + ' ' + cx + ' ' + cx + ')"/>';
       }
-    } else if (v > 0) {
-      RID++;
-      var gid = 'sg' + RID;
-      out += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2=".9" y2="1"><stop offset="0" stop-color="' + color + '" stop-opacity=".95"/><stop offset="1" stop-color="' + color + '" stop-opacity=".55"/></linearGradient></defs>';
-      out += '<circle cx="' + cx + '" cy="' + cx + '" r="' + r.toFixed(2) + '" fill="none" stroke="url(#' + gid + ')" stroke-width="' + w.toFixed(2) + '" stroke-linecap="round" stroke-dasharray="' + (c * v / 100).toFixed(2) + ' ' + c.toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cx + ')"/>';
+    } else {
+      /* Continuous: the pale track is drawn on every run, fill or not. */
+      out += '<circle cx="' + cx + '" cy="' + cx + '" r="' + r.toFixed(2) + '" fill="none" stroke="rgba(29,29,31,.10)" stroke-width="' + w.toFixed(2) + '"/>';
+      if (v > 0) {
+        RID++;
+        var gid = 'sg' + RID;
+        out += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2=".9" y2="1"><stop offset="0" stop-color="' + color + '" stop-opacity=".95"/><stop offset="1" stop-color="' + color + '" stop-opacity=".55"/></linearGradient></defs>';
+        out += '<circle cx="' + cx + '" cy="' + cx + '" r="' + r.toFixed(2) + '" fill="none" stroke="url(#' + gid + ')" stroke-width="' + w.toFixed(2) + '" stroke-linecap="round" stroke-dasharray="' + (c * v / 100).toFixed(2) + ' ' + c.toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cx + ')"/>';
+      }
     }
     return out + '</svg>';
   }
@@ -188,10 +196,10 @@
         '<span class="pb"><i style="width:' + (d.battery == null ? 0 : d.battery) + '%"></i></span></span>';
     }
     if (form === 'ring') {
-      return '<span class="bd' + low + '"><span class="bring">' + ringSvg(24, d.battery, color, 2.6) + '<b>' + esc(num) + '</b></span></span>';
+      return '<span class="bd' + low + '"><span class="bring">' + ringSvg(24, d.battery, color, 2.6, prefs.ringStyle) + '<b>' + esc(num) + '</b></span></span>';
     }
     if (form === 'dial') {
-      return '<span class="bd' + low + '"><span class="bdial">' + ringSvg(26, d.battery, color, 1.5) +
+      return '<span class="bd' + low + '"><span class="bdial">' + ringSvg(26, d.battery, color, 1.5, prefs.ringStyle) +
         '<i class="dn" style="transform:rotate(' + needle(d.battery) + 'deg)"></i><i class="pivot"></i><b>' + esc(num) + '</b></span></span>';
     }
     return '<span class="bd' + low + '"><span class="bi">' + bm + '</span><b>' + esc(num) + unit + '</b></span>';
@@ -218,6 +226,7 @@
       esc(prefs.widgetFilter === 'featured' ? t('filterFeatured') : t('filterAll')) + '</span></div>';
   }
   function wgForm(form) {
+    var prefs = RP.prefs || {};
     var list = widgetList();
     if (!list.length) return '<div class="wg"><div class="wg-empty">' + esc(t('noDevices')) + '</div></div>';
     var d = list[0];
@@ -228,7 +237,7 @@
     var bar = '<span class="wgbar"><i style="width:' + (p == null ? 0 : p) + '%"></i></span>';
     if (form === 'ring') {
       return '<div class="wg"><div class="wgsolo wgring"><span class="wgr" style="width:54px;height:54px">' +
-        ringSvg(54, p, col, 4.6) + '<b>' + esc(num) + unit + '</b></span>' +
+        ringSvg(54, p, col, 4.6, prefs.ringStyle) + '<b>' + esc(num) + unit + '</b></span>' +
         '<span class="wgname">' + esc(RP.nameOf(d)) + '</span></div></div>';
     }
     if (form === 'squircle') {
@@ -267,8 +276,9 @@
     var unit = p == null ? '' : '<i>%</i>';
     var color = stColor(d);
     var form = (RP.prefs && RP.prefs.trayForm) || 'chip';
+    var ringStyle = (RP.prefs && RP.prefs.ringStyle) || 'continuous';
     if (form === 'dial') {
-      return '<div class="hero-ring is-dial">' + ringSvg(52, p, color, 2.2) +
+      return '<div class="hero-ring is-dial">' + ringSvg(52, p, color, 2.2, ringStyle) +
         '<i class="dn" style="transform:rotate(' + needle(p) + 'deg)"></i><i class="pivot"></i><b>' + esc(num) + unit + '</b></div>';
     }
     if (form === 'capsule') {
@@ -277,7 +287,7 @@
     if (form === 'chip') {
       return '<div class="hero-chip">' + (d ? RP.brandMark(d.brand, 20) : '') + '<b>' + esc(num) + unit + '</b></div>';
     }
-    return '<div class="hero-ring">' + ringSvg(52, p, color, 4.4) + '<b>' + esc(num) + unit + '</b></div>';
+    return '<div class="hero-ring">' + ringSvg(52, p, color, 4.4, ringStyle) + '<b>' + esc(num) + unit + '</b></div>';
   }
 
   /* ---------- reusable markup ---------- */
@@ -414,7 +424,12 @@
     var sampleMax = VOVBand.maxSlots(first.length, prefs.trayForm, 'aurora', state.bandWidth, state.bandSide);
     var band = VOVBand.itemsHtml(first, { form: prefs.trayForm, skin: 'aurora', max: Math.max(1, Math.min(3, sampleMax)) });
     var demo = minDev();
-    var demoP = demo && demo.battery != null ? demo.battery : null;
+    var demoP = demo && demo.battery != null ? demo.battery : 62;
+    // The style preview must show the arcs themselves even when the sample
+    // device is asleep: a grey asleep reading hides the very shape being chosen.
+    var demoColor = !demo || demo.battery == null || RP.stateOf(demo) === 'asleep'
+      ? '#6E8BFF'
+      : stColor(demo);
     var h = '';
 
     h += card(t('lookTray'),
@@ -423,13 +438,15 @@
       '<span class="vovband-wrap" data-theme="' + bandTheme + '" style="margin-left:auto">' +
       '<span class="band vovband" data-skin="aurora" data-theme="' + bandTheme + '" data-form="' + esc(prefs.trayForm) + '">' +
       band + '</span></span></div>', '');
+    /* Block layout: the two buttons and the preview ring need the full column, or
+       the preview gets squeezed to nothing and "三段弧" looks like it never drew. */
     h += card(t('ringStyle'),
-      '<div class="srow" data-row="ringStyle">' +
+      '<div class="srow block" data-row="ringStyle">' +
       '<div class="sl"><b>' + esc(t('ringStyle')) + '</b><span>' +
       esc(t('ringContinuous') + ' / ' + t('ringSegmented')) + '</span></div>' +
       '<div class="sc"><div class="ringctl">' +
       seg('ringStyle', 'seg', prefs.ringStyle, [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]], true) +
-      '<span class="ringdemo" aria-hidden="true">' + ringSvg(46, demoP == null ? 0 : demoP, stColor(demo), 4.2, prefs.ringStyle) +
+      '<span class="ringdemo" aria-hidden="true">' + ringSvg(46, demoP, demoColor, 4.2, prefs.ringStyle) +
       '</span></div></div></div>' + noteFor('ringStyle', '') +
       note('三段弧把圆环切成三份，每段按读数点亮；作用在任务栏数字环和组件圆环上。',
         'Three arcs split the ring into thirds; each segment fills with the reading.'), '');
@@ -828,7 +845,7 @@
         ' data-f="nav:' + p[0] + '"' + (on ? ' aria-current="page"' : '') + '>' + (NIC[p[0]] || NIC.devices) +
         '<span>' + esc(t(p[1])) + '</span></button>';
     }).join('');
-    h += '<div class="navfoot">AURORA \u00b7 02<br>v' + esc(appVersion()) + ' \u00b7 ' + esc(t('readOnlyBadge')) +
+    h += '<div class="navfoot">AURORA<br>v' + esc(appVersion()) + ' \u00b7 ' + esc(t('readOnlyBadge')) +
       '<br>0 TELEMETRY</div>';
     return h;
   }
@@ -862,7 +879,7 @@
     document.documentElement.style.setProperty('--accent', accent);
 
     headTitle.textContent = t('settingsTitle');
-    headSub.textContent = t('appName') + ' \u00b7 AURORA 02 \u00b7 ' + t('readOnlyBadge');
+    headSub.textContent = t('appName') + ' \u00b7 AURORA \u00b7 ' + t('readOnlyBadge');
     document.title = 'VOV \u00b7 AURORA \u00b7 ' + t('settingsTitle');
     heroEl.innerHTML = heroInstrument(minDev());
 

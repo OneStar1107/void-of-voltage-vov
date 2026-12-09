@@ -90,6 +90,19 @@ pub fn vov_taskbar_state() -> TaskbarState {
     }
 }
 
+/// Show the hover label for a taskbar chip. The label is its own transparent
+/// window because the band is clipped to the taskbar and cannot paint above it.
+#[tauri::command]
+pub fn vov_tooltip_show(app: AppHandle, text: String, state: String) -> CmdResult<()> {
+    crate::tooltip::show(&app, &text, &state, None)
+}
+
+#[tauri::command]
+pub fn vov_tooltip_hide(app: AppHandle) -> CmdResult<()> {
+    crate::tooltip::hide(&app);
+    Ok(())
+}
+
 /// Where the taskbar band sits. Moving it needs Explorer to re-attach the band, so
 /// this restarts the app the same way the tray used to.
 #[tauri::command]

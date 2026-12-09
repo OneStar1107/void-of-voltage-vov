@@ -1,4 +1,6 @@
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
@@ -9,6 +11,27 @@ const PANELS: [(&str, &str); 3] = [
 ];
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 static LAST_FOCUS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// Panels whose focus-loss handler is already installed; the handler is added
+/// once per window, not once per show.
+static AUTO_HIDE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+/// Close the panel when it loses focus (click on the desktop, another app, the
+/// settings window or the taskbar). This is the "click anywhere outside closes
+/// it" behaviour the panel was missing; Esc and the panel's own X still work.
+fn ensure_auto_hide(window: &tauri::WebviewWindow) {
+    let set = AUTO_HIDE.get_or_init(|| Mutex::new(HashSet::new()));
+    let label = window.label().to_string();
+    let inserted = set.lock().map(|mut guard| guard.insert(label)).unwrap_or(false);
+    if !inserted {
+        return;
+    }
+    let target = window.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Focused(false) = event {
+            let _ = target.hide();
+        }
+    });
+}
 
 fn panel_label(skin: &str) -> Option<&'static str> {
     let index = match skin {
@@ -86,6 +109,7 @@ fn show_label(
     let window = app
         .get_webview_window(label)
         .ok_or_else(|| format!("E_PANEL: {label} window is missing"))?;
+    ensure_auto_hide(&window);
 
     let visible = window.is_visible().unwrap_or(false);
     if !visible || anchor_cursor {

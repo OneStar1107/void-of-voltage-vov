@@ -18,6 +18,8 @@
 
 #![cfg(windows)]
 
+use std::path::PathBuf;
+
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
 use winreg::RegKey;
 
@@ -31,19 +33,22 @@ const V_PROMOTED: &str = "IsPromoted";
 const DEVICE_UID_MIN: u32 = 0x5100;
 const DEVICE_UID_MAX: u32 = 0x51FF;
 
-/// Keep the app's own icon visible on the taskbar and send the per-device icons
-/// back to the overflow area.
+/// Marker of the one-time device-icon demotion. Its presence means the user (or
+/// an earlier run) already owns that placement, so this build stops touching it.
+const HIDDEN_MARKER: &str = "tray-device-hidden-v1";
+
+/// Keep the app's own icon visible on the taskbar.
+///
+/// Device icons are deliberately not touched here: they are handled once, by
+/// [hide_device_icons_once], after which their placement belongs to the user.
 ///
 /// Safe to call with the icons already registered: the change is picked up
 /// live. Nothing here panics; a missing key, a locked key or an unreadable
 /// entry is reported on stderr and skipped.
 pub fn promote_app_icon() {
-    let exe = match std::env::current_exe() {
-        Ok(path) => normalize(&path.to_string_lossy()),
-        Err(err) => {
-            eprintln!("traypromote: cannot resolve the executable path: {err}");
-            return;
-        }
+    let exe = match current_exe() {
+        Some(exe) => exe,
+        None => return,
     };
 
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
@@ -137,6 +142,126 @@ pub fn promote_app_icon() {
             apps.len(),
             ours.len().saturating_sub(apps.len())
         );
+    }
+}
+
+/// Send the per-device icons to the overflow area, exactly once.
+///
+/// VOV registers one notifier per device itself, so on the first run of this
+/// build they would all land on the taskbar. The app only wants its own icon
+/// there, so this pass writes IsPromoted = 0 for uIDs 0x5100..=0x51FF of this
+/// executable and then writes a marker. Once the marker exists the setting
+/// belongs to the user: an icon switched on in Settings > Personalization >
+/// Taskbar > Other system tray icons stays on, because nothing here runs again.
+///
+/// The app icon's promoted = 1 logic is not touched, and no entry of another
+/// executable is opened. Called after [promote_app_icon], from the same delayed
+/// tray thread, so the device notifiers already exist.
+///
+/// Errors are reported on stderr and never panic. When no device icon is
+/// registered yet the marker is left unwritten, so a later launch still gets the
+/// one-time demotion instead of silently skipping it.
+pub fn hide_device_icons_once() {
+    let marker = match marker_path() {
+        Some(path) => path,
+        None => {
+            eprintln!("traypromote: LOCALAPPDATA is missing; device icons left as they are");
+            return;
+        }
+    };
+    if marker.exists() {
+        return;
+    }
+    let Some(exe) = current_exe() else {
+        return;
+    };
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let settings = match hkcu.open_subkey_with_flags(SETTINGS_KEY, KEY_READ) {
+        Ok(key) => key,
+        Err(err) => {
+            eprintln!("traypromote: cannot open HKCU\\{SETTINGS_KEY}: {err}");
+            return;
+        }
+    };
+
+    let mut device_icons = 0usize;
+    let mut written = 0usize;
+    for entry in settings.enum_keys() {
+        let name = match entry {
+            Ok(name) => name,
+            Err(err) => {
+                eprintln!("traypromote: cannot enumerate a subkey name: {err}");
+                continue;
+            }
+        };
+        let sub = match settings.open_subkey_with_flags(&name, KEY_READ | KEY_WRITE) {
+            Ok(key) => key,
+            Err(err) => {
+                eprintln!("traypromote: cannot open subkey {name}: {err}");
+                continue;
+            }
+        };
+        let stored: String = match sub.get_value(V_EXE) {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        if !stored_path_matches(&stored, &exe) {
+            continue;
+        }
+        let stored_uid: u32 = match sub.get_value(V_UID) {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        if !(DEVICE_UID_MIN..=DEVICE_UID_MAX).contains(&stored_uid) {
+            continue;
+        }
+        device_icons += 1;
+        let current: u32 = sub.get_value(V_PROMOTED).unwrap_or(0);
+        if current == 0 {
+            continue;
+        }
+        if let Err(err) = sub.set_value(V_PROMOTED, &0u32) {
+            eprintln!("traypromote: cannot clear {V_PROMOTED} on subkey {name}: {err}");
+            continue;
+        }
+        written += 1;
+    }
+
+    if device_icons == 0 {
+        eprintln!("traypromote: no device icon registered yet; retrying on a later launch");
+        return;
+    }
+    if let Some(parent) = marker.parent() {
+        if let Err(err) = std::fs::create_dir_all(parent) {
+            eprintln!("traypromote: cannot create {}: {err}", parent.display());
+            return;
+        }
+    }
+    match std::fs::write(&marker, b"1") {
+        Ok(()) => eprintln!(
+            "traypromote: {written} of {device_icons} device icon(s) moved to the overflow area (one-time)"
+        ),
+        Err(err) => eprintln!(
+            "traypromote: cannot write the marker {}: {err}",
+            marker.display()
+        ),
+    }
+}
+
+/// %LOCALAPPDATA%\VOV\tray-device-hidden-v1
+fn marker_path() -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(base).join("VOV").join(HIDDEN_MARKER))
+}
+
+/// The running executable, normalized for path comparison.
+fn current_exe() -> Option<String> {
+    match std::env::current_exe() {
+        Ok(path) => Some(normalize(&path.to_string_lossy())),
+        Err(err) => {
+            eprintln!("traypromote: cannot resolve the executable path: {err}");
+            None
+        }
     }
 }
 
