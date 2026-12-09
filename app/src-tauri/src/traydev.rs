@@ -38,6 +38,9 @@ pub struct TrayDevice {
     pub label: String,
     pub pct: Option<f64>,
     pub charging: bool,
+    /// Brand accent colour as #RRGGBB, so the mark carries brand identity
+    /// until per-brand art lands.
+    pub tint: String,
 }
 
 struct Command {
@@ -144,7 +147,7 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
         let existing = live.iter().find(|(id, _)| id == &device.id).map(|(_, uid)| *uid);
         let uid = existing.unwrap_or(0x5100 + index as u32);
         let action = if existing.is_some() { NIM_MODIFY } else { NIM_ADD };
-        let icon = unsafe { draw_icon(device.pct, device.charging) };
+        let icon = unsafe { draw_icon(device.pct, device.charging, &device.tint) };
         let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
         data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
         data.hWnd = hwnd;
@@ -238,17 +241,33 @@ fn put(pixels: &mut [u8], size: i32, x: i32, y: i32, color: [u8; 4]) {
     pixels[index..index + 4].copy_from_slice(&color);
 }
 
+fn brand_color(hex: &str) -> [u8; 4] {
+    let raw = hex.trim().trim_start_matches('#');
+    if raw.len() >= 6 {
+        let red = u8::from_str_radix(&raw[0..2], 16).unwrap_or(0xF2);
+        let green = u8::from_str_radix(&raw[2..4], 16).unwrap_or(0xF4);
+        let blue = u8::from_str_radix(&raw[4..6], 16).unwrap_or(0xF7);
+        // Lift very dark brand colours so the mark stays visible on the dark
+        // taskbar the same way the chip does in the panel.
+        let lift = |value: u8| -> u8 { value.max(0x6A) };
+        return [lift(blue), lift(green), lift(red), 0xFF];
+    }
+    WHITE
+}
+
 unsafe fn draw_icon(
     pct: Option<f64>,
     charging: bool,
+    tint: &str,
 ) -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
     let size = ICON_PX;
     let mut pixels = vec![0u8; (size * size * 4) as usize];
+    let mark = brand_color(tint);
 
     for (row, line) in GHOST.iter().enumerate() {
         for (col, ch) in line.bytes().enumerate() {
             if ch == b'#' {
-                put(&mut pixels, size, col as i32 + 1, row as i32 + 8, WHITE);
+                put(&mut pixels, size, col as i32 + 1, row as i32 + 8, mark);
             }
         }
     }
