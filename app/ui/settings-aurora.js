@@ -1,0 +1,1272 @@
+/* ==========================================================================
+   VOV · M4 settings · AURORA 02
+   8 pages. Every control reads RP and writes RP.setPref (immediate persist).
+   Capabilities that land later (M5/M6/M7) keep their real preference write but
+   carry an M badge and answer a click with an honest inline line — never a fake
+   success. No number is invented here: everything renders from the snapshot.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var ACCENTS = ['#6E8BFF', '#9B7BFF', '#FF7BA9'];
+  var PAGES = [
+    ['devices', 'navDevices'],
+    ['look', 'navLook'],
+    ['widget', 'navWidget'],
+    ['alert', 'navAlert'],
+    ['read', 'navRead'],
+    ['general', 'navGeneral'],
+    ['stats', 'navStats'],
+    ['about', 'navAbout']
+  ];
+
+  var NIC = {
+    devices: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2.5" y="5" width="19" height="11" rx="2.5"/><path d="M9 20h6M12 16v4"/></svg>',
+    look: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/></svg>',
+    widget: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 9a6 6 0 0 1 12 0c0 4 1.5 5.5 2 6H4c.5-.5 2-2 2-6Z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>',
+    read: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4h-4"/></svg>',
+    general: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>',
+    stats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+    about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg>'
+  };
+
+  var I_PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17.5l-6-5.2c3.2-1.1 4.4-3.6 4.4-6.3h3.2c0 2.7 1.2 5.2 4.4 6.3l-6 5.2Z"/><path d="M12 17.5V21"/></svg>';
+  var I_EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.6"/></svg>';
+  var I_EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 4l16 16"/><path d="M9.6 6.5A9.7 9.7 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.1 3.6M6.4 8.2A17 17 0 0 0 2.5 12S6 18 12 18a9.6 9.6 0 0 0 3.4-.6"/></svg>';
+  var I_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></svg>';
+  var I_INFO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>';
+  var I_WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9.5 17H2.5L12 3Z"/><path d="M12 9v5M12 17h.01"/></svg>';
+
+  var state = {
+    page: 'devices',
+    renameId: null,
+    renameDraft: null,
+    renameBusy: false,
+    forgetArm: null,
+    resetArm: false,
+    statsRange: 7,
+    statsDev: null,
+    metrics: null,
+    metricsErr: '',
+    metricsAt: 0,
+    updating: false,
+    exportPath: '',
+    copied: false,
+    msg: null
+  };
+
+  /* direct entry: settings-aurora.html?page=look (same idea as the prototype) */
+  (function () {
+    var m = /[?&]page=([a-z]+)/.exec(window.location.search || '');
+    if (!m) return;
+    for (var i = 0; i < PAGES.length; i++) if (PAGES[i][0] === m[1]) state.page = m[1];
+  })();
+
+  var heroEl = document.getElementById('hero');
+  var headTitle = document.getElementById('headTitle');
+  var headSub = document.getElementById('headSub');
+  var navEl = document.getElementById('nav');
+  var paneEl = document.getElementById('pane');
+  var pvEl = document.getElementById('preview');
+  var toastsEl = document.getElementById('toasts');
+
+  /* ---------- small helpers ---------- */
+  function esc(v) { return RP.escape(v == null ? '' : v); }
+  function t(key, vars) { return RP.t(key, vars); }
+  function L(zh, en) { return RP.lang === 'en' ? en : zh; }
+  function errText(err) {
+    if (err == null) return 'E_UNKNOWN';
+    if (typeof err === 'string') return err;
+    if (err.message) return String(err.message);
+    return String(err);
+  }
+  function appVersion() { return RP.app && RP.app.version ? RP.app.version : '\u2014'; }
+  function minDev() {
+    var list = RP.visible();
+    var best = null;
+    list.forEach(function (d) {
+      if (d.battery == null) return;
+      if (!best || d.battery < best.battery) best = d;
+    });
+    return best || list[0] || null;
+  }
+  function stColor(d) {
+    if (!d || d.battery == null) return '#B4B4BC';
+    var s = RP.stateOf(d);
+    if (s === 'low') return d.battery <= 10 ? '#FF3B30' : '#FF9F0A';
+    if (s === 'charging' || s === 'full') return '#34C759';
+    if (s === 'asleep') return '#B4B4BC';
+    return '#1D1D1F';
+  }
+  function needle(p) {
+    var v = Math.max(0, Math.min(100, p == null ? 0 : p));
+    return (-120 + v * 2.4).toFixed(2);
+  }
+  function pctCls(d) {
+    var p = RP.fmtPct(d);
+    if (p === '\u2014') return 'unk';
+    var s = RP.stateOf(d);
+    if (s === 'low') return (d.battery != null && d.battery <= 10) ? 'bad' : 'mid';
+    if (s === 'asleep' || s === 'unknown') return 'unk';
+    return 'ok';
+  }
+
+  /* ---------- inline messages (honest, never a fake success) ---------- */
+  function say(act, zh, en, kind) {
+    state.msg = { act: act, k: null, vars: null, zh: zh, en: en, kind: kind || '' };
+    render();
+  }
+  function sayKey(act, key, vars, kind) {
+    state.msg = { act: act, k: key, vars: vars || null, zh: '', en: '', kind: kind || '' };
+    render();
+  }
+  function failAt(act, zhPrefix, enPrefix, err) {
+    var m = errText(err);
+    say(act, zhPrefix + m, enPrefix + m, 'warn');
+  }
+  function msgText(m) { return m.k ? t(m.k, m.vars) : L(m.zh, m.en); }
+  function noteFor(act, fallback) {
+    var m = state.msg;
+    if (m && m.act === act) {
+      return '<span class="snote' + (m.kind === 'warn' ? ' warn' : '') + '" role="status">' + esc(msgText(m)) + '</span>';
+    }
+    return fallback || '';
+  }
+  function toast(title, body, kind) {
+    if (!toastsEl) return;
+    while (toastsEl.children.length > 2) toastsEl.removeChild(toastsEl.firstChild);
+    var node = document.createElement('div');
+    node.className = 'toast ' + (kind || '');
+    node.innerHTML = '<b>' + esc(title) + '</b>' + (body ? '<span>' + esc(body) + '</span>' : '');
+    toastsEl.appendChild(node);
+    window.setTimeout(function () {
+      node.className = node.className + ' out';
+      window.setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 260);
+    }, kind === 'bad' ? 7000 : 4400);
+  }
+
+  /* ---------- ring / band / widget drawing (real values only) ---------- */
+  var RID = 0;
+  function ringSvg(size, p, color, sw, style) {
+    var cx = size / 2;
+    var w = sw || Math.max(2, size * 0.075);
+    var r = size / 2 - w / 2 - size * 0.04;
+    var c = 2 * Math.PI * r;
+    var v = p == null ? 0 : Math.max(0, Math.min(100, p));
+    var out = '<svg viewBox="0 0 ' + size + ' ' + size + '" width="' + size + '" height="' + size + '" aria-hidden="true">';
+    out += '<circle cx="' + cx + '" cy="' + cx + '" r="' + r.toFixed(2) + '" fill="none" stroke="rgba(29,29,31,.10)" stroke-width="' + w.toFixed(2) + '"/>';
+    if (style === 'segmented') {
+      var GAP = 6, SPAN = 120 - GAP, segLen = c * SPAN / 360, step = 100 / 3;
+      for (var i = 0; i < 3; i++) {
+        var fill = Math.max(0, Math.min(1, (v - i * step) / step));
+        var rot = (-90 + i * 120 + GAP / 2).toFixed(2);
+        out += '<circle cx="' + cx + '" cy="' + cx + '" r="' + r.toFixed(2) + '" fill="none" stroke="' + color + '" stroke-width="' + w.toFixed(2) + '" stroke-linecap="butt" stroke-dasharray="' + (segLen * fill).toFixed(2) + ' ' + c.toFixed(2) + '" transform="rotate(' + rot + ' ' + cx + ' ' + cx + ')"/>';
+      }
+    } else if (v > 0) {
+      RID++;
+      var gid = 'sg' + RID;
+      out += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2=".9" y2="1"><stop offset="0" stop-color="' + color + '" stop-opacity=".95"/><stop offset="1" stop-color="' + color + '" stop-opacity=".55"/></linearGradient></defs>';
+      out += '<circle cx="' + cx + '" cy="' + cx + '" r="' + r.toFixed(2) + '" fill="none" stroke="url(#' + gid + ')" stroke-width="' + w.toFixed(2) + '" stroke-linecap="round" stroke-dasharray="' + (c * v / 100).toFixed(2) + ' ' + c.toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cx + ')"/>';
+    }
+    return out + '</svg>';
+  }
+
+  function bandItem(d) {
+    var prefs = RP.prefs || {};
+    var form = prefs.trayForm || 'chip';
+    var num = RP.fmtPct(d);
+    var unit = d.battery == null ? '' : '<i>%</i>';
+    var color = stColor(d);
+    var low = RP.stateOf(d) === 'low' ? ' low' : '';
+    var bm = RP.brandMark(d.brand, form === 'capsule' ? 13 : 14);
+    if (form === 'capsule') {
+      return '<span class="bd bcap' + low + '"><span class="bi">' + bm + '</span><b>' + esc(num) + unit + '</b>' +
+        '<span class="pb"><i style="width:' + (d.battery == null ? 0 : d.battery) + '%"></i></span></span>';
+    }
+    if (form === 'ring') {
+      return '<span class="bd' + low + '"><span class="bring">' + ringSvg(24, d.battery, color, 2.6) + '<b>' + esc(num) + '</b></span></span>';
+    }
+    if (form === 'dial') {
+      return '<span class="bd' + low + '"><span class="bdial">' + ringSvg(26, d.battery, color, 1.5) +
+        '<i class="dn" style="transform:rotate(' + needle(d.battery) + 'deg)"></i><i class="pivot"></i><b>' + esc(num) + '</b></span></span>';
+    }
+    return '<span class="bd' + low + '"><span class="bi">' + bm + '</span><b>' + esc(num) + unit + '</b></span>';
+  }
+
+  function widgetList() {
+    var prefs = RP.prefs || {};
+    return prefs.widgetFilter === 'featured' ? RP.pinned() : RP.visible();
+  }
+  function widgetBase(form) {
+    if (form === 'capsule') return 176;
+    if (form === 'digits') return 134;
+    if (form === 'ring') return 158;
+    if (form === 'battery') return 166;
+    return 160;
+  }
+  function widgetWidth(form, size) {
+    var k = size === 's' ? 0.82 : size === 'l' ? 1.18 : 1;
+    return Math.round(widgetBase(form) * k);
+  }
+  function wgHead() {
+    var prefs = RP.prefs || {};
+    return '<div class="wg-head"><em><i class="dotlive"></i>' + esc(t('navWidget')) + '</em><span>' +
+      esc(prefs.widgetFilter === 'featured' ? t('filterFeatured') : t('filterAll')) + '</span></div>';
+  }
+  function wgForm(form) {
+    var list = widgetList();
+    if (!list.length) return '<div class="wg"><div class="wg-empty">' + esc(t('noDevices')) + '</div></div>';
+    var d = list[0];
+    var p = d.battery;
+    var num = RP.fmtPct(d);
+    var unit = p == null ? '' : '<i>%</i>';
+    var col = stColor(d);
+    var bar = '<span class="wgbar"><i style="width:' + (p == null ? 0 : p) + '%"></i></span>';
+    if (form === 'ring') {
+      return '<div class="wg"><div class="wgsolo wgring"><span class="wgr" style="width:54px;height:54px">' +
+        ringSvg(54, p, col, 4.6) + '<b>' + esc(num) + unit + '</b></span>' +
+        '<span class="wgname">' + esc(RP.nameOf(d)) + '</span></div></div>';
+    }
+    if (form === 'squircle') {
+      return '<div class="wg"><div class="wgsolo wgsq"><span class="wgnum">' + esc(num) + unit + '</span>' +
+        '<span class="wgname">' + esc(RP.nameOf(d)) + '</span>' + bar + '</div></div>';
+    }
+    if (form === 'capsule') {
+      return '<div class="wg"><div class="wgcap"><span class="wgbrand" style="--bc:' + esc(RP.brandOf(d).color) + '">' +
+        RP.brandMark(d.brand, 15) + '</span><span class="col"><span class="wgnum">' + esc(num) + unit + '</span>' +
+        bar + '</span></div></div>';
+    }
+    if (form === 'battery') {
+      return '<div class="wg"><div class="wgbatt"><span class="wgbody"><i style="width:' + (p == null ? 0 : p) + '%"></i></span>' +
+        '<span class="col"><span class="wgnum">' + esc(num) + unit + '</span>' +
+        '<span class="wgname">' + esc(RP.nameOf(d)) + '</span></span></div></div>';
+    }
+    if (form === 'digits') {
+      return '<div class="wg"><div class="wgdigits"><span class="wgnum">' + esc(num) + unit + '</span>' +
+        '<span class="wgname">' + esc(RP.nameOf(d)) + '</span></div></div>';
+    }
+    return '<div class="wg"><div class="wg-inner">' + wgHead() + '<div class="wgrid">' + list.slice(0, 4).map(function (x) {
+      var n = RP.fmtPct(x);
+      var u = x.battery == null ? '' : '<i>%</i>';
+      return '<div class="wgtile' + (RP.stateOf(x) === 'low' ? ' low' : '') + '"><b>' + esc(n) + u + '</b>' +
+        '<span>' + esc(RP.nameOf(x)) + '</span></div>';
+    }).join('') + '</div></div></div>';
+  }
+  function wgMarkup() {
+    var prefs = RP.prefs || {};
+    return wgForm(prefs.widgetForm || 'multi');
+  }
+
+  function heroInstrument(d) {
+    var p = d ? d.battery : null;
+    var num = p == null ? '\u2014' : RP.fmtPct(d);
+    var unit = p == null ? '' : '<i>%</i>';
+    var color = stColor(d);
+    var form = (RP.prefs && RP.prefs.trayForm) || 'chip';
+    if (form === 'dial') {
+      return '<div class="hero-ring is-dial">' + ringSvg(52, p, color, 2.2) +
+        '<i class="dn" style="transform:rotate(' + needle(p) + 'deg)"></i><i class="pivot"></i><b>' + esc(num) + unit + '</b></div>';
+    }
+    if (form === 'capsule') {
+      return '<div class="hero-cap">' + (d ? RP.brandMark(d.brand, 18) : '') + '<b>' + esc(num) + unit + '</b></div>';
+    }
+    if (form === 'chip') {
+      return '<div class="hero-chip">' + (d ? RP.brandMark(d.brand, 20) : '') + '<b>' + esc(num) + unit + '</b></div>';
+    }
+    return '<div class="hero-ring">' + ringSvg(52, p, color, 4.4) + '<b>' + esc(num) + unit + '</b></div>';
+  }
+
+  /* ---------- reusable markup ---------- */
+  function card(title, body, hint) {
+    return '<section class="scard"><div class="scardh"><h4>' + esc(title) + '</h4>' +
+      (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>' + body + '</section>';
+  }
+  function badge(m) {
+    return m ? ' <span class="ms" data-m="' + m + '">' + m + '</span>' : '';
+  }
+  function row(key, label, ctrl, hint, m, block) {
+    var attrs = '';
+    if (m) {
+      var tip = L('保存后于 ' + m + ' 生效', 'Takes effect in ' + m);
+      attrs = ' title="' + esc(tip) + '" aria-description="' + esc(tip) + '"';
+    }
+    return '<div class="srow' + (block ? ' block' : '') + '" data-row="' + key + '"' + attrs + '>' +
+      '<div class="sl"><b>' + esc(label) + badge(m) + '</b>' +
+      (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>' +
+      '<div class="sc">' + ctrl + '</div></div>' + noteFor(key, '');
+  }
+  function seg(key, act, value, opts, small) {
+    var h = '<div class="seg' + (small ? ' sm' : '') + '" role="group">';
+    h += opts.map(function (o) {
+      var on = String(value) === String(o[0]);
+      return '<button type="button" data-act="' + act + '" data-k="' + esc(key) + '" data-v="' + esc(o[0]) + '"' +
+        ' data-f="seg:' + key + ':' + esc(o[0]) + '"' + (on ? ' class="on"' : '') +
+        ' aria-pressed="' + on + '">' + esc(o[1]) + '</button>';
+    }).join('');
+    return h + '</div>';
+  }
+  function tgl(key, label) {
+    var on = !!RP.getPref(key);
+    return '<button type="button" class="switch' + (on ? ' on' : '') + '" data-act="toggle" data-v="' + key + '"' +
+      ' data-f="tgl:' + key + '" role="switch" aria-checked="' + on + '" aria-label="' + esc(label) + '"><i></i></button>';
+  }
+  function lockedTgl(label) {
+    return '<span class="switch on locked" role="switch" aria-checked="true" aria-disabled="true" aria-label="' + esc(label) + '"><i></i></span>';
+  }
+  function btn(act, label, extra) {
+    return '<button type="button" class="btn ' + (extra || '') + '" data-act="' + act + '" data-f="btn:' + act + '">' + esc(label) + '</button>';
+  }
+  function note(zh, en, warn) {
+    return '<div class="note' + (warn ? ' warn' : '') + '">' + (warn ? I_WARN : I_INFO) + '<span>' + esc(L(zh, en)) + '</span></div>';
+  }
+  function noteKey(key, warn) {
+    return '<div class="note' + (warn ? ' warn' : '') + '">' + (warn ? I_WARN : I_INFO) + '<span>' + esc(t(key)) + '</span></div>';
+  }
+  function formLabel(f) {
+    return t({ chip: 'formChip', capsule: 'formCapsule', ring: 'formRing', dial: 'formDial' }[f] || 'formChip');
+  }
+  function wformLabel(f) {
+    return t({ multi: 'wMulti', ring: 'wRing', squircle: 'wSquircle', capsule: 'wCapsule', battery: 'wBattery', digits: 'wDigits' }[f] || 'wMulti');
+  }
+  function sizeLabel(s) {
+    return t({ s: 'sizeS', m: 'sizeM', l: 'sizeL' }[s] || 'sizeM');
+  }
+
+  /* ---------- page 1: devices ---------- */
+  function devRow(d) {
+    var brand = RP.brandOf(d);
+    var pct = RP.fmtPct(d);
+    var editing = state.renameId === d.id;
+    var name;
+    if (editing) {
+      var draft = state.renameDraft == null ? RP.nameOf(d) : state.renameDraft;
+      name = '<input class="textinput" type="text" maxlength="32" autocomplete="off" spellcheck="false"' +
+        ' data-act="renameInput" data-v="' + esc(d.id) + '" data-f="rename:' + esc(d.id) + '"' +
+        ' value="' + esc(draft) + '" aria-label="' + esc(t('devRename')) + '" aria-describedby="nameLimit">';
+    } else {
+      name = '<button type="button" class="nmbtn" data-act="renameStart" data-v="' + esc(d.id) + '"' +
+        ' data-f="nm:' + esc(d.id) + '" title="' + esc(t('devRename')) + '"' +
+        ' aria-label="' + esc(t('devRename')) + '">' + esc(RP.nameOf(d)) + '</button>';
+    }
+    var sub = [RP.typeLabel(d), d.bt, d.stateLabel || t(RP.stateKey(d))];
+    if (d.hostText) sub.push(d.hostText);
+    var pinnedOn = !!d.pinned;
+    var forgetArmed = state.forgetArm === d.id;
+    var h = '<div class="sdev" data-dev="' + esc(d.id) + '">' +
+      '<span class="sicon" style="--bc:' + esc(brand.color) + '">' + RP.brandMark(d.brand, 18) + '</span>' +
+      '<div class="sinfo"><span class="au-line">' + name + '</span>' +
+      '<span class="sub">' + esc(sub.filter(Boolean).join(' \u00b7 ')) + '</span></div>' +
+      '<b class="spct ' + pctCls(d) + '">' + esc(pct) + (pct === '\u2014' ? '' : '%') + '</b>' +
+      '<div class="sacts">' +
+      '<button type="button" data-act="pin" data-v="' + esc(d.id) + '" data-f="pin:' + esc(d.id) + '"' + (pinnedOn ? ' class="on"' : '') +
+      ' title="' + esc(t('devPinned')) + '" aria-label="' + esc(t('devPinned')) + '" aria-pressed="' + pinnedOn + '">' + I_PIN + '</button>' +
+      '<button type="button" data-act="' + (d.hidden ? 'unhide' : 'hide') + '" data-v="' + esc(d.id) + '" data-f="vis:' + esc(d.id) + '"' +
+      ' title="' + esc(t('devHide')) + '" aria-label="' + esc(t('devHide')) + '">' + (d.hidden ? I_EYE_OFF : I_EYE) + '</button>' +
+      '<button type="button" data-act="forget" data-v="' + esc(d.id) + '" data-f="del:' + esc(d.id) + '"' + (forgetArmed ? ' class="on"' : '') +
+      ' title="' + esc(forgetArmed ? L('再点一次移除', 'Click again to remove') : t('devForget')) + '"' +
+      ' aria-label="' + esc(t('devForget')) + '">' + I_TRASH + '</button>' +
+      '</div></div>';
+    if (editing) {
+      h += '<span class="snote" id="nameLimit">' + esc(t('nameLimit')) + ' \u00b7 ' +
+        esc(L('回车保存 · Esc 取消', 'Enter saves \u00b7 Esc cancels')) + '</span>';
+    }
+    if (forgetArmed) {
+      h += '<span class="snote warn" role="status">' +
+        esc(L('再点一次移除按钮，这只会删掉本机记录。', 'Click remove again \u2014 this only deletes the local record.')) + '</span>';
+    }
+    return h + noteFor('rename:' + d.id, '');
+  }
+
+  function pageDevices() {
+    var vis = RP.visible();
+    var online = vis.filter(function (d) { return RP.stateOf(d) !== 'asleep'; });
+    var asleep = vis.filter(function (d) { return RP.stateOf(d) === 'asleep'; });
+    var hidden = RP.devices.filter(function (d) { return d.hidden; });
+    var h = '';
+    h += card(t('devOnline', { n: online.length }), online.map(devRow).join('') ||
+      '<div class="empty"><b>' + esc(t('noDevices')) + '</b><span>' + esc(t('noDevicesHint')) + '</span></div>', t('nameLimit'));
+    h += card(t('devAsleep', { n: asleep.length }), asleep.map(devRow).join('') ||
+      '<div class="empty">' + esc(t('allAsleepHint')) + '</div>');
+    if (hidden.length) h += card(t('hiddenSection'), hidden.map(devRow).join(''));
+    h += card(t('devDetected'),
+      row('rescan', t('addDevice'), btn('rescan', t('rescan')), t('addDeviceHint')), '');
+    h += card(t('noBatteryCta'),
+      '<div class="cta"><div class="sl"><b>' + esc(t('noBatteryCta')) + '</b><span>' + esc(t('noBatterySub')) + '</span></div>' +
+      btn('wizard', t('adaptNow'), 'solid') + '</div>' + noteFor('wizard', ''));
+    return h;
+  }
+
+  /* ---------- page 2: appearance ---------- */
+  function pageLook() {
+    var prefs = RP.prefs || {};
+    var forms = [['chip', t('formChip')], ['capsule', t('formCapsule')], ['ring', t('formRing')], ['dial', t('formDial')]];
+    var first = RP.pinned().length ? RP.pinned() : RP.visible();
+    var band = first.slice(0, 2).map(bandItem).join('') || '<span class="mini">\u2014</span>';
+    var demo = minDev();
+    var demoP = demo && demo.battery != null ? demo.battery : null;
+    var h = '';
+
+    h += card(t('lookTray'),
+      row('trayForm', t('lookTray'), seg('trayForm', 'seg', prefs.trayForm, forms), '') +
+      '<div class="note" style="align-items:center;gap:10px"><span class="mini">' + esc(t('taskbar')) + '</span>' +
+      '<span class="band" style="margin-left:auto">' + band + '</span></div>' +
+      row('miniBar', t('miniBar'), tgl('miniBar', t('miniBar')), t('miniBarHint'), 'M5'), '');
+    h += card(t('ringStyle'),
+      '<div class="srow" data-row="ringStyle" title="' + esc(L('保存后于 M5 生效', 'Takes effect in M5')) +
+      '" aria-description="' + esc(L('保存后于 M5 生效', 'Takes effect in M5')) + '">' +
+      '<div class="sl"><b>' + esc(t('ringStyle')) + badge('M5') + '</b><span>' +
+      esc(t('ringContinuous') + ' / ' + t('ringSegmented')) + '</span></div>' +
+      '<div class="sc"><div class="ringctl">' +
+      seg('ringStyle', 'seg', prefs.ringStyle, [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]], true) +
+      '<span class="ringdemo" aria-hidden="true">' + ringSvg(46, demoP == null ? 0 : demoP, stColor(demo), 4.2, prefs.ringStyle) +
+      '</span></div></div></div>' + noteFor('ringStyle', '') +
+      note('三段弧把圆环切成三份，每段按读数点亮；作用在任务栏数字环和组件圆环上。',
+        'Three arcs split the ring into thirds; each segment fills with the reading.'), '');
+
+    var op = Number(prefs.panelOpacity);
+    if (isNaN(op)) op = 92;
+    var pv = Math.round((op - 60) / 40 * 100);
+    h += card(t('lookPanel'),
+      row('panelOpacity', t('lookOpacity'),
+        '<input class="slider" type="range" min="60" max="100" step="1" value="' + op + '" style="--p:' + pv + '%"' +
+        ' data-act="opacity" data-f="slider:panelOpacity" aria-label="' + esc(t('lookOpacity')) + '">' +
+        '<span class="sliderval">' + op + '%</span>', '') +
+      row('density', t('lookDensity'), seg('density', 'seg', prefs.density,
+        [['normal', t('densityNormal')], ['dense', t('densityDense')]]), '') +
+      row('pairedName', t('pairedName'), tgl('pairedName', t('pairedName')),
+        prefs.pairedName && RP.visible()[0] && RP.visible()[0].hostText ? RP.visible()[0].hostText : '') +
+      row('surfaces', L('任务栏与托盘', 'Taskbar & tray'),
+        seg('surfaces', 'seg', prefs.surfaces,
+          [['both', t('surfBoth')], ['taskbar', t('surfTaskbar')], ['tray', t('surfTray')]]), '') +
+      row('trayGlyph', t('trayGlyphLabel'), tgl('trayGlyph', t('trayGlyphLabel')), '') +
+      row('panelAccent', t('skinDots'),
+        '<div class="dots" role="group" aria-label="' + esc(t('skinDots')) + '">' + ACCENTS.map(function (c, i) {
+          var on = Number(prefs.panelAccent) === i;
+          return '<button type="button" data-act="accent" data-v="' + i + '" data-f="accent:' + i + '"' +
+            (on ? ' class="on"' : '') + ' style="background:' + c + '" aria-pressed="' + on + '"' +
+            ' aria-label="' + esc(t('skinDots') + ' ' + (i + 1)) + '"></button>';
+        }).join('') + '</div>', ''), '');
+
+    h += card(t('lookSkin'),
+      '<div class="skingrid">' + RP.SKINS.map(function (s) {
+        var map = { void: ['#0A0A0C', '#FF002C'], aurora: ['#F5F5F7', '#6E8BFF'], porcelain: ['#FAFAF8', '#141414'] };
+        var c = map[s.id] || ['#111111', '#FFFFFF'];
+        var cur = s.id === (prefs.skin || 'aurora');
+        return '<button type="button" class="skinbtn' + (cur ? ' cur' : '') + '" data-act="skin" data-v="' + esc(s.id) + '"' +
+          ' data-f="skin:' + esc(s.id) + '" aria-label="' + esc(t(s.key)) + '"' + (cur ? ' aria-current="true"' : '') + '>' +
+          '<span class="sth" style="background:' + c[0] + '">' +
+          '<i style="width:16px;height:3px;left:6px;top:8px;background:' + c[1] + '"></i>' +
+          '<i style="width:26px;height:10px;left:6px;top:15px;background:rgba(255,255,255,.5)"></i></span>' +
+          '<b>' + esc(t(s.key)) + '</b><span class="skst">' + esc(cur ? L('当前', 'Current') : L('切换', 'Switch')) + '</span>' +
+          (cur ? '<span class="ckk">\u2713</span>' : '') + '</button>';
+      }).join('') + '</div>' + noteFor('skin', '') +
+      note('切换皮肤会写入偏好；Rust 用新皮肤重开这个设置窗口，所以本窗口会被替换（预期行为）。',
+        'Switching writes the pref; Rust reopens this window with that skin, so this one is replaced.'), '');
+
+    h += card(L('显示与主题', 'Display & theme'),
+      row('dualScreen', t('lookDual'), tgl('dualScreen', t('lookDual')), '', 'M3') +
+      row('followSystem', t('lookFollow'), tgl('followSystem', t('lookFollow')),
+        t('lookTransition') + ' \u00b7 ' + t('msTransition'), 'M5') +
+      note('M3 只在一台显示器上实测过（本机只有一块屏）；双屏还没真机验证，偏好会照常保存。',
+        'M3 was only verified on a single display here; dual-screen is saved but not proven on hardware.'), '');
+    return h;
+  }
+
+  /* ---------- page 3: widgets (whole page M5) ---------- */
+  function petPicker(cur) {
+    var h = '<span class="petsel" role="group" aria-label="' + esc(t('pet')) + '">';
+    h += '<button type="button" data-act="pet" data-v="none" data-f="pet:none"' + (cur === 'none' ? ' class="on"' : '') +
+      ' aria-pressed="' + (cur === 'none') + '">' + esc(t('petNone')) + '</button>';
+    h += RP.PETS.map(function (p) {
+      var label = RP.lang === 'en' ? p.en : p.zh;
+      var on = cur === p.id;
+      return '<button type="button" data-act="pet" data-v="' + esc(p.id) + '" data-f="pet:' + esc(p.id) + '"' +
+        (on ? ' class="on"' : '') + ' aria-label="' + esc(label) + '" aria-pressed="' + on + '" title="' + esc(label) + '">' +
+        '<span class="glyph" aria-hidden="true">' + esc(p.glyph) + '</span></button>';
+    }).join('');
+    return h + '</span>';
+  }
+
+  function pageWidget() {
+    var prefs = RP.prefs || {};
+    var pet = RP.petOf();
+    var shownN = prefs.widgetFilter === 'featured' ? RP.pinned().length : RP.visible().length;
+    var forms = ['multi', 'ring', 'squircle', 'capsule', 'battery', 'digits'];
+    var tiles = forms.map(function (fm) {
+      var on = prefs.widgetForm === fm;
+      return '<button type="button" class="formtile' + (on ? ' on' : '') + '" data-act="widgetForm" data-v="' + fm + '"' +
+        ' data-f="wf:' + fm + '" aria-pressed="' + on + '">' +
+        '<span class="fmini"><span style="display:block;width:' + widgetBase(fm) + 'px;transform:scale(.42);transform-origin:top center">' +
+        wgForm(fm) + '</span></span><b>' + esc(wformLabel(fm)) + '</b></button>';
+    }).join('');
+    var sizes = [['s', 0.62], ['m', 0.8], ['l', 1]].map(function (o) {
+      var on = prefs.widgetSize === o[0];
+      return '<button type="button" class="sizebox' + (on ? ' on' : '') + '" data-act="widgetSize" data-v="' + o[0] + '"' +
+        ' data-f="ws:' + o[0] + '" aria-pressed="' + on + '">' +
+        '<span class="szw" style="width:' + Math.round(24 + 56 * o[1]) + 'px"></span>' +
+        '<b>' + esc(sizeLabel(o[0])) + '</b></button>';
+    }).join('');
+    var w = widgetWidth(prefs.widgetForm, prefs.widgetSize);
+    var h = '';
+    h += card(t('wForm'), row('widgetForm', t('wForm'), '<div class="formgrid">' + tiles + '</div>', '', 'M5', true), t('wPreview'));
+    h += card(t('wSize'),
+      row('widgetSize', t('wSize'), '<div class="sizerow">' + sizes + '</div>' +
+        '<div class="wstage"><div style="width:' + w + 'px;max-width:100%">' + wgMarkup() + '</div></div>',
+        sizeLabel(prefs.widgetSize) + ' \u00b7 ' + w + 'px', 'M5', true), '');
+    h += card(t('widgetFilter'),
+      row('widgetFilter', t('widgetFilter'), seg('widgetFilter', 'seg', prefs.widgetFilter,
+        [['all', t('filterAll')], ['featured', t('filterFeatured')]]),
+        L('精选 = 只显示已固定的设备', 'Featured = pinned devices only'), 'M5') +
+      '<div class="dmstate"><span>' + esc(L('当前显示', 'Showing')) + ' <b>' + shownN + '</b> / ' + RP.visible().length +
+      ' \u00b7 ' + esc(L('已固定', 'pinned')) + ' ' + RP.pinned().length + '</span></div>', '');
+    h += card(t('displayMode'),
+      row('displayMode', t('displayMode'),
+        seg('displayMode', 'seg', prefs.displayMode,
+          [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]], true), '', 'M5') +
+      '<div class="dmstate"><span class="dd m-' + esc(prefs.displayMode) + '"><i class="w"></i><i class="tb"></i></span>' +
+      '<span><b>' + esc(t({ card: 'dispCard', taskbar: 'dispTaskbar', right: 'dispRight', icon: 'dispIcon' }[prefs.displayMode] || 'dispCard')) +
+      '</b> \u00b7 ' + esc(L('四种落点都在预览区即时生效', 'All four land live in the preview')) + '</span></div>', '');
+    h += card(t('petWidget'),
+      row('pet', t('petWidget'), '<div class="petctl">' + petPicker(prefs.pet) +
+        (pet ? '<span class="petdemo" aria-hidden="true">' + esc(pet.glyph) + '</span>' : '') + '</div>', t('petHint'), 'M5') +
+      row('petImport', t('petImport'), btn('petImport', t('petImport')), '', 'M5'), '');
+    h += card(t('wLock'),
+      row('widgetLocked', t('wLock'), tgl('widgetLocked', t('wLock')), t('wDragHint'), 'M5') +
+      row('widgetClickThrough', t('wClick'), tgl('widgetClickThrough', t('wClick')), '', 'M5') +
+      row('widgetAnim', t('wAnim'), tgl('widgetAnim', t('wAnim')), '', 'M5') +
+      noteKey('wDesktopOnly'), '');
+    h += note('整页属于 M5：偏好会真实写入并在重启后保持，但桌面组件本体还没接入。',
+      'This page is M5 scope: prefs persist for real, the desktop widget itself is not wired yet.');
+    return h;
+  }
+
+  /* ---------- page 4: alerts ---------- */
+  function pageAlert() {
+    var prefs = RP.prefs || {};
+    var h = '';
+    h += card(t('alertEnable'),
+      row('notifyEnabled', t('alertEnable'), tgl('notifyEnabled', t('alertEnable')), t('alertOnce'), 'M6') +
+      row('threshold', t('alertThreshold'),
+        seg('threshold', 'segnum', prefs.threshold, [[15, '15%'], [20, '20%'], [30, '30%']]),
+        L('低电判定阈值，立即生效', 'Low-battery threshold, applies now')) +
+      row('fullAlert', t('alertFull'), tgl('fullAlert', t('alertFull')), '', 'M6'), '');
+    h += card(t('alertDnd'),
+      row('dndEnabled', t('alertDnd'), tgl('dndEnabled', t('alertDnd')), t('alertDndHint')) +
+      row('dndFrom', t('from') + ' / ' + t('to'),
+        '<input class="timeinput" type="time" value="' + esc(prefs.dndFrom) + '" data-act="time" data-k="dndFrom"' +
+        ' data-f="time:dndFrom" aria-label="' + esc(t('from')) + '">' +
+        '<span class="mini">' + esc(t('to')) + '</span>' +
+        '<input class="timeinput" type="time" value="' + esc(prefs.dndTo) + '" data-act="time" data-k="dndTo"' +
+        ' data-f="time:dndTo" aria-label="' + esc(t('to')) + '">',
+        RP.inDnd() ? t('notifDnd') : t('alertDndHint')), '');
+    h += card(t('alertGame'),
+      row('gameDefer', t('alertGame'), tgl('gameDefer', t('alertGame')), t('alertGameHint'), 'M6') +
+      row('testNotify', t('alertTest'), btn('testNotify', t('alertTest'), 'solid') +
+        '<span class="mini">' + esc(t('notifTestBody')) + '</span>', ''), '');
+    return h;
+  }
+
+  /* ---------- page 5: reading ---------- */
+  function providersHtml() {
+    var map = {};
+    RP.visible().forEach(function (d) {
+      var key = String(d.provider || '').split(' \u00b7 ')[0] || L('未识别', 'Unknown');
+      map[key] = (map[key] || 0) + 1;
+    });
+    var keys = Object.keys(map);
+    if (!keys.length) return '<div class="mini">' + esc(t('noDevices')) + '</div>';
+    return keys.map(function (k) {
+      return '<div class="provider"><span>' + esc(t('providerRow', { name: k, n: map[k] })) + '</span></div>';
+    }).join('');
+  }
+  function pageRead() {
+    var prefs = RP.prefs || {};
+    var unread = RP.visible().filter(function (d) { return d.battery == null; });
+    var last = RP.lastReadMs
+      ? t('readLast', { t: RP.time(RP.lastRead), ms: RP.lastReadMs })
+      : L('上次读取 \u2014（本里程碑还没有真实读数）', 'Last read \u2014 (no real reading in this milestone)');
+    var h = '';
+    h += card(t('readInterval'),
+      row('refreshMin', t('readInterval'),
+        seg('refreshMin', 'segnum', prefs.refreshMin,
+          [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min']]), '', 'M6') +
+      row('chargeBoost', t('readBoost'), tgl('chargeBoost', t('readBoost')), '', 'M6') +
+      row('sleepBackoff', t('readSleep'), tgl('sleepBackoff', t('readSleep')), '', 'M6'), '');
+    h += card(t('readReadOnly'),
+      row('readOnly', t('readReadOnly'),
+        lockedTgl(t('readReadOnly')) + '<span class="tag ver">' + esc(t('readOnlyBadge')) + '</span>',
+        t('readReadOnlyHint')), '');
+    h += card(t('readNow'),
+      row('readNow', t('readNow'), btn('readNow', t('refresh'), 'solid') +
+        '<span class="mini">' + esc(last) + '</span>', '', 'M6') +
+      (unread.length ? '<div class="note warn">' + I_WARN + '<span>' +
+        esc(t('readFail', { n: unread.length })) + '</span></div>' : ''), '');
+    h += card(t('readProviders'), providersHtml());
+    return h;
+  }
+
+  /* ---------- page 6: general ---------- */
+  function pageGeneral() {
+    var h = '';
+    h += card(t('genLang'),
+      row('lang', t('genLang'), seg('lang', 'lang', RP.lang, [['zh', t('langZh')], ['en', t('langEn')]]),
+        L('只有中文与 English 两档', 'Only Chinese and English')), '');
+    h += card(t('genAutostart'),
+      row('autostart', t('genAutostart'), tgl('autostart', t('genAutostart')), '', 'M7') +
+      row('startMin', t('genStartMin'), tgl('startMin', t('genStartMin')), '', 'M7') +
+      row('single', t('genSingle'), lockedTgl(t('genSingle')) +
+        '<span class="mini" style="max-width:210px">' + esc(t('genSingleHint')) + '</span>', '', 'M7'), '');
+    h += card(t('genCtrlK'),
+      row('ctrlK', t('genCtrlK'), tgl('ctrlK', t('genCtrlK')),
+        L('面板里按 Ctrl+K 直接搜索设备', 'Focuses panel search with Ctrl+K')) +
+      row('reduceMotion', t('genReduce'), tgl('reduceMotion', t('genReduce')), '', ''), '');
+    h += card(t('genExport'),
+      row('exportLog', t('genExport'), btn('exportLog', t('genExport')), t('genExportHint')) +
+      (state.exportPath ? '<div class="pathline">' + esc(state.exportPath) + '</div>' : '') +
+      row('copyDiag', t('genCopy'), btn('copyDiag', t('genCopy')) +
+        (state.copied ? '<span class="tag ver">' + esc(t('genCopied')) + '</span>' : ''), ''), '');
+    h += card(t('resetDefaults'),
+      '<div class="cta"><div class="sl"><b>' + esc(t('resetDefaults')) + '</b><span>' +
+      esc(t('genSingleHint')) + '</span></div>' +
+      (state.resetArm
+        ? btn('resetConfirm', L('确认恢复', 'Confirm reset'), 'solid') + btn('resetCancel', L('取消', 'Cancel'))
+        : btn('resetAll', t('resetDefaults'), 'danger')) + '</div>' + noteFor('reset', ''), '');
+    return h;
+  }
+
+  /* ---------- page 7: stats ---------- */
+  function statsDev() {
+    var list = RP.visible();
+    if (!list.length) return null;
+    var pick = null;
+    for (var i = 0; i < list.length; i++) if (list[i].id === state.statsDev) pick = list[i];
+    if (!pick) {
+      pick = list[0];
+      state.statsDev = pick.id;
+    }
+    return pick;
+  }
+  function segLocal(key, value, opts, small) {
+    return '<div class="seg' + (small ? ' sm' : '') + '" role="group">' + opts.map(function (o) {
+      var on = String(value) === String(o[0]);
+      return '<button type="button" data-act="local" data-k="' + key + '" data-v="' + esc(o[0]) + '"' +
+        ' data-f="loc:' + key + ':' + esc(o[0]) + '"' + (on ? ' class="on"' : '') +
+        ' aria-pressed="' + on + '">' + esc(o[1]) + '</button>';
+    }).join('') + '</div>';
+  }
+  function pageStats() {
+    var list = RP.visible();
+    var days = state.statsRange;
+    var honest = L('M6 真实读数接入前，曲线来自本机种子快照。',
+      'Before real readings land in M6, this curve comes from local seed snapshots.');
+    if (!list.length) {
+      return card(t('statsCurve'), '<div class="empty"><b>' + esc(t('statsEmpty')) + '</b><span>' +
+        esc(t('statsEmptyHint')) + '</span></div>') + note(honest, honest, true);
+    }
+    var d = statsDev();
+    var hist = d ? RP.history(d, days) : [];
+    var pct = d ? RP.fmtPct(d) : '\u2014';
+    var controls = row('statsRange', t('statsRange'),
+      segLocal('statsRange', days, [[7, t('days7')], [14, t('days14')]])) +
+      row('statsDev', t('devices'),
+        segLocal('statsDev', d ? d.id : '', list.slice(0, 5).map(function (x) {
+          return [x.id, RP.brandOf(x).abbr];
+        }), true), '');
+    if (!d || pct === '\u2014' || !hist.length) {
+      return card(t('statsCurve'), controls + '<div class="empty"><b>' + esc(t('statsEmpty')) + '</b><span>' +
+        esc(t('statsEmptyHint')) + '</span></div>') + note(honest, honest, true);
+    }
+    var sum = hist.reduce(function (a, b) { return a + (b.value || 0); }, 0);
+    var avg = Math.round(sum / hist.length);
+    var drainDay = d.drain ? d.drain * 24 : 0;
+    var busiest = list.slice().sort(function (a, b) { return (b.drain || 0) - (a.drain || 0); })[0];
+    var threshold = Number(RP.getPref('threshold'));
+    var h = '';
+    h += card(t('statsCurve'), controls +
+      '<div class="chart">' + hist.map(function (x, i) {
+        var low = (x.value || 0) <= threshold;
+        var cls = low ? 'low' : (i === hist.length - 1 ? 'today' : '');
+        return '<i class="' + cls + '" style="height:' + Math.max(3, Math.min(100, x.value || 0)) + '%" title="' +
+          esc(String(x.value || 0)) + '%"></i>';
+      }).join('') + '</div>' +
+      '<div class="chartx">' + hist.map(function (x, i) {
+        return '<span>' + (i === hist.length - 1 ? 'D-0' : 'D-' + (hist.length - 1 - i)) + '</span>';
+      }).join('') + '</div>' + note(honest, honest, true), t('drained'));
+    h += card(t('statsDrain'),
+      '<div class="facts">' +
+      '<div class="fact"><em>' + esc(t('statsCurve')) + '</em><b>' + esc(t('statsPct', { n: avg })) + '</b></div>' +
+      '<div class="fact"><em>' + esc(t('statsDrain')) + '</em><b>' +
+      (drainDay > 0 ? esc(t('statsPerDay', { n: drainDay.toFixed(1) })) : '\u2014') + '</b></div>' +
+      '<div class="fact"><em>' + esc(t('statsLeft')) + '</em><b>' + esc(RP.remainText(d) || '\u2014') + '</b></div>' +
+      '<div class="fact"><em>' + esc(t('statsPeak')) + '</em><b>' + esc(busiest ? RP.nameOf(busiest) : '\u2014') + '</b></div>' +
+      '</div>', '');
+    return h;
+  }
+
+  /* ---------- page 8: about ---------- */
+  function metric(fn) {
+    if (!state.metrics) return '\u2014';
+    try { return fn(state.metrics); } catch (e) { return '\u2014'; }
+  }
+  function pageAbout() {
+    var logs = RP.log.slice(0, 20);
+    var h = '';
+    h += card(t('navAbout'),
+      '<div class="facts">' +
+      '<div class="fact"><em>' + esc(t('aboutVersion')) + '</em><b>' + esc(appVersion()) + '</b></div>' +
+      '<div class="fact"><em>' + esc(t('aboutSize')) + '</em><b>' + esc(metric(function (m) {
+        return typeof m.exeMb === 'number' && m.exeMb > 0 ? m.exeMb.toFixed(1) + ' MB' : '\u2014';
+      })) + '</b></div>' +
+      '<div class="fact"><em>' + esc(t('aboutMem')) + '</em><b>' + esc(metric(function (m) {
+        return m.memMb == null ? '\u2014' : m.memMb.toFixed(1) + ' MB';
+      })) + '</b></div>' +
+      '<div class="fact"><em>' + esc(t('aboutCpu')) + '</em><b>' + esc(metric(function (m) {
+        return m.cpuPct == null ? '\u2014' : m.cpuPct.toFixed(1) + '%';
+      })) + '</b></div>' +
+      '</div>' +
+      row('metrics', t('aboutNet'), '<b class="mini" style="font:600 12px/1 var(--disp)">' + esc(t('aboutNetVal')) + '</b>',
+        state.metricsErr ? state.metricsErr : L('无更新检查、无遥测', 'No update check, no telemetry')) +
+      note('后台网络 0 次请求：没有更新检查、没有遥测、没有匿名统计。',
+        'Zero background requests: no update check, no telemetry, no analytics.'), '');
+    h += card(t('promiseTitle'),
+      '<div class="note">' + I_INFO + '<span>' + esc(t('promiseBody')) + '<br><b>' + esc(t('promiseAudit')) +
+      '</b></span></div><div class="note">' + I_INFO + '<span><b>' + esc(t('privacyTitle')) + '</b> \u00b7 ' +
+      esc(t('privacyBody')) + '</span></div>', t('readOnlyBadge'));
+    h += card(L('更新', 'Updates'),
+      row('checkUpdate', t('aboutCheck'),
+        '<button type="button" class="btn" data-act="checkUpdate" data-f="btn:checkUpdate"' +
+        (state.updating ? ' disabled' : '') + '>' +
+        esc(state.updating ? t('aboutChecking') : t('aboutCheck')) + '</button>',
+        L('本程序不联网，所以这里不会返回「已是最新」', 'The app never goes online, so this cannot claim "up to date"')), '');
+    h += card(t('logTitle'),
+      '<div class="logbox">' + (logs.length ? logs.map(function (l) {
+        return '<div><b>' + esc(RP.time(l.t)) + '</b><span>' + esc(RP.lang === 'en' ? l.en : l.zh) + '</span></div>';
+      }).join('') : '<div><b>\u2014</b><span>' + esc(t('logEmpty')) + '</span></div>') + '</div>' +
+      '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' + btn('exportLog', t('logExport')) +
+      '<span class="mini mono">' + esc(state.exportPath || '\u2014') + '</span></div>', '');
+    h += card(t('thanks'), '<div class="provider"><span>' + esc(t('aboutRefs')) + '</span></div>');
+    return h;
+  }
+
+  /* ---------- right column: live preview ---------- */
+  function previewHtml() {
+    var prefs = RP.prefs || {};
+    var first = RP.pinned().length ? RP.pinned() : RP.visible();
+    var band = first.slice(0, 2).map(bandItem).join('') || '<span class="mini">\u2014</span>';
+    var w = widgetWidth(prefs.widgetForm, prefs.widgetSize);
+    var scale = Math.min(1, 205 / w);
+    var pet = RP.petOf();
+    var h = '';
+    h += '<div class="pvtitle">' + esc(t('wPreview')) + '<span>' + esc(L('跟随设置', 'follows settings')) + '</span></div>';
+    h += '<div class="pvstage"><div class="pblk a"></div><div class="pblk b"></div>' +
+      '<div class="pvw" style="width:' + w + 'px;transform:scale(' + scale.toFixed(3) + ')">' + wgMarkup() + '</div>' +
+      '<div class="pvtaskbar"><span class="tbwin"><i></i><i></i><i></i><i></i></span>' +
+      '<span class="band">' + band + '</span>' +
+      '<span class="tray"><span class="tray-ring"><span class="tray-dot"></span></span></span>' +
+      '<span class="clock">' + esc(RP.time(Date.now())) + '</span></div></div>';
+    var rows = [
+      [t('taskbar'), formLabel(prefs.trayForm)],
+      [t('navWidget'), wformLabel(prefs.widgetForm) + ' \u00b7 ' + sizeLabel(prefs.widgetSize)],
+      [t('lookOpacity'), prefs.panelOpacity + '%'],
+      [t('lookDensity'), prefs.density === 'dense' ? t('densityDense') : t('densityNormal')],
+      [L('任务栏与托盘', 'Taskbar & tray'),
+        t({ both: 'surfBoth', taskbar: 'surfTaskbar', tray: 'surfTray' }[prefs.surfaces] || 'surfBoth')],
+      [t('lookDual'), prefs.dualScreen ? t('on') : t('off')],
+      [t('displayMode'),
+        t({ card: 'dispCard', taskbar: 'dispTaskbar', right: 'dispRight', icon: 'dispIcon' }[prefs.displayMode] || 'dispCard')],
+      [t('widgetFilter'), prefs.widgetFilter === 'featured' ? t('filterFeatured') : t('filterAll')],
+      [t('ringStyle'), prefs.ringStyle === 'segmented' ? t('ringSegmented') : t('ringContinuous')],
+      [t('miniBar'), prefs.miniBar ? t('on') : t('off')],
+      [t('petWidget'), pet ? (RP.lang === 'en' ? pet.en : pet.zh) : t('petNone')],
+      [t('skinDots'), ACCENTS[Number(prefs.panelAccent) || 0] || ACCENTS[0]]
+    ];
+    h += '<div class="pvmeta">' + rows.map(function (r) {
+      return '<div class="pvrow"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>';
+    }).join('') + '</div>';
+    h += '<div class="pvnote">' + esc(t('wDesktopOnly')) + '</div>';
+    return h;
+  }
+
+  /* ---------- page router ---------- */
+  function pageHtml() {
+    switch (state.page) {
+      case 'look': return pageLook();
+      case 'widget': return pageWidget();
+      case 'alert': return pageAlert();
+      case 'read': return pageRead();
+      case 'general': return pageGeneral();
+      case 'stats': return pageStats();
+      case 'about': return pageAbout();
+      default: return pageDevices();
+    }
+  }
+  function navHtml() {
+    var h = PAGES.map(function (p) {
+      var on = state.page === p[0];
+      return '<button type="button" class="navpill' + (on ? ' on' : '') + '" data-act="snav" data-v="' + p[0] + '"' +
+        ' data-f="nav:' + p[0] + '"' + (on ? ' aria-current="page"' : '') + '>' + (NIC[p[0]] || NIC.devices) +
+        '<span>' + esc(t(p[1])) + '</span></button>';
+    }).join('');
+    h += '<div class="navfoot">AURORA \u00b7 02<br>v' + esc(appVersion()) + ' \u00b7 ' + esc(t('readOnlyBadge')) +
+      '<br>0 TELEMETRY</div>';
+    return h;
+  }
+
+  /* ---------- render ---------- */
+  function focusKey() {
+    var a = document.activeElement;
+    return a && a.getAttribute ? a.getAttribute('data-f') : null;
+  }
+  function caretOf() {
+    var a = document.activeElement;
+    if (!a || a.tagName !== 'INPUT' || !a.setSelectionRange) return null;
+    try { return [a.selectionStart, a.selectionEnd]; } catch (e) { return null; }
+  }
+  function byFocus(key) {
+    var list = document.querySelectorAll('[data-f]');
+    for (var i = 0; i < list.length; i++) if (list[i].getAttribute('data-f') === key) return list[i];
+    return null;
+  }
+  function render() {
+    var key = focusKey();
+    var caret = caretOf();
+    var sPane = paneEl.scrollTop;
+    var sNav = navEl.scrollTop;
+    var sPv = pvEl.scrollTop;
+    var prefs = RP.prefs || {};
+    var accent = ACCENTS[Number(prefs.panelAccent) || 0] || ACCENTS[0];
+
+    document.documentElement.lang = RP.lang;
+    document.documentElement.classList.toggle('reduce', !!prefs.reduceMotion);
+    document.documentElement.style.setProperty('--accent', accent);
+
+    headTitle.textContent = t('settingsTitle');
+    headSub.textContent = t('appName') + ' \u00b7 AURORA 02 \u00b7 ' + t('readOnlyBadge');
+    document.title = 'VOV \u00b7 AURORA \u00b7 ' + t('settingsTitle');
+    heroEl.innerHTML = heroInstrument(minDev());
+
+    var rb = document.getElementById('resetAll');
+    rb.textContent = state.resetArm ? L('确认恢复默认？', 'Confirm reset?') : t('resetDefaults');
+    rb.setAttribute('title', L('全部偏好回到 prefs.default.json 的默认值', 'Every pref returns to prefs.default.json'));
+    rb.setAttribute('data-act', state.resetArm ? 'resetConfirm' : 'resetAll');
+    var cb = document.getElementById('closeBtn');
+    cb.setAttribute('aria-label', t('close'));
+    cb.setAttribute('title', t('close'));
+
+    navEl.innerHTML = navHtml();
+    paneEl.innerHTML = pageHtml();
+    pvEl.innerHTML = previewHtml();
+
+    paneEl.scrollTop = sPane;
+    navEl.scrollTop = sNav;
+    pvEl.scrollTop = sPv;
+
+    if (key) {
+      var next = byFocus(key);
+      if (next) {
+        next.focus();
+        if (caret && next.setSelectionRange) {
+          try { next.setSelectionRange(caret[0], caret[1]); } catch (e) { /* ignore */ }
+        }
+      }
+    }
+  }
+
+  /* ---------- writes ---------- */
+  function write(key, value, act) {
+    RP.setPref(key, value).then(function () {
+      if (state.msg && state.msg.act === act) state.msg = null;
+      render();
+    }).catch(function (err) {
+      failAt(act, L('保存失败：', 'Save failed: '), L('保存失败：', 'Save failed: '), err);
+    });
+  }
+  function submitRename(id) {
+    if (state.renameBusy) return;
+    if (state.renameId !== id) return;
+    var raw = state.renameDraft == null ? '' : String(state.renameDraft);
+    var name = raw.replace(/^\s+|\s+$/g, '');
+    if (!name) {
+      say('rename:' + id, '名字不能为空。', 'Name cannot be empty.', 'warn');
+      return;
+    }
+    if (name.length > 32) name = name.slice(0, 32);
+    var d = RP.byId(id);
+    if (d && RP.nameOf(d) === name) {
+      state.renameId = null;
+      state.renameDraft = null;
+      render();
+      return;
+    }
+    state.renameBusy = true;
+    RP.rename(id, name).then(function () {
+      state.renameBusy = false;
+      state.renameId = null;
+      state.renameDraft = null;
+      state.msg = null;
+      render();
+    }).catch(function (err) {
+      state.renameBusy = false;
+      failAt('rename:' + id, L('改名失败：', 'Rename failed: '), L('改名失败：', 'Rename failed: '), err);
+    });
+  }
+  function copyText(text) {
+    var ok = function () {
+      state.copied = true;
+      toast(t('genCopied'), '', 'good');
+      render();
+      window.setTimeout(function () {
+        state.copied = false;
+        if (state.page === 'general') render();
+      }, 4000);
+    };
+    var bad = function (why) {
+      failAt('copyDiag', L('复制失败：', 'Copy failed: '), L('复制失败：', 'Copy failed: '), why);
+    };
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        var done = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (done) ok();
+        else bad('execCommand("copy") returned false');
+      } catch (e) {
+        bad(errText(e));
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok).catch(function () { fallback(); });
+      return;
+    }
+    fallback();
+  }
+  function loadMetrics(force) {
+    if (!force && state.metricsAt && Date.now() - state.metricsAt < 4000) return;
+    state.metricsAt = Date.now();
+    RP.appMetrics().then(function (m) {
+      state.metrics = m || null;
+      state.metricsErr = '';
+      if (state.page === 'about') render();
+    }).catch(function (err) {
+      state.metrics = null;
+      state.metricsErr = errText(err);
+      if (state.page === 'about') render();
+    });
+  }
+
+  /* ---------- actions ---------- */
+  function go(page) {
+    if (state.page === page) return;
+    state.page = page;
+    state.msg = null;
+    state.forgetArm = null;
+    state.resetArm = false;
+    if (page === 'about') loadMetrics(true);
+    render();
+  }
+
+  function act(name, value, el) {
+    var prefs = RP.prefs || {};
+    var key = el && el.getAttribute ? el.getAttribute('data-k') : null;
+    switch (name) {
+      case 'snav':
+        go(value);
+        return;
+      case 'close':
+        RP.hideSettings().catch(function (err) {
+          toast(L('关闭失败', 'Close failed'), errText(err), 'bad');
+        });
+        return;
+      case 'seg':
+        write(key, value, key);
+        return;
+      case 'segnum':
+        write(key, Number(value), key);
+        return;
+      case 'toggle':
+        write(value, !RP.getPref(value), value);
+        return;
+      case 'accent':
+        write('panelAccent', Number(value), 'panelAccent');
+        return;
+      case 'lang':
+        if (value === RP.lang) return;
+        RP.setLang(value).then(function () {
+          state.msg = null;
+          render();
+        }).catch(function (err) {
+          failAt('lang', L('切换语言失败：', 'Language switch failed: '), L('切换语言失败：', 'Language switch failed: '), err);
+        });
+        return;
+      case 'skin':
+        if (value === prefs.skin) return;
+        write('skin', value, 'skin');
+        toast(L('已写入皮肤偏好', 'Skin preference written'),
+          L('Rust 会用新皮肤重开这个窗口。', 'Rust reopens this window with the new skin.'), 'good');
+        return;
+      case 'pet':
+        write('pet', value, 'pet');
+        return;
+      case 'widgetForm':
+        write('widgetForm', value, 'widgetForm');
+        return;
+      case 'widgetSize':
+        write('widgetSize', value, 'widgetSize');
+        return;
+      case 'renameStart':
+        state.renameId = value;
+        state.renameDraft = null;
+        state.forgetArm = null;
+        state.msg = null;
+        render();
+        var input = byFocus('rename:' + value);
+        if (input) {
+          input.focus();
+          try { input.select(); } catch (e) { /* ignore */ }
+        }
+        return;
+      case 'renameInput':
+        state.renameDraft = el.value;
+        return;
+      case 'pin':
+        RP.pin(value, !(RP.byId(value) || {}).pinned).catch(function (err) {
+          failAt('rename:' + value, L('固定失败：', 'Pin failed: '), L('固定失败：', 'Pin failed: '), err);
+        });
+        return;
+      case 'hide':
+        RP.hide(value, true).catch(function (err) {
+          failAt('rename:' + value, L('隐藏失败：', 'Hide failed: '), L('隐藏失败：', 'Hide failed: '), err);
+        });
+        return;
+      case 'unhide':
+        RP.hide(value, false).catch(function (err) {
+          failAt('rename:' + value, L('取消隐藏失败：', 'Unhide failed: '), L('取消隐藏失败：', 'Unhide failed: '), err);
+        });
+        return;
+      case 'forget':
+        if (state.forgetArm === value) {
+          state.forgetArm = null;
+          RP.forget(value).catch(function (err) {
+            failAt('rename:' + value, L('移除失败：', 'Remove failed: '), L('移除失败：', 'Remove failed: '), err);
+          });
+        } else {
+          state.forgetArm = value;
+          state.renameId = null;
+          render();
+        }
+        return;
+      case 'rescan':
+        say('rescan',
+          '真实 HID 扫描在 M6 接入；当前列表来自本机状态文件（' + RP.devices.length + ' 台）。',
+          'Real HID scanning lands in M6; this list comes from the local state file (' + RP.devices.length + ' devices).');
+        return;
+      case 'wizard':
+        say('wizard',
+          '适配向导在 M6 接入，现在还不能扫描新接收器；点这里不会假装发现设备。',
+          'The adapter wizard lands in M6; clicking here never pretends to find a device.');
+        return;
+      case 'petImport':
+        say('petImport',
+          'E_M5：自定义角色图在 M5 接入，现在只能用内置角色。',
+          'E_M5: custom pet images land in M5; only the built-in characters work now.');
+        return;
+      case 'testNotify':
+        RP.notify('test').then(function (n) {
+          if (!n) {
+            say('testNotify', '没有返回通知内容。', 'The notification queue returned nothing.', 'warn');
+            return;
+          }
+          toast(n.title || t('notifTest'), n.body || t('notifTestBody'), n.muted ? '' : 'good');
+          if (n.muted) {
+            sayKey('testNotify', 'notifDnd');
+          } else {
+            state.msg = null;
+            render();
+          }
+        }).catch(function (err) {
+          failAt('testNotify', L('测试通知失败：', 'Test notification failed: '), L('测试通知失败：', 'Test notification failed: '), err);
+        });
+        return;
+      case 'readNow':
+        RP.refresh().then(function () {
+          say('readNow', '读数已更新。', 'Reading updated.');
+        }).catch(function (err) {
+          say('readNow',
+            '真实 HID 读数在 M6 接入（' + errText(err) + '），上次读取时间保持不变。',
+            'Real HID readings land in M6 (' + errText(err) + '); the last read time stays as it was.', 'warn');
+        });
+        return;
+      case 'checkUpdate':
+        state.updating = true;
+        render();
+        window.setTimeout(function () {
+          state.updating = false;
+          say('checkUpdate',
+            '没有更新源：本程序默认不联网，也没有更新服务器，所以这里不会返回「已是最新」。',
+            'No update source: the app never goes online and has no update server, so this cannot claim "up to date".', 'warn');
+        }, 500);
+        return;
+      case 'exportLog':
+        RP.exportLog().then(function (path) {
+          state.exportPath = String(path || '');
+          toast(L('日志已导出', 'Log exported'), state.exportPath || '\u2014', 'good');
+          if (state.msg && state.msg.act === 'exportLog') state.msg = null;
+          render();
+        }).catch(function (err) {
+          failAt('exportLog', L('导出失败：', 'Export failed: '), L('导出失败：', 'Export failed: '), err);
+        });
+        return;
+      case 'copyDiag':
+        copyText(RP.diagText() || '');
+        return;
+      case 'resetAll':
+        state.resetArm = true;
+        render();
+        return;
+      case 'resetCancel':
+        state.resetArm = false;
+        state.msg = null;
+        render();
+        return;
+      case 'resetConfirm':
+        state.resetArm = false;
+        RP.resetPrefs().then(function () {
+          state.msg = null;
+          toast(L('已恢复默认', 'Defaults restored'),
+            L('全部偏好已回到 prefs.default.json。', 'Every pref is back to prefs.default.json.'), 'good');
+          render();
+        }).catch(function (err) {
+          failAt('reset', L('恢复默认失败：', 'Reset failed: '), L('恢复默认失败：', 'Reset failed: '), err);
+        });
+        return;
+      case 'local':
+        if (key === 'statsRange') state.statsRange = Number(value);
+        else state.statsDev = value;
+        render();
+        return;
+      default:
+        return;
+    }
+  }
+
+  /* ---------- delegated events ---------- */
+  document.addEventListener('click', function (event) {
+    var el = event.target && event.target.closest ? event.target.closest('[data-act]') : null;
+    if (!el) {
+      if (state.forgetArm) {
+        state.forgetArm = null;
+        render();
+      }
+      return;
+    }
+    var name = el.getAttribute('data-act');
+    if (!name || name === 'renameInput') return;
+    event.preventDefault();
+    if (state.forgetArm && name !== 'forget') {
+      state.forgetArm = null;
+      render();
+      return;
+    }
+    if (state.resetArm && name !== 'resetConfirm' && name !== 'resetCancel' && name !== 'resetAll') {
+      state.resetArm = false;
+      render();
+      return;
+    }
+    act(name, el.getAttribute('data-v'), el);
+  }, false);
+
+  document.addEventListener('change', function (event) {
+    var el = event.target;
+    if (!el || !el.getAttribute) return;
+    var name = el.getAttribute('data-act');
+    if (name === 'opacity') {
+      var v = Math.round(Number(el.value));
+      if (!(v >= 60 && v <= 100)) v = 92;
+      write('panelOpacity', v, 'panelOpacity');
+      return;
+    }
+    if (name === 'time') {
+      var key = el.getAttribute('data-k');
+      var text = String(el.value || '');
+      if (!/^\d{2}:\d{2}$/.test(text)) {
+        failAt(key, L('时间必须是 HH:MM：', 'Time must be HH:MM: '), L('时间必须是 HH:MM：', 'Time must be HH:MM: '), text);
+        return;
+      }
+      write(key, text, key);
+      return;
+    }
+  }, false);
+
+  document.addEventListener('input', function (event) {
+    var el = event.target;
+    if (!el || !el.getAttribute) return;
+    if (el.getAttribute('data-act') === 'opacity') {
+      var out = el.parentNode ? el.parentNode.querySelector('.sliderval') : null;
+      var v = Math.round(Number(el.value));
+      if (out) out.textContent = v + '%';
+      el.style.setProperty('--p', Math.round((v - 60) / 40 * 100) + '%');
+      return;
+    }
+    if (el.getAttribute('data-act') === 'renameInput') state.renameDraft = el.value;
+  }, false);
+
+  document.addEventListener('focusout', function (event) {
+    var el = event.target;
+    if (!el || !el.getAttribute) return;
+    if (el.getAttribute('data-act') !== 'renameInput') return;
+    var id = el.getAttribute('data-v');
+    if (!id || state.renameId !== id) return;
+    var value = el.value;
+    window.setTimeout(function () {
+      if (state.renameId !== id) return;
+      state.renameDraft = value;
+      submitRename(id);
+    }, 0);
+  }, false);
+
+  document.addEventListener('keydown', function (event) {
+    var el = event.target;
+    if (el && el.getAttribute && el.getAttribute('data-act') === 'renameInput') {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        submitRename(el.getAttribute('data-v'));
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        state.renameId = null;
+        state.renameDraft = null;
+        state.renameBusy = false;
+        if (state.msg && state.msg.act && String(state.msg.act).indexOf('rename:') === 0) state.msg = null;
+        render();
+        return;
+      }
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      RP.hideSettings().catch(function () { /* the window may already be gone */ });
+    }
+  }, false);
+
+  /* ---------- boot ---------- */
+  RP.ready.then(function () {
+    RP.on(function () { render(); });
+    if (state.page === 'about') loadMetrics(true);
+    render();
+  }).catch(function (err) {
+    var message = errText(err);
+    headTitle.textContent = 'VOV \u00b7 AURORA';
+    headSub.textContent = message;
+    paneEl.innerHTML = '<section class="scard"><div class="scardh"><h4>' + esc(L('设置', 'Settings')) + '</h4></div>' +
+      '<div class="note warn">' + I_WARN + '<span>' + esc(L('读不到状态：', 'Cannot read state: ')) +
+      esc(message) + '</span></div></section>';
+  });
+})();

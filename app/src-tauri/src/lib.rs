@@ -1,5 +1,6 @@
 mod app_logo;
 mod commands;
+mod metrics;
 mod panel;
 mod taskbar;
 mod brand_marks;
@@ -168,6 +169,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_taskbar_metrics,
             commands::vov_taskbar_hits,
             commands::vov_set_device_surface,
+            commands::vov_settings_show,
+            commands::vov_settings_hide,
+            commands::vov_app_metrics,
         ])
         .setup(|app| {
             use tauri::Manager;
@@ -180,6 +184,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .map_err(|_| std::io::Error::other("state lock poisoned"))?;
                 store.snapshot()?
             };
+            // The skin is a persisted preference (M4): the panel the user gets
+            // is the one they last chose, not a fixed default.
+            crate::panel::select_skin(&snapshot.prefs.skin);
             tray::setup(app.handle(), &snapshot)?;
             // Both surfaces read the same snapshot: the tray icons right away,
             // the taskbar band after the event loop is up (WebView2 refuses a
@@ -195,6 +202,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = panel::show_skin(app.handle(), skin);
             } else {
                 panel::hide_all(app.handle());
+            }
+
+            // Verification hook: open the M4 settings window without waiting for a
+            // click, so a build can be checked from the command line.
+            if std::env::var_os("VOV_SHOW_SETTINGS").is_some() {
+                if let Err(error) = panel::open_settings(app.handle()) {
+                    eprintln!("{error}");
+                }
             }
 
             // M1 ships no product window. Set VOV_SHOW_DEV_WINDOW=1 to inspect

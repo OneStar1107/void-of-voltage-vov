@@ -19,7 +19,7 @@ app/
 │     ├─ src/data.rs           读取并校验 app/data/*.json（编译期内嵌）
 │     ├─ src/model.rs          设备 / 向导 / 日志 / 通知 / 六态模型
 │     ├─ src/rules.rs          六态顺序、剩余时间、免打扰、历史曲线
-│     ├─ src/i18n.rs           267 key 校验、t(key, vars)、品牌覆盖
+│     ├─ src/i18n.rs           283 key 校验、t(key, vars)、品牌覆盖
 │     ├─ src/prefs.rs          默认值 / options / 严格 setter / 恢复默认
 │     ├─ src/store.rs          state.json 读写、设备/偏好/向导/日志/通知
 │     └─ tests/m1_acceptance.rs

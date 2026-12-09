@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOV · AURORA · 设置</title>
+  <link rel="stylesheet" href="settings-aurora.css">
+</head>
+<body>
+  <div class="app">
+    <header class="apphead">
+      <div class="hero" id="hero"></div>
+      <div class="hero-tx">
+        <b id="headTitle">设置</b>
+        <span id="headSub"></span>
+      </div>
+      <div class="sp"></div>
+      <div class="tools">
+        <button class="ghostbtn danger" id="resetAll" type="button" data-act="resetAll">恢复默认</button>
+        <button class="iconbtn" id="closeBtn" type="button" data-act="close" aria-label="关闭" title="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="appbody">
+      <nav class="snav" id="nav" aria-label="设置"></nav>
+      <main class="spane" id="pane"></main>
+      <aside class="pvcol" id="preview" aria-label="实时预览"></aside>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="brand-marks.js"></script>
+  <script src="rp.js"></script>
+  <script src="settings-aurora.js"></script>
+</body>
+</html>

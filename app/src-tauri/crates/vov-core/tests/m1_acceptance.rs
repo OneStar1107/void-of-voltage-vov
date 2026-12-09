@@ -264,13 +264,17 @@ fn schema_rejects_out_of_contract_values() {
 }
 
 #[test]
-fn i18n_has_267_keys_in_both_languages() {
+fn i18n_has_matching_keys_in_both_languages() {
+    // The count is read from the data bundle instead of a literal: the copy deck
+    // grows with each milestone, and what must hold is that both languages carry
+    // exactly the declared key set and never shrink below the M1 baseline.
     let data = bundle();
-    assert_eq!(data.i18n.key_count(), 267);
+    let declared = data.i18n.key_count();
+    assert!(declared >= 267, "copy deck shrank below the M1 baseline: {declared}");
     let zh = data.i18n.active_map(Lang::Zh);
     let en = data.i18n.active_map(Lang::En);
-    assert_eq!(zh.len(), 267);
-    assert_eq!(en.len(), 267);
+    assert_eq!(zh.len(), declared);
+    assert_eq!(en.len(), declared);
 
     let mut keys: Vec<&String> = data.i18n.keys().collect();
     keys.sort();
@@ -620,7 +624,8 @@ fn snapshot_derives_everything_the_ui_renders() {
     let store = open();
     let snapshot = store.snapshot().expect("snapshot");
     assert_eq!(snapshot.devices.len(), 11);
-    assert_eq!(snapshot.i18n.len(), 267);
+    assert_eq!(snapshot.i18n.len(), store.data().i18n.key_count());
+    assert!(snapshot.i18n.len() >= 267);
     assert_eq!(snapshot.skins.len(), 3);
     assert_eq!(snapshot.pets.len(), 4);
     assert_eq!(snapshot.device_types.len(), 5);

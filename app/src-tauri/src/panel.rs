@@ -188,3 +188,109 @@ fn clear_focus() {
 pub fn focus_target() -> Option<String> {
     LAST_FOCUS.lock().ok().and_then(|value| value.clone())
 }
+
+/// Point the panel selection at a skin without touching any window. Used at
+/// startup so the persisted skin pref decides which panel opens first.
+pub fn select_skin(skin: &str) -> Option<&'static str> {
+    let label = panel_label(skin)?;
+    let index = PANELS
+        .iter()
+        .position(|(_, panel_label)| *panel_label == label)
+        .unwrap_or(0);
+    CURRENT.store(index, Ordering::SeqCst);
+    Some(PANELS[index].0)
+}
+
+/// Keep the shell in step with the persisted `skin` pref: move the selection,
+/// move a panel that is already on screen, and reload an open settings window
+/// with the matching skin so the two never disagree.
+pub fn apply_pref_skin(app: &AppHandle, skin: &str) {
+    if current_skin() == skin || panel_label(skin).is_none() {
+        return;
+    }
+    let was_visible = visible_window(app).is_some();
+    let settings_open = app.get_webview_window(SETTINGS_LABEL).is_some();
+    let Some(label) = panel_label(skin) else { return };
+    let index = PANELS
+        .iter()
+        .position(|(_, panel_label)| *panel_label == label)
+        .unwrap_or(0);
+    CURRENT.store(index, Ordering::SeqCst);
+    let _ = app.emit("vov://skin", PANELS[index].0);
+    hide_all(app);
+    if was_visible {
+        if let Err(error) = show_label(app, label, false, None) {
+            eprintln!("{error}");
+        }
+    }
+    if settings_open {
+        let _ = open_settings(app);
+    }
+}
+
+const SETTINGS_LABEL: &str = "settings";
+
+fn skin_page(skin: &str) -> (&'static str, f64, f64) {
+    match skin {
+        "aurora" => ("settings-aurora.html", 1000.0, 720.0),
+        "porcelain" => ("settings-porcelain.html", 980.0, 760.0),
+        _ => ("settings-void.html", 1120.0, 780.0),
+    }
+}
+
+/// Open (or rebuild) the settings window for the current skin. The window is
+/// created on demand and destroyed on close, so no idle WebView is kept alive
+/// for a surface the user is not looking at.
+pub fn open_settings(app: &AppHandle) -> Result<(), String> {
+    let skin = current_skin();
+    let (page, width, height) = skin_page(skin);
+    // The window is rebuilt per open so a skin switch can never leave the
+    // previous skin's document on screen. Destroy is asynchronous, so wait for
+    // the label to be released before building the replacement.
+    if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
+        let _ = window.close();
+        for _ in 0..80 {
+            if app.get_webview_window(SETTINGS_LABEL).is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+    let title = format!("Void Of Voltage · {skin}");
+    let mut last = String::new();
+    for attempt in 0..8 {
+        match tauri::WebviewWindowBuilder::new(
+            app,
+            SETTINGS_LABEL,
+            tauri::WebviewUrl::App(page.into()),
+        )
+        .title(title.clone())
+        .inner_size(width, height)
+        .min_inner_size(900.0, 600.0)
+        .resizable(true)
+        .build()
+        {
+            Ok(window) => {
+                let _ = window.center();
+                window
+                    .set_focus()
+                    .map_err(|error| format!("E_SETTINGS: {error}"))?;
+                let _ = app.emit("vov://settings-open", skin);
+                return Ok(());
+            }
+            Err(error) => {
+                last = error.to_string();
+                if attempt < 7 {
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                }
+            }
+        }
+    }
+    Err(format!("E_SETTINGS: {last}"))
+}
+
+pub fn close_settings(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
+        let _ = window.close();
+    }
+}

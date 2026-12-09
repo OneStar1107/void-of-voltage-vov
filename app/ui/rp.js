@@ -203,6 +203,13 @@
     init: function () { return RP.ready; },
     reset: function () { return RP.resetPrefs(); },
     hidePanel: function () { return call('vov_panel_hide'); },
+    /* ---------- settings window (M4) ---------- */
+    showSettings: function () { return call('vov_settings_show'); },
+    hideSettings: function () { return call('vov_settings_hide'); },
+    appMetrics: function () {
+      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+      return invoke('vov_app_metrics');
+    },
     showPanel: function (deviceId) { return call('vov_panel_show', { deviceId: deviceId || null }); },
     panelFocusTarget: function () { return call('vov_panel_focus_target'); },
     panelFilter: function () {

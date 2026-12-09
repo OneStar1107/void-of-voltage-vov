@@ -23,6 +23,12 @@ fn finish(app: &AppHandle, store: &StateStore) -> CmdResult<Snapshot> {
     // The display surfaces follow the snapshot too: a device can be switched
     // off for the tray (or the whole tray switched off) in the same gesture.
     crate::apply_surfaces(app, &snapshot);
+    // A skin write has to move the panel (and an open settings window) now.
+    // Building a webview while the state lock is held would be a deadlock risk,
+    // so the move runs on its own thread with the skin already read.
+    let skin = snapshot.prefs.skin.clone();
+    let handle = app.clone();
+    std::thread::spawn(move || crate::panel::apply_pref_skin(&handle, &skin));
     Ok(snapshot)
 }
 
@@ -318,6 +324,22 @@ pub fn vov_export_log(state: State<'_, AppState>) -> CmdResult<String> {
         .export_log()
         .map(|path| path.display().to_string())
         .map_err(|error| format!("E_EXPORT: {error}"))
+}
+
+#[tauri::command]
+pub fn vov_settings_show(app: AppHandle) -> CmdResult<()> {
+    crate::panel::open_settings(&app)
+}
+
+#[tauri::command]
+pub fn vov_settings_hide(app: AppHandle) -> CmdResult<()> {
+    crate::panel::close_settings(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn vov_app_metrics() -> crate::metrics::AppMetrics {
+    crate::metrics::collect()
 }
 
 #[tauri::command]

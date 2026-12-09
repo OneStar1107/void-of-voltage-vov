@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Void Of Voltage · 设置 / Settings</title>
+<link rel="stylesheet" href="settings-porcelain.css">
+</head>
+<body>
+<div class="shell">
+  <header class="mast">
+    <div class="mast-in">
+      <div class="brand"><b>Void Of Voltage</b><i class="rule"></i><span>09 / PORCELAIN</span></div>
+      <div class="mast-r">
+        <span class="badge ink" id="roBadge">READ-ONLY</span>
+        <div class="lang" role="group" aria-label="语言 / Language" id="langGroup">
+          <button type="button" data-act="lang" data-v="zh" aria-pressed="false">中</button>
+          <button type="button" data-act="lang" data-v="en" aria-pressed="false">EN</button>
+        </div>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <aside class="margin" aria-label="目录 / Contents">
+      <div class="mt">CONTENTS</div>
+      <nav id="marginNav"></nav>
+      <div class="mt-foot" id="marginFoot"></div>
+    </aside>
+    <div class="docscroll" id="docScroll">
+      <div class="doc" id="doc"></div>
+    </div>
+  </main>
+</div>
+<div class="toasts" id="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
+<script src="brand-marks.js"></script>
+<script src="rp.js"></script>
+<script src="settings-porcelain.js"></script>
+</body>
+</html>

@@ -97,7 +97,23 @@
     return button;
   }
 
+  // M4: appearance prefs are read on every snapshot, not baked into CSS.
+  function applyLook() {
+    var prefs = RP.prefs || {};
+    var opacity = parseInt(prefs.panelOpacity, 10);
+    if (isNaN(opacity)) opacity = 92;
+    opacity = Math.max(60, Math.min(100, opacity)) / 100;
+    document.documentElement.style.setProperty('--panel-op', String(opacity));
+    // Three accent cuts, same palette as the AURORA prototype (PRD §6.5 外观).
+    var accents = ['#6e8bff', '#9b7bff', '#ff7ba9'];
+    var accent = accents[parseInt(prefs.panelAccent, 10)];
+    document.documentElement.style.setProperty('--accent', accent || accents[0]);
+    document.documentElement.classList.toggle('rm', !!prefs.reduceMotion);
+    document.body.classList.toggle('dense', prefs.density === 'dense');
+  }
+
   function render() {
+    applyLook();
     document.documentElement.lang = RP.lang;
     panel.setAttribute('aria-label', t('panel'));
     title.textContent = t('panel');
@@ -146,6 +162,12 @@
     focusId = null;
     render();
   });
+  document.getElementById('settings').addEventListener('click', function (event) {
+    event.stopPropagation();
+    RP.showSettings().catch(function (error) {
+      count.textContent = String(error && error.message ? error.message : error);
+    });
+  });
   refresh.addEventListener('click', function () {
     refresh.classList.add('busy');
     RP.reload().then(render).catch(function (error) {
@@ -158,7 +180,7 @@
   document.addEventListener('keydown', function (event) {
     var key = event.key;
     if (key === 'Escape') { event.preventDefault(); hide(); return; }
-    if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'k') {
+    if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'k' && RP.getPref('ctrlK') !== false) {
       event.preventDefault(); search.focus(); search.select(); return;
     }
     if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'ArrowLeft' || key === 'ArrowRight') {

@@ -38,7 +38,7 @@ input { font: inherit; color: inherit; }
   width: auto;
   max-height: none;
   z-index: 60;
-  background: var(--card);
+  background: rgba(16, 16, 19, var(--panel-op, 1));
   border: 1px solid var(--line2);
   border-radius: 8px;
   box-shadow: 0 24px 60px -30px #000, 0 2px 10px rgba(0, 0, 0, .6);
@@ -209,3 +209,9 @@ input { font: inherit; color: inherit; }
   .panel { animation: none; }
   .prow:hover::before { animation: none; transform: scaleY(1); }
 }
+
+/* M4 prefs: density and reduced motion are settings, not stylesheet forks. */
+.dense .prow { padding: 5px 11px; }
+.dense .prow .dic { width: 32px; height: 32px; }
+.dense .prow .dic svg { width: 16px; height: 16px; }
+.rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; }

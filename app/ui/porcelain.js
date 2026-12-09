@@ -81,7 +81,23 @@
     return button;
   }
 
+  // M4: appearance prefs are read on every snapshot, not baked into CSS.
+  function applyLook() {
+    var prefs = RP.prefs || {};
+    var opacity = parseInt(prefs.panelOpacity, 10);
+    if (isNaN(opacity)) opacity = 92;
+    opacity = Math.max(60, Math.min(100, opacity)) / 100;
+    document.documentElement.style.setProperty('--panel-op', String(opacity));
+    // Three accent cuts, same palette as the PORCELAIN prototype (PRD §6.5 外观).
+    var accents = ['#141414', '#e4442f', '#3b5ba5'];
+    var accent = accents[parseInt(prefs.panelAccent, 10)];
+    document.documentElement.style.setProperty('--accent', accent || accents[0]);
+    document.documentElement.classList.toggle('rm', !!prefs.reduceMotion);
+    document.body.classList.toggle('dense', prefs.density === 'dense');
+  }
+
   function render() {
+    applyLook();
     document.documentElement.lang = RP.lang;
     rhStatus.textContent = '';
     panel.setAttribute('aria-label', t('panel'));
@@ -136,6 +152,12 @@
   }
 
   close.addEventListener('click', function (event) { event.stopPropagation(); hide(); });
+  document.getElementById('settings').addEventListener('click', function (event) {
+    event.stopPropagation();
+    RP.showSettings().catch(function (error) {
+      rhStatus.textContent = String(error && error.message ? error.message : error);
+    });
+  });
   menuBtn.addEventListener('click', function (event) { event.stopPropagation(); toggleMenu(); });
   menuRefresh.addEventListener('click', function (event) { event.stopPropagation(); doRefresh(); });
   menuClose.addEventListener('click', function (event) { event.stopPropagation(); hide(); });
@@ -160,7 +182,7 @@
       else hide();
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'k') {
+    if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'k' && RP.getPref('ctrlK') !== false) {
       event.preventDefault(); search.focus(); search.select(); return;
     }
     if (key === 'ArrowDown' || key === 'ArrowUp') {

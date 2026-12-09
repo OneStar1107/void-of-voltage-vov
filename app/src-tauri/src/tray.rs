@@ -99,8 +99,9 @@ fn remember_signature(snapshot: &Snapshot) {
 /// Everything the menu renders, so a rebuild only happens when it would differ.
 fn signature(snapshot: &Snapshot) -> String {
     let mut signature = format!(
-        "{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}",
         snapshot.lang,
+        snapshot.prefs.skin,
         snapshot.prefs.surfaces,
         snapshot.prefs.tray_glyph,
         crate::taskbar::current_side(),
@@ -145,13 +146,19 @@ fn build_menu(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<Menu<tauri:
     };
 
     let open = MenuItemBuilder::with_id("open", text("panel")).build(app)?;
+    let settings = MenuItemBuilder::with_id("settings", text("settingsTitle")).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", format!("{} VOV", text("close"))).build(app)?;
     let all = MenuItemBuilder::with_id("show-all", text("showAllDevices")).build(app)?;
     let pinned = MenuItemBuilder::with_id("only-pinned", text("showPinned")).build(app)?;
 
     let mut skin_items = Vec::new();
     for (id, name) in SKINS {
-        skin_items.push(MenuItemBuilder::with_id(format!("skin:{id}"), name).build(app)?);
+        skin_items.push(check(
+            app,
+            &format!("skin:{id}"),
+            name,
+            snapshot.prefs.skin == id,
+        )?);
     }
     let mut skin_menu = SubmenuBuilder::new(app, text("lookSkin"));
     for item in &skin_items {
@@ -263,6 +270,8 @@ fn build_menu(app: &AppHandle, snapshot: &Snapshot) -> tauri::Result<Menu<tauri:
         .item(&all)
         .item(&pinned)
         .separator()
+        .item(&settings)
+        .separator()
         .item(&quit)
         .build()
 }
@@ -271,6 +280,11 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => {
             if let Err(error) = crate::panel::show(app) {
+                eprintln!("{error}");
+            }
+        }
+        "settings" => {
+            if let Err(error) = crate::panel::open_settings(app) {
                 eprintln!("{error}");
             }
         }
@@ -307,6 +321,10 @@ fn on_menu(app: &AppHandle, id: &str) {
             } else if let Some(device) = id.strip_prefix("tray:") {
                 toggle_surface(app, device, "tray");
             } else if let Some(skin) = id.strip_prefix("skin:") {
+                // Persist first (M4): the choice has to survive a restart.
+                if let Err(error) = crate::commands::set_pref_value(app, "skin", json!(skin)) {
+                    eprintln!("{error}");
+                }
                 crate::panel::switch(app, skin);
             } else if let Some(form) = id.strip_prefix("form:") {
                 if let Err(error) = crate::commands::set_pref_value(app, "trayForm", json!(form)) {

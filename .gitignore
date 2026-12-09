@@ -31,6 +31,8 @@ state.corrupt-*.json
 
 # Local agent workspace state
 .dsh-meow/
+/.oil-ui/
+/shots/
 
 # OS and editor files
 .DS_Store
