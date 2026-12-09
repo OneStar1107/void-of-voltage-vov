@@ -209,6 +209,11 @@
 
   window.addEventListener('vov-taskbar-bounds', function () { render(); });
   if (tauri && tauri.event && tauri.event.listen) {
+    // The Windows mode can flip while the app runs; re-ink without a restart.
+    tauri.event.listen('vov://theme', function (event) {
+      document.body.dataset.theme = event.payload === 'dark' ? 'dark' : 'light';
+      loadMetrics().then(render);
+    });
     tauri.event.listen('vov://taskbar-align', function (event) {
       queryAlign = event.payload === 'center' || event.payload === 'right' ? event.payload : 'left';
       document.body.dataset.align = queryAlign;

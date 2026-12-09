@@ -240,13 +240,14 @@ const DARK_TASKBAR: Palette = Palette {
     high: [0x37, 0xD6, 0x7A, 0xFF],
 };
 
-/// Light taskbar: near-black ink and the chips' light-theme level colours, so
-/// the same shapes keep their contrast instead of washing out.
+/// Light taskbar: near-black ink and darker level colours than the dark-theme
+/// set, so the marks keep at least 4.5:1 against the light taskbar surface
+/// instead of washing out (band tokens match these in taskbar.css).
 const LIGHT_TASKBAR: Palette = Palette {
     ink: [0x1D, 0x1D, 0x1F, 0xFF],
-    low: [0xD9, 0x3A, 0x4A, 0xFF],
-    mid: [0xB8, 0x83, 0x00, 0xFF],
-    high: [0x1F, 0xA4, 0x63, 0xFF],
+    low: [0xC0, 0x23, 0x34, 0xFF],
+    mid: [0x8A, 0x61, 0x00, 0xFF],
+    high: [0x0B, 0x6A, 0x45, 0xFF],
 };
 
 /// Same low-battery threshold the core applies to the chips (prefs default 20).
@@ -254,13 +255,9 @@ const LOW_THRESHOLD: f64 = 20.0;
 /// Above this share the charge reads as healthy.
 const MID_THRESHOLD: f64 = 50.0;
 
-/// Whether the Windows app theme is light, which is what the taskbar follows.
+/// Whether the Windows mode is light, which is what the taskbar follows.
 pub(crate) fn taskbar_is_light() -> bool {
-    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
-        .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
-        .and_then(|key| key.get_value::<u32, _>("AppsUseLightTheme"))
-        .map(|value| value == 1)
-        .unwrap_or(false)
+    crate::theme::system_uses_light()
 }
 
 fn palette() -> &'static Palette {

@@ -2,8 +2,8 @@
 :root {
   --fg: #1D1D1F;
   --mut: #5F5F66;
-  --mut2: #85858C;
-  --bad: #D93A4A;
+  --mut2: #68686F;
+  --bad: #C02334;
   --line: rgba(29, 29, 31, .16);
   --hover: rgba(29, 29, 31, .07);
   --card: rgba(255, 255, 255, .80);
@@ -11,7 +11,7 @@
   --card-edge: rgba(29, 29, 31, .08);
   --card-shadow: 0 1px 3px rgba(0, 0, 0, .12);
   --num: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --ok: #1FA463;
+  --ok: #0B6A45;
 }
 body[data-theme="dark"] {
   --fg: #F5F5F7;

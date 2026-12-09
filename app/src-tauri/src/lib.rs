@@ -1,6 +1,7 @@
 mod app_logo;
 mod commands;
 mod metrics;
+mod theme;
 mod panel;
 mod taskbar;
 mod brand_marks;
@@ -188,6 +189,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // is the one they last chose, not a fixed default.
             crate::panel::select_skin(&snapshot.prefs.skin);
             tray::setup(app.handle(), &snapshot)?;
+            // Follow the Windows mode live: the band and the tray icons are
+            // painted once and would keep the old ink without this watch.
+            theme::start(app.handle().clone());
             // Both surfaces read the same snapshot: the tray icons right away,
             // the taskbar band after the event loop is up (WebView2 refuses a
             // concurrent environment creation, so that attach retries).

@@ -12,8 +12,6 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, FindWindowW, GetWindowRect,
 };
-use winreg::enums::HKEY_CURRENT_USER;
-use winreg::RegKey;
 
 /// Every band window label starts with this; `present` and `teardown` rely on it.
 const BASE_LABEL: &str = "taskbar-";
@@ -444,12 +442,7 @@ fn child_rect(parent: HWND, class: &str) -> Option<Rect> {
 }
 
 fn theme() -> String {
-    let light = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
-        .and_then(|key| key.get_value::<u32, _>("SystemUsesLightTheme"))
-        .map(|value| value == 1)
-        .unwrap_or(true);
-    if light {
+    if crate::theme::system_uses_light() {
         "light".to_string()
     } else {
         "dark".to_string()
