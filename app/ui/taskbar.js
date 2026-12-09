@@ -57,7 +57,9 @@
   function chip(device) {
     var p = rawPct(device);
     var underline = 12 + (p == null ? 0 : p * 0.14);
+    var typeMark = window.typeMark ? window.typeMark(device.type, 22) : '';
     return '<button' + attrs(device, 'tb-chip') + '>' +
+      (typeMark ? '<span class="tb-wm" aria-hidden="true">' + typeMark + '</span>' : '') +
       '<span class="tb-brand"><span class="tb-mark">' + RP.brandMark(device.brand, 14) + '</span><span class="tb-state">' + mark(device) + '</span></span>' +
       '<span class="tb-num">' + numHtml(device) + '</span>' +
       '<span class="tb-ul" style="width:' + underline.toFixed(0) + 'px"></span>' +
