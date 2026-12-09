@@ -157,12 +157,18 @@ impl StateStore {
         minutes_of_day(now_millis(), self.utc_offset_minutes)
     }
 
-    /// Reads state.json. A corrupt or schema-invalid file is renamed to
-    /// state.corrupt-<ms>.json and the store starts from defaults; IO errors
-    /// other than NotFound are returned instead of being hidden.
+    /// Reads state.json. A corrupt, schema-invalid or non-UTF-8 file is renamed to
+    /// state.corrupt-<ms>.json and the store starts from defaults; IO errors other
+    /// than NotFound are returned instead of being hidden.
+    ///
+    /// Non-UTF-8 matters on Windows: a tool that rewrites the file with the wrong
+    /// code page (PowerShell's Set-Content without -Encoding writes ANSI) turns
+    /// every non-ASCII name into invalid bytes. Failing to start for that would
+    /// leave the user with no way back except deleting a file they cannot read,
+    /// so it is quarantined exactly like broken JSON.
     fn reload(&mut self) -> Result<(), VovError> {
-        let raw = match fs::read_to_string(&self.state_path) {
-            Ok(text) => Some(text),
+        let raw = match fs::read(&self.state_path) {
+            Ok(bytes) => Some(bytes),
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => None,
             Err(source) => {
                 return Err(VovError::StateIo {
@@ -172,6 +178,19 @@ impl StateStore {
             }
         };
         let mut recovered = None;
+        let raw = match raw {
+            Some(bytes) => match String::from_utf8(bytes) {
+                Ok(text) => Some(text),
+                Err(error) => {
+                    let offset = error.utf8_error().valid_up_to();
+                    self.backup_corrupt()?;
+                    self.reset_in_memory();
+                    recovered = Some(format!("state file was not valid UTF-8 (byte {offset})"));
+                    None
+                }
+            },
+            None => None,
+        };
         if let Some(text) = raw {
             let parsed =
                 serde_json::from_str::<StateFile>(&text).map_err(|source| VovError::StateParse {

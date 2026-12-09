@@ -620,6 +620,31 @@ fn corrupt_state_is_quarantined_and_defaults_are_used() {
 }
 
 #[test]
+fn a_state_file_that_is_not_utf8_is_quarantined_instead_of_blocking_startup() {
+    let dir = temp_dir();
+    let path = dir.join("state.json");
+    // What PowerShell's Set-Content does to a UTF-8 file: every non-ASCII
+    // character becomes a byte that cannot be decoded as UTF-8.
+    let mut bytes = br#"{"schemaVersion":1,"rp.devices.v3":[{"id":"d1","name":{"zh":""#.to_vec();
+    bytes.extend_from_slice(&[0xB4, 0xBB, 0xBD, 0xC7]);
+    bytes.extend_from_slice(br#"","en":"x"}}]}"#);
+    fs::write(&path, bytes).expect("write non-utf8 state");
+    let store = StateStore::open_with_data(path.clone(), bundle()).expect("startup must recover");
+    assert!(store
+        .recovered()
+        .expect("a reason is reported")
+        .contains("UTF-8"));
+    assert_eq!(store.by_id("d6").expect("seed restored").battery, None);
+    assert!(path.exists(), "a fresh state file replaces the quarantined one");
+    let backups = fs::read_dir(&dir)
+        .expect("read dir")
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("state.corrupt-"))
+        .count();
+    assert_eq!(backups, 1, "the unreadable file is kept for inspection");
+}
+
+#[test]
 fn snapshot_derives_everything_the_ui_renders() {
     let store = open();
     let snapshot = store.snapshot().expect("snapshot");

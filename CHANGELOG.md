@@ -1,5 +1,16 @@
 # 更新记录
 
+## v0.2.1 · 2026-12-12
+
+**修复**
+- 状态文件不是合法 UTF-8 时程序**根本无法启动**（旧行为：直接退出，只留一行 `state file ...: stream did not contain valid UTF-8`）。现在与「JSON 损坏」走同一条恢复路径：坏文件改名为 `state.corrupt-<时间戳>.json` 留作排查、用默认值启动、在 `recovered` 里记录原因。用错编码重写过 `%APPDATA%\VOV\state.json`（例如 PowerShell 5.1 的 `Set-Content` 默认写 ANSI）不会再让应用打不开。
+- 新增回归测试 `a_state_file_that_is_not_utf8_is_quarantined_instead_of_blocking_startup`。
+
+**验证**
+- `cargo test -p vov-core`：89 项单元测试 + 33 项验收测试，全部通过。
+- 真机复现：把 state.json 用 `Set-Content` 重新写一遍造成非法 UTF-8 → 应用正常启动、坏文件被隔离、新的 state.json 是合法 UTF-8。
+- 真机补测：设置窗口「最小化」点击（`IsIconic` False → True → 恢复）；AURORA 与 PORCELAIN 的三步向导实机截图（此前只有 VOID 走完真机全流程）。
+
 ## v0.2.0 · 2026-12-12
 
 M6：三条真实读数 + 三步适配向导。
