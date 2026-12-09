@@ -56,7 +56,7 @@ svg { display: block; }
 .wbolt { display: inline-block; margin-right: 2px; color: var(--ok); vertical-align: -1px; }
 
 /* ---------- multi ---------- */
-.mgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 5px; }
+.mgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 5px; margin-bottom: 16px; }
 .tile {
   border-radius: 10px;
   padding: 1px 6px;
@@ -176,7 +176,7 @@ svg { display: block; }
 }
 
 /* ---------- battery ---------- */
-.battrow { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.battrow { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding-right: 24px; }
 .cell { width: 52px; height: 22px; border: 1.5px solid var(--ink); border-radius: 7px; padding: 3px; position: relative; }
 .cell:after { content: ""; position: absolute; right: -5px; top: 5px; width: 3px; height: 8px; border-radius: 0 2px 2px 0; background: var(--ink); }
 .cell i { display: block; height: 100%; border-radius: 3px; background: var(--ok); transition: width 320ms var(--spring); }

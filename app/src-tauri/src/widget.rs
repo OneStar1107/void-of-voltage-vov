@@ -59,12 +59,12 @@ static GRIP_HELD: AtomicBool = AtomicBool::new(false);
 /// widget pages repeat this table; keep the two in step.
 pub fn base(form: &str) -> (f64, f64) {
     match form {
-        "ring" => (120.0, 120.0),
-        "squircle" => (96.0, 96.0),
-        "capsule" => (200.0, 44.0),
-        "battery" => (120.0, 48.0),
-        "digits" => (140.0, 56.0),
-        _ => (220.0, 88.0),
+        "ring" => (120.0, 128.0),
+        "squircle" => (96.0, 104.0),
+        "capsule" => (200.0, 52.0),
+        "battery" => (120.0, 56.0),
+        "digits" => (140.0, 64.0),
+        _ => (220.0, 96.0),
     }
 }
 

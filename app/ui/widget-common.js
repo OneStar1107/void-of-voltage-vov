@@ -11,12 +11,12 @@
      sized to base * factor + 16px of transparent padding; the stage is laid out
      at base px and magnified with CSS zoom, so text stays crisp at every size. */
   var BASE = {
-    multi: [220, 88],
-    ring: [120, 120],
-    squircle: [96, 96],
-    capsule: [200, 44],
-    battery: [120, 48],
-    digits: [140, 56]
+    multi: [220, 96],
+    ring: [120, 128],
+    squircle: [96, 104],
+    capsule: [200, 52],
+    battery: [120, 56],
+    digits: [140, 64]
   };
   var FACTOR = { s: 0.8, m: 1, l: 1.25 };
   var ICON_BOX = 64;

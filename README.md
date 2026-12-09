@@ -2,13 +2,13 @@
 
 只读的 Windows 外设电量工具：任务栏上直接看到鼠标、键盘、耳机、手柄的电量，点开是面板，桌面还放得下一块小组件。**不写设备、不联网、不要管理员。**
 
-- 下载：[Releases · v0.1.0](https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.1.0)（`VOV-0.1.0-win64.zip`）
+- 下载：[最新 Release](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（`VOV-<版本>-win64.zip`）
 - 更新记录：[CHANGELOG.md](CHANGELOG.md) · 发布流程：[RELEASING.md](RELEASING.md)
 - 许可：[LICENSE](LICENSE) · 品牌资产：[TRADEMARK.md](TRADEMARK.md)
 
 ---
 
-## 0.1.0 能做什么
+## 能做什么
 
 - **任务栏电量区**：贴在通知区域左侧（或右侧），四种形态（chip / capsule / ring / dial），最多 6 台 + `+N`，点一下打开面板并定位到那台设备。
 - **托盘**：每台设备一个图标，标记本身就是电量条（按百分比从左右填充），三档配色；左键开面板，右键是菜单。
@@ -19,7 +19,7 @@
 
 **读不到就显示 `—`，永远不会把未知写成 0%。**
 
-## 0.1.0 还没做
+## 还没做
 
 - 真实 HID 读数与三步适配向导（M6）：现在设备数据来自内置种子快照，面板上的「立即读取」会明确报 `E_READ_UNAVAILABLE`，不会假装成功。
 - 提醒通知、统计曲线（M6）：设置里对应行有 `M6` 徽标，只写偏好。
