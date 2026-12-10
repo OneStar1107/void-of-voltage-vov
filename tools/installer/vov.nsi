@@ -56,8 +56,6 @@ VIAddVersionKey "LegalCopyright" "Personal use license (see LICENSE)"
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXENAME}"
 !define MUI_FINISHPAGE_RUN_TEXT "$(RUN_NOW)"
-!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\README.md"
-!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(OPEN_README)"
 !define MUI_FINISHPAGE_TEXT "$(FINISH_TEXT)"
 !insertmacro MUI_PAGE_FINISH
 
@@ -86,8 +84,6 @@ LangString FINISH_TEXT   ${LANG_SIMPCHINESE} "VOV 已经在它该在的位置（
 LangString FINISH_TEXT   ${LANG_ENGLISH}     "VOV is now where it belongs (taskbar band + notification area). Right-click the tray icon for settings."
 LangString RUN_NOW       ${LANG_SIMPCHINESE} "立即启动 VOV"
 LangString RUN_NOW       ${LANG_ENGLISH}     "Run VOV now"
-LangString OPEN_README   ${LANG_SIMPCHINESE} "打开 README"
-LangString OPEN_README   ${LANG_ENGLISH}     "Open README"
 LangString ALREADY_RUN   ${LANG_SIMPCHINESE} "VOV 正在运行。安装前需要关闭它，现在关闭吗？"
 LangString ALREADY_RUN   ${LANG_ENGLISH}     "VOV is running. It has to be closed before installing. Close it now?"
 LangString UN_ALREADY_RUN ${LANG_SIMPCHINESE} "VOV 正在运行。卸载前需要关闭它，现在关闭吗？"
