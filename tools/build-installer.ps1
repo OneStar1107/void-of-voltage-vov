@@ -47,9 +47,10 @@ try {
 
   $dist = Join-Path $root 'dist'
   if (-not (Test-Path $dist)) { New-Item -ItemType Directory -Path $dist | Out-Null }
-  $out = Join-Path $dist "VOV-$version-win64-setup.exe"
+  # Product name + version, the way TIM ships: VOV0.7.0.exe
+  $out = Join-Path $dist "VOV$version.exe"
   if (Test-Path $out) { Remove-Item $out -Force }
-  Copy-Item (Join-Path $stage "VOV-$version-win64-setup.exe") $out
+  Copy-Item (Join-Path $stage "VOV$version.exe") $out
   "installer: $out (" + (Get-Item $out).Length + ' bytes)'
 }
 finally {

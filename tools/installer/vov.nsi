@@ -24,7 +24,7 @@ ${UnStrStr}
 !define DEFAULT_DIR "$LOCALAPPDATA\Programs\${APPNAME}"
 
 Name "${APPNAME}"
-OutFile "VOV-${APPVER}-win64-setup.exe"
+OutFile "VOV${APPVER}.exe"
 InstallDir "${DEFAULT_DIR}"
 InstallDirRegKey HKCU "${REGROOT}" "InstallDir"
 RequestExecutionLevel user

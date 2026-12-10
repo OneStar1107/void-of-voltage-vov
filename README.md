@@ -2,7 +2,7 @@
 
 只读的 Windows 外设电量工具：任务栏上直接看到鼠标、键盘、耳机、手柄的电量，点开是面板，桌面还放得下一块小组件。**不写设备、不联网、不要管理员。**
 
-- 下载：[最新 Release](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（安装包 `VOV-<版本>-win64-setup.exe`，或免安装 `VOV-<版本>-win64.zip`）
+- 下载：[最新 Release](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（安装包 `VOV<版本>.exe`，或免安装 `VOV-<版本>-win64.zip`）
 - 更新记录：[CHANGELOG.md](CHANGELOG.md) · 发布流程：[RELEASING.md](RELEASING.md)
 - 许可：[LICENSE](LICENSE) · 品牌资产：[TRADEMARK.md](TRADEMARK.md)
 
