@@ -143,6 +143,8 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   overflow-x: hidden;
   min-width: 0;
   scroll-behavior: smooth;
+  /* containing block for .wfLayer, which holds the six form-tile iframes */
+  position: relative;
 }
 .scard {
   background: var(--card);
@@ -522,10 +524,25 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   overflow: hidden;
   min-width: 0;
 }
-.formtile:hover { border-color: var(--line2); transform: translateY(-1px); }
+.formtile:hover { border-color: var(--line2); box-shadow: 0 1px 3px rgba(20, 24, 40, .05); }
 .formtile.on { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(110, 139, 255, .18); background: #fff; }
 .formtile .fmini { height: 74px; display: flex; align-items: flex-start; justify-content: center; margin-bottom: 4px; pointer-events: none; overflow: hidden; }
 .formtile b { display: block; font: 500 9.5px/1.3 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The six tiles draw the widget page itself. A frame moved in the DOM reloads, so
+   the frames stay in this layer and are positioned over their tile; coordinates
+   are content-space, so they scroll with the pane without a scroll handler. */
+.wfLayer { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 3; }
+/* .wslot is the positioned box; zooming the frame itself would scale its offset
+   too, so the frame sits at a zero offset inside the slot and only the slot moves. */
+.wfLayer .wslot { position: absolute; pointer-events: none; }
+.wfLayer .wmini {
+  display: block;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+  /* JS reveals it once the frame has reported its own box. */
+  visibility: hidden;
+}
 
 .sizerow { display: flex; align-items: flex-end; gap: 10px; margin-top: 9px; flex-wrap: wrap; }
 .sizebox {
@@ -685,60 +702,6 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .tbwin { display: grid; grid-template-columns: repeat(2, 4px); gap: 1.5px; color: #59606b; flex: 0 0 auto; }
 .tbwin i { width: 4px; height: 4px; background: currentColor; display: block; }
 
-/* ---------- widget preview (all six forms) ---------- */
-.wg {
-  position: relative;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, .94);
-  border: 1px solid rgba(255, 255, 255, .9);
-  box-shadow: 0 1px 1px rgba(0, 0, 0, .04), 0 10px 24px -12px rgba(0, 0, 0, .18);
-  overflow: hidden;
-  color: var(--ink);
-}
-.wg-inner { padding: 9px 10px; }
-.wg-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font: 600 7px/1 var(--mono);
-  letter-spacing: .12em;
-  color: var(--mut);
-  text-transform: uppercase;
-}
-.wg-head em { font-style: normal; display: flex; align-items: center; letter-spacing: .1em; }
-.wg-head .dotlive { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); display: inline-block; margin-right: 4px; box-shadow: 0 0 6px var(--accent); }
-.wgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px; }
-.wgtile { border-radius: 8px; padding: 5px 6px; background: #fafafb; border: 1px solid rgba(29, 29, 31, .05); min-width: 0; overflow: hidden; }
-.wgtile b { display: flex; align-items: flex-start; font: 400 15px/1 var(--disp); letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
-.wgtile b i { font: 600 6px/1 var(--disp); font-style: normal; color: var(--mut); margin-top: 1px; }
-.wgtile span { display: block; font: 600 6.5px/1.2 var(--sans); letter-spacing: .03em; color: var(--mut); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wgtile.low b, .wgtile.low b i { color: var(--bad); }
-.wgsolo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 10px 8px; }
-.wgnum { display: flex; align-items: flex-start; font: 300 28px/1 var(--disp); letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
-.wgnum i { font: 600 7.5px/1 var(--disp); font-style: normal; color: var(--mut2); margin-top: 3px; }
-.wgname { max-width: 100%; font: 500 7.5px/1.3 var(--sans); letter-spacing: .04em; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wgbar { width: 100%; height: 3px; border-radius: 2px; background: rgba(29, 29, 31, .1); overflow: hidden; }
-.wgbar i { display: block; height: 100%; border-radius: 2px; background: var(--ink); }
-.wgcap { display: flex; align-items: center; gap: 7px; padding: 9px 10px; }
-.wgcap .wgnum { font-size: 20px; }
-.wgcap .wgbrand { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: #fafafb; color: var(--bc, #86868b); flex: 0 0 22px; }
-.wgcap .wgbrand .bmark { width: 15px; height: 15px; display: block; }
-.wgcap .col { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 3px; }
-.wgbatt { display: flex; align-items: center; gap: 7px; padding: 11px 11px; }
-.wgbody { position: relative; width: 52px; height: 24px; border-radius: 5px; border: 1.6px solid var(--ink); flex: 0 0 52px; padding: 2px; }
-.wgbody:after { content: ""; position: absolute; right: -4px; top: 7px; width: 2.4px; height: 7px; border-radius: 0 1px 1px 0; background: var(--ink); }
-.wgbody i { display: block; height: 100%; border-radius: 2px; background: var(--ink); }
-.wgdigits { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 11px; }
-.wgdigits .wgnum { font-size: 32px; }
-.wgsq { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 12px 8px; }
-.wgsq .wgnum { font-size: 30px; }
-.wgring { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 9px 8px 11px; }
-.wgring .wgr { position: relative; display: grid; place-items: center; }
-.wgring .wgr svg { position: absolute; inset: 0; overflow: visible; }
-.wgring .wgr b { position: relative; z-index: 2; display: flex; align-items: flex-start; font: 300 15px/1 var(--disp); letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
-.wgring .wgr b i { font: 600 6px/1 var(--disp); font-style: normal; color: var(--mut); margin-top: 2px; }
-.wg-empty { display: flex; align-items: center; justify-content: center; min-height: 54px; font: 500 8px/1.4 var(--sans); color: var(--mut2); text-align: center; padding: 8px; }
 
 /* ---------- right: live preview ---------- */
 .pvcol {
@@ -876,17 +839,9 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 /* ---------- structural additions used by the settings markup ---------- */
 .srow.block { display: block; }
 .srow.block .sc { display: block; max-width: 100%; margin-top: 9px; }
-.wstage {
-  margin-top: 10px;
-  padding: 12px;
-  background: #f7f7fa;
-  border-radius: 12px;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  min-height: 132px;
-  overflow: hidden;
-}
+/* A block row whose label is gone keeps its control at the control's own width
+   on the left, instead of stretching a segmented control across the card. */
+.srow.block .sc > .ctlleft { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; }
 .scardh + .srow,
 .scardh + .sdev { border-top: 0; }
 .scard > .note:first-of-type { margin-top: 4px; }

@@ -7,7 +7,6 @@
   var search = document.getElementById('search');
   var title = document.getElementById('title');
   var count = document.getElementById('count');
-  var foot = document.getElementById('foot');
   var refresh = document.getElementById('refresh');
   var close = document.getElementById('close');
 
@@ -26,6 +25,20 @@
   var dropLine = document.createElement('div');
   dropLine.className = 'au-drop';
   dropLine.setAttribute('aria-hidden', 'true');
+
+  /* Auto-scroll while dragging: inside a 40px band at the list's top or bottom
+     edge the grid keeps scrolling, faster the closer the pointer is. The loop
+     is one rAF that exists only while a drag sits in a band; stopDrag() cancels
+     it, so the resting panel keeps animation frames at zero. */
+  var SCROLL_EDGE = 40;
+  var SCROLL_SLOW = 4;
+  var SCROLL_FAST = 18;
+  var scrollRaf = 0;
+  var scrollSpeed = 0;
+  /* Pixels to keep across the re-render a drop triggers; see commitOrder(). */
+  var keepScroll = null;
+  var pointerX = 0;
+  var pointerY = 0;
 
   var IC = {
     mouse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="5"/><path d="M12 2.5v6"/></svg>',
@@ -132,6 +145,7 @@
       }
       event.preventDefault();
       dropIndexAt(event.clientX, event.clientY);
+      updateAutoScroll(event.clientX, event.clientY);
     });
     button.addEventListener('pointerup', function (event) {
       if (!drag || drag.row !== button || event.pointerId !== drag.pointerId) return;
@@ -168,13 +182,65 @@
     return Array.prototype.slice.call(list.querySelectorAll('.devcard'));
   }
 
+  function maxScroll() {
+    return list.scrollHeight - list.clientHeight;
+  }
+
+  function stopAutoScroll() {
+    if (scrollRaf) { cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
+    scrollSpeed = 0;
+  }
+
+  function autoScrollTick() {
+    scrollRaf = 0;
+    if (!drag || !drag.active || !scrollSpeed) return;
+    var before = list.scrollTop;
+    var next = Math.max(0, Math.min(maxScroll(), before + scrollSpeed));
+    if (next === before) return;        // already at the end: let the loop die
+    list.scrollTop = next;
+    dropIndexAt(pointerX, pointerY);    // the marker follows the scrolled content
+    scrollRaf = requestAnimationFrame(autoScrollTick);
+  }
+
+  /* 0 away from the edges, 4px/frame at the inner edge, 18px at the very edge;
+     never starts when there is nothing to scroll. */
+  function updateAutoScroll(x, y) {
+    pointerX = x;
+    pointerY = y;
+    if (!drag || !drag.active) { stopAutoScroll(); return; }
+    var speed = 0;
+    if (maxScroll() > 0) {
+      var box = list.getBoundingClientRect();
+      var fromTop = y - box.top;
+      var fromBottom = box.bottom - y;
+      var t;
+      if (fromTop < SCROLL_EDGE) {
+        t = Math.min(1, (SCROLL_EDGE - fromTop) / SCROLL_EDGE);
+        speed = -Math.round(SCROLL_SLOW + (SCROLL_FAST - SCROLL_SLOW) * t);
+      } else if (fromBottom < SCROLL_EDGE) {
+        t = Math.min(1, (SCROLL_EDGE - fromBottom) / SCROLL_EDGE);
+        speed = Math.round(SCROLL_SLOW + (SCROLL_FAST - SCROLL_SLOW) * t);
+      }
+    }
+    scrollSpeed = speed;
+    if (!speed) { stopAutoScroll(); return; }
+    if (!scrollRaf) scrollRaf = requestAnimationFrame(autoScrollTick);
+  }
+
   function stopDrag() {
+    stopAutoScroll();
     var current = drag;
     drag = null;
     if (current && current.row) current.row.classList.remove('dragging');
     list.classList.remove('is-dragging');
     dropLine.style.display = 'none';
   }
+
+  /* The panel hides when it loses focus and the pointerup that would end the
+     drag never arrives; drop the drag so no scroll loop outlives the window. */
+  window.addEventListener('blur', function () {
+    if (drag) stopDrag();
+  });
 
   /* Reads the two-column grid in reading order and returns the slot with the
      dragged card taken out -- the same slot RP.reorder() receives. The marker
@@ -220,6 +286,7 @@
     var before = RP.devices.map(function (device) { return device.id; });
     var ids = reorderedIds(id, index);
     if (ids.length === before.length && ids.every(function (value, at) { return value === before[at]; })) return;
+    keepScroll = list.scrollTop;   // hold the view across the commit's re-renders
     pendingOrder = ids;
     render();
     RP.reorder(ids).then(function () {
@@ -229,9 +296,11 @@
         return device.id === ids[at];
       })) pendingOrder = null;
       render();
+      keepScroll = null;
     }).catch(function (error) {
       pendingOrder = null;   // fall back to the order Rust really has
       render();
+      keepScroll = null;
       count.textContent = (RP.lang === 'en' ? 'Order not saved: ' : '排序未保存：') +
         String(error && error.message ? error.message : error);
     });
@@ -257,7 +326,8 @@
     panel.setAttribute('aria-label', t('panel'));
     title.textContent = t('panel');
     count.textContent = t('devicesN', { n: RP.visible().length });
-    foot.textContent = t('pinnedN', { n: RP.pinned().length });
+    // The footer node is display:none in this skin; writing the pinned count
+    // into it only duplicated what the header count and the pin marks say.
     search.setAttribute('aria-label', t('search'));
     search.placeholder = t('search');
     refresh.setAttribute('aria-label', t('refresh'));
@@ -266,6 +336,9 @@
     close.title = t('close');
 
     var devices = filtered();
+    // Keep the reader where they were: a scan every few minutes must not yank
+    // the grid back to the top (emptying the node resets scrollTop on its own).
+    var prevTop = list.scrollTop;
     list.textContent = '';
     if (!devices.length) {
       var empty = document.createElement('div');
@@ -286,9 +359,8 @@
     if (focusId) {
       var next = list.querySelector('[data-id="' + focusId + '"]');
       if (next) next.focus();
-    } else {
-      list.scrollTop = 0;
     }
+    list.scrollTop = keepScroll !== null ? keepScroll : prevTop;   // a drop, or a refresh, must not jump to the top
   }
 
   close.addEventListener('click', function (event) { event.stopPropagation(); hide(); });

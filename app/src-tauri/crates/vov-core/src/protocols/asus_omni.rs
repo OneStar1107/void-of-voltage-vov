@@ -334,6 +334,13 @@ pub fn matches(vid: u16, pid: u16, product: &str, usage_page: u16) -> bool {
 
 /// True when the answer is the receiver saying "the device did not answer".
 ///
+/// Measured on 2026-12-10 while both paired devices were asleep (docs/charging-detection.md §11):
+/// the receiver answers `FF AA` within 1–3 ms, twenty resends in four seconds never woke
+/// either device, and the receiver keeps no cached level to hand back — the pairing page
+/// (`01 A0` table, `01 A1` serial, `01 12 00 <n>`) carries no per-slot level, the three
+/// input-only collections (0xFFC0..0xFFC2) push nothing while idle, and every collection on
+/// this receiver has `feat=0`, so there is no feature report to read instead.
+///
 /// Callers use this to keep the previous level on screen, greyed out, instead of
 /// treating the device as empty.
 pub fn is_no_answer(report: &[u8]) -> bool {

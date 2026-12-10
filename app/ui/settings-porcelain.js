@@ -54,8 +54,10 @@
     // guessed row (the old 543 default was the source of the drift).
     bandMetrics: null,
     bandMetricsError: false,
-    // The persistent live-widget iframe and the config it last drew.
-    wframeKey: ''
+    // The persistent live-widget iframe and the config it last drew, and the
+    // same for the six specimen frames (the pinned form is not part of the key).
+    wframeKey: '',
+    wcardKey: ''
   };
   var MSG = {};
   var ruleSeen = {};
@@ -91,13 +93,6 @@
     var list = RP.visible();
     if (get('widgetFilter') === 'featured') list = list.filter(function (dev) { return dev.pinned; });
     return list;
-  }
-
-  /* The widget's primary device (W.primary): first pinned in that scope, else first. */
-  function widgetPrimary() {
-    var list = widgetDevices();
-    for (var i = 0; i < list.length; i += 1) if (list[i].pinned) return list[i];
-    return list[0] || null;
   }
 
   function bandThemeOf() { return ui.bandMetrics && ui.bandMetrics.theme === 'light' ? 'light' : 'dark'; }
@@ -332,54 +327,6 @@
       '<span class="bnw"><b class="bn">' + RP.fmtPct(dev) + (dev.battery == null ? '' : '<u>%</u>') + boltMark(dev) + mk + '</b>' +
       '<span class="bu" style="width:' + (12 + p * 0.14).toFixed(0) + 'px"></span></span></span>';
   }
-  /* Same list as widgetDevices(); kept as the name the widget code uses. */
-  function scopeDevs() { return widgetDevices(); }
-  function widgetCard(form, dev) {
-    dev = dev || widgetPrimary() || null;
-    if (!dev) {
-      return '<div class="wcard"><span class="tape"></span><div class="wk"><span>' + esc(T('appName')) + '</span></div>' +
-        '<div class="wn">' + esc(T('noDevices')) + '</div></div>';
-    }
-    var b = RP.brandOf(dev), p = dev.battery == null ? 0 : dev.battery, s = RP.stateOf(dev), low = s === 'low';
-    var tape = '--tape:' + b.color + '33';
-    var head = '<span class="tape"></span><div class="wk"><span>' + esc(T(WFORM[form] || 'wMulti')) + '</span><span>' + esc(b.abbr) + '</span></div>';
-    var name = esc(RP.nameOf(dev));
-    var host = get('pairedName') ? RP.hostOf(dev) : '';
-    var hostLine = host ? '<div class="whost">' + esc(host) + '</div>' : '';
-    if (form === 'ring') {
-      var ring = get('ringStyle') === 'segmented'
-        ? '<div class="wring seg"><svg class="wrsvg" viewBox="0 0 100 100" aria-hidden="true">' + segArcSet(50, 43.75, 9.7, p, low ? '#E4442F' : '#141414') + '</svg><span class="wi">' + RP.fmtPct(dev) + '<u>%</u></span></div>'
-        : '<div class="wring" style="background:conic-gradient(' + (low ? '#E4442F' : '#141414') + ' 0 ' + (p * 3.6) + 'deg,#E6E6E2 ' + (p * 3.6) + 'deg 360deg)"><span class="wi">' + RP.fmtPct(dev) + '<u>%</u></span></div>';
-      return '<div class="wcard' + (low ? ' low' : '') + '" style="' + tape + '">' + head + ring + '<div class="wn">' + name + '</div>' + hostLine + '</div>';
-    }
-    if (form === 'squircle') {
-      return '<div class="wcard' + (low ? ' low' : '') + '" style="' + tape + '">' + head + '<div class="wsqu">' + RP.fmtPct(dev) + '</div>' +
-        '<div class="wn">' + name + '</div>' + hostLine + '</div>';
-    }
-    if (form === 'capsule') {
-      return '<div class="wcard' + (low ? ' low' : '') + '" style="' + tape + '">' + head +
-        '<div class="wcap"><span class="bc">' + esc(b.abbr) + '</span><b>' + RP.fmtPct(dev) + boltMark(dev) + '</b>' +
-        '<span class="cb"><i style="width:' + p + '%"></i></span></div><div class="wn">' + name + '</div>' + hostLine + '</div>';
-    }
-    if (form === 'battery') {
-      return '<div class="wcard' + (low ? ' low' : '') + '" style="' + tape + '">' + head +
-        '<div class="wbatt"><span class="shell' + (low ? ' low' : '') + '"><i style="width:' + p + '%"></i></span><b>' + RP.fmtPct(dev) + '</b></div>' +
-        '<div class="wn">' + name + '</div>' + hostLine + '</div>';
-    }
-    if (form === 'digits') {
-      return '<div class="wcard' + (low ? ' low' : '') + '" style="' + tape + '">' + head +
-        '<div class="wdig">' + RP.fmtPct(dev) + '<u>%</u></div><div class="wn">' + name + ' · ' + esc(RP.typeLabel(dev)) + '</div>' + hostLine + '</div>';
-    }
-    // widget-porcelain.js draws list.slice(0, limit); the thumbnail must show
-    // the same first four of the same scope.
-    var list = scopeDevs().slice(0, 4);
-    return '<div class="wcard" style="' + tape + '">' + head +
-      (list.length ? list.map(function (d) {
-        return '<div class="wl' + (RP.stateOf(d) === 'low' ? ' low' : '') + '"><span>' + esc(RP.nameOf(d)) + '</span><i></i><b>' +
-          RP.fmtPct(d) + boltMark(d) + '</b></div>';
-      }).join('') : '<div class="wn">' + esc(T('noDevices')) + '</div>') +
-      '<div class="wn">' + (list[0] ? esc(RP.remainText(list[0]) || '') : '') + '</div>' + hostLine + '</div>';
-  }
   function petPicker(cur) {
     var preview = cur !== 'none'
       ? '<span class="petbig" aria-hidden="true">' + VOVPets.svg(cur, 'porcelain', 42) + '</span>'
@@ -424,22 +371,22 @@
 
   /* Everything the widget page reads from prefs: when this changes the frame has
      to redraw; when it does not, the frame is left alone (no reload, no flash). */
-  function widgetKey() {
+  function widgetKey(withForm) {
     var prefs = RP.prefs || {};
     // The prefs the widget page draws from, plus the snapshot it draws: a battery
     // reading, a pin or a hide changes the card too, so it belongs in the key.
     var data = RP.visible().map(function (d) {
       return d.id + ':' + d.battery + ':' + d.state + ':' + (d.pinned ? 1 : 0);
     }).join(',');
-    return [prefs.widgetForm, prefs.widgetSize, prefs.widgetFilter, prefs.displayMode,
-      prefs.pet, prefs.ringStyle, prefs.pairedName, RP.lang, data].join('|');
+    return [withForm === false ? '' : prefs.widgetForm, prefs.widgetSize, prefs.widgetFilter,
+      prefs.displayMode, prefs.pet, prefs.ringStyle, prefs.pairedName, RP.lang, data].join('|');
   }
 
   /* The frame's own inset: widget-common.js pads its body by 8px on each side, so
      the window is the stage plus 16. Measured from the frame instead of copying
      the BASE/FACTOR table, so the preview cannot drift from widget-common.js. */
-  function measureFrame() {
-    var win = wframe && wframe.contentWindow;
+  function boxOf(frame) {
+    var win = frame && frame.contentWindow;
     var doc = null;
     try { doc = win && win.document; } catch (error) { return null; }
     if (!doc || doc.readyState !== 'complete') return null;
@@ -457,8 +404,8 @@
   }
 
   /* The embedded copy is a picture, not a window, so it drops the drag grip. */
-  function dressFrame() {
-    var win = wframe && wframe.contentWindow;
+  function dressFrameOf(frame) {
+    var win = frame && frame.contentWindow;
     var doc = null;
     try { doc = win && win.document; } catch (error) { return; }
     if (!doc || !doc.head || doc.getElementById('vov-embed-style')) return;
@@ -473,14 +420,21 @@
      which calls W.boot(render) and repaints the stage in place. That is the only
      hook the widget page offers today — widget-common.js bind() returns early in
      embed mode, so the frame does not subscribe to snapshot events itself. */
-  function redrawFrame() {
-    var win = wframe && wframe.contentWindow;
+  function redrawFrameOf(frame) {
+    var win = frame && frame.contentWindow;
     var doc = null;
     var ready = false;
     try { doc = win && win.document; ready = !!(win && win.W); } catch (error) { return false; }
     if (!doc || doc.readyState !== 'complete' || !ready) return false;
+    // Drop the copies older redraws left behind: the appended script stays in
+    // the frame document after it has run, and a state event can arrive many
+    // times per minute.
+    Array.prototype.forEach.call(doc.querySelectorAll('script[data-vov-redraw]'), function (old) {
+      if (old.parentNode) old.parentNode.removeChild(old);
+    });
     var script = doc.createElement('script');
     script.src = WIDGET_SCRIPT;
+    script.setAttribute('data-vov-redraw', '1');
     doc.body.appendChild(script);
     return true;
   }
@@ -517,7 +471,7 @@
       wframe.setAttribute('frameborder', '0');
       wframe.addEventListener('load', function () {
         wframeBox = null;
-        dressFrame();
+        dressFrameOf(wframe);
         syncWidgetPreview();
       });
       wframe.src = WIDGET_PAGE;
@@ -527,10 +481,10 @@
     if (key !== ui.wframeKey) {
       ui.wframeKey = key;
       wframeBox = null;
-      redrawFrame();
+      redrawFrameOf(wframe);
       remeasureSoon();
     }
-    if (!wframeBox) wframeBox = measureFrame();
+    if (!wframeBox) wframeBox = boxOf(wframe);
     var box = wframeBox;
     if (!box) {
       // The frame has not painted its stage yet: reserve the slot's default
@@ -565,6 +519,121 @@
     var want = h + 'px';
     if (slot.style.height !== want) slot.style.height = want;
     wprev.classList.add('on');
+  }
+
+
+  /* ---------------- the six form cards are the real widget page too ----------------
+
+     Each card embeds widget-porcelain.html?embed=1&form=<form>, so the paper's
+     six specimens are the desktop widget itself rather than five hand-drawn
+     copies. Six persistent nodes live outside the rebuilt document (see #wcards
+     in settings-porcelain.html); a frame is created the first time its card
+     scrolls into view and reused afterwards. The card's button keeps the click:
+     the frames take no pointer events. */
+
+  var WFORMS = ['multi', 'ring', 'squircle', 'capsule', 'battery', 'digits'];
+  var wcards = document.getElementById('wcards');
+  var wcardNodes = {};   // form -> { host, frame, box, retry }
+
+  function cardSlot(form) {
+    return document.querySelector('.wsamples [data-wcard="' + form + '"]');
+  }
+
+  function makeCard(form) {
+    var node = { host: document.createElement('div'), frame: null, box: null, retry: 0 };
+    node.host.className = 'wcardprev';
+    node.host.setAttribute('aria-hidden', 'true');
+    var frame = document.createElement('iframe');
+    frame.className = 'wcardframe';
+    frame.title = T('wForm');
+    frame.setAttribute('tabindex', '-1');
+    frame.setAttribute('scrolling', 'no');
+    frame.setAttribute('frameborder', '0');
+    frame.addEventListener('load', function () {
+      dressFrameOf(frame);
+      node.box = null;
+      syncWidgetCards();
+    });
+    // ?form= pins one form for this frame; widget-common.js W.form() prefers it.
+    frame.src = WIDGET_PAGE + '&form=' + form;
+    node.host.appendChild(frame);
+    node.frame = frame;
+    wcards.appendChild(node.host);
+    wcardNodes[form] = node;
+    return node;
+  }
+
+  /* One geometry pass over the six cards: the hosts are position:fixed, so they
+     are re-parked on their slot on every render, scroll and resize — written
+     synchronously with the scroll so they never trail the paper by a frame. */
+  function syncWidgetCards() {
+    if (!wcards) return;
+    var scroller = document.getElementById('docScroll');
+    var bounds = scroller ? scroller.getBoundingClientRect() : null;
+    WFORMS.forEach(function (form) {
+      var node = wcardNodes[form];
+      var slot = cardSlot(form);
+      if (!slot) { if (node) node.host.classList.remove('on'); return; }
+      var rect = slot.getBoundingClientRect();
+      var inside = rect.width > 8 && rect.height > 8 && (!bounds ||
+        (rect.bottom > bounds.top && rect.top < bounds.bottom &&
+          rect.right > bounds.left && rect.left < bounds.right));
+      if (!inside) { if (node) node.host.classList.remove('on'); return; }
+      if (!node) node = makeCard(form);
+      if (!node.box) node.box = boxOf(node.frame);
+      if (!node.box) {
+        node.host.classList.remove('on');
+        if (node.retry < 40) {
+          node.retry += 1;
+          window.requestAnimationFrame(syncWidgetCards);
+        }
+        return;
+      }
+      node.retry = 0;
+      var box = node.box;
+      // 2px of slack: the frame is whole-pixel zoomed, and a rounded edge would
+      // otherwise shave the last line of the card.
+      var scale = Math.min(1, (rect.width - 2) / box.w, (rect.height - 2) / box.h);
+      node.frame.style.width = box.w + 'px';
+      node.frame.style.height = box.h + 'px';
+      node.frame.style.zoom = String(Math.round(scale * 1000) / 1000);
+      node.host.style.left = Math.round(rect.left + (rect.width - box.w * scale) / 2) + 'px';
+      node.host.style.top = Math.round(rect.top + (rect.height - box.h * scale) / 2) + 'px';
+      node.host.style.width = Math.round(box.w * scale) + 'px';
+      node.host.style.height = Math.round(box.h * scale) + 'px';
+      node.host.classList.add('on');
+    });
+  }
+
+  /* Same rule as the live preview: redraw on the prefs/data the widget draws
+     from, leave the frames alone otherwise. The pinned form is not one of them. */
+  function redrawCards() {
+    var key = widgetKey(false);
+    if (key === ui.wcardKey) return;
+    ui.wcardKey = key;
+    WFORMS.forEach(function (form) {
+      var node = wcardNodes[form];
+      if (!node) return;
+      redrawFrameOf(node.frame);
+      node.box = null;
+    });
+    cardsRemeasure();
+  }
+
+  function cardsRemeasure() {
+    var attempt = 0;
+    (function again() {
+      attempt += 1;
+      syncWidgetCards();
+      if (attempt < 8) window.setTimeout(again, 60);
+    })();
+  }
+
+  /* #doc is rebuilt on every render, so the specimens under the frames are new
+     nodes each time; only the frames themselves persist. */
+  function paintCards() {
+    redrawCards();
+    syncWidgetCards();
   }
 
   /* ---------------- 01 devices ---------------- */
@@ -666,7 +735,7 @@
     h += taskbarPlate();
     h += cl(lab('shownIn'), seg('surfaces', get('surfaces'), [['both', T('surfBoth')], ['taskbar', T('surfTaskbar')], ['tray', T('surfTray')]], T('shownIn')));
     h += cl(lab('trayGlyphLabel'), sw('trayGlyph', T('trayGlyphLabel')));
-    h += cl(lab('ringStyle', { hintText: L('作用于环形小组件与面板的电量环。', 'Drives the ring widget and the panel ring.') }), seg('ringStyle', get('ringStyle'), [['continuous', T('ringContinuous')], ['segmented', T('ringSegmented')]], T('ringStyle')));
+    h += cl(lab('ringStyle'), seg('ringStyle', get('ringStyle'), [['continuous', T('ringContinuous')], ['segmented', T('ringSegmented')]], T('ringStyle')));
     var op = parseInt(get('panelOpacity'), 10);
     if (isNaN(op)) op = 92;
     h += cl(lab('lookOpacity'),
@@ -685,11 +754,14 @@
 
   /* ---------------- 03 widget ---------------- */
   function secWidget() {
-    var cur = get('widgetForm'), dev = widgetPrimary();
+    var cur = get('widgetForm');
     var samples = '<div class="wsamples">' + ['multi', 'ring', 'squircle', 'capsule', 'battery', 'digits'].map(function (f) {
       var hit = cur === f;
+      // Each specimen is the real widget page parked over this slot by
+      // syncWidgetCards(), so the paper shows the desktop card, not a copy.
       return '<button type="button" class="wsample' + (hit ? ' on' : '') + '" data-act="seg" data-k="s:widgetForm" data-v="' + f +
-        '" aria-pressed="' + (hit ? 'true' : 'false') + '">' + widgetCard(f, dev) + '<em>' + esc(T(WFORM[f])) + '</em></button>';
+        '" aria-pressed="' + (hit ? 'true' : 'false') + '"><span class="wsample-thumb" data-wcard="' + f +
+        '"></span><em>' + esc(T(WFORM[f])) + '</em></button>';
     }).join('') + '</div>';
     var inert = get('widgetLocked') && get('widgetClickThrough');
     var h = chapter('03', 'navWidget', 'WIDGETS');
@@ -709,14 +781,14 @@
       esc(L('与桌面小组件同一页', 'the same page as the desktop widget')) + '</figcaption></figure>';
     h += cl(lab('wForm'), samples, { wide: true });
     h += cl(lab('wSize'), seg('widgetSize', get('widgetSize'), [['s', T('sizeS')], ['m', T('sizeM')], ['l', T('sizeL')]], T('wSize')));
-    h += cl(lab('displayMode', { hintText: L('卡片窗可拖动并记住位置；任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。', 'The card is draggable and remembers its place; taskbar, right edge and badge are fixed spots.') }),
+    h += cl(lab('displayMode', { hintText: L('任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。', 'Taskbar, right edge and badge are fixed spots — not draggable.') }),
       seg('displayMode', get('displayMode'), [['card', T('dispCard')], ['taskbar', T('dispTaskbar')], ['right', T('dispRight')], ['icon', T('dispIcon')]], T('displayMode')));
-    h += cl(lab('widgetFilter', { hintText: L('只看已固定；为空时组件给出去固定的提示。', 'Featured shows pinned devices only; an empty set says how to add one.') }),
+    h += cl(lab('widgetFilter', { hintText: L('没有已固定的设备时，组件会提示先固定一台。', 'With nothing pinned, the widget says how to pin one.') }),
       seg('widgetFilter', get('widgetFilter') || 'all', [['all', T('filterAll')], ['featured', T('filterFeatured')]], T('widgetFilter')));
     h += cl(lab('wLock', { hintText: get('widgetLocked')
-      ? L('已固定：保持当前位置，不可拖动，点一下仍开面板。', 'Fixed: stays where it is, cannot be dragged, a click still opens the panel.')
+      ? L('已固定：位置不变，点一下仍开面板。', 'Fixed: holds its place; a click still opens the panel.')
       : L('可移动：拖到哪就记到哪。', 'Movable: wherever you drop it is remembered.') }), sw('widgetLocked', T('wLock')));
-    h += cl('<span>' + esc(L('位置', 'Position')) + '</span><i>' + esc(L('固定不动时也可以先关掉锁定、拖好再锁上。', 'To place it while fixed: unlock, drag, lock again.')) + '</i>',
+    h += cl('<span>' + esc(L('位置', 'Position')) + '</span>',
       button('widgetReset', null, L('回到默认位置', 'Reset position')) + msgSlot('widgetReset'));
     h += cl(lab('wClick', { hintText: T('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。', 'Lock and click-through together make the widget display-only; turn one off to interact.') : '') }), sw('widgetClickThrough', T('wClick')));
     h += cl(lab('wAnim'), sw('widgetAnim', T('wAnim')));
@@ -881,8 +953,7 @@
     h += '<div class="cx" style="margin-top:18px">';
     h += cl(lab('promiseTitle'), '<span class="badge ink">' + esc(T('promiseAudit')) + '</span>');
     h += cl(lab('privacyTitle', { hint: 'privacyBody' }),
-      '<span class="badge ink">' + esc(T('aboutNetVal')) + '</span>' +
-      mini(L('无更新检查、无遥测。', 'No update check, no telemetry.')));
+      '<span class="badge ink">' + esc(T('aboutNetVal')) + '</span>');
     h += cl(lab('aboutCheck'),
       button('checkUpdate', null, T('aboutCheck')) + mini(L('本版本没有更新源，点击后如实说明。',
         'This build has no update source; the button says so plainly.')), { msg: 'update' });
@@ -962,8 +1033,10 @@
     if (doc) doc.innerHTML = renderDoc();
     renderMargin();
     if (scroller) scroller.scrollTop = keepTop;
-    // #doc was just rebuilt: re-anchor the persistent widget frame over its slot.
+    // #doc was just rebuilt: re-anchor the persistent widget frame over its slot,
+    // and the six specimen frames over theirs.
     syncWidgetPreview();
+    paintCards();
     renderWizard();
     bindRules();
     restoreFocus();
@@ -2053,8 +2126,14 @@
     // The widget frame is fixed: it has to follow the document scroller (written
     // synchronously, so it moves in the same frame as the text around it).
     var scroller = document.getElementById('docScroll');
-    if (scroller) scroller.addEventListener('scroll', syncWidgetPreview, { passive: true });
-    window.addEventListener('resize', syncWidgetPreview);
+    scroller.addEventListener('scroll', function () {
+      syncWidgetPreview();
+      syncWidgetCards();
+    }, { passive: true });
+    window.addEventListener('resize', function () {
+      syncWidgetPreview();
+      syncWidgetCards();
+    });
     window.setInterval(function () {
       var clock = document.querySelector('[data-clock]');
       if (clock) clock.textContent = RP.time();

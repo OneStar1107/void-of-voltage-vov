@@ -126,11 +126,11 @@
   pointer-events: none;
 }
 .vovband .vb-wm svg { display: block; }
-.vovband[data-skin="void"] { --vb-wm-left: 4px; --vb-wm-top: 3px; --vb-wm-opacity: .17; }
+.vovband[data-skin="void"] { --vb-wm-left: 4px; --vb-wm-top: -3px; --vb-wm-opacity: .17; }
 /* AURORA reads lighter: a smaller ghost at ten percent, held off the number. */
-.vovband[data-skin="aurora"] { --vb-wm-left: 5px; --vb-wm-top: 5px; --vb-wm-opacity: .10; }
+.vovband[data-skin="aurora"] { --vb-wm-left: 5px; --vb-wm-top: -1px; --vb-wm-opacity: .10; }
 /* PORCELAIN is a print: faintest ink of the three, tucked into the plate edge. */
-.vovband[data-skin="porcelain"] { --vb-wm-left: 4px; --vb-wm-top: 4px; --vb-wm-opacity: .12; }
+.vovband[data-skin="porcelain"] { --vb-wm-left: 4px; --vb-wm-top: -2px; --vb-wm-opacity: .12; }
 .vovband[data-skin="void"] .vb-ul {
   position: absolute;
   left: 3px;

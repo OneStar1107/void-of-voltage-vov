@@ -46,6 +46,11 @@
      widget section's slot. See the "live widget preview" block there. -->
 <div id="wpreview" class="wpreview" aria-hidden="true"></div>
 
+<!-- The six form specimens on page 03 are the real widget page too: one frame per
+     form, parked over its slot. Persistent and outside #doc for the same reason —
+     render() rebuilds the document, not these frames. -->
+<div id="wcards" aria-hidden="true"></div>
+
 <script src="brand-marks.js"></script>
 <script src="type-marks.js"></script>
 <script src="rp.js"></script>

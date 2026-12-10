@@ -70,7 +70,17 @@
   });
 
   function prefs() { return (RP && RP.prefs) || {}; }
-  function form() { return prefs().widgetForm || 'multi'; }
+  /* ?form=<form> pins one form for a single frame. The settings window uses it
+     to show the six choices as the real page instead of a hand-drawn thumbnail,
+     which is the only way the chooser cannot drift from the widget it chooses.
+     Without the query string it is empty and the preference decides, so the
+     desktop widget is unaffected. */
+  var FORM_OVERRIDE = (function () {
+    var m = /[?&]form=(multi|ring|squircle|capsule|battery|digits)(&|$)/.exec(location.search);
+    return m ? m[1] : '';
+  })();
+  function form() { return FORM_OVERRIDE || prefs().widgetForm || 'multi'; }
+  function formPinned() { return !!FORM_OVERRIDE; }
   function mode() { return prefs().displayMode || 'card'; }
   function isIcon() { return mode() === 'icon'; }
   function factor() { return FACTOR[prefs().widgetSize] || 1; }
@@ -331,6 +341,7 @@
     BASE: BASE,
     factor: factor,
     form: form,
+    formPinned: formPinned,
     mode: mode,
     isIcon: isIcon,
     prefs: prefs,

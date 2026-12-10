@@ -550,18 +550,14 @@ kbd {
 .wform:hover { border-color: var(--line2); }
 .wform.on { border-color: #f2f2f5; background: rgba(255, 255, 255, .03); }
 .wform .wthumb {
-  flex: 1;
-  min-height: 44px;
-  display: grid;
-  place-items: center;
+  display: block;
+  width: 100%;
+  height: 84px;
   overflow: hidden;
-  color: var(--fg);
+  pointer-events: none;
 }
 .wform b { font: 600 10px/1.3 var(--sans); color: var(--mut); }
 .wform.on b { color: var(--fg); }
-.wform .wthumb .wcard { padding: 6px 7px; border-radius: 4px; width: 100%; }
-.wform .wthumb .wt { font-size: 6.5px; }
-.wform .wthumb .wsub { font-size: 7px; margin-top: 4px; }
 
 /* ---------- pet picker ---------- */
 .petseg { display: inline-flex; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; flex-wrap: wrap; }
@@ -744,72 +740,6 @@ kbd {
 }
 .widgets { position: absolute; inset: 0 0 78px 0; pointer-events: none; }
 .widget { position: absolute; left: 10px; top: 10px; pointer-events: auto; }
-.wcard {
-  background: var(--card);
-  border: 1px solid var(--line2);
-  border-radius: var(--r);
-  padding: 10px 11px;
-  min-width: 0;
-}
-.wcard .wt {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font: 500 8px/1.4 var(--mono);
-  letter-spacing: .12em;
-  color: var(--mut2);
-  text-transform: uppercase;
-}
-.wcard .wnum {
-  display: flex;
-  align-items: baseline;
-  gap: 3px;
-  font: 600 32px/1 var(--disp);
-  letter-spacing: -.035em;
-  font-variant-numeric: tabular-nums;
-  margin-top: 7px;
-}
-.wcard .wnum i { font: 600 11px/1 var(--disp); font-style: normal; color: var(--mut2); }
-.wcard .wnum.low, .wcard .wnum.low i { color: var(--red); }
-.wmulti { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 8px; }
-.wmulti div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  /* CJK glyphs are taller than one em: line-height 1 plus overflow:hidden
-     sheared the top of names like 战刃. Give the row a real line box. */
-  font: 600 10px/1.55 var(--mono);
-  color: var(--mut);
-  min-width: 0;
-  padding: 1px 0;
-}
-.wmulti div span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wmulti div b { flex: 0 0 auto; font: 600 12px/1 var(--disp); color: var(--fg); letter-spacing: -.02em; }
-.wmulti div b.low { color: var(--red); }
-.wsub { font: 500 9px/1.5 var(--mono); color: var(--mut2); margin-top: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wring { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; margin: 4px auto 0; }
-.wring i { width: 52px; height: 52px; border-radius: 50%; background: var(--card); display: block; }
-.wsq { width: 50px; height: 50px; border-radius: 12px; border: 1px solid var(--line2); display: grid; place-items: center; font: 600 17px/1 var(--disp); }
-.wsq.low { color: var(--red); border-color: rgba(255, 0, 44, .45); }
-.wcap { display: flex; align-items: center; gap: 7px; border: 1px solid var(--line2); border-radius: 999px; padding: 4px 10px 4px 5px; font: 600 12px/1 var(--disp); }
-.wcap span { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font: 600 7px/1 var(--sans); background: #f2f2f5; color: #0a0a0c; }
-.wbatt { width: 58px; height: 24px; border: 1px solid var(--line2); border-radius: 3px; position: relative; display: flex; align-items: center; padding: 3px; }
-.wbatt:after { content: ""; position: absolute; right: -4px; top: 7px; width: 2px; height: 8px; background: var(--line2); }
-.wbatt i { height: 100%; background: #f2f2f5; display: block; }
-.wbatt i.low { background: var(--red); }
-.wdigits { display: flex; align-items: baseline; gap: 4px; font: 300 36px/1 var(--disp); letter-spacing: -.04em; }
-.wdigits span { font-size: 12px; color: var(--mut2); }
-.wdigits.low { color: var(--red); }
-.wempty {
-  font: 500 9px/1.5 var(--mono);
-  color: var(--mut2);
-  border: 1px dashed var(--line2);
-  border-radius: 4px;
-  padding: 8px;
-  text-align: center;
-}
 .minibar {
   position: absolute;
   right: 12px;
@@ -989,7 +919,6 @@ body[data-density="dense"] .gh { letter-spacing: .12em; }
 .mini.msg.ok { color: var(--green); }
 .petprev { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .widget { max-width: calc(100% - 20px); }
-.wcard { max-width: 100%; }
 button.link { padding: 0 0 2px; background: none; }
 .note .link { margin-left: 6px; }
 
@@ -1224,3 +1153,24 @@ body.reduce .vovwiz .wzpath { transition: none; }
 }
 /* The slot is an anchor, not a drawing: the frame supplies every pixel. */
 .widgets .widget[data-wslot] { width: 0; height: 0; }
+
+/* ---------- the six form cards (the real widget page, one frame each) ----------
+   Every card in the picker is widget-void.html?embed=1&form=<form> parked over
+   its thumbnail slot by settings-void.js syncWidgetCards(). The hosts are fixed
+   and pointer-transparent so the card's own button keeps the click, and they
+   follow the document scroll synchronously — a fixed host does not scroll. */
+#wcards { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+.wcardprev {
+  position: fixed;
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 3px;
+}
+.wcardprev.on { display: block; }
+.wcardframe {
+  display: block;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}

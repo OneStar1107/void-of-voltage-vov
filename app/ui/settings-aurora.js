@@ -63,6 +63,10 @@
     widgetErr: '',
     widgetFrame: null,
     widgetTimer: 0,
+    /* the six form-tile iframes and the layer that keeps them across renders */
+    formLayer: null,
+    formFrames: null,
+    placeTimer: 0,
     updating: false,
     exportPath: '',
     copied: false,
@@ -253,65 +257,108 @@
     return '<div class="vovband" data-skin="aurora" data-theme="' +
       (state.bandTheme === 'light' ? 'light' : 'dark') + '" data-form="' + esc(form) + '"></div>';
   }
-  function widgetBase(form) {
-    if (form === 'capsule') return 176;
-    if (form === 'digits') return 134;
-    if (form === 'ring') return 158;
-    if (form === 'battery') return 166;
-    return 160;
+  /* The six form choices are the widget page itself, one pinned form per frame
+     (?form=… overrides the preference inside that frame), so a tile cannot show
+     a form, an order or a reading the desktop window does not. The hand-drawn
+     specimen that used to live here was the second renderer, and it drifted.
+     A frame that is moved in the DOM is reloaded, so the six frames live in
+     their own layer and are positioned over their tile: same nodes for the whole
+     session, no reload when the page re-renders. Coordinates are content-space,
+     so the layer scrolls with the pane for free. */
+  var FORM_LIST = ['multi', 'ring', 'squircle', 'capsule', 'battery', 'digits'];
+
+  /* The rendered page lives in this wrapper so the tile layer can stay a
+     sibling of it: render() replaces the page, never the layer. */
+  var paneHostEl = null;
+  function paneHost() {
+    if (!paneHostEl) {
+      paneHostEl = document.createElement('div');
+      paneHostEl.className = 'paneHost';
+      paneEl.appendChild(paneHostEl);
+    }
+    return paneHostEl;
   }
-  function widgetWidth(form, size) {
-    var k = size === 's' ? 0.82 : size === 'l' ? 1.18 : 1;
-    return Math.round(widgetBase(form) * k);
+  function formLayer() {
+    var el = state.formLayer;
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'wfLayer';
+      el.className = 'wfLayer';
+      el.setAttribute('aria-hidden', 'true');
+      el.style.display = 'none';
+      state.formLayer = el;
+    }
+    if (el.parentNode !== paneEl) paneEl.appendChild(el);
+    return el;
   }
-  function wgHead() {
-    var prefs = RP.prefs || {};
-    return '<div class="wg-head"><em><i class="dotlive"></i>' + esc(t('navWidget')) + '</em><span>' +
-      esc(prefs.widgetFilter === 'featured' ? t('filterFeatured') : t('filterAll')) + '</span></div>';
+  /* Built on the first paint of the widget page, then kept: leaving the page
+     hides the layer instead of tearing six frames down and building them again. */
+  function formFrames() {
+    if (state.formFrames) return state.formFrames;
+    var layer = formLayer();
+    var map = {};
+    FORM_LIST.forEach(function (fm) {
+      /* The slot is what moves; the frame keeps a zero offset inside it. zoom
+         would otherwise scale the frame's own left/top as well, and the tile
+         would land somewhere else than the box it was measured against. */
+      var slot = document.createElement('div');
+      slot.className = 'wslot';
+      var f = document.createElement('iframe');
+      f.className = 'wmini';
+      f.setAttribute('data-form', fm);
+      f.setAttribute('scrolling', 'no');
+      f.setAttribute('frameborder', '0');
+      f.setAttribute('tabindex', '-1');
+      f.setAttribute('aria-hidden', 'true');
+      f.setAttribute('title', wformLabel(fm));
+      f.addEventListener('load', function () { placeFormTiles(); });
+      f.setAttribute('src', 'widget-aurora.html?embed=1&form=' + fm);
+      slot.appendChild(f);
+      layer.appendChild(slot);
+      map[fm] = f;
+    });
+    state.formFrames = map;
+    return map;
   }
-  function wgForm(form) {
-    var prefs = RP.prefs || {};
-    var list = widgetList();
-    if (!list.length) return '<div class="wg"><div class="wg-empty">' + esc(t('noDevices')) + '</div></div>';
-    var d = list[0];
-    var p = d.battery;
-    var num = RP.fmtPct(d);
-    var unit = p == null ? '' : '<i>%</i>';
-    var col = stColor(d);
-    var bar = '<span class="wgbar"><i style="width:' + (p == null ? 0 : p) + '%"></i></span>';
-    if (form === 'ring') {
-      return '<div class="wg"><div class="wgsolo wgring"><span class="wgr" style="width:54px;height:54px">' +
-        ringSvg(54, p, col, 4.6, prefs.ringStyle) + '<b>' + esc(num) + unit + '</b></span>' +
-        '<span class="wgname">' + esc(RP.nameOf(d)) + '</span></div></div>';
+  /* Each frame is asked for its own box (base x size factor + the page's 16px of
+     transparent padding), then zoomed to the space its tile gives it. zoom, not
+     transform: the frame lays out smaller, so the digits stay crisp. */
+  function placeFormTiles() {
+    var tiles = paneEl.querySelectorAll('.formtile[data-form]');
+    if (!tiles.length) {
+      if (state.formLayer) state.formLayer.style.display = 'none';
+      return;
     }
-    if (form === 'squircle') {
-      return '<div class="wg"><div class="wgsolo wgsq"><span class="wgnum">' + esc(num) + unit + '</span>' +
-        '<span class="wgname">' + esc(RP.nameOf(d)) + '</span>' + bar + '</div></div>';
+    var layer = formLayer();
+    formFrames();
+    layer.style.display = '';
+    var pr = paneEl.getBoundingClientRect();
+    var ox = pr.left + paneEl.clientLeft - paneEl.scrollLeft;
+    var oy = pr.top + paneEl.clientTop - paneEl.scrollTop;
+    for (var i = 0; i < tiles.length; i++) {
+      var tile = tiles[i];
+      var fm = tile.getAttribute('data-form');
+      var frame = state.formFrames[fm];
+      var box = tile.querySelector('.fmini');
+      if (!frame || !box) continue;
+      var W = frame.contentWindow && frame.contentWindow.W;
+      var base = W && W.BASE && W.BASE[fm];
+      if (!base) continue;  /* not loaded yet; its load handler places it */
+      var k = typeof W.factor === 'function' ? W.factor() : 1;
+      var w = Math.ceil(base[0] * k) + 16;
+      var h = Math.ceil(base[1] * k) + 16;
+      var r = box.getBoundingClientRect();
+      var z = Math.floor(Math.max(0.2, Math.min(1, r.width / w, r.height / h)) * 1000) / 1000;
+      var slot = frame.parentNode;
+      frame.style.width = w + 'px';
+      frame.style.height = h + 'px';
+      frame.style.zoom = z;
+      slot.style.left = Math.round(r.left - ox + (r.width - w * z) / 2) + 'px';
+      slot.style.top = Math.round(r.top - oy + (r.height - h * z) / 2) + 'px';
+      slot.style.width = Math.round(w * z) + 'px';
+      slot.style.height = Math.round(h * z) + 'px';
+      frame.style.visibility = 'visible';
     }
-    if (form === 'capsule') {
-      return '<div class="wg"><div class="wgcap"><span class="wgbrand" style="--bc:' + esc(RP.brandOf(d).color) + '">' +
-        RP.brandMark(d.brand, 15) + '</span><span class="col"><span class="wgnum">' + esc(num) + unit + '</span>' +
-        bar + '</span></div></div>';
-    }
-    if (form === 'battery') {
-      return '<div class="wg"><div class="wgbatt"><span class="wgbody"><i style="width:' + (p == null ? 0 : p) + '%"></i></span>' +
-        '<span class="col"><span class="wgnum">' + esc(num) + unit + '</span>' +
-        '<span class="wgname">' + esc(RP.nameOf(d)) + '</span></span></div></div>';
-    }
-    if (form === 'digits') {
-      return '<div class="wg"><div class="wgdigits"><span class="wgnum">' + esc(num) + unit + '</span>' +
-        '<span class="wgname">' + esc(RP.nameOf(d)) + '</span></div></div>';
-    }
-    return '<div class="wg"><div class="wg-inner">' + wgHead() + '<div class="wgrid">' + list.slice(0, 4).map(function (x) {
-      var n = RP.fmtPct(x);
-      var u = x.battery == null ? '' : '<i>%</i>';
-      return '<div class="wgtile' + (RP.stateOf(x) === 'low' ? ' low' : '') + '"><b>' + esc(n) + u + '</b>' +
-        '<span>' + esc(RP.nameOf(x)) + '</span></div>';
-    }).join('') + '</div></div></div>';
-  }
-  function wgMarkup() {
-    var prefs = RP.prefs || {};
-    return wgForm(prefs.widgetForm || 'multi');
   }
 
   function heroInstrument(d) {
@@ -348,10 +395,14 @@
       var tip = L('保存后于 ' + m + ' 生效', 'Takes effect in ' + m);
       attrs = ' title="' + esc(tip) + '" aria-description="' + esc(tip) + '"';
     }
+    /* A block row whose card title already names it passes no label at all: an
+       empty <b> would still be one line of markup saying nothing. */
     return '<div class="srow' + (block ? ' block' : '') + '" data-row="' + key + '"' + attrs + '>' +
-      '<div class="sl"><b>' + esc(label) + badge(m) + '</b>' +
+      '<div class="sl">' + (label ? '<b>' + esc(label) + badge(m) + '</b>' : '') +
       (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>' +
-      '<div class="sc">' + ctrl + '</div></div>' + noteFor(key, '');
+      /* With no label the milestone pill rides with the control, so it never
+         floats alone on a line above it. */
+      '<div class="sc">' + (label ? '' : badge(m)) + ctrl + '</div></div>' + noteFor(key, '');
   }
   function seg(key, act, value, opts, small) {
     var h = '<div class="seg' + (small ? ' sm' : '') + '" role="group">';
@@ -447,12 +498,12 @@
     var hidden = RP.devices.filter(function (d) { return d.hidden; });
     var h = '';
     h += card(t('devOnline', { n: online.length }), online.map(devRow).join('') ||
-      '<div class="empty"><b>' + esc(t('noDevices')) + '</b><span>' + esc(t('noDevicesHint')) + '</span></div>', t('nameLimit'));
+      '<div class="empty"><b>' + esc(t('noDevices')) + '</b><span>' + esc(t('noDevicesHint')) + '</span></div>', '');
     h += card(t('devAsleep', { n: asleep.length }), asleep.map(devRow).join('') ||
       '<div class="empty">' + esc(t('allAsleepHint')) + '</div>');
     if (hidden.length) h += card(t('hiddenSection'), hidden.map(devRow).join(''));
     h += card(t('devDetected'),
-      row('rescan', t('addDevice'), btn('rescan', t('rescan')), t('addDeviceHint')), '');
+      row('rescan', t('addDevice'), btn('rescan', t('rescan')), ''), '');
     h += card(t('noBatteryCta'),
       '<div class="cta"><div class="sl"><b>' + esc(t('noBatteryCta')) + '</b><span>' + esc(t('noBatterySub')) + '</span></div>' +
       btn('wizard', t('adaptNow'), 'solid') + '</div>' + noteFor('wizard', ''));
@@ -478,7 +529,7 @@
     var h = '';
 
     h += card(t('lookTray'),
-      row('trayForm', t('lookTray'), seg('trayForm', 'seg', prefs.trayForm, forms), '') +
+      row('trayForm', '', '<div class="ctlleft">' + seg('trayForm', 'seg', prefs.trayForm, forms) + '</div>', '', '', true) +
       '<div class="note" style="align-items:center;gap:10px"><span class="mini">' + esc(t('taskbar')) + '</span>' +
       '<span class="vovband-wrap" data-theme="' + bandTheme + '" style="margin-left:auto">' +
       band + '</span></div>', '');
@@ -486,14 +537,11 @@
        the preview gets squeezed to nothing and "三段弧" looks like it never drew. */
     h += card(t('ringStyle'),
       '<div class="srow block" data-row="ringStyle">' +
-      '<div class="sl"><b>' + esc(t('ringStyle')) + '</b><span>' +
-      esc(t('ringContinuous') + ' / ' + t('ringSegmented')) + '</span></div>' +
       '<div class="sc"><div class="ringctl">' +
       seg('ringStyle', 'seg', prefs.ringStyle, [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]], true) +
       '<span class="ringdemo" aria-hidden="true">' + ringSvg(46, demoP, demoColor, 4.2, prefs.ringStyle) +
       '</span></div></div></div>' + noteFor('ringStyle', '') +
-      note('三段弧把圆环切成三份，每段按读数点亮；作用在任务栏数字环和组件圆环上。',
-        'Three arcs split the ring into thirds; each segment fills with the reading.'), '');
+      note('任务栏数字环与小组件圆环同时生效', 'Applies to both the taskbar ring and the widget ring'), '');
 
     var op = Number(prefs.panelOpacity);
     if (isNaN(op)) op = 92;
@@ -552,13 +600,13 @@
   function pageWidget() {
     var prefs = RP.prefs || {};
     var shownN = widgetList().length;
-    var forms = ['multi', 'ring', 'squircle', 'capsule', 'battery', 'digits'];
-    var tiles = forms.map(function (fm) {
+    /* Only the hit target and the label are markup here: the drawing is the real
+       widget page, positioned over .fmini by placeFormTiles(). */
+    var tiles = FORM_LIST.map(function (fm) {
       var on = prefs.widgetForm === fm;
       return '<button type="button" class="formtile' + (on ? ' on' : '') + '" data-act="widgetForm" data-v="' + fm + '"' +
-        ' data-f="wf:' + fm + '" aria-pressed="' + on + '">' +
-        '<span class="fmini"><span style="display:block;width:' + widgetBase(fm) + 'px;transform:scale(.42);transform-origin:top center">' +
-        wgForm(fm) + '</span></span><b>' + esc(wformLabel(fm)) + '</b></button>';
+        ' data-form="' + fm + '" data-f="wf:' + fm + '" aria-pressed="' + on + '">' +
+        '<span class="fmini"></span><b>' + esc(wformLabel(fm)) + '</b></button>';
     }).join('');
     var sizes = [['s', 0.62], ['m', 0.8], ['l', 1]].map(function (o) {
       var on = prefs.widgetSize === o[0];
@@ -567,23 +615,21 @@
         '<span class="szw" style="width:' + Math.round(24 + 56 * o[1]) + 'px"></span>' +
         '<b>' + esc(sizeLabel(o[0])) + '</b></button>';
     }).join('');
-    var w = widgetWidth(prefs.widgetForm, prefs.widgetSize);
     var inert = prefs.widgetLocked && prefs.widgetClickThrough;
     var h = '';
     h += card(L('桌面', 'Desktop'), row('widget', t('wShow'), widgetTgl(t('wShow')), t('wShowHint')), '');
-    h += card(t('wForm'), row('widgetForm', t('wForm'), '<div class="formgrid">' + tiles + '</div>', '', '', true), t('wPreview'));
-    h += card(t('wSize'),
-      row('widgetSize', t('wSize'), '<div class="sizerow">' + sizes + '</div>' +
-        '<div class="wstage"><div style="width:' + w + 'px;max-width:100%">' + wgMarkup() + '</div></div>',
-        sizeLabel(prefs.widgetSize) + ' \u00b7 ' + w + 'px', '', true), '');
+    h += card(t('wForm'), row('widgetForm', '', '<div class="formgrid">' + tiles + '</div>', '', '', true), '');
+    /* No specimen of its own: the size changes the widget drawn in the preview
+       column, and a second drawing here was a second opinion about both. */
+    h += card(t('wSize'), row('widgetSize', '', '<div class="sizerow">' + sizes + '</div>', '', '', true), '');
     h += card(t('widgetFilter'),
-      row('widgetFilter', t('widgetFilter'), seg('widgetFilter', 'seg', prefs.widgetFilter,
+      row('widgetFilter', '', seg('widgetFilter', 'seg', prefs.widgetFilter,
         [['all', t('filterAll')], ['featured', t('filterFeatured')]]),
         L('精选 = 只显示已固定的设备', 'Featured = pinned devices only')) +
       '<div class="dmstate"><span>' + esc(L('当前显示', 'Showing')) + ' <b>' + shownN + '</b> / ' + RP.visible().length +
       ' \u00b7 ' + esc(L('已固定', 'pinned')) + ' ' + RP.pinned().length + '</span></div>', '');
     h += card(t('displayMode'),
-      row('displayMode', t('displayMode'), seg('displayMode', 'seg', prefs.displayMode,
+      row('displayMode', '', seg('displayMode', 'seg', prefs.displayMode,
         [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]], true),
         L('卡片窗可拖动并记住位置；任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。',
           'The card is draggable and remembers its place; taskbar, right edge and badge are fixed spots.')), '');
@@ -602,14 +648,12 @@
           ? L('已固定：保持当前位置，不可拖动，点一下仍开面板。', 'Fixed: stays where it is, cannot be dragged, a click still opens the panel.')
           : L('可移动：拖到哪就记到哪。', 'Movable: wherever you drop it is remembered.')) +
       row('widgetReset', L('位置', 'Position'), btn('widgetReset', L('回到默认位置', 'Reset position')),
-        L('固定不动时也可以先关掉锁定、拖好再锁上。', 'To place it while fixed: unlock, drag, lock again.')) +
+        '') +
       row('widgetClickThrough', t('wClick'), tgl('widgetClickThrough', t('wClick')),
         t('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。',
           'Lock and click-through together make the widget display-only; turn one off to interact.') : '')) +
       row('widgetAnim', t('wAnim'), tgl('widgetAnim', t('wAnim')), '') +
       noteKey('wDesktopOnly'), '');
-    h += note('这里改的每一项立刻作用到桌面小组件；位置由拖拽记住，重启后仍在原处。',
-      'Every control here lands on the desktop widget immediately; the position survives a restart.');
     return h;
   }
 
@@ -621,7 +665,7 @@
       row('notifyEnabled', t('alertEnable'), tgl('notifyEnabled', t('alertEnable')), t('alertOnce'), 'M6') +
       row('threshold', t('alertThreshold'),
         seg('threshold', 'segnum', prefs.threshold, [[15, '15%'], [20, '20%'], [30, '30%']]),
-        L('低电判定阈值，立即生效', 'Low-battery threshold, applies now')) +
+        '') +
       row('fullAlert', t('alertFull'), tgl('fullAlert', t('alertFull')), '', 'M6'), '');
     h += card(t('alertDnd'),
       row('dndEnabled', t('alertDnd'), tgl('dndEnabled', t('alertDnd')), t('alertDndHint')) +
@@ -631,7 +675,7 @@
         '<span class="mini">' + esc(t('to')) + '</span>' +
         '<input class="timeinput" type="time" value="' + esc(prefs.dndTo) + '" data-act="time" data-k="dndTo"' +
         ' data-f="time:dndTo" aria-label="' + esc(t('to')) + '">',
-        RP.inDnd() ? t('notifDnd') : t('alertDndHint')), '');
+        RP.inDnd() ? t('notifDnd') : ''), '');
     h += card(t('alertGame'),
       row('gameDefer', t('alertGame'), tgl('gameDefer', t('alertGame')), t('alertGameHint'), 'M6') +
       row('testNotify', t('alertTest'), btn('testNotify', t('alertTest'), 'solid') +
@@ -666,12 +710,12 @@
       row('chargeBoost', t('readBoost'), tgl('chargeBoost', t('readBoost')), '', 'M6') +
       row('sleepBackoff', t('readSleep'), tgl('sleepBackoff', t('readSleep')), '', 'M6'), '');
     h += card(t('readReadOnly'),
-      row('readOnly', t('readReadOnly'),
+      row('readOnly', '',
         lockedTgl(t('readReadOnly')) + '<span class="tag ver">' + esc(t('readOnlyBadge')) + '</span>',
         t('readReadOnlyHint')), '');
     h += card(t('readNow'),
-      row('readNow', t('readNow'), btn('readNow', t('refresh'), 'solid') +
-        '<span class="mini">' + esc(last) + '</span>', '', 'M6') +
+      row('readNow', '', '<div class="ctlleft">' + btn('readNow', t('refresh'), 'solid') +
+        '<span class="mini">' + esc(last) + '</span></div>', '', 'M6', true) +
       (unread.length ? '<div class="note warn">' + I_WARN + '<span>' +
         esc(t('readFail', { n: unread.length })) + '</span></div>' : ''), '');
     h += card(t('readProviders'), providersHtml());
@@ -682,8 +726,8 @@
   function pageGeneral() {
     var h = '';
     h += card(t('genLang'),
-      row('lang', t('genLang'), seg('lang', 'lang', RP.lang, [['zh', t('langZh')], ['en', t('langEn')]]),
-        L('只有中文与 English 两档', 'Only Chinese and English')), '');
+      row('lang', '', '<div class="ctlleft">' + seg('lang', 'lang', RP.lang, [['zh', t('langZh')], ['en', t('langEn')]]) +
+        '</div>', '', '', true), '');
     h += card(t('genAutostart'),
       row('autostart', t('genAutostart'), tgl('autostart', t('genAutostart')), L('写入当前用户的启动项（HKCU\\...\\Run），不装服务、不要管理员。', 'Writes the current user\'s Run key; no service, no admin rights.')) +
       row('startMin', t('genStartMin'), tgl('startMin', t('genStartMin')), '', 'M7') +
@@ -691,7 +735,7 @@
         '<span class="mini" style="max-width:210px">' + esc(t('genSingleHint')) + '</span>', '', 'M7'), '');
     h += card(t('genCtrlK'),
       row('ctrlK', t('genCtrlK'), tgl('ctrlK', t('genCtrlK')),
-        L('面板里按 Ctrl+K 直接搜索设备', 'Focuses panel search with Ctrl+K')) +
+        '') +
       row('reduceMotion', t('genReduce'), tgl('reduceMotion', t('genReduce')), '', ''), '');
     h += card(t('genExport'),
       row('exportLog', t('genExport'), btn('exportLog', t('genExport')), t('genExportHint')) +
@@ -699,8 +743,8 @@
       row('copyDiag', t('genCopy'), btn('copyDiag', t('genCopy')) +
         (state.copied ? '<span class="tag ver">' + esc(t('genCopied')) + '</span>' : ''), ''), '');
     h += card(t('resetDefaults'),
-      '<div class="cta"><div class="sl"><b>' + esc(t('resetDefaults')) + '</b><span>' +
-      esc(t('genSingleHint')) + '</span></div>' +
+      '<div class="cta"><div class="sl"><span>' +
+      esc(L('全部偏好回到出厂默认，设备表不动。', 'Every pref returns to its shipped default; the device table stays.')) + '</span></div>' +
       (state.resetArm
         ? btn('resetConfirm', L('确认恢复', 'Confirm reset'), 'solid') + btn('resetCancel', L('取消', 'Cancel'))
         : btn('resetAll', t('resetDefaults'), 'danger')) + '</div>' + noteFor('reset', ''), '');
@@ -798,7 +842,7 @@
       })) + '</b></div>' +
       '</div>' +
       row('metrics', t('aboutNet'), '<b class="mini" style="font:600 12px/1 var(--disp)">' + esc(t('aboutNetVal')) + '</b>',
-        state.metricsErr ? state.metricsErr : L('无更新检查、无遥测', 'No update check, no telemetry')) +
+        state.metricsErr || '') +
       note('后台网络 0 次请求：没有更新检查、没有遥测、没有匿名统计。',
         'Zero background requests: no update check, no telemetry, no analytics.'), '');
     h += card(t('promiseTitle'),
@@ -843,7 +887,7 @@
 
   function previewSkeleton() {
     var bandTheme = state.bandTheme || 'dark';
-    return '<div class="pvtitle">' + esc(t('wPreview')) + '<span>' + esc(L('跟随设置', 'follows settings')) + '</span></div>' +
+    return '<div class="pvtitle">' + esc(t('wPreview')) + '</div>' +
       '<div class="pvstage"><div class="pblk a"></div><div class="pblk b"></div>' +
       '<div class="pvframe" id="pvFrame"></div>' +
       '<div class="pvtaskbar" data-bandtheme="' + bandTheme + '">' +
@@ -1091,11 +1135,16 @@
     }
 
     navEl.innerHTML = navHtml();
-    paneEl.innerHTML = pageHtml();
+    paneHost().innerHTML = pageHtml();
     fitSpecimens();
     /* The preview is built once and only its slots are rewritten: it owns the
        widget iframe, which must not be reloaded by every snapshot event. */
     syncPreview();
+    placeFormTiles();
+    /* The frames relayout on their own event; give that tick one cheap re-place
+       so the tiles sit on their final boxes instead of the previous ones. */
+    if (state.placeTimer) window.clearTimeout(state.placeTimer);
+    state.placeTimer = window.setTimeout(function () { state.placeTimer = 0; placeFormTiles(); }, 140);
     renderWizard();
 
     paneEl.scrollTop = sPane;
@@ -2195,6 +2244,9 @@
   /* ---------- boot ---------- */
   RP.ready.then(function () {
     RP.on(function () { render(); });
+    /* Tiles are measured, so a window resize (or a late font) moves them. */
+    window.addEventListener('resize', function () { placeFormTiles(); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { placeFormTiles(); });
     if (state.page === 'about') loadMetrics(true);
     render();
     /* The band previews need the bar's real width; without it they stay empty
@@ -2225,7 +2277,7 @@
     var message = errText(err);
     headTitle.textContent = 'VOV \u00b7 AURORA';
     headSub.textContent = message;
-    paneEl.innerHTML = '<section class="scard"><div class="scardh"><h4>' + esc(L('设置', 'Settings')) + '</h4></div>' +
+    paneHost().innerHTML = '<section class="scard"><div class="scardh"><h4>' + esc(L('设置', 'Settings')) + '</h4></div>' +
       '<div class="note warn">' + I_WARN + '<span>' + esc(L('读不到状态：', 'Cannot read state: ')) +
       esc(message) + '</span></div></section>';
   });

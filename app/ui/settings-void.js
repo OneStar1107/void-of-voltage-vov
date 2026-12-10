@@ -66,8 +66,10 @@
     // (an em dash, never a made-up row) instead of guessing a width.
     bandMetrics: null,
     bandMetricsError: false,
-    // The persistent live-widget iframe and the config it last drew.
-    wframeKey: ''
+    // The persistent live-widget iframe and the config it last drew, and the
+    // same for the six form frames (the pinned form is not part of the key).
+    wframeKey: '',
+    wcardKey: ''
   };
 
   /* ---------------- helpers ---------------- */
@@ -222,13 +224,6 @@
     return list;
   }
 
-  /* The widget's primary device (W.primary): the first pinned in that scope,
-     else the first one. Used by the single-device form thumbnails. */
-  function widgetPrimary() {
-    var list = widgetDevices();
-    for (var i = 0; i < list.length; i += 1) if (list[i].pinned) return list[i];
-    return list[0] || null;
-  }
 
   function bandThemeOf() {
     return ui.bandMetrics && ui.bandMetrics.theme === 'light' ? 'light' : 'dark';
@@ -365,65 +360,6 @@
      slice). It now draws the shared VOVBand.fit() row, so this page has exactly
      one band drawing and one device order. */
 
-  function widgetCard(form, device) {
-    // The multi widget draws the first four of the widget scope (widget-void.js:
-    // list.slice(0, 4)); the thumbnail must show that same prefix.
-    var list = widgetDevices().slice(0, 4);
-    var head = '<div class="wt"><span>' + esc(t('wMulti')) + '</span><span>' + list.length + ' DEV</span></div>';
-    if (!device) {
-      return '<div class="wcard">' + head + '<div class="wempty" style="margin-top:7px">' + esc(t('noDevices')) + '</div></div>';
-    }
-    var pct = pctOf(device);
-    var unknown = isUnknown(device);
-    var low = lowOf(device);
-    var value = device.battery == null ? 0 : Math.max(0, Math.min(100, device.battery));
-    var name = esc(RP.nameOf(device));
-    var abbr = esc(brandOf(device).abbr);
-
-    if (form === 'ring') {
-      var segmented = RP.getPref('ringStyle') === 'segmented';
-      var ring = segmented
-        ? '<div class="wring">' + ringSvg(device, 64) + '</div>'
-        : '<div class="wring" style="background:conic-gradient(#F2F2F5 0 ' + (unknown ? 0 : value * 3.6) +
-          'deg,rgba(255,255,255,.1) ' + (unknown ? 0 : value * 3.6) + 'deg 360deg)"><i></i></div>';
-      return '<div class="wcard" style="text-align:center">' +
-        '<div class="wt"><span>' + esc(t('wRing')) + '</span><span>' + abbr + '</span></div>' + ring +
-        '<div class="wnum" style="justify-content:center">' + esc(pct) + (unknown ? '' : '<i>%</i>') + '</div>' +
-        '<div class="wsub">' + name + '</div></div>';
-    }
-    if (form === 'squircle') {
-      return '<div class="wcard" style="display:flex;align-items:center;gap:10px">' +
-        '<div class="wsq' + (low ? ' low' : '') + '">' + esc(pct) + '</div>' +
-        '<div style="min-width:0"><div class="wt" style="margin-bottom:4px">' + esc(t('wSquircle')) + '</div>' +
-        '<div style="font:600 11px/1.3 var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + name + '</div>' +
-        '<div class="wsub">' + esc(RP.typeLabel(device)) + '</div></div></div>';
-    }
-    if (form === 'capsule') {
-      return '<div class="wcard" style="display:flex;align-items:center;gap:9px">' +
-        '<div class="wcap"><span>' + abbr + '</span>' + esc(pct) + (unknown ? '' : '%') + '</div>' +
-        '<div style="min-width:0"><div style="font:600 11px/1.3 var(--sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + name + '</div>' +
-        '<div class="wsub">' + esc(RP.remainText(device)) + '</div></div></div>';
-    }
-    if (form === 'battery') {
-      return '<div class="wcard"><div class="wt"><span>' + esc(t('wBattery')) + '</span><span>' + abbr + '</span></div>' +
-        '<div style="display:flex;align-items:center;gap:9px;margin-top:8px">' +
-        '<div class="wbatt"><i class="' + (low ? 'low' : '') + '" style="width:' + (unknown ? 0 : value) + '%"></i></div>' +
-        '<b style="font:600 20px/1 var(--disp)">' + esc(pct) + (unknown ? '' : '<span style="font-size:9px;color:var(--mut2)">%</span>') + '</b></div>' +
-        '<div class="wsub">' + name + ' \u00b7 ' + esc(RP.remainText(device)) + '</div></div>';
-    }
-    if (form === 'digits') {
-      return '<div class="wcard"><div class="wt"><span>' + esc(t('wDigits')) + '</span><span>' + esc(RP.typeLabel(device)) + '</span></div>' +
-        '<div class="wdigits' + (low ? ' low' : '') + '">' + esc(pct) + (unknown ? '' : '<span>%</span>') + '</div>' +
-        '<div class="wsub">' + name + '</div></div>';
-    }
-    var rows = list.map(function (item) {
-      var itemPct = pctOf(item);
-      return '<div><span>' + esc(RP.nameOf(item)) + '</span><b class="' + (lowOf(item) ? 'low' : '') + '">' +
-        (stateOf(item) === 'charging' ? bolt() : '') + esc(itemPct) + '</b></div>';
-    }).join('');
-    return '<div class="wcard">' + head + '<div class="wmulti">' + rows + '</div>' +
-      '<div class="wsub">' + esc(RP.remainText(device)) + '</div></div>';
-  }
 
   function renderLive() {
     var form = RP.getPref('trayForm') || 'chip';
@@ -518,23 +454,23 @@
   /* Everything the widget page reads from prefs: when this changes the frame has
      to redraw, and when it does not the frame is left completely alone so a
      state event never reloads it (no flash). */
-  function widgetKey() {
+  function widgetKey(withForm) {
     var prefs = RP.prefs || {};
     // The prefs the widget page draws from, plus the snapshot it draws: a battery
     // reading, a pin or a hide changes the card too, so it belongs in the key.
     var data = RP.visible().map(function (d) {
       return d.id + ':' + d.battery + ':' + d.state + ':' + (d.pinned ? 1 : 0);
     }).join(',');
-    return [prefs.widgetForm, prefs.widgetSize, prefs.widgetFilter, prefs.displayMode,
-      prefs.pet, prefs.ringStyle, prefs.pairedName, RP.lang, data].join('|');
+    return [withForm === false ? '' : prefs.widgetForm, prefs.widgetSize, prefs.widgetFilter,
+      prefs.displayMode, prefs.pet, prefs.ringStyle, prefs.pairedName, RP.lang, data].join('|');
   }
 
   /* The frame's own inset: widget-common.js pads its body by 8px on each side,
      so the window is the stage plus 16. Measured from the frame rather than
      copying the BASE/FACTOR table, so the preview size can never drift from
      widget-common.js. */
-  function frameBox() {
-    var win = wframe && wframe.contentWindow;
+  function boxOf(frame) {
+    var win = frame && frame.contentWindow;
     var doc = null;
     try { doc = win && win.document; } catch (error) { return null; }
     if (!doc || doc.readyState !== 'complete') return null;
@@ -554,8 +490,8 @@
   /* The embedded copy is a picture, not a window, so it drops the drag grip.
      Done from here so the widget stylesheets stay untouched; body.is-embed
      would be the cleaner home for the rule. */
-  function dressFrame() {
-    var win = wframe && wframe.contentWindow;
+  function dressFrameOf(frame) {
+    var win = frame && frame.contentWindow;
     var doc = null;
     try { doc = win && win.document; } catch (error) { return; }
     if (!doc || !doc.head || doc.getElementById('vov-embed-style')) return;
@@ -571,14 +507,21 @@
      hook the widget page offers today — widget-common.js bind() returns early in
      embed mode, so the frame does not subscribe to snapshot events itself and a
      changed form would otherwise stay stale. */
-  function redrawFrame() {
-    var win = wframe && wframe.contentWindow;
+  function redrawFrameOf(frame) {
+    var win = frame && frame.contentWindow;
     var doc = null;
     var ready = false;
     try { doc = win && win.document; ready = !!(win && win.W); } catch (error) { return false; }
     if (!doc || doc.readyState !== 'complete' || !ready) return false;
+    // Drop the copies older redraws left behind: the appended script stays in
+    // the frame document after it has run, and a state event can arrive many
+    // times per minute.
+    Array.prototype.forEach.call(doc.querySelectorAll('script[data-vov-redraw]'), function (old) {
+      if (old.parentNode) old.parentNode.removeChild(old);
+    });
     var script = doc.createElement('script');
     script.src = WIDGET_SCRIPT;
+    script.setAttribute('data-vov-redraw', '1');
     doc.body.appendChild(script);
     return true;
   }
@@ -610,17 +553,17 @@
       wframe.setAttribute('tabindex', '-1');
       wframe.setAttribute('scrolling', 'no');
       wframe.setAttribute('frameborder', '0');
-      wframe.addEventListener('load', function () { dressFrame(); syncWidgetPreview(); });
+      wframe.addEventListener('load', function () { dressFrameOf(wframe); syncWidgetPreview(); });
       wframe.src = WIDGET_PAGE;
       wprev.appendChild(wframe);
     }
     var key = widgetKey();
     if (key !== ui.wframeKey) {
       ui.wframeKey = key;
-      redrawFrame();
+      redrawFrameOf(wframe);
       remeasureSoon();
     }
-    var box = frameBox();
+    var box = boxOf(wframe);
     if (!box) {
       // The frame has not painted its stage yet (or the page under it failed):
       // hide rather than show a half-sized empty card, and look again next frame.
@@ -652,6 +595,121 @@
     if (!live) return;
     live.innerHTML = renderLive();
     syncWidgetPreview();
+  }
+
+  /* ---------------- the six form cards are the real widget page too ----------------
+
+     Each card embeds widget-void.html?embed=1&form=<form>, so the picker shows
+     the six forms exactly as the desktop draws them — one drawing source instead
+     of a hand-drawn thumbnail per form. Six persistent nodes live outside the
+     rebuilt document (see #wcards in settings-void.html); a frame is created the
+     first time its card scrolls into view and reused from then on. The card's
+     button keeps the click: the frames take no pointer events. */
+
+  var WFORMS = ['multi', 'ring', 'squircle', 'capsule', 'battery', 'digits'];
+  var wcards = document.getElementById('wcards');
+  var wcardNodes = {};   // form -> { host, frame, box, retry }
+
+  function cardSlot(form) {
+    return doc.querySelector('.wforms [data-wcard="' + form + '"]');
+  }
+
+  function makeCard(form) {
+    var node = { host: document.createElement('div'), frame: null, box: null, retry: 0 };
+    node.host.className = 'wcardprev';
+    node.host.setAttribute('aria-hidden', 'true');
+    var frame = document.createElement('iframe');
+    frame.className = 'wcardframe';
+    frame.title = t('wForm');
+    frame.setAttribute('tabindex', '-1');
+    frame.setAttribute('scrolling', 'no');
+    frame.setAttribute('frameborder', '0');
+    frame.addEventListener('load', function () {
+      dressFrameOf(frame);
+      node.box = null;
+      syncWidgetCards();
+    });
+    // ?form= pins one form for this frame; widget-common.js W.form() prefers it.
+    frame.src = WIDGET_PAGE + '&form=' + form;
+    node.host.appendChild(frame);
+    node.frame = frame;
+    wcards.appendChild(node.host);
+    wcardNodes[form] = node;
+    return node;
+  }
+
+  /* One geometry pass over the six cards. Runs on every render, scroll and
+     resize: the hosts are position:fixed, so they have to be re-parked on the
+     slot as the document scrolls — synchronously, or they trail the page by a
+     frame while scrolling. */
+  function syncWidgetCards() {
+    if (!wcards) return;
+    var bounds = doc.getBoundingClientRect();
+    WFORMS.forEach(function (form) {
+      var node = wcardNodes[form];
+      var slot = cardSlot(form);
+      if (!slot) { if (node) node.host.classList.remove('on'); return; }
+      var rect = slot.getBoundingClientRect();
+      var inside = rect.width > 8 && rect.height > 8 &&
+        rect.bottom > bounds.top && rect.top < bounds.bottom &&
+        rect.right > bounds.left && rect.left < bounds.right;
+      if (!inside) { if (node) node.host.classList.remove('on'); return; }
+      if (!node) node = makeCard(form);
+      if (!node.box) node.box = boxOf(node.frame);
+      if (!node.box) {
+        // Not painted its stage yet: hide rather than show an empty card.
+        node.host.classList.remove('on');
+        if (node.retry < 40) {
+          node.retry += 1;
+          window.requestAnimationFrame(syncWidgetCards);
+        }
+        return;
+      }
+      node.retry = 0;
+      var box = node.box;
+      // 2px of slack: the frame is whole-pixel zoomed, and a rounded edge would
+      // otherwise shave the last line of the card.
+      var scale = Math.min(1, (rect.width - 2) / box.w, (rect.height - 2) / box.h);
+      node.frame.style.width = box.w + 'px';
+      node.frame.style.height = box.h + 'px';
+      node.frame.style.zoom = String(Math.round(scale * 1000) / 1000);
+      node.host.style.left = Math.round(rect.left + (rect.width - box.w * scale) / 2) + 'px';
+      node.host.style.top = Math.round(rect.top + (rect.height - box.h * scale) / 2) + 'px';
+      node.host.style.width = Math.round(box.w * scale) + 'px';
+      node.host.style.height = Math.round(box.h * scale) + 'px';
+      node.host.classList.add('on');
+    });
+  }
+
+  /* Same rule as the live preview: redraw on the prefs/data the widget draws
+     from, leave the frames alone otherwise. The pinned form is not one of them. */
+  function redrawCards() {
+    var key = widgetKey(false);
+    if (key === ui.wcardKey) return;
+    ui.wcardKey = key;
+    WFORMS.forEach(function (form) {
+      var node = wcardNodes[form];
+      if (!node) return;
+      redrawFrameOf(node.frame);
+      node.box = null;
+    });
+    cardsRemeasure();
+  }
+
+  function cardsRemeasure() {
+    var attempt = 0;
+    (function again() {
+      attempt += 1;
+      syncWidgetCards();
+      if (attempt < 8) window.setTimeout(again, 60);
+    })();
+  }
+
+  /* #doc is rebuilt on every state event, so the slots under the frames are new
+     nodes each time; only the frames themselves persist. */
+  function paintCards() {
+    redrawCards();
+    syncWidgetCards();
   }
 
   /* ---------------- page 01 · devices ---------------- */
@@ -798,8 +856,7 @@
         row(t('lookTray'), seg('trayForm', prefs.trayForm, forms),
           forms.map(function (form) { return form[1]; }).join(' / ')) +
         row(t('shownIn'), seg('surfaces', prefs.surfaces,
-          [['both', t('surfBoth')], ['taskbar', t('surfTaskbar')], ['tray', t('surfTray')]]),
-          L('决定任务栏与托盘各显示什么。', 'Chooses what the taskbar and the tray show.')) +
+          [['both', t('surfBoth')], ['taskbar', t('surfTaskbar')], ['tray', t('surfTray')]])) +
         row(t('trayGlyphLabel'), sw('toggle', 'trayGlyph', !!prefs.trayGlyph, t('trayGlyphLabel'))) +
         '<div class="row"><div class="rl"><b>' + esc(t('wPreview')) + '</b></div><div class="rc" style="width:100%">' +
         trayPreview() + '</div></div>') +
@@ -815,8 +872,7 @@
           [['normal', t('densityNormal')], ['dense', t('densityDense')]]))) +
       grp(L('细节', 'Details'),
         row(t('ringStyle'), seg('ringStyle', prefs.ringStyle,
-          [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]]),
-          L('作用于环形小组件与面板的电量环。', 'Drives the ring widget and the panel ring.')) +
+          [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]])) +
         row(t('pairedName'), sw('toggle', 'pairedName', !!prefs.pairedName, t('pairedName'))) +
         row(t('lookDual'), sw('toggle', 'dualScreen', !!prefs.dualScreen, t('lookDual')),
           L('本机只有一块屏；双屏显示未实机验证。', 'One display on this machine; dual-screen is unverified.'), 'M3')) +
@@ -827,14 +883,14 @@
 
   function widgetFormsHtml() {
     var current = RP.getPref('widgetForm') || 'multi';
-    // The same primary device the desktop widget draws (W.primary).
-    var device = widgetPrimary();
     var forms = [['multi', 'wMulti'], ['ring', 'wRing'], ['squircle', 'wSquircle'], ['capsule', 'wCapsule'], ['battery', 'wBattery'], ['digits', 'wDigits']];
     return '<div class="wforms">' + forms.map(function (form) {
       var on = form[0] === current;
+      // The thumb is a marked anchor: the real widget page is parked over it by
+      // syncWidgetCards(), so what the picker shows is the desktop card itself.
       return '<button type="button" class="wform' + (on ? ' on' : '') + '" data-act="widgetForm" data-v="' + form[0] +
         '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
-        '<span class="wthumb">' + widgetCard(form[0], device) + '</span>' +
+        '<span class="wthumb" data-wcard="' + form[0] + '"></span>' +
         '<b>' + esc(t(form[1])) + '</b></button>';
     }).join('') + '</div>';
   }
@@ -870,8 +926,8 @@
     var inert = prefs.widgetLocked && prefs.widgetClickThrough;
     return '<section class="sec" id="sec-widget">' +
       secHead('03', 'navWidget', 'WIDGETS / F14') +
-      '<p class="sub">' + esc(L('这里改的每一项立刻作用到桌面小组件；位置由拖拽记住。',
-        'Every control here lands on the desktop widget immediately; the position is remembered from the drag.')) + '</p>' +
+      '<p class="sub">' + esc(L('这里改的每一项立刻作用到桌面小组件。',
+        'Every control here lands on the desktop widget immediately.')) + '</p>' +
       grp(L('桌面', 'Desktop'),
         row(t('wShow'),
           '<button type="button" class="sw' + (RP.widgetVisible ? ' on' : '') + '" data-act="widgetToggle" role="switch" aria-checked="' +
@@ -880,23 +936,23 @@
       grp(L('形态', 'Form'),
         row(t('wForm'), '<div style="width:100%">' + widgetFormsHtml() + '</div>', t('wDesktopOnly')) +
         row(t('wSize'), seg('widgetSize', prefs.widgetSize,
-          [['s', t('sizeS')], ['m', t('sizeM')], ['l', t('sizeL')]]), t('wDragHint'))) +
+          [['s', t('sizeS')], ['m', t('sizeM')], ['l', t('sizeL')]]))) +
       grp(L('行为', 'Behaviour'),
         row(t('wLock'), sw('toggle', 'widgetLocked', !!prefs.widgetLocked, t('wLock')),
           prefs.widgetLocked
-            ? L('已固定：保持当前位置，不可拖动，点一下仍开面板。', 'Fixed: stays where it is, cannot be dragged, a click still opens the panel.')
+            ? L('已固定：位置不变，点一下仍开面板。', 'Fixed: holds its place; a click still opens the panel.')
             : L('可移动：拖到哪就记到哪。', 'Movable: wherever you drop it is remembered.')) +
         row(L('位置', 'Position'),
           '<button type="button" class="btn" data-act="widgetReset">' + esc(L('回到默认位置', 'Reset position')) + '</button>' +
           msgHtml('widgetPos'),
-          L('固定不动时也可以先关掉锁定、拖好再锁上。', 'To place it while fixed: unlock, drag, lock again.')) +
+          t('wDragHint')) +
         row(t('wClick'), sw('toggle', 'widgetClickThrough', !!prefs.widgetClickThrough, t('wClick')),
           t('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。',
             'Lock and click-through together make the widget display-only; turn one off to interact.') : '')) +
         row(t('wAnim'), sw('toggle', 'widgetAnim', !!prefs.widgetAnim, t('wAnim')), '') +
         row(t('widgetFilter'), seg('widgetFilter', prefs.widgetFilter,
           [['all', t('filterAll')], ['featured', t('filterFeatured')]]),
-          L('只看已固定；为空时组件给出去固定的提示。', 'Featured shows pinned devices only; an empty set says how to add one.')) +
+          L('没有已固定的设备时，组件会提示先固定一台。', 'With nothing pinned, the widget says how to pin one.')) +
         row(t('displayMode'), seg('displayMode', prefs.displayMode,
           [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]]),
           L('卡片窗可拖动并记住位置；任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。',
@@ -909,8 +965,7 @@
           (RP.petImage() ? '<span class="mini">' + esc(RP.petImage().split(/[\\/]/).pop()) + '</span>' : '') +
           msgHtml('petImport'),
           L('导入 PNG/GIF/WebP/JPEG（≤4 MB）会替换上面的角色；移除后回到像素角色。',
-            'PNG/GIF/WebP/JPEG up to 4 MB replaces the character above; removing it restores the pixel pets.')) +
-        '<div class="note">' + esc(t('wPreview')) + ' \u2192</div>') +
+            'PNG/GIF/WebP/JPEG up to 4 MB replaces the character above; removing it restores the pixel pets.'))) +
       '</section>';
   }
 
@@ -1233,6 +1288,7 @@
       renderAbout();
     doc.scrollTop = scroll;
     paintLive();
+    paintCards();
     renderWizard();
 
     if (focus) {
@@ -1299,7 +1355,7 @@
       setMsg('refresh', L('已读取。', 'Read complete.'), '');
       render();
     }).catch(function (error) {
-      setMsg('refresh', L('真实 HID 读数在 M6 接入；', 'Real HID reads land in M6; ') + errText(error), 'err');
+      setMsg('refresh', errText(error), 'err');
       render();
     });
   }
@@ -2278,8 +2334,13 @@
     window.requestAnimationFrame(function () {
       resizeTick = false;
       paintLive();
+      syncWidgetCards();
     });
   });
+
+  // The parked form cards are position:fixed, so they follow the document by
+  // hand — synchronously with the scroll, not on the next frame.
+  doc.addEventListener('scroll', function () { syncWidgetCards(); }, { passive: true });
 
   var ticking = false;
   doc.addEventListener('scroll', function () {

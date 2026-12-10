@@ -260,42 +260,8 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
   align-items:center;justify-content:space-between;gap:9px;transition:border-color var(--t);min-width:0}
 .wsample:hover{border-color:var(--line2)}
 .wsample.on{border-color:var(--ink);background:#fff}
-.wsample .wcard{width:100%}
+.wsample .wsample-thumb{display:block;width:100%;height:92px;pointer-events:none;overflow:hidden}
 .wsample em{font:400 8px/1.4 var(--sans);font-style:normal;letter-spacing:.12em;color:var(--mut2);text-transform:uppercase;text-align:center}
-.wcard{position:relative;background:#fff;border:1px solid var(--line2);border-radius:var(--r);padding:11px 12px;width:100%;min-width:0}
-.wcard .tape{position:absolute;left:13px;top:-6px;width:34px;height:12px;background:var(--tape,#EDE7D8);transform:rotate(-4deg);border-radius:1px}
-.wk{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font:600 8.5px/1.4 var(--sans);letter-spacing:.16em;color:var(--mut2);text-transform:uppercase;padding-top:2px}
-.wv{display:flex;align-items:baseline;gap:2px;font-family:var(--serif);font-size:38px;line-height:.95;letter-spacing:-.03em;margin-top:8px;font-variant-numeric:tabular-nums}
-.wv u{text-decoration:none;font-size:12px;color:var(--mut2)}
-.wcard.low .wv,.wcard.low .wv u{color:var(--red)}
-.wn{font:400 10px/1.5 var(--sans);color:var(--mut);margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wl{display:flex;align-items:center;gap:6px;min-width:0;font:400 10.5px/1.7 var(--sans)}
-.wl span{flex:0 1 auto;min-width:0;max-width:66%;color:var(--mut);font-size:9.5px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wl i{flex:1 1 8px;min-width:6px;border-bottom:1px dotted #D3D3CB;transform:translateY(-3px)}
-.wl b{flex:0 0 auto;font-family:var(--serif);font-size:13px;font-weight:400;font-variant-numeric:tabular-nums;line-height:1.15}
-.wl.low b{color:var(--red)}
-.wring{position:relative;width:72px;height:72px;margin:10px auto 2px;border-radius:50%;display:grid;place-items:center}
-.wring .wrsvg{position:absolute;inset:0;width:100%;height:100%;display:block}
-.wring .wi{position:relative;z-index:2;width:58px;height:58px;border-radius:50%;background:#fff;display:flex;align-items:baseline;
-  justify-content:center;gap:1px;font-family:var(--serif);font-size:20px;line-height:58px;font-variant-numeric:tabular-nums}
-.wring .wi u{text-decoration:none;font-size:8px;color:var(--mut2)}
-.wsqu{width:56px;height:56px;border:1px solid var(--line2);border-radius:8px;display:grid;place-items:center;font-family:var(--serif);font-size:19px;margin-top:9px}
-.wcap{display:flex;align-items:center;gap:7px;border:1px solid var(--line2);border-radius:999px;padding:3px 9px 3px 3px;margin-top:10px}
-.wcap .bc{width:17px;height:17px;border-radius:50%;flex:0 0 17px;display:grid;place-items:center;font:600 6.5px/1 var(--sans);border:1px solid var(--line2);position:relative}
-.wcap b{font-family:var(--serif);font-size:13px;font-weight:400}
-.wcap .cb{width:18px;height:2px;background:var(--line);position:relative}
-.wcap .cb i{position:absolute;left:0;top:0;bottom:0;background:var(--ink);display:block}
-.wbatt{display:flex;align-items:center;gap:8px;margin-top:11px}
-.wbatt .shell{width:56px;height:20px;border:1px solid var(--ink);border-radius:2px;padding:2px;position:relative}
-.wbatt .shell:after{content:"";position:absolute;right:-4px;top:6px;width:2px;height:6px;background:var(--ink)}
-.wbatt .shell i{display:block;height:100%;background:var(--ink)}
-.wbatt .shell.low{border-color:var(--red)}
-.wbatt .shell.low i{background:var(--red)}
-.wbatt b{font-family:var(--serif);font-size:17px;font-weight:400}
-.wdig{font-family:var(--serif);font-size:46px;line-height:.95;letter-spacing:-.04em;margin-top:7px;font-variant-numeric:tabular-nums}
-.wdig u{text-decoration:none;font-size:13px;color:var(--mut2)}
-.whost{font:400 8.5px/1.5 var(--sans);letter-spacing:.02em;color:var(--mut2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-
 /* pet picker */
 .petsel{display:inline-flex;border:1px solid var(--line2);background:transparent;overflow:hidden;flex-wrap:wrap}
 .petsel button{display:grid;place-items:center;min-width:46px;height:34px;padding:0 10px;background:transparent;border:0;border-right:1px solid var(--line);
@@ -608,3 +574,23 @@ body.reduce .vovwiz .prow,body.reduce .vovwiz .opt{transition:none}
 .wpreview { position: fixed; z-index: 40; display: none; overflow: hidden; pointer-events: none; }
 .wpreview.on { display: block; }
 .wpreview iframe { display: block; border: 0; background: transparent; pointer-events: none; }
+
+/* ---------- the six specimens (the real widget page, one frame each) ----------
+   Every card in the form picker is widget-porcelain.html?embed=1&form=<form>
+   parked over its slot by settings-porcelain.js syncWidgetCards(). The hosts are
+   fixed and pointer-transparent so the card's own button keeps the click, and
+   they follow the document scroll synchronously — a fixed host does not scroll. */
+#wcards { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+.wcardprev {
+  position: fixed;
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wcardprev.on { display: block; }
+.wcardframe {
+  display: block;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}

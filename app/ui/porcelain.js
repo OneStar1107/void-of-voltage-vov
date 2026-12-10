@@ -11,8 +11,6 @@
   var rhCount = document.getElementById('rhCount');
   var rhStatus = document.getElementById('rhStatus');
   var avgEl = document.getElementById('avg');
-  var pinnedShort = document.getElementById('pinnedShort');
-  var totalShort = document.getElementById('totalShort');
   var refresh = document.getElementById('refresh');
   var close = document.getElementById('close');
   var menuBtn = document.getElementById('menuBtn');
@@ -35,6 +33,19 @@
   var dropLine = document.createElement('div');
   dropLine.className = 'pdrop';
   dropLine.setAttribute('aria-hidden', 'true');
+
+  /* Auto-scroll while dragging: inside a 40px band at the list's top or bottom
+     edge the list keeps scrolling, faster the closer the pointer is. The loop
+     is one rAF that exists only while a drag sits in a band; stopDrag() cancels
+     it, so the resting panel keeps animation frames at zero. */
+  var SCROLL_EDGE = 40;
+  var SCROLL_SLOW = 4;
+  var SCROLL_FAST = 18;
+  var scrollRaf = 0;
+  var scrollSpeed = 0;
+  /* Pixels to keep across the re-render a drop triggers; see commitOrder(). */
+  var keepScroll = null;
+  var pointerY = 0;
 
   function t(key, vars) { return RP.t(key, vars); }
   function hide() { RP.hidePanel().catch(function () {}); }
@@ -115,6 +126,7 @@
       }
       event.preventDefault();
       dropIndexAt(event.clientY);
+      updateAutoScroll(event.clientY);
     });
     button.addEventListener('pointerup', function (event) {
       if (!drag || drag.row !== button || event.pointerId !== drag.pointerId) return;
@@ -151,13 +163,64 @@
     return Array.prototype.slice.call(list.querySelectorAll('.r-row'));
   }
 
+  function maxScroll() {
+    return list.scrollHeight - list.clientHeight;
+  }
+
+  function stopAutoScroll() {
+    if (scrollRaf) { cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
+    scrollSpeed = 0;
+  }
+
+  function autoScrollTick() {
+    scrollRaf = 0;
+    if (!drag || !drag.active || !scrollSpeed) return;
+    var before = list.scrollTop;
+    var next = Math.max(0, Math.min(maxScroll(), before + scrollSpeed));
+    if (next === before) return;        // already at the end: let the loop die
+    list.scrollTop = next;
+    dropIndexAt(pointerY);              // the marker follows the scrolled content
+    scrollRaf = requestAnimationFrame(autoScrollTick);
+  }
+
+  /* 0 away from the edges, 4px/frame at the inner edge, 18px at the very edge;
+     never starts when there is nothing to scroll. */
+  function updateAutoScroll(y) {
+    pointerY = y;
+    if (!drag || !drag.active) { stopAutoScroll(); return; }
+    var speed = 0;
+    if (maxScroll() > 0) {
+      var box = list.getBoundingClientRect();
+      var fromTop = y - box.top;
+      var fromBottom = box.bottom - y;
+      var t;
+      if (fromTop < SCROLL_EDGE) {
+        t = Math.min(1, (SCROLL_EDGE - fromTop) / SCROLL_EDGE);
+        speed = -Math.round(SCROLL_SLOW + (SCROLL_FAST - SCROLL_SLOW) * t);
+      } else if (fromBottom < SCROLL_EDGE) {
+        t = Math.min(1, (SCROLL_EDGE - fromBottom) / SCROLL_EDGE);
+        speed = Math.round(SCROLL_SLOW + (SCROLL_FAST - SCROLL_SLOW) * t);
+      }
+    }
+    scrollSpeed = speed;
+    if (!speed) { stopAutoScroll(); return; }
+    if (!scrollRaf) scrollRaf = requestAnimationFrame(autoScrollTick);
+  }
+
   function stopDrag() {
+    stopAutoScroll();
     var current = drag;
     drag = null;
     if (current && current.row) current.row.classList.remove('dragging');
     list.classList.remove('is-dragging');
     dropLine.style.display = 'none';
   }
+
+  /* The panel hides when it loses focus and the pointerup that would end the
+     drag never arrives; drop the drag so no scroll loop outlives the window. */
+  window.addEventListener('blur', function () {
+    if (drag) stopDrag();
+  });
 
   /* The slot a dragged row would land in, counted with that row taken out of
      the list -- the same slot RP.reorder() receives. */
@@ -199,6 +262,7 @@
     var before = RP.devices.map(function (device) { return device.id; });
     var ids = reorderedIds(id, index);
     if (ids.length === before.length && ids.every(function (value, at) { return value === before[at]; })) return;
+    keepScroll = list.scrollTop;   // hold the view across the commit's re-renders
     pendingOrder = ids;
     render();
     RP.reorder(ids).then(function () {
@@ -208,9 +272,11 @@
         return device.id === ids[at];
       })) pendingOrder = null;
       render();
+      keepScroll = null;
     }).catch(function (error) {
       pendingOrder = null;   // fall back to the order Rust really has
       render();
+      keepScroll = null;
       rhStatus.textContent = (RP.lang === 'en' ? 'Order not saved: ' : '排序未保存：') +
         String(error && error.message ? error.message : error);
     });
@@ -250,9 +316,12 @@
     search.setAttribute('aria-label', t('search'));
     search.placeholder = isEn ? 'Search devices' : '搜索设备';
     avgEl.innerHTML = avg == null ? '\u2014' : avg + '<u>%</u>';
-    pinnedShort.textContent = isEn ? (RP.pinned().length + ' pinned') : ('已固定 ' + RP.pinned().length + ' 台');
-    totalShort.textContent = t('devicesN', { n: all.length });
+    // .r-line is display:none in this skin and restated the pinned count and
+    // the device count the receipt header already prints, so it stays empty.
 
+    // Keep the reader where they were: a scan every few minutes must not yank
+    // the receipts back to the top (emptying the node resets scrollTop).
+    var prevTop = list.scrollTop;
     list.textContent = '';
     if (!shown.length) {
       var empty = document.createElement('div');
@@ -268,9 +337,8 @@
     if (focusId) {
       var next = list.querySelector('[data-id="' + focusId + '"]');
       if (next) next.focus();
-    } else {
-      list.scrollTop = 0;
     }
+    list.scrollTop = keepScroll !== null ? keepScroll : prevTop;   // a drop, or a refresh, must not jump to the top
   }
 
   function toggleMenu() {
