@@ -61,6 +61,7 @@ svg { display: block; }
   text-transform: none;
 }
 .wbolt { display: inline-block; margin-right: 2px; color: var(--ink); vertical-align: -1px; }
+.wcheck { display: inline-block; margin-right: 2px; color: var(--ink); vertical-align: -1px; }
 
 /* ---------- multi ---------- */
 .rows { margin-top: 4px; padding-right: 22px; }
@@ -203,6 +204,12 @@ svg { display: block; }
 .petimg { display: block; width: 24px; height: 24px; object-fit: contain; border-radius: 2px; }
 .mood-low .pet { opacity: .5; transform: scaleY(.9) translateY(1px); transform-origin: bottom; }
 .mood-asleep .pet, .mood-unknown .pet { opacity: .26; }
+/* Static poses only: an ink figure never loops on the desktop. Charging wakes
+   the ink to full strength and lifts it a hair; full lets it settle a touch
+   larger. No glow, because this skin has no light in it. */
+.mood-charging .pet { transform: translateY(-1px); }
+.mood-charging .pet .vov-pet-ink { opacity: 1; }
+.mood-full .pet { transform: scale(1.03); transform-origin: bottom; }
 .mood-none .pet { display: none; }
 body.w-capsule .pet { right: 10px; bottom: 12px; }
 body.w-ring .pet { right: 4px; bottom: 6px; }

@@ -104,9 +104,18 @@
   function num(d) { return d && d.battery != null ? d.battery : null; }
   function low(d) { return !!d && d.state === 'low'; }
   function unknown(d) { return !d || d.battery == null || d.state === 'unknown'; }
-  function charging(d) { return !!d && d.state === 'charging'; }
+  /* Every charge claim below reads the Rust verdict on device.power, never the
+     legacy boolean and never a reading of its own. Only "charging" is charging;
+     "fullOnPower" is full (a device at 100% on power may be float-charging,
+     which is a different claim); a missing field makes no claim. */
+  function power(d) { return (d && d.power) || 'unknown'; }
+  function charging(d) { return power(d) === 'charging'; }
+  function full(d) { return power(d) === 'fullOnPower'; }
   function asleep(d) { return !!d && d.state === 'asleep'; }
-  function stateText(d) { return d && d.stateLabel ? d.stateLabel : ''; }
+  function stateText(d) {
+    if (!d) return '';
+    return d.powerLabel || d.stateLabel || '';
+  }
   function name(d) { return d ? RP.nameOf(d) : ''; }
   function abbr(d) { return d && d.brandAbbr ? d.brandAbbr : ''; }
   function typeText(d) { return d && d.typeLabel ? d.typeLabel : ''; }
@@ -123,6 +132,7 @@
     if (unknown(d)) return ' unk';
     if (low(d)) return ' low';
     if (charging(d)) return ' charging';
+    if (full(d)) return ' full';
     if (asleep(d)) return ' asleep';
     return '';
   }
@@ -131,6 +141,23 @@
     var px = size || 11;
     return '<svg class="wbolt" width="' + px + '" height="' + px + '" viewBox="0 0 12 12" aria-hidden="true" focusable="false">' +
       '<path d="M6.6.8 2.1 6.6h2.5L4.9 11.2 9.6 5.2H7.1z" fill="currentColor"/></svg>';
+  }
+
+  /* Full is a different shape, not a different colour of bolt: a solid check,
+     so the row says "at the top" without a word and without implying a process
+     nobody can observe. */
+  function check(size) {
+    var px = size || 10;
+    return '<svg class="wcheck" width="' + px + '" height="' + px + '" viewBox="0 0 12 12" aria-hidden="true" focusable="false">' +
+      '<path d="M2.2 6.4 4.9 9.1 9.8 2.9" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+      'stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+
+  /* One mark per row: bolt while charging, check while full, nothing else. */
+  function mark(d, px) {
+    if (charging(d)) return bolt(px);
+    if (full(d)) return check(px);
+    return '';
   }
 
   /* Three-arc ring: the ringStyle preference's "segmented" variant. Each third
@@ -221,14 +248,18 @@
       '" shape-rendering="crispEdges" aria-hidden="true" focusable="false" fill="currentColor">' + cells + '</svg>';
   }
 
-  /* Mood drives the pet: it follows the primary device, the same value the card
-     shows. There are no image imports in this milestone. */
+  /* Mood drives the pet: it reads the same verdict the card does, from
+     device.power. A device that stopped answering sits in the dormant pose;
+     "we cannot tell" gets its own face so it is never mistaken for "not
+     charging". There are no image imports in this milestone. */
   function mood() {
     var d = primary();
     if (!d) return 'none';
-    if (asleep(d)) return 'asleep';
-    if (charging(d)) return 'charging';
-    if (unknown(d)) return 'unknown';
+    var p = power(d);
+    if (asleep(d) || p === 'offline') return 'asleep';
+    if (p === 'charging') return 'charging';
+    if (p === 'fullOnPower') return 'full';
+    if (p === 'unknown' || unknown(d)) return 'unknown';
     if (low(d)) return 'low';
     return 'ok';
   }
@@ -352,7 +383,9 @@
     fill: fill,
     low: low,
     unknown: unknown,
+    power: power,
     charging: charging,
+    full: full,
     asleep: asleep,
     stateText: stateText,
     stateClass: stateClass,
@@ -361,6 +394,8 @@
     typeText: typeText,
     remain: remain,
     bolt: bolt,
+    check: check,
+    mark: mark,
     ringSegments: ringSegments,
     petSvg: petSvg,
     petImage: petImage,

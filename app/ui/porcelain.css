@@ -107,9 +107,26 @@ input { font: inherit; color: inherit; }
 .rn .rv u { text-decoration: none; font-size: 8px; color: var(--mut2); }
 .r-row.low .rv, .r-row.low .rv u { color: var(--red); }
 .r-row.asleep { opacity: .55; }
-.mk-bolt { display: inline-flex; align-items: center; justify-content: center; width: 1em; height: 1em; flex: 0 0 auto; margin-left: 2px; vertical-align: -.12em; overflow: visible; font-size: 9px; line-height: 1; letter-spacing: 0; color: var(--ink); }
-.mk-bolt svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.mk-bolt, .mk-full { display: inline-flex; align-items: center; justify-content: center; width: 1em; height: 1em; flex: 0 0 auto; margin-left: 2px; vertical-align: -.12em; overflow: visible; font-size: 9px; line-height: 1; letter-spacing: 0; color: var(--ink); }
+.mk-bolt svg, .mk-full svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .r-row.low .rv .mk-bolt { color: var(--red); }
+/* A stamped ring that fades in and out: the only cue that current is flowing,
+   and it is deliberately faint. The animation is the sole frame source; both
+   reduced-motion switches remove it and leave the ring at rest opacity 0. */
+.mk-bolt.on { position: relative; }
+.mk-bolt.on::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  opacity: 0;
+  animation: prcBreath 2.8s ease-in-out infinite;
+}
+@keyframes prcBreath {
+  0%, 100% { opacity: 0; transform: scale(.82); }
+  50% { opacity: .2; transform: scale(1); }
+}
 
 .r-foot { padding: 8px 14px 9px; border-top: 1px dotted var(--line2); flex: 0 0 auto; }
 .r-tot { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
@@ -135,6 +152,7 @@ input { font: inherit; color: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   .receipt { animation: none; }
+  .mk-bolt.on::after { animation: none !important; opacity: 0; }
 }
 
 /* M4 prefs: density and reduced motion are settings, not stylesheet forks. */

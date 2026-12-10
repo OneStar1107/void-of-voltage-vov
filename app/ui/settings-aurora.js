@@ -67,6 +67,8 @@
     formLayer: null,
     formFrames: null,
     placeTimer: 0,
+    /* The order a drop just wrote, held on screen until the snapshot matches it. */
+    pendingOrder: null,
     updating: false,
     exportPath: '',
     copied: false,
@@ -466,7 +468,7 @@
     if (d.hostText) sub.push(d.hostText);
     var pinnedOn = !!d.pinned;
     var forgetArmed = state.forgetArm === d.id;
-    var h = '<div class="sdev" data-dev="' + esc(d.id) + '">' +
+    var h = '<div class="sdev" data-dev="' + esc(d.id) + '" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">' +
       '<span class="sicon" style="--bc:' + esc(brand.color) + '">' + RP.brandMark(d.brand, 18) + '</span>' +
       '<div class="sinfo"><span class="au-line">' + name + '</span>' +
       '<span class="sub">' + esc(sub.filter(Boolean).join(' \u00b7 ')) + '</span></div>' +
@@ -481,8 +483,7 @@
       ' aria-label="' + esc(t('devForget')) + '">' + I_TRASH + '</button>' +
       '</div></div>';
     if (editing) {
-      h += '<span class="snote" id="nameLimit">' + esc(t('nameLimit')) + ' \u00b7 ' +
-        esc(L('回车保存 · Esc 取消', 'Enter saves \u00b7 Esc cancels')) + '</span>';
+      h += '<span class="snote" id="nameLimit">' + esc(L('最多 32 个字符', 'Up to 32 characters')) + '</span>';
     }
     if (forgetArmed) {
       h += '<span class="snote warn" role="status">' +
@@ -491,24 +492,226 @@
     return h + noteFor('rename:' + d.id, '');
   }
 
+  /* The optimistic order: rows follow the order a drop just wrote until Rust's
+     table agrees, so a rejection visibly snaps back instead of only logging. */
+  function orderedDevices(list) {
+    var pending = state.pendingOrder;
+    if (!pending) return list;
+    var rank = {};
+    pending.forEach(function (id, at) { rank[id] = at; });
+    return list.slice().sort(function (a, b) {
+      var ra = rank[a.id] === undefined ? 1e6 : rank[a.id];
+      var rb = rank[b.id] === undefined ? 1e6 : rank[b.id];
+      return ra - rb;
+    });
+  }
+
   function pageDevices() {
-    var vis = RP.visible();
+    var vis = orderedDevices(RP.visible());
     var online = vis.filter(function (d) { return RP.stateOf(d) !== 'asleep'; });
     var asleep = vis.filter(function (d) { return RP.stateOf(d) === 'asleep'; });
-    var hidden = RP.devices.filter(function (d) { return d.hidden; });
-    var h = '';
+    var hidden = orderedDevices(RP.devices.filter(function (d) { return d.hidden; }));
+    var h = noteFor('order', '');
     h += card(t('devOnline', { n: online.length }), online.map(devRow).join('') ||
-      '<div class="empty"><b>' + esc(t('noDevices')) + '</b><span>' + esc(t('noDevicesHint')) + '</span></div>', '');
+      '<div class="empty">' + esc(t('noDevicesHint')) + '</div>', '');
     h += card(t('devAsleep', { n: asleep.length }), asleep.map(devRow).join('') ||
       '<div class="empty">' + esc(t('allAsleepHint')) + '</div>');
     if (hidden.length) h += card(t('hiddenSection'), hidden.map(devRow).join(''));
     h += card(t('devDetected'),
       row('rescan', t('addDevice'), btn('rescan', t('rescan')), ''), '');
     h += card(t('noBatteryCta'),
-      '<div class="cta"><div class="sl"><b>' + esc(t('noBatteryCta')) + '</b><span>' + esc(t('noBatterySub')) + '</span></div>' +
-      btn('wizard', t('adaptNow'), 'solid') + '</div>' + noteFor('wizard', ''));
+      '<div class="cta">' + btn('wizard', t('adaptNow'), 'solid') + '</div>' +
+      noteFor('wizard', ''));
     return h;
   }
+
+  /* ---------- device order: a drag, and Alt+Up/Down as its keyboard twin ----------
+     The list is split into derived sections (online / asleep / hidden), so a drop
+     is translated back into the one order Rust stores: the complete device table
+     with the dragged id placed in front of the row it was dropped on. That is the
+     rule the panel and the other two skins already use, so a drag here and a drag
+     there cannot end up as two different orders. */
+  var drag = null;
+  var dropLine = null;
+  var orderSuppress = false;
+
+  function devRows() {
+    return Array.prototype.slice.call(paneEl.querySelectorAll('.sdev'));
+  }
+  function rowOfDev(id) {
+    var all = devRows();
+    for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-dev') === id) return all[i];
+    return null;
+  }
+  /* Only rows the table can actually re-order: a hidden device is not part of
+     RP.visible(), so it has no slot of its own to be dropped into. */
+  function draggable(row) {
+    if (!row || state.renameId) return false;
+    var dev = RP.byId(row.getAttribute('data-dev'));
+    return !!dev && !dev.hidden;
+  }
+  function sectionRows(row) {
+    var out = [];
+    var parent = row.parentNode;
+    for (var i = 0; i < parent.children.length; i++) {
+      if (parent.children[i].classList.contains('sdev')) out.push(parent.children[i]);
+    }
+    return out;
+  }
+  function visibleRest(id) {
+    return RP.visible().map(function (d) { return d.id; }).filter(function (other) { return other !== id; });
+  }
+  function sameOrder(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  /* The complete id list with `id` at slot `index` of the visible order; hidden
+     rows keep their position relative to the visible ones. */
+  function reorderedIds(id, index) {
+    var visible = visibleRest(id);
+    index = Math.max(0, Math.min(visible.length, index));
+    visible.splice(index, 0, id);
+    var rest = RP.devices.map(function (d) { return d.id; }).filter(function (other) { return other !== id; });
+    var after = visible[visible.indexOf(id) + 1];
+    var at = after === undefined ? rest.length : rest.indexOf(after);
+    if (at < 0) at = rest.length;
+    rest.splice(at, 0, id);
+    return rest;
+  }
+  function commitOrder(id, index) {
+    var before = RP.devices.map(function (d) { return d.id; });
+    var ids = reorderedIds(id, index);
+    if (sameOrder(ids, before)) return;
+    state.pendingOrder = ids;
+    if (state.msg && state.msg.act === 'order') state.msg = null;
+    render();
+    RP.reorder(ids).then(function () {
+      /* Keep the dropped order until the table really matches it, so a bare ack
+         cannot flash the old order back for one frame. */
+      if (sameOrder(RP.devices.map(function (d) { return d.id; }), ids)) state.pendingOrder = null;
+      render();
+    }).catch(function (err) {
+      state.pendingOrder = null;      // fall back to the order Rust really has
+      failAt('order', L('排序未保存：', 'Order not saved: '), L('排序未保存：', 'Order not saved: '), err);
+    });
+  }
+
+  /* Where a drop at y lands inside the dragged row's own card: the row it goes in
+     front of (null = end of that card) and the slot index the table receives. */
+  function dropSlot(y) {
+    var rows = sectionRows(drag.row).filter(function (row) { return row !== drag.row; });
+    var reduced = visibleRest(drag.id);
+    var before = null;
+    for (var i = 0; i < rows.length; i++) {
+      var rect = rows[i].getBoundingClientRect();
+      if (y < rect.top + rect.height / 2) { before = rows[i]; break; }
+    }
+    var lastRow = rows[rows.length - 1];
+    var index = before
+      ? reduced.indexOf(before.getAttribute('data-dev'))
+      : (lastRow ? reduced.indexOf(lastRow.getAttribute('data-dev')) + 1 : 0);
+    return { before: before, last: lastRow, index: Math.max(0, index) };
+  }
+  function ensureDropLine() {
+    if (!dropLine || dropLine.parentNode !== paneEl) {
+      dropLine = document.createElement('div');
+      dropLine.className = 'dropline';
+      dropLine.setAttribute('aria-hidden', 'true');
+      paneEl.appendChild(dropLine);
+    }
+    return dropLine;
+  }
+  function paintDropLine(slot) {
+    var line = ensureDropLine();
+    var anchor = slot.before || slot.last;
+    if (!anchor) { line.style.display = 'none'; return; }
+    var rect = anchor.getBoundingClientRect();
+    var box = paneEl.getBoundingClientRect();
+    var left = box.left + paneEl.clientLeft - paneEl.scrollLeft;
+    var top = box.top + paneEl.clientTop - paneEl.scrollTop;
+    line.style.width = Math.round(rect.width) + 'px';
+    line.style.transform = 'translate(' + Math.round(rect.left - left) + 'px,' +
+      Math.round((slot.before ? rect.top : rect.bottom) - top - 1) + 'px)';
+    line.style.display = 'block';
+  }
+  function dropIndexAt(y) { return dropSlot(y).index; }
+
+  function startDrag() {
+    drag.active = true;
+    drag.row.classList.add('dragging');
+    paneEl.classList.add('is-reordering');
+    ensureDropLine();
+  }
+  function stopDrag() {
+    if (!drag) return;
+    var row = drag.row;
+    drag = null;
+    if (row) row.classList.remove('dragging');
+    paneEl.classList.remove('is-reordering');
+    if (dropLine) dropLine.style.display = 'none';
+  }
+  /* The keyboard twin of a drop: trade places with the neighbour inside the same
+     section, then write the complete order the same way a drop does. */
+  function moveRowBy(id, dir) {
+    var row = rowOfDev(id);
+    if (!draggable(row)) return;
+    var rows = sectionRows(row);
+    var pos = rows.indexOf(row);
+    var target = rows[pos + dir];
+    if (!target) return;
+    var reduced = visibleRest(id);
+    var before = dir < 0 ? target : (rows[pos + 2] || null);
+    var index = before
+      ? reduced.indexOf(before.getAttribute('data-dev'))
+      : reduced.indexOf(target.getAttribute('data-dev')) + 1;
+    commitOrder(id, index < 0 ? reduced.length : index);
+  }
+
+  /* A press only becomes a drag after 4px of travel, so a short tap on the name
+     still opens rename and a tap on pin / hide / remove keeps its own click. */
+  paneEl.addEventListener('pointerdown', function (event) {
+    if (event.button !== 0) return;
+    var el = event.target;
+    var row = el && el.closest ? el.closest('.sdev') : null;
+    if (!row || !draggable(row)) return;
+    if (el.closest('.sacts')) return;
+    drag = {
+      id: row.getAttribute('data-dev'), row: row, pointerId: event.pointerId,
+      x: event.clientX, y: event.clientY, active: false
+    };
+  });
+  document.addEventListener('pointermove', function (event) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      var dx = event.clientX - drag.x;
+      var dy = event.clientY - drag.y;
+      if (dx * dx + dy * dy <= 16) return;
+      startDrag();
+    }
+    if (event.cancelable) event.preventDefault();     // no text selection mid-drag
+    paintDropLine(dropSlot(event.clientY));
+    /* No rAF loop: the pane scrolls while the pointer keeps moving near an edge. */
+    var box = paneEl.getBoundingClientRect();
+    if (event.clientY < box.top + 36) paneEl.scrollTop -= 14;
+    else if (event.clientY > box.bottom - 36) paneEl.scrollTop += 14;
+  }, { passive: false });
+  document.addEventListener('pointerup', function (event) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (!drag.active) { drag = null; return; }        // a short press stays a click
+    var index = dropIndexAt(event.clientY);
+    var id = drag.id;
+    stopDrag();
+    orderSuppress = true;
+    window.setTimeout(function () { orderSuppress = false; }, 0);
+    commitOrder(id, index);
+  });
+  document.addEventListener('pointercancel', function (event) {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    stopDrag();
+  });
+  /* The window can be hidden mid-drag and the pointerup never arrives. */
+  window.addEventListener('blur', function () { stopDrag(); });
 
   /* ---------- page 2: appearance ---------- */
   function pageLook() {
@@ -540,8 +743,7 @@
       '<div class="sc"><div class="ringctl">' +
       seg('ringStyle', 'seg', prefs.ringStyle, [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]], true) +
       '<span class="ringdemo" aria-hidden="true">' + ringSvg(46, demoP, demoColor, 4.2, prefs.ringStyle) +
-      '</span></div></div></div>' + noteFor('ringStyle', '') +
-      note('任务栏数字环与小组件圆环同时生效', 'Applies to both the taskbar ring and the widget ring'), '');
+      '</span></div></div></div>' + noteFor('ringStyle', ''), '');
 
     var op = Number(prefs.panelOpacity);
     if (isNaN(op)) op = 92;
@@ -565,17 +767,12 @@
       row('trayGlyph', t('trayGlyphLabel'), tgl('trayGlyph', t('trayGlyphLabel')), ''), '');
 
     h += card(t('lookSkin'),
-      VOVSkinCards.html(prefs.skin || 'aurora') + noteFor('skin', '') +
-      note('切换皮肤会写入偏好；Rust 用新皮肤重开这个设置窗口，所以本窗口会被替换（预期行为）。',
-        'Switching writes the pref; Rust reopens this window with that skin, so this one is replaced.'), '');
+      VOVSkinCards.html(prefs.skin || 'aurora') + noteFor('skin', ''), '');
 
     h += card(L('显示与主题', 'Display & theme'),
       row('dualScreen', t('lookDual'), tgl('dualScreen', t('lookDual')), '', 'M3') +
-      row('followSystem', t('lookFollow'), tgl('followSystem', t('lookFollow')),
-        L('未接入：面板按皮肤显示，只有任务栏带与托盘跟随系统明暗。',
-          'Not wired yet: panels keep their skin; only the band and the tray follow the Windows mode.'), '\u5f85\u63a5\u5165') +
-      note('M3 只在一台显示器上实测过（本机只有一块屏）；双屏还没真机验证，偏好会照常保存。',
-        'M3 was only verified on a single display here; dual-screen is saved but not proven on hardware.'), '');
+      row('followSystem', t('lookFollow'), tgl('followSystem', t('lookFollow')), '', '\u5f85\u63a5\u5165') +
+      note('本机只有一块屏，双屏未真机验证。', 'Dual-screen is unproven: this machine has one display.'), '');
     return h;
   }
 
@@ -615,45 +812,34 @@
         '<span class="szw" style="width:' + Math.round(24 + 56 * o[1]) + 'px"></span>' +
         '<b>' + esc(sizeLabel(o[0])) + '</b></button>';
     }).join('');
-    var inert = prefs.widgetLocked && prefs.widgetClickThrough;
     var h = '';
-    h += card(L('桌面', 'Desktop'), row('widget', t('wShow'), widgetTgl(t('wShow')), t('wShowHint')), '');
+    h += card(L('桌面', 'Desktop'), row('widget', t('wShow'), widgetTgl(t('wShow')), ''), '');
     h += card(t('wForm'), row('widgetForm', '', '<div class="formgrid">' + tiles + '</div>', '', '', true), '');
     /* No specimen of its own: the size changes the widget drawn in the preview
        column, and a second drawing here was a second opinion about both. */
     h += card(t('wSize'), row('widgetSize', '', '<div class="sizerow">' + sizes + '</div>', '', '', true), '');
     h += card(t('widgetFilter'),
-      row('widgetFilter', '', seg('widgetFilter', 'seg', prefs.widgetFilter,
-        [['all', t('filterAll')], ['featured', t('filterFeatured')]]),
-        L('精选 = 只显示已固定的设备', 'Featured = pinned devices only')) +
+      row('widgetFilter', '', '<div class="ctlleft">' + seg('widgetFilter', 'seg', prefs.widgetFilter,
+        [['all', t('filterAll')], ['featured', t('filterFeatured')]]) + '</div>', '', '', true) +
       '<div class="dmstate"><span>' + esc(L('当前显示', 'Showing')) + ' <b>' + shownN + '</b> / ' + RP.visible().length +
       ' \u00b7 ' + esc(L('已固定', 'pinned')) + ' ' + RP.pinned().length + '</span></div>', '');
     h += card(t('displayMode'),
-      row('displayMode', '', seg('displayMode', 'seg', prefs.displayMode,
-        [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]], true),
-        L('卡片窗可拖动并记住位置；任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。',
-          'The card is draggable and remembers its place; taskbar, right edge and badge are fixed spots.')), '');
+      row('displayMode', '', '<div class="ctlleft">' + seg('displayMode', 'seg', prefs.displayMode,
+        [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]], true) + '</div>', '', '', true), '');
     h += card(t('petWidget'),
-      row('pet', t('petWidget'), '<div class="petctl">' + petPicker(prefs.pet) + '</div>', t('petHint')) +
-      row('petImport', t('petImport'),
-        '<div class="petctl">' + btn('petImport', t('petImport')) +
+      row('pet', '', '<div class="ctlleft"><div class="petctl">' + petPicker(prefs.pet) + '</div></div>', '', '', true) +
+      row('petImport', '',
+        '<div class="ctlleft"><div class="petctl">' + btn('petImport', t('petImport')) +
         (RP.petImage() ? btn('petClear', t('petClear')) : '') +
         (RP.petImage() ? '<span class="mini">' + esc(RP.petImage().split(/[\\/]/).pop()) + '</span>' : '') +
-        '</div>',
-        L('PNG/GIF/WebP/JPEG，≤4 MB；图片会等比放进角落，不裁切。',
-          'PNG/GIF/WebP/JPEG up to 4 MB; it is fitted into the corner, never cropped.')), '');
+        '</div><span class="mini">' + esc(L('PNG/GIF/WebP/JPEG ≤ 4 MB', 'PNG/GIF/WebP/JPEG up to 4 MB')) + '</span></div>',
+        '', '', true), '');
     h += card(t('wLock'),
-      row('widgetLocked', t('wLock'), tgl('widgetLocked', t('wLock')),
-        RP.getPref('widgetLocked')
-          ? L('已固定：保持当前位置，不可拖动，点一下仍开面板。', 'Fixed: stays where it is, cannot be dragged, a click still opens the panel.')
-          : L('可移动：拖到哪就记到哪。', 'Movable: wherever you drop it is remembered.')) +
+      row('widgetLocked', t('wLock'), tgl('widgetLocked', t('wLock')), '') +
       row('widgetReset', L('位置', 'Position'), btn('widgetReset', L('回到默认位置', 'Reset position')),
         '') +
-      row('widgetClickThrough', t('wClick'), tgl('widgetClickThrough', t('wClick')),
-        t('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。',
-          'Lock and click-through together make the widget display-only; turn one off to interact.') : '')) +
-      row('widgetAnim', t('wAnim'), tgl('widgetAnim', t('wAnim')), '') +
-      noteKey('wDesktopOnly'), '');
+      row('widgetClickThrough', t('wClick'), tgl('widgetClickThrough', t('wClick')), '') +
+      row('widgetAnim', t('wAnim'), tgl('widgetAnim', t('wAnim')), ''), '');
     return h;
   }
 
@@ -662,13 +848,13 @@
     var prefs = RP.prefs || {};
     var h = '';
     h += card(t('alertEnable'),
-      row('notifyEnabled', t('alertEnable'), tgl('notifyEnabled', t('alertEnable')), t('alertOnce'), 'M6') +
+      row('notifyEnabled', t('alertEnable'), tgl('notifyEnabled', t('alertEnable')), '', 'M6') +
       row('threshold', t('alertThreshold'),
         seg('threshold', 'segnum', prefs.threshold, [[15, '15%'], [20, '20%'], [30, '30%']]),
         '') +
       row('fullAlert', t('alertFull'), tgl('fullAlert', t('alertFull')), '', 'M6'), '');
     h += card(t('alertDnd'),
-      row('dndEnabled', t('alertDnd'), tgl('dndEnabled', t('alertDnd')), t('alertDndHint')) +
+      row('dndEnabled', t('alertDnd'), tgl('dndEnabled', t('alertDnd')), '') +
       row('dndFrom', t('from') + ' / ' + t('to'),
         '<input class="timeinput" type="time" value="' + esc(prefs.dndFrom) + '" data-act="time" data-k="dndFrom"' +
         ' data-f="time:dndFrom" aria-label="' + esc(t('from')) + '">' +
@@ -677,9 +863,8 @@
         ' data-f="time:dndTo" aria-label="' + esc(t('to')) + '">',
         RP.inDnd() ? t('notifDnd') : ''), '');
     h += card(t('alertGame'),
-      row('gameDefer', t('alertGame'), tgl('gameDefer', t('alertGame')), t('alertGameHint'), 'M6') +
-      row('testNotify', t('alertTest'), btn('testNotify', t('alertTest'), 'solid') +
-        '<span class="mini">' + esc(t('notifTestBody')) + '</span>', ''), '');
+      row('gameDefer', t('alertGame'), tgl('gameDefer', t('alertGame')), '', 'M6') +
+      row('testNotify', '', '<div class="ctlleft">' + btn('testNotify', t('alertTest'), 'solid') + '</div>', '', '', true), '');
     return h;
   }
 
@@ -711,8 +896,8 @@
       row('sleepBackoff', t('readSleep'), tgl('sleepBackoff', t('readSleep')), '', 'M6'), '');
     h += card(t('readReadOnly'),
       row('readOnly', '',
-        lockedTgl(t('readReadOnly')) + '<span class="tag ver">' + esc(t('readOnlyBadge')) + '</span>',
-        t('readReadOnlyHint')), '');
+        '<div class="ctlleft">' + lockedTgl(t('readReadOnly')) + '<span class="tag ver">' + esc(t('readOnlyBadge')) + '</span></div>',
+        '', '', true), '');
     h += card(t('readNow'),
       row('readNow', '', '<div class="ctlleft">' + btn('readNow', t('refresh'), 'solid') +
         '<span class="mini">' + esc(last) + '</span></div>', '', 'M6', true) +
@@ -729,19 +914,18 @@
       row('lang', '', '<div class="ctlleft">' + seg('lang', 'lang', RP.lang, [['zh', t('langZh')], ['en', t('langEn')]]) +
         '</div>', '', '', true), '');
     h += card(t('genAutostart'),
-      row('autostart', t('genAutostart'), tgl('autostart', t('genAutostart')), L('写入当前用户的启动项（HKCU\\...\\Run），不装服务、不要管理员。', 'Writes the current user\'s Run key; no service, no admin rights.')) +
+      row('autostart', t('genAutostart'), tgl('autostart', t('genAutostart')), '') +
       row('startMin', t('genStartMin'), tgl('startMin', t('genStartMin')), '', 'M7') +
-      row('single', t('genSingle'), lockedTgl(t('genSingle')) +
-        '<span class="mini" style="max-width:210px">' + esc(t('genSingleHint')) + '</span>', '', 'M7'), '');
+      row('single', t('genSingle'), lockedTgl(t('genSingle')), '', 'M7'), '');
     h += card(t('genCtrlK'),
       row('ctrlK', t('genCtrlK'), tgl('ctrlK', t('genCtrlK')),
         '') +
       row('reduceMotion', t('genReduce'), tgl('reduceMotion', t('genReduce')), '', ''), '');
     h += card(t('genExport'),
-      row('exportLog', t('genExport'), btn('exportLog', t('genExport')), t('genExportHint')) +
+      row('exportLog', '', '<div class="ctlleft">' + btn('exportLog', L('导出…', 'Export…')) + '</div>', '', '', true) +
       (state.exportPath ? '<div class="pathline">' + esc(state.exportPath) + '</div>' : '') +
-      row('copyDiag', t('genCopy'), btn('copyDiag', t('genCopy')) +
-        (state.copied ? '<span class="tag ver">' + esc(t('genCopied')) + '</span>' : ''), ''), '');
+      row('copyDiag', '', '<div class="ctlleft">' + btn('copyDiag', L('复制诊断信息', 'Copy diagnostics')) +
+        (state.copied ? '<span class="tag ver">' + esc(t('genCopied')) + '</span>' : '') + '</div>', '', '', true), '');
     h += card(t('resetDefaults'),
       '<div class="cta"><div class="sl"><span>' +
       esc(L('全部偏好回到出厂默认，设备表不动。', 'Every pref returns to its shipped default; the device table stays.')) + '</span></div>' +
@@ -777,8 +961,7 @@
     var honest = L('M6 真实读数接入前，曲线来自本机种子快照。',
       'Before real readings land in M6, this curve comes from local seed snapshots.');
     if (!list.length) {
-      return card(t('statsCurve'), '<div class="empty"><b>' + esc(t('statsEmpty')) + '</b><span>' +
-        esc(t('statsEmptyHint')) + '</span></div>') + note(honest, honest, true);
+      return card(t('statsCurve'), '<div class="empty">' + esc(t('statsEmptyHint')) + '</div>');
     }
     var d = statsDev();
     var hist = d ? RP.history(d, days) : [];
@@ -790,8 +973,7 @@
           return [x.id, RP.brandOf(x).abbr];
         }), true), '');
     if (!d || pct === '\u2014' || !hist.length) {
-      return card(t('statsCurve'), controls + '<div class="empty"><b>' + esc(t('statsEmpty')) + '</b><span>' +
-        esc(t('statsEmptyHint')) + '</span></div>') + note(honest, honest, true);
+      return card(t('statsCurve'), controls + '<div class="empty">' + esc(t('statsEmptyHint')) + '</div>');
     }
     var sum = hist.reduce(function (a, b) { return a + (b.value || 0); }, 0);
     var avg = Math.round(sum / hist.length);
@@ -842,19 +1024,16 @@
       })) + '</b></div>' +
       '</div>' +
       row('metrics', t('aboutNet'), '<b class="mini" style="font:600 12px/1 var(--disp)">' + esc(t('aboutNetVal')) + '</b>',
-        state.metricsErr || '') +
-      note('后台网络 0 次请求：没有更新检查、没有遥测、没有匿名统计。',
-        'Zero background requests: no update check, no telemetry, no analytics.'), '');
+        state.metricsErr || ''), '');
     h += card(t('promiseTitle'),
       '<div class="note">' + I_INFO + '<span>' + esc(t('promiseBody')) + '<br><b>' + esc(t('promiseAudit')) +
       '</b></span></div><div class="note">' + I_INFO + '<span><b>' + esc(t('privacyTitle')) + '</b> \u00b7 ' +
       esc(t('privacyBody')) + '</span></div>', t('readOnlyBadge'));
     h += card(L('更新', 'Updates'),
-      row('checkUpdate', t('aboutCheck'),
-        '<button type="button" class="btn" data-act="checkUpdate" data-f="btn:checkUpdate"' +
+      row('checkUpdate', '',
+        '<div class="ctlleft"><button type="button" class="btn" data-act="checkUpdate" data-f="btn:checkUpdate"' +
         (state.updating ? ' disabled' : '') + '>' +
-        esc(state.updating ? t('aboutChecking') : t('aboutCheck')) + '</button>',
-        L('本程序不联网，所以这里不会返回「已是最新」', 'The app never goes online, so this cannot claim "up to date"')), '');
+        esc(state.updating ? t('aboutChecking') : t('aboutCheck')) + '</button></div>', '', '', true), '');
     h += card(t('logTitle'),
       '<div class="logbox">' + (logs.length ? logs.map(function (l) {
         return '<div><b>' + esc(RP.time(l.t)) + '</b><span>' + esc(RP.lang === 'en' ? l.en : l.zh) + '</span></div>';
@@ -1961,7 +2140,7 @@
     var meta = [RP.typeLabel(device), device.provider || '', pct === '\u2014' ? L('读不到', 'no reading') : pct + '%'];
     return '<button type="button" class="' + (on ? 'on' : '') + '" data-act="wizDev" data-v="' + esc(device.id) +
       '" data-f="wz:dev:' + esc(device.id) + '" aria-pressed="' + on + '">' +
-      '<span class="sicon" style="--bc:' + esc(brand.color) + '">' + esc(brand.abbr) + '</span>' +
+      '<span class="sicon" style="--bc:' + esc(brand.color) + '">' + RP.brandMark(device.brand, 18) + '</span>' +
       '<span class="dpn"><span class="wiznm">' + esc(RP.nameOf(device)) +
       (device.hidden ? ' <em class="wizflag">' + esc(L('已隐藏', 'hidden')) + '</em>' : '') + '</span>' +
       '<span>' + esc(meta.filter(function (value) { return value && value !== '\u2014'; }).join(' \u00b7 ')) + '</span></span>' +
@@ -1979,7 +2158,7 @@
     return '<button type="button" class="probe ' + (on ? 'on' : '') + '" data-act="wizProbe" data-v="' + esc(probe.id) +
       '" data-f="wz:probe:' + esc(probe.id) + '" aria-pressed="' + on + '"' +
       (unsupported ? ' disabled aria-disabled="true"' : '') + '>' +
-      '<span class="sicon probe">' + esc(String(probe.brand || '?').slice(0, 3).toUpperCase()) + '</span>' +
+      '<span class="sicon probe">' + RP.brandMark(probe.brand || 'unknown', 18) + '</span>' +
       '<span class="dpn"><span class="wiznm">' + esc(probe.product || probe.id) + '</span>' +
       '<span>' + esc(meta.filter(function (value) { return value && value !== '\u2014'; }).join(' \u00b7 ')) + '</span>' +
       (probe.note ? '<span class="wiznote">' + esc(probe.note) + '</span>' : '') + '</span>' +
@@ -2078,8 +2257,7 @@
         ? esc(reading.battery + '% \u00b7 ' + t('wizTrust', { t: t(wizTrustKey(reading.trust)) }))
         : esc(t('wizVerifyFail'))) + '</b>' +
       '<span>' + esc((wizName() || t('wizPick')) + ' \u00b7 ' + wizPathLabel()) + '</span></div></div>' +
-      '<div class="wzbox" style="margin-top:12px"><p>' + esc(t('wizDoneBody')) + '</p>' +
-      '<p class="wizhint">' + esc(t('trustHint')) + '</p></div>';
+      '<div class="wzbox" style="margin-top:12px"><p>' + esc(t('wizDoneBody')) + '</p></div>';
     return out;
   }
 
@@ -2098,7 +2276,7 @@
           esc(WIZ.busy ? L('写入中…', 'Writing…') : t('wizFinish')) + '</button>') +
       '</div>';
     return '<div class="wizwrap on"><div class="wiz" role="dialog" aria-modal="true" aria-label="' + esc(t('wizTitle')) + '">' +
-      '<div class="wizhead"><div class="wh"><h3><b>' + esc(t('wizTitle')) + '</b></h3><p>' + esc(t('wizSub')) + '</p></div>' +
+      '<div class="wizhead"><div class="wh"><h3><b>' + esc(t('wizTitle')) + '</b></h3></div>' +
       '<button type="button" class="iconbtn" data-act="wizClose" data-f="wz:x" aria-label="' + esc(t('close')) + '">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
       wizSteps() +
@@ -2128,6 +2306,8 @@
 
   /* ---------- delegated events ---------- */
   document.addEventListener('click', function (event) {
+    /* The pointerup that ended a drag still dispatches a click on the row. */
+    if (orderSuppress) { orderSuppress = false; return; }
     var el = event.target && event.target.closest ? event.target.closest('[data-act]') : null;
     if (!el) {
       if (state.forgetArm) {
@@ -2234,6 +2414,13 @@
         render();
         return;
       }
+    }
+    var rowEl = el && el.closest ? el.closest('.sdev') : null;
+    if (rowEl && event.altKey && !event.ctrlKey && !event.metaKey &&
+        (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault();
+      moveRowBy(rowEl.getAttribute('data-dev'), event.key === 'ArrowUp' ? -1 : 1);
+      return;
     }
     if (event.key === 'Escape') {
       event.preventDefault();

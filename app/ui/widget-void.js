@@ -63,7 +63,7 @@
     }
     var rows = list.slice(0, 4).map(function (item) {
       return '<div class="r ' + W.stateClass(item).trim() + '"><span>' + esc(W.name(item)) + '</span>' +
-        '<b>' + (W.charging(item) ? W.bolt(9) : '') + esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b></div>';
+        '<b>' + W.mark(item, 9) + esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b></div>';
     }).join('');
     var shown = Math.min(4, list.length);
     return '<div class="card">' + head(t('wMulti'), (list.length > 4 ? shown + '/' + list.length : list.length) + ' DEV') +

@@ -60,6 +60,10 @@ svg { display: block; }
 .hdr.unk .dot { background: transparent; box-shadow: inset 0 0 0 1px var(--mut2); }
 .hdr b { margin-left: auto; font: 500 8.5px/1.2 var(--sans); color: var(--mut2); letter-spacing: .06em; }
 .wbolt { display: inline-block; margin-right: 2px; color: var(--ok); vertical-align: -1px; }
+.wcheck { display: inline-block; margin-right: 2px; color: var(--ok); vertical-align: -1px; }
+/* A full device swaps the filled lamp for a check: same green, different claim. */
+.hdr.full .dot { width: auto; height: auto; background: none; color: var(--ok); display: inline-flex; align-items: center; }
+.hdr.full .dot svg { display: block; }
 
 /* ---------- multi ---------- */
 .mgrid {
@@ -253,6 +257,10 @@ svg { display: block; }
 .pet svg { filter: drop-shadow(0 4px 7px rgba(29, 29, 31, .16)); }
 .mood-low .pet { opacity: .6; transform: scaleY(.9) translateY(1px); transform-origin: bottom; }
 .mood-asleep .pet, .mood-unknown .pet { opacity: .3; }
+/* Static poses only, for the same reason as the other two skins: the character
+   on the desktop is a resting figure, not a loop. */
+.mood-charging .pet { transform: translateY(-1px); filter: drop-shadow(0 0 3px rgba(52, 199, 89, .5)); }
+.mood-full .pet { transform: scale(1.03); transform-origin: bottom; }
 .mood-none .pet { display: none; }
 body.w-capsule .pet { right: 12px; bottom: 10px; }
 body.w-ring .pet { right: 3px; bottom: 3px; }

@@ -654,7 +654,8 @@
       ? '<button type="button" class="xbtn" data-act="forget" data-v="' + dev.id + '" data-k="f:' + dev.id + '" aria-label="' + esc(T('devForget')) +
         '" title="' + esc(T('devForget')) + '">✕</button>'
       : '';
-    return '<div class="' + cls + '">' +
+    return '<div class="' + cls + '" data-devrow="' + esc(dev.id) + '" tabindex="0"' +
+      ' data-k="d:' + esc(dev.id) + '" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">' +
       '<div><button type="button" class="ck' + (dev.pinned ? ' on' : '') + '" role="switch" aria-checked="' + (dev.pinned ? 'true' : 'false') +
       '" aria-label="' + esc(T('devPinned')) + '" title="' + esc(T('devPinned')) + '" data-act="pin" data-v="' + dev.id + '" data-k="p:' + dev.id + '">' +
       (dev.pinned ? '✓' : '') + '</button></div>' +
@@ -669,7 +670,7 @@
     RP.visible().forEach(function (d) { if (RP.stateOf(d) === 'asleep') asleep.push(d); else online.push(d); });
     RP.devices.forEach(function (d) { if (d.hidden) hidden.push(d); });
     var h = chapter('01', 'navDevices', 'DEVICES');
-    h += '<p class="lead">' + esc(T('devOnline', { n: online.length })) + ' · ' + esc(T('nameLimit')) + '</p><div class="cx">';
+    h += '<p class="lead">' + esc(T('devOnline', { n: online.length })) + '</p><div class="cx">';
     if (online.length) h += online.map(function (d) { return ledgerRow(d, false); }).join('');
     else h += '<div class="l-emp">' + esc(T('noDevices')) + '<br>' + esc(T('noDevicesHint')) + '</div>';
     if (asleep.length) {
@@ -682,9 +683,9 @@
       h += hidden.map(function (d) { return ledgerRow(d, true); }).join('');
     }
     h += '<span class="msg" data-msg="rename" role="status"></span>';
-    h += '<div class="cta"><div class="ct"><b>' + esc(T('noBatteryCta')) + '</b><span>' + esc(T('noBatterySub')) + '</span></div>' +
+    h += '<div class="cta"><div class="ct"><b>' + esc(T('noBatteryCta')) + '</b></div>' +
       button('wizard', null, T('ctxWizard'), 'solid') + '</div>';
-    h += cl(lab('devDetected', { hint: 'addDeviceHint' }),
+    h += cl(lab('devDetected'),
       button('rescan', null, T('rescan')) + mini(T('devicesN', { n: RP.visible().length })),
       { msg: 'rescan' });
     h += '</div></section>';
@@ -765,9 +766,9 @@
     }).join('') + '</div>';
     var inert = get('widgetLocked') && get('widgetClickThrough');
     var h = chapter('03', 'navWidget', 'WIDGETS');
-    h += '<p class="lead">' + esc(T('wDesktopOnly')) + ' · ' + esc(L('位置由拖拽记住，重启后仍在原处。', 'The drag remembers the position; a restart keeps it.')) + '</p>';
+    h += '<p class="lead">' + esc(T('wDesktopOnly')) + '</p>';
     h += '<div class="cx">';
-    h += cl(lab('wShow', { hintText: T('wShowHint') }),
+    h += cl(lab('wShow'),
       '<span class="ckwrap"><button type="button" class="ck' + (RP.widgetVisible ? ' on' : '') + '" role="switch" aria-checked="' +
       (RP.widgetVisible ? 'true' : 'false') + '" aria-label="' + esc(T('wShow')) + '" data-act="widgetToggle" data-k="t:widget">' +
       (RP.widgetVisible ? '✓' : '') + '</button><span aria-hidden="true">' + esc(RP.widgetVisible ? T('on') : T('off')) +
@@ -777,23 +778,20 @@
     // the same first four of the same scope, because it is that one drawing.
     // The slot only reserves room; syncWidgetPreview() parks the frame over it.
     h += '<figure class="wlive"><div class="wlive-slot" data-wslot aria-hidden="true"></div>' +
-      '<figcaption><b>' + esc(L('实时预览', 'LIVE')) + '</b> · ' +
-      esc(L('与桌面小组件同一页', 'the same page as the desktop widget')) + '</figcaption></figure>';
+      '<figcaption><b>' + esc(L('实时预览', 'LIVE')) + '</b></figcaption></figure>';
     h += cl(lab('wForm'), samples, { wide: true });
     h += cl(lab('wSize'), seg('widgetSize', get('widgetSize'), [['s', T('sizeS')], ['m', T('sizeM')], ['l', T('sizeL')]], T('wSize')));
-    h += cl(lab('displayMode', { hintText: L('任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。', 'Taskbar, right edge and badge are fixed spots — not draggable.') }),
+    h += cl(lab('displayMode'),
       seg('displayMode', get('displayMode'), [['card', T('dispCard')], ['taskbar', T('dispTaskbar')], ['right', T('dispRight')], ['icon', T('dispIcon')]], T('displayMode')));
-    h += cl(lab('widgetFilter', { hintText: L('没有已固定的设备时，组件会提示先固定一台。', 'With nothing pinned, the widget says how to pin one.') }),
+    h += cl(lab('widgetFilter'),
       seg('widgetFilter', get('widgetFilter') || 'all', [['all', T('filterAll')], ['featured', T('filterFeatured')]], T('widgetFilter')));
-    h += cl(lab('wLock', { hintText: get('widgetLocked')
-      ? L('已固定：位置不变，点一下仍开面板。', 'Fixed: holds its place; a click still opens the panel.')
-      : L('可移动：拖到哪就记到哪。', 'Movable: wherever you drop it is remembered.') }), sw('widgetLocked', T('wLock')));
+    h += cl(lab('wLock'), sw('widgetLocked', T('wLock')));
     h += cl('<span>' + esc(L('位置', 'Position')) + '</span>',
       button('widgetReset', null, L('回到默认位置', 'Reset position')) + msgSlot('widgetReset'));
-    h += cl(lab('wClick', { hintText: T('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。', 'Lock and click-through together make the widget display-only; turn one off to interact.') : '') }), sw('widgetClickThrough', T('wClick')));
+    h += cl(lab('wClick', { hintText: inert ? L('锁定与点穿同时开着：组件只显示，点不动。', 'Lock + click-through: the widget is display-only.') : '' }), sw('widgetClickThrough', T('wClick')));
     h += cl(lab('wAnim'), sw('widgetAnim', T('wAnim')));
-    h += cl(lab('petWidget', { hint: 'petHint' }), petPicker(get('pet') || 'none'));
-    h += cl(lab('petImport', { hintText: L('PNG/GIF/WebP/JPEG，≤4 MB；图片会等比放进角落，不裁切。', 'PNG/GIF/WebP/JPEG up to 4 MB; fitted into the corner, never cropped.') }),
+    h += cl(lab('petWidget'), petPicker(get('pet') || 'none'));
+    h += cl(lab('petImport'),
       button('petImport', null, T('petImport')) +
       (RP.petImage() ? button('petClear', null, T('petClear')) + mini(RP.petImage().split(/[\\/]/).pop()) : '') +
       msgSlot('petImport'));
@@ -809,7 +807,7 @@
     var h = chapter('04', 'navAlert', 'ALERTS');
     h += '<p class="lead">' + esc(T('alertOnce')) + '</p><div class="cx">';
     h += cl(lab('alertEnable', { m: 'M6' }), sw('notifyEnabled', T('alertEnable'), 'M6'), { m: 'M6' });
-    h += cl(lab('alertThreshold', { hintText: L('低于该值的设备进入「电量偏低」并触发提醒。', 'Below this value a device turns "low" and alerts fire.') }),
+    h += cl(lab('alertThreshold'),
       seg('threshold', th, [[15, '15%'], [20, '20%'], [30, '30%']], T('alertThreshold')) +
       mini(L('当前 ' + below + ' 台低于阈值', below + ' device(s) at or below now')));
     h += cl(lab('alertFull', { m: 'M6' }), sw('fullAlert', T('alertFull'), 'M6'), { m: 'M6' });
@@ -818,8 +816,8 @@
       '<input class="tin" type="time" value="' + esc(from) + '" data-change="dndFrom" data-k="i:from" aria-label="' + esc(T('from')) + '">' +
       '<span class="mini">' + esc(T('to')) + '</span>' +
       '<input class="tin" type="time" value="' + esc(to) + '" data-change="dndTo" data-k="i:to" aria-label="' + esc(T('to')) + '">',
-      { msg: 'dnd', hint: 'alertDndHint' });
-    h += cl(lab('alertGame', { m: 'M6', hint: 'alertGameHint' }), sw('gameDefer', T('alertGame'), 'M6'), { m: 'M6' });
+      { msg: 'dnd' });
+    h += cl(lab('alertGame', { m: 'M6' }), sw('gameDefer', T('alertGame'), 'M6'), { m: 'M6' });
     h += cl(lab('alertTest'), button('testNotify', null, T('alertTest')), { msg: 'notify' });
     h += '</div></section>';
     return h;
@@ -838,7 +836,7 @@
       return '<div><span>' + esc(k) + '</span><b>' + groups[k] + '</b></div>';
     }).join('') || '<div><span>' + esc(T('noDevices')) + '</span><b>0</b></div>';
     var h = chapter('05', 'navRead', 'READING');
-    h += '<p class="lead">' + esc(T('readReadOnlyHint')) + '</p><div class="cx">';
+    h += '<div class="cx">';
     h += cl(lab('readInterval', { m: 'M6' }),
       seg('refreshMin', get('refreshMin'), [[1, '1'], [5, '5'], [15, '15'], [30, '30']], T('readInterval'), 'M6') + mini('MIN'), { m: 'M6' });
     h += cl(lab('readBoost', { m: 'M6' }), sw('chargeBoost', T('readBoost'), 'M6'), { m: 'M6' });
@@ -862,10 +860,10 @@
     h += cl(lab('genLang'), seg('langSet', lang, [['zh', T('langZh')], ['en', T('langEn')]], T('genLang')), { msg: 'lang' });
     h += cl(lab('genAutostart'), sw('autostart', T('genAutostart')), {});
     h += cl(lab('genStartMin', { m: 'M7' }), sw('startMin', T('genStartMin'), 'M7'), { m: 'M7' });
-    h += cl(lab('genSingle', { m: 'M7', hint: 'genSingleHint' }), lockSw(T('genSingle'), 'M7'), { m: 'M7' });
+    h += cl(lab('genSingle', { m: 'M7' }), lockSw(T('genSingle'), 'M7'), { m: 'M7' });
     h += cl(lab('genCtrlK'), sw('ctrlK', T('genCtrlK')));
     h += cl(lab('genReduce'), sw('reduceMotion', T('genReduce')));
-    h += cl(lab('genExport', { hint: 'genExportHint' }),
+    h += cl(lab('genExport'),
       button('copyDiag', null, T('genCopy')) + button('exportDiag', null, T('genExport')), { msg: 'diag' });
     h += cl(lab('resetDefaults'),
       ui.resetArmed
@@ -944,7 +942,7 @@
     var log = (RP.log || []).slice(0, 20);
     var app = RP.app || {};
     var h = chapter('08', 'navAbout', 'ABOUT');
-    h += '<p class="lead">' + esc(T('promiseBody')) + '</p>';
+
     h += '<div class="facts" style="margin-top:18px">' +
       '<div><em>' + esc(T('aboutVersion')) + '</em><b>' + esc(app.version || '\u2014') + '</b></div>' +
       '<div><em>' + esc(T('aboutSize')) + '</em><b data-metric="exe">' + esc(metricText('exe')) + '</b></div>' +
@@ -952,11 +950,9 @@
       '<div><em>' + esc(T('aboutCpu')) + '</em><b data-metric="cpu">' + esc(metricText('cpu')) + '</b></div></div>';
     h += '<div class="cx" style="margin-top:18px">';
     h += cl(lab('promiseTitle'), '<span class="badge ink">' + esc(T('promiseAudit')) + '</span>');
-    h += cl(lab('privacyTitle', { hint: 'privacyBody' }),
+    h += cl(lab('privacyTitle'),
       '<span class="badge ink">' + esc(T('aboutNetVal')) + '</span>');
-    h += cl(lab('aboutCheck'),
-      button('checkUpdate', null, T('aboutCheck')) + mini(L('本版本没有更新源，点击后如实说明。',
-        'This build has no update source; the button says so plainly.')), { msg: 'update' });
+    h += cl(lab('aboutCheck'), button('checkUpdate', null, T('aboutCheck')), { msg: 'update' });
     h += cl(lab('thanks'), mini(T('aboutRefs')));
     h += cl(lab('logTitle'), button('exportLog', null, T('logExport')), { msg: 'log' });
     h += '</div>';
@@ -1599,7 +1595,7 @@
     return '<button type="button" class="prow' + (on ? ' on' : '') + '" data-act="wizDev" data-v="' + esc(device.id) +
       '" data-k="w:dev:' + esc(device.id) + '" aria-pressed="' + on + '">' +
       '<span class="radio">' + (on ? '<i></i>' : '') + '</span>' +
-      '<span class="lg" style="--bc:' + esc(br.color) + '">' + esc(br.abbr) + '</span>' +
+      '<span class="lg" style="--bc:' + esc(br.color) + '">' + RP.brandMark(device.brand, 15) + '</span>' +
       '<span class="ptx"><b>' + esc(RP.nameOf(device)) +
       (device.hidden ? ' <em class="wflag">' + esc(L('已隐藏', 'hidden')) + '</em>' : '') + '</b>' +
       '<span>' + esc(meta.filter(function (value) { return value && value !== '\u2014'; }).join(' \u00b7 ')) + '</span></span>' +
@@ -1618,7 +1614,7 @@
       '" data-k="w:probe:' + esc(probe.id) + '" aria-pressed="' + on + '"' +
       (unsupported ? ' disabled aria-disabled="true"' : '') + '>' +
       '<span class="radio">' + (on ? '<i></i>' : '') + '</span>' +
-      '<span class="lg plain">' + esc(String(probe.brand || '?').slice(0, 3).toUpperCase()) + '</span>' +
+      '<span class="lg plain">' + RP.brandMark(String(probe.brand || '').toLowerCase(), 15) + '</span>' +
       '<span class="ptx"><b>' + esc(probe.product || probe.id) + '</b>' +
       '<span>' + esc(meta.filter(function (value) { return value && value !== '\u2014'; }).join(' \u00b7 ')) + '</span>' +
       (probe.note ? '<span class="wnote">' + esc(probe.note) + '</span>' : '') + '</span>' +
@@ -1727,7 +1723,10 @@
   function wizMarkup() {
     var body = WIZ.step === 1 ? wizStepOne() : WIZ.step === 2 ? wizStepTwo() : wizStepThree();
     var stamp = WIZ.step === 3 && wizReading() ? '<span class="stamp prc-stamp">' + esc(L('已就绪', 'READY')) + '</span>' : '';
-    var foot = '<div class="pfoot"><span class="mini">' + esc(wizName() || T('wizPick')) + '</span><span class="sp"></span>' +
+    var sel = WIZ.deviceId ? RP.byId(WIZ.deviceId) : null;
+    var who = '<span class="mini wzwho">' + (sel ? brandMark(sel, 12) : '') +
+      esc(wizName() || T('wizPick')) + '</span>';
+    var foot = '<div class="pfoot">' + who + '<span class="sp"></span>' +
       '<button type="button" class="btn" data-act="wizClose" data-k="w:cancel">' + esc(T('wizCancel')) + '</button>' +
       (WIZ.step > 1
         ? '<button type="button" class="btn" data-act="wizBack" data-k="w:back"' + (WIZ.busy ? ' disabled' : '') + '>' +
@@ -1741,7 +1740,7 @@
       stamp + '</div>';
     return '<div class="paper prc-ink" role="dialog" aria-modal="true" aria-label="' + esc(T('wizTitle')) + '">' +
       '<div class="ph"><div class="phd"><div class="kick"><i></i>FORM 09 / ADAPTATION</div>' +
-      '<h3>' + esc(T('wizTitle')) + '</h3><p>' + esc(T('wizSub')) + '</p></div>' +
+      '<h3>' + esc(T('wizTitle')) + '</h3></div>' +
       '<button type="button" class="iconbtn" data-act="wizClose" data-k="w:x" aria-label="' + esc(T('close')) + '">\u2715</button></div>' +
       wizSteps() +
       '<div class="psave"><i></i>' + esc(T('wizSaved', { n: WIZ.step, p: wizSavedPath() })) + '</div>' +
@@ -2003,8 +2002,180 @@
     }
   }
 
+
+  /* ---------------- device order: drag + Alt+↑/↓ ----------------
+     The order is Rust's: RP.devices is the table order and RP.reorder() wants the
+     COMPLETE id list, hidden devices included. The sheet groups rows by state
+     (online / asleep / hidden), so a drop is spliced against the full table —
+     take the row out, put it back before or after the row it was dropped on —
+     never against what is on screen: re-serialising the rendered groups would
+     move every sleeping device to the end of the taskbar band. */
+
+  // until: the moment after which the click that closes a drag is no longer
+  // owed one swallow. A timestamp, not a flag — nothing has to be reset.
+  var DRAG = { id: '', target: '', after: false, x: 0, y: 0, on: false, pointer: null, until: 0 };
+
+  function fullOrder() {
+    return RP.devices.map(function (dev) { return dev.id; });
+  }
+
+  function orderWith(order, id, targetId, after) {
+    var rest = order.filter(function (item) { return item !== id; });
+    var at = rest.indexOf(targetId);
+    if (at < 0) return order.slice();
+    return rest.slice(0, at + (after ? 1 : 0)).concat([id], rest.slice(at + (after ? 1 : 0)));
+  }
+
+  /* One write path for both the pointer and the keyboard. Nothing moves on the
+     sheet before the shell answers, so a rejected write cannot leave an order
+     Rust never accepted: the failure branch re-renders the table and says why. */
+  function writeOrder(ids) {
+    // Nothing moved (a drop back into the same gap): no round trip, no repaint.
+    if (ids.join() === fullOrder().join()) { render(); return Promise.resolve(); }
+    var call = RP.reorder(ids);
+    return call.then(render, function (error) {
+      render();
+      toast('err', L('顺序没有写进去', 'Order not saved'), errText(error));
+    });
+  }
+
+  function devRowOf(node) {
+    return node && node.closest ? node.closest('[data-devrow]') : null;
+  }
+
+  function devRows() {
+    return Array.prototype.slice.call(document.querySelectorAll('#doc [data-devrow]'));
+  }
+
+  function dropSpot(rows, clientY, dragged) {
+    var best = null;
+    var bestGap = Infinity;
+    rows.forEach(function (row) {
+      if (row === dragged) return;
+      var box = row.getBoundingClientRect();
+      if (!box.height) return;
+      var gap = clientY < box.top ? box.top - clientY : clientY > box.bottom ? clientY - box.bottom : 0;
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = { row: row, after: gap === 0 ? clientY > box.top + box.height / 2 : clientY > box.bottom };
+      }
+    });
+    return best;
+  }
+
+  function clearDropLine() {
+    Array.prototype.forEach.call(document.querySelectorAll('.drop-above, .drop-below'), function (row) {
+      row.classList.remove('drop-above');
+      row.classList.remove('drop-below');
+    });
+    DRAG.target = '';
+  }
+
+  function markDropLine(spot) {
+    clearDropLine();
+    if (!spot) return;
+    spot.row.classList.add(spot.after ? 'drop-below' : 'drop-above');
+    DRAG.target = spot.row.getAttribute('data-devrow');
+    DRAG.after = spot.after;
+  }
+
+  /* No rAF loop: the sheet only budges while the pointer sits in the top or
+     bottom band, and only on the pointer's own movement. */
+  function dragScroll(clientY) {
+    var scroller = document.getElementById('docScroll');
+    if (!scroller) return;
+    if (clientY < 76) scroller.scrollTop -= 16;
+    else if (clientY > window.innerHeight - 76) scroller.scrollTop += 16;
+  }
+
+  function endDrag() {
+    if (DRAG.row) {
+      DRAG.row.classList.remove('dragging');
+      DRAG.row = null;
+    }
+    clearDropLine();
+    var doc = document.getElementById('doc');
+    if (doc) doc.classList.remove('reorder');
+    DRAG.id = '';
+    DRAG.pointer = null;
+    DRAG.on = false;
+  }
+
+  document.addEventListener('pointerdown', function (e) {
+    // A press is a new interaction: whatever swallow was still owed is void.
+    DRAG.until = 0;
+    DRAG.id = '';
+    if (e.button !== 0) return;
+    var row = devRowOf(e.target);
+    if (!row || ui.renaming) return;
+    // Text fields keep the pointer (selection inside the rename box).
+    if (e.target.closest('input, textarea, select')) return;
+    DRAG.id = row.getAttribute('data-devrow');
+    DRAG.row = row;
+    DRAG.pointer = e.pointerId;
+    DRAG.x = e.clientX;
+    DRAG.y = e.clientY;
+    DRAG.on = false;
+  });
+
+  document.addEventListener('pointermove', function (e) {
+    if (!DRAG.id) return;
+    if (DRAG.pointer !== null && e.pointerId !== DRAG.pointer) return;
+    if (!DRAG.on) {
+      // A short press stays a press: only 4px of travel turns it into a drag,
+      // so the row's own buttons keep their click.
+      if (Math.abs(e.clientX - DRAG.x) < 4 && Math.abs(e.clientY - DRAG.y) < 4) return;
+      DRAG.on = true;
+      DRAG.row.classList.add('dragging');
+      var doc = document.getElementById('doc');
+      if (doc) doc.classList.add('reorder');
+      try { DRAG.row.setPointerCapture(e.pointerId); } catch (error) { /* synthetic pointer */ }
+    }
+    e.preventDefault();
+    dragScroll(e.clientY);
+    markDropLine(dropSpot(devRows(), e.clientY, DRAG.row));
+  });
+
+  function finishDrag(commit) {
+    if (!DRAG.id) return;
+    var moved = DRAG.on;
+    var id = DRAG.id;
+    var target = DRAG.target;
+    var after = DRAG.after;
+    endDrag();
+    if (!moved) return;
+    // The click that follows this pointerup belongs to the drag, not to a row
+    // control: one click inside a row, within half a second of the drop, is the
+    // drag's own click.
+    DRAG.until = Date.now() + 500;
+    if (!commit || !target || target === id) { render(); return; }
+    writeOrder(orderWith(fullOrder(), id, target, after));
+  }
+
+  document.addEventListener('pointerup', function () { finishDrag(true); });
+  document.addEventListener('pointercancel', function () { finishDrag(false); });
+
+  document.addEventListener('keydown', function (e) {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    var row = devRowOf(e.target);
+    if (!row) return;
+    e.preventDefault();
+    var id = row.getAttribute('data-devrow');
+    var rows = devRows();
+    var at = rows.indexOf(row);
+    var neighbour = at < 0 ? null : rows[at + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (!neighbour) return;
+    writeOrder(orderWith(fullOrder(), id, neighbour.getAttribute('data-devrow'), e.key === 'ArrowDown'));
+  });
+
   /* ---------------- events ---------------- */
   document.addEventListener('click', function (e) {
+    // The click that closes a row drag is not a button press — and only a click
+    // that lands in a row can be that click, so buttons elsewhere stay live.
+    if (Date.now() < DRAG.until && e.target.closest && e.target.closest('[data-devrow]')) {
+      DRAG.until = 0;
+      return;
+    }
     var node = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
     if (!node) return;
     var name = node.getAttribute('data-act');

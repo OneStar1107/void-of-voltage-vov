@@ -164,6 +164,23 @@ input { font: inherit; color: inherit; }
 .au-mk { display: inline-flex; align-items: center; justify-content: center; width: 1em; height: 1em; flex: 0 0 auto; vertical-align: -.12em; overflow: visible; margin-left: 2px; line-height: 1; font: 600 1em/1 var(--sans); font-style: normal; color: inherit; text-align: center; }
 .au-mk svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .au-mk.bolt svg { filter: drop-shadow(0 0 .09em rgba(160, 220, 255, .55)); }
+/* A ring that is barely there, and only while current is actually flowing. The
+   animation is the only frame source; both reduced-motion switches remove it
+   outright, which leaves the ring at its resting opacity of 0. */
+.au-mk.bolt { position: relative; }
+.au-mk.bolt::after {
+  content: "";
+  position: absolute;
+  inset: -.16em;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  opacity: 0;
+  animation: auBreath 2.8s ease-in-out infinite;
+}
+@keyframes auBreath {
+  0%, 100% { opacity: 0; transform: scale(.82); }
+  50% { opacity: .22; transform: scale(1); }
+}
 .au-mk.chk { color: var(--ok); }
 .au-mk.glyph { font-size: .92em; opacity: .7; }
 .au-line { display: flex; align-items: center; min-width: 0; white-space: nowrap; }
@@ -182,6 +199,7 @@ input { font: inherit; color: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   .panel, .devcard, #refresh.busy svg { animation: none !important; transition: none !important; }
+  .au-mk.bolt::after { animation: none !important; opacity: 0; }
 }
 
 /* M4 prefs: density and reduced motion are settings, not stylesheet forks. */

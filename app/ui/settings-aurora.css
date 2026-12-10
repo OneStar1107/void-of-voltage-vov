@@ -392,6 +392,26 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   border-top: 1px solid var(--line);
 }
 .sdev:first-of-type { border-top: 0; }
+/* Drag reorder: the row only fades while it follows the pointer (the list keeps
+   its geometry), and the insert line is the single piece of new furniture. The
+   row body is the grab area; its buttons keep the pointer cursor and their click. */
+.sdev { cursor: grab; }
+.sdev .nmbtn, .sdev .sacts button { cursor: pointer; }
+.sdev.dragging { opacity: .45; }
+.sdev.dragging, .sdev.dragging * { cursor: grabbing; }
+.is-reordering { user-select: none; }
+.dropline {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(110, 139, 255, .14);
+  display: none;
+  pointer-events: none;
+  z-index: 4;
+}
 .sicon {
   width: 34px;
   height: 34px;

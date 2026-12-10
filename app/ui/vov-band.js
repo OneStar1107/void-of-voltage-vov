@@ -230,19 +230,27 @@
 
   /* ---------------- width model ----------------
      One table decides who fits where, for the real band and every preview.
-     slot = the WIDEST an item of that form/skin can get at a 100% reading,
-     measured against vov-band.css in the app's own WebView (1:1, no zoom):
+     slot = the width an item of that form/skin occupies in a row, measured
+     against vov-band.css in the app's own WebView (1:1, no zoom):
 
        skin        chip  capsule  ring  dial
        void         46     56      24    30   (all four fixed in CSS)
        aurora       62     64      26    30   (chip content sized: 48 - 61.5)
-       porcelain    76     58      26    30   (chip content sized: 45 - 74)
+       porcelain    68     58      26    30   (chip fixed: --vb-chip-w = 68px)
 
-     Only the AURORA and PORCELAIN chips grow with their digits, so the table
-     carries the widest case ("100%" plus a state mark): a fitted row can never
-     clip its last chip, and a row of short readings just leaves a few unused
-     px at the end of the strip. The old table under-counted both (58 and 54),
-     which is how a 100% PORCELAIN chip ended up cut off.
+     PORCELAIN's chip is a fixed plate now (width: var(--vb-chip-w) in
+     vov-band.css), so 68 is its exact width, not a worst case: three of them
+     plus two 4px gaps are 212px, exactly what the 220px right-hand strip has
+     after its own padding, and a row of them never changes width as the
+     readings do. The chip's inner spacing was tuned so the widest reading
+     (100% + charging bolt) still sits inside 68px with the state mark 3px clear
+     of the figure - see the comment on .vb-chip in vov-band.css.
+
+     AURORA is the one chip left that grows with its digits, so its slot carries
+     the widest case ("100%" plus a state mark): a fitted row can never clip its
+     last chip, and a row of short readings just leaves a few unused px at the
+     end of the strip. The old table under-counted aurora (58) and porcelain
+     (54), which is how a 100% chip ended up cut off.
 
      GAP is the column gap from vov-band.css, except that taskbar.css packs the
      left-aligned band at 3px whatever the skin. Previews receive the same
@@ -251,10 +259,23 @@
   var SLOT = {
     void: { chip: 46, capsule: 56, ring: 24, dial: 30 },
     aurora: { chip: 62, capsule: 64, ring: 26, dial: 30 },
-    porcelain: { chip: 76, capsule: 58, ring: 26, dial: 30 }
+    porcelain: { chip: 68, capsule: 58, ring: 26, dial: 30 }
   };
-  var GAP = { void: 3, aurora: 6, porcelain: 4 };
+  /* PORCELAIN packs at 3px on both sides: with 68px chips that is 210px for
+     three in the 220px right strip, leaving 2px of real margin instead of the
+     0px an exactly-full row has (the caller's width comes from a DPI division
+     and can land a fraction under 220, which would drop the whole strip to two
+     chips even though nothing would be clipped). */
+  var GAP = { void: 3, aurora: 6, porcelain: 3 };
   var BAND_PAD = 8;
+  /* Half a pixel of slack, the same tolerance taskbar.js uses when it re-measures
+     the drawn row. A porcelain row is exactly the band's content box (3 x 68 +
+     2 x 4 = 212px), and the host reports the band as outer size / scale factor,
+     which can land a fraction under the 220px it was asked for: without the slack
+     such a machine would drop to two chips for a tenth of a pixel. Every chip
+     carries at least 3px of padding, so borrowing this much can only shave
+     padding, never ink. */
+  var FIT_EPSILON = 0.5;
 
   function slot(form, skin) {
     var row = SLOT[skin] || SLOT.void;
@@ -275,7 +296,7 @@
     var room = Math.max(0, (isFinite(px) && px > 0 ? px : 544) - BAND_PAD);
     var limit = side === 'right' ? Math.min(3, count) : count;
     for (var n = limit; n >= 1; n -= 1) {
-      if (n * item + (n - 1) * gap <= room) return n;
+      if (n * item + (n - 1) * gap <= room + FIT_EPSILON) return n;
     }
     // A band narrower than one slot still draws one item (the band clips to its
     // own window); drawing nothing would read as "no devices connected".

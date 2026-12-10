@@ -455,7 +455,7 @@
     /* notifications */
     notifLow:           { zh: '{name} 只剩 {n}%', en: '{name} is down to {n}%' },
     notifLowBody:       { zh: '该充电了。插上电后充电时会显示 ⚡。', en: 'Time to charge. A ⚡ appears while charging.' },
-    notifFull:          { zh: '{name} 已充满', en: '{name} is full' },
+    notifFull:          { zh: '{name} 满电', en: '{name} is full' },
     notifFullBody:      { zh: '可以拔下来了，别一直插着。', en: 'You can unplug it now.' },
     notifTest:          { zh: '这是一条测试通知', en: 'This is a test notification' },
     notifTestBody:      { zh: '位置、字号、时长都按真实提醒来。', en: 'Same position, size and duration as a real alert.' },

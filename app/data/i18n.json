@@ -240,7 +240,7 @@
     "wizDoneBody": "够用了：设备会带着\"估算\"小标出现在列表里，不会冒充实测。",
     "notifLow": "{name} 只剩 {n}%",
     "notifLowBody": "该充电了。插上电后充电时会显示 ⚡。",
-    "notifFull": "{name} 已充满",
+    "notifFull": "{name} 满电",
     "notifFullBody": "可以拔下来了，别一直插着。",
     "notifTest": "这是一条测试通知",
     "notifTestBody": "位置、字号、时长都按真实提醒来。",
@@ -1569,7 +1569,7 @@
       "en": "Time to charge. A ⚡ appears while charging."
     },
     "notifFull": {
-      "zh": "{name} 已充满",
+      "zh": "{name} 满电",
       "en": "{name} is full"
     },
     "notifFullBody": {

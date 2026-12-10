@@ -13,9 +13,14 @@
   function pct(device) {
     return esc(W.pct(device)) + (W.unknown(device) ? '' : '<i>%</i>');
   }
+  /* The lamp is the verdict at a glance: filled green while charging, a green
+     check once full, red low, grey dormant, hollow when we cannot tell. Full
+     gets the check rather than a second green because the two are different
+     claims and a 5px dot has no room to say so. */
   function header(device, label) {
     var cls = W.stateClass(device).trim();
-    return '<div class="hdr ' + cls + '"><span class="dot"></span><span>' + esc(label) + '</span>' +
+    var lamp = '<span class="dot">' + (W.full(device) ? W.check(7) : '') + '</span>';
+    return '<div class="hdr ' + cls + '">' + lamp + '<span>' + esc(label) + '</span>' +
       '<b>' + esc(W.typeText(device) || W.abbr(device)) + '</b></div>';
   }
   function ringSvg(device) {
@@ -66,7 +71,7 @@
         '<div class="wdsub">' + esc(W.name(device)) + '</div></div>';
     }
     var tiles = list.slice(0, 4).map(function (item) {
-      return '<div class="tile ' + W.stateClass(item).trim() + '"><b>' + (W.charging(item) ? W.bolt(9) : '') +
+      return '<div class="tile ' + W.stateClass(item).trim() + '"><b>' + W.mark(item, 9) +
         esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b>' +
         '<span>' + esc(W.name(item)) + '</span></div>';
     }).join('');

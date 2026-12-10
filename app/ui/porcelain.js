@@ -57,9 +57,21 @@
     var value = RP.fmtPct(device);
     return value === '\u2014' ? '\u2014' : value + '<u>%</u>';
   }
-  function boltMark(device) {
-    if (device.state !== 'charging') return '';
-    return '<span class="mk-bolt" aria-hidden="true"><svg viewBox="5.2 2 13 20" fill="currentColor" aria-hidden="true"><path d="M13.6 2 5.2 13.4h5.1L8.9 22l8.6-11.4h-5.2L13.6 2Z"/></svg></span>';
+  /* One source for the verdict, the same as the other two skins: Rust device.power.
+     Only "charging" draws the bolt; "fullOnPower" draws a solid ink check, because
+     full is observable and "finished charging" is not. Everything else draws
+     nothing, so a device that is on power but idle stays quiet. */
+  function powerOf(device) { return (device && device.power) || 'unknown'; }
+
+  function chargeMark(device) {
+    var power = powerOf(device);
+    if (power === 'charging') {
+      return '<span class="mk-bolt on" aria-hidden="true"><svg viewBox="5.2 2 13 20" fill="currentColor" aria-hidden="true"><path d="M13.6 2 5.2 13.4h5.1L8.9 22l8.6-11.4h-5.2L13.6 2Z"/></svg></span>';
+    }
+    if (power === 'fullOnPower') {
+      return '<span class="mk-full" aria-hidden="true"><svg viewBox="2 3 20 18" fill="none" aria-hidden="true"><path d="M4 12.6 9.4 18 19 6.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
+    }
+    return '';
   }
   function average() {
     var known = RP.visible().filter(function (device) { return device.battery != null && device.state !== 'asleep'; });
@@ -87,11 +99,12 @@
     button.dataset.id = device.id;
     button.tabIndex = 0;
     button.setAttribute('aria-pressed', device.pinned ? 'true' : 'false');
-    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + RP.fmtPct(device) + (RP.fmtPct(device) === '\u2014' ? '' : '%') + ' · ' + t(device.stateKey));
+    button.dataset.power = powerOf(device);
+    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + RP.fmtPct(device) + (RP.fmtPct(device) === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
     button.innerHTML =
       '<span class="rk"><i></i></span>' +
       '<span class="rm"><span class="rn"><b>' + RP.escape(RP.nameOf(device)) + '</b><i class="ld"></i>' +
-      '<span class="rv">' + pctCell(device) + boltMark(device) + '</span></span></span>';
+      '<span class="rv">' + pctCell(device) + chargeMark(device) + '</span></span></span>';
     button.addEventListener('focus', function () { focusId = device.id; });
     button.addEventListener('click', function (event) {
       event.stopPropagation();

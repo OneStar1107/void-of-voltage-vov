@@ -64,9 +64,17 @@
   function checkSvg() {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4 4L19 6.5"/></svg>';
   }
+  /* The verdict is Rust device.power, not the legacy boolean or the older
+     state word: only "charging" earns the bolt, "fullOnPower" earns the solid
+     check (full is observable, "finished charging" is not), and everything else
+     draws nothing so an on-power idle card stays quiet. A missing field makes
+     no claim at all rather than a negative one. */
+  function powerOf(device) { return (device && device.power) || 'unknown'; }
+
   function mark(device) {
-    if (device.state === 'charging') return '<span class="au-mk bolt" aria-hidden="true">' + boltSvg() + '</span>';
-    if (device.state === 'full') return '<span class="au-mk chk" aria-hidden="true">' + checkSvg() + '</span>';
+    var power = powerOf(device);
+    if (power === 'charging') return '<span class="au-mk bolt" aria-hidden="true">' + boltSvg() + '</span>';
+    if (power === 'fullOnPower') return '<span class="au-mk chk" aria-hidden="true">' + checkSvg() + '</span>';
     if (device.state === 'asleep') return '<span class="au-mk glyph" aria-hidden="true">·</span>';
     return '';
   }
@@ -92,9 +100,10 @@
 
   function card(device) {
     var s = device.state;
+    var power = powerOf(device);
     var cls = [];
     if (device.pinned) cls.push('on');
-    if (s === 'charging' || s === 'full') cls.push('chg');
+    if (power === 'charging' || power === 'fullOnPower') cls.push('chg');
     if (s === 'asleep') cls.push('sleep');
     if (s === 'unknown') cls.push('unk');
     if (s === 'low') cls.push('low');
@@ -106,7 +115,8 @@
     button.dataset.id = device.id;
     button.tabIndex = 0;
     button.setAttribute('aria-pressed', device.pinned ? 'true' : 'false');
-    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + value + (value === '\u2014' ? '' : '%') + ' · ' + t(device.stateKey));
+    button.dataset.power = power;
+    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + value + (value === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
     button.innerHTML =
       (device.pinned ? starSvg(false) : '<span class="pinplus" aria-hidden="true">' + plusSvg() + '</span>') +
       '<span class="dcicon">' + typeIcon(device) + '</span>' +

@@ -211,7 +211,26 @@ input { font: inherit; color: inherit; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.prow .pv svg { width: 13px; height: 13px; margin-right: 3px; flex: 0 0 13px; }
+/* Charge verdict: a bolt for "charging" only, a solid check for "fullOnPower",
+   nothing for on-power-but-idle. One mark, one meaning; the row needs no label. */
+.prow .pch { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; margin-right: 3px; flex: 0 0 13px; }
+.prow .pch svg { display: block; width: 100%; height: 100%; }
+.prow .pch.full { color: var(--mut); }
+/* The ring is the one "it is taking current" cue, and it is barely there.
+   Animation is the only frame source; below it is switched off, not paused. */
+.prow .pch.on::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  opacity: 0;
+  animation: pchBreath 2.8s ease-in-out infinite;
+}
+@keyframes pchBreath {
+  0%, 100% { opacity: 0; transform: scale(.82); }
+  50% { opacity: .24; transform: scale(1); }
+}
 .prow .pv i { font: 600 8px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
 .prow.low .pv, .prow.low .pv i { color: var(--red); }
 .prow.asleep { opacity: .55; }
@@ -229,6 +248,10 @@ input { font: inherit; color: inherit; }
   letter-spacing: .02em;
 }
 .pfoot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Both footer slots are empty since the pinned count moved out (the 桌面 tab and
+   the pin marks carry it), so the bar collapses instead of drawing a rule with
+   nothing under it. A real message written into a slot brings it back. */
+.pfoot:not(:has(> span:not(:empty))) { display: none; }
 
 .pempty { padding: 26px 16px; text-align: center; color: var(--mut2); }
 .pempty b { display: block; font: 600 11.5px/1.4 var(--sans); color: var(--mut); }
@@ -237,6 +260,7 @@ input { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .panel { animation: none; }
   .prow:hover::before { animation: none; transform: scaleY(1); }
+  .prow .pch.on::after { animation: none; opacity: 0; }
 }
 
 /* M4 prefs: density and reduced motion are settings, not stylesheet forks. */

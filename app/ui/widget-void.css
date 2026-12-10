@@ -51,6 +51,9 @@ svg { display: block; }
 }
 .hdr b { font-weight: 500; color: var(--mut); }
 .wbolt { display: inline-block; margin-right: 2px; color: #7fd8ff; vertical-align: -1px; }
+/* Full is a shape, not a brighter colour of bolt: a quiet solid check, because
+   "at the top" is not the same claim as "taking current". */
+.wcheck { display: inline-block; margin-right: 2px; color: var(--mut); vertical-align: -1px; }
 
 /* ---------- multi ---------- */
 .rows { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 9px; }
@@ -239,6 +242,12 @@ body.w-digits .card { padding: 6px 9px 7px; }
 .petimg { display: block; width: 26px; height: 26px; object-fit: contain; border-radius: 3px; }
 .mood-low .pet { opacity: .55; transform: scaleY(.88) translateY(1px); transform-origin: bottom; }
 .mood-asleep .pet, .mood-unknown .pet { opacity: .35; }
+/* Static poses only. The widget is a resting surface, so charging is a lift and
+   a soft current-coloured haze on the pixel character, and full is a settled,
+   slightly larger stance. Nothing here starts an animation: the pet never plays
+   an endless loop, so a charging widget still rests at zero frames of its own. */
+.mood-charging .pet { transform: translateY(-1px); filter: drop-shadow(0 0 3px rgba(127, 216, 255, .6)); }
+.mood-full .pet { transform: scale(1.03); transform-origin: bottom; }
 .mood-none .pet { display: none; }
 body.w-multi .pet, body.w-squircle .pet { right: 6px; bottom: 5px; }
 body.w-capsule .pet { right: 10px; bottom: 12px; }

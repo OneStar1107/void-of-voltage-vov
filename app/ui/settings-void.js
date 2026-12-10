@@ -771,7 +771,8 @@
       : '<div class="dnum">' + (state === 'charging' ? bolt() : '') + esc(pctOf(device)) + '<i>%</i></div>';
 
     return '<div class="drow' + (lowOf(device) ? ' low' : '') + (state === 'asleep' ? ' asleep' : '') +
-      (unknown ? ' unk' : '') + '">' +
+      (unknown ? ' unk' : '') + '" data-devrow="' + esc(device.id) + '" tabindex="0"' +
+      ' aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">' +
       '<span class="dic">' + RP.brandMark(device.brand, 19) + '</span>' +
       '<div class="dn"><div class="dnt">' + nameCell +
         '<em class="bdg" style="--bc:' + esc(brandOf(device).color) + '">' + esc(brandOf(device).abbr) + '</em></div>' +
@@ -794,7 +795,7 @@
         ? '<div class="dgrp">' + esc(t('devAsleep', { n: asleep.length })) + '</div>' +
           asleep.map(function (device) { return deviceRow(device, false); }).join('')
         : '') +
-      '<div class="cta"><div class="ct"><b>' + esc(t('noBatteryCta')) + '</b><span>' + esc(t('noBatterySub')) + '</span></div>' +
+      '<div class="cta"><div class="ct"><b>' + esc(t('noBatteryCta')) + '</b></div>' +
       '<button type="button" class="btn solid" data-act="wizard">' + esc(t('ctxWizard')) + '</button>' +
       '</div></div>';
 
@@ -806,15 +807,185 @@
 
     return '<section class="sec" id="sec-devices">' +
       secHead('01', 'navDevices', 'DEVICES / F17') +
-      '<p class="sub">' + esc(t('devicesN', { n: RP.devices.length })) + ' \u00b7 ' + esc(t('nameLimit')) + '</p>' +
+      '<p class="sub">' + esc(t('devicesN', { n: RP.devices.length })) + '</p>' +
       list + hiddenBlock +
       grp(L('检测', 'Discovery'),
         row(t('devDetected'),
           '<button type="button" class="btn" data-act="rescan">' + esc(t('rescan')) + '</button>' +
-          msgHtml('rescan'),
-          t('addDeviceHint'))) +
+          msgHtml('rescan'))) +
       '</section>';
   }
+
+
+  /* ---------------- device order: drag + Alt+↑/↓ ----------------
+     The order is Rust's: RP.devices is the table order and RP.reorder() wants the
+     COMPLETE id list, hidden devices included. The document groups rows by state
+     (online / asleep / hidden), so a drop is spliced against the full table —
+     take the row out, put it back before or after the row it was dropped on —
+     never against what is on screen: re-serialising the rendered groups would
+     move every sleeping device to the end of the taskbar band. */
+
+  // until: the moment after which the click that closes a drag is no longer
+  // owed one swallow. A timestamp, not a flag — nothing has to be reset.
+  var DRAG = { id: '', target: '', after: false, x: 0, y: 0, on: false, pointer: null, until: 0 };
+
+  function fullOrder() {
+    return RP.devices.map(function (device) { return device.id; });
+  }
+
+  function orderWith(order, id, targetId, after) {
+    var rest = order.filter(function (item) { return item !== id; });
+    var at = rest.indexOf(targetId);
+    if (at < 0) return order.slice();
+    return rest.slice(0, at + (after ? 1 : 0)).concat([id], rest.slice(at + (after ? 1 : 0)));
+  }
+
+  /* One write path for both the pointer and the keyboard. Nothing is moved on
+     screen before the shell answers, so a rejected write cannot leave an order
+     behind that Rust never accepted: the failure branch re-renders the table and
+     says why. */
+  function writeOrder(ids) {
+    // Nothing moved (a drop back into the same gap): no round trip, no repaint.
+    if (ids.join() === fullOrder().join()) { render(); return Promise.resolve(); }
+    var call = RP.reorder(ids);
+    return call.then(function () {
+      render();
+    }, function (error) {
+      render();
+      toastFail(error);
+    });
+  }
+
+  function devRowOf(node) {
+    return node && node.closest ? node.closest('[data-devrow]') : null;
+  }
+
+  function devRows() {
+    return Array.prototype.slice.call(doc.querySelectorAll('[data-devrow]'));
+  }
+
+  /* The row the pointer is closest to, and which side of it the line goes. */
+  function dropSpot(rows, clientY, dragged) {
+    var best = null;
+    var bestGap = Infinity;
+    rows.forEach(function (row) {
+      if (row === dragged) return;
+      var box = row.getBoundingClientRect();
+      if (!box.height) return;
+      var gap = clientY < box.top ? box.top - clientY : clientY > box.bottom ? clientY - box.bottom : 0;
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = { row: row, after: gap === 0 ? clientY > box.top + box.height / 2 : clientY > box.bottom };
+      }
+    });
+    return best;
+  }
+
+  function clearDropLine() {
+    Array.prototype.forEach.call(doc.querySelectorAll('.drop-above, .drop-below'), function (row) {
+      row.classList.remove('drop-above');
+      row.classList.remove('drop-below');
+    });
+    DRAG.target = '';
+  }
+
+  function markDropLine(spot) {
+    clearDropLine();
+    if (!spot) return;
+    spot.row.classList.add(spot.after ? 'drop-below' : 'drop-above');
+    DRAG.target = spot.row.getAttribute('data-devrow');
+    DRAG.after = spot.after;
+  }
+
+  /* No rAF loop: the document column only budges while the pointer sits in the
+     top or bottom band, and only on the pointer's own movement. */
+  function dragScroll(clientY) {
+    if (!doc) return;
+    if (clientY < 76) doc.scrollTop -= 16;
+    else if (clientY > window.innerHeight - 76) doc.scrollTop += 16;
+  }
+
+  function endDrag() {
+    if (DRAG.row) {
+      DRAG.row.classList.remove('dragging');
+      DRAG.row = null;
+    }
+    clearDropLine();
+    doc.classList.remove('reorder');
+    DRAG.id = '';
+    DRAG.pointer = null;
+    DRAG.on = false;
+  }
+
+  function bindReorder() {
+    document.addEventListener('pointerdown', function (event) {
+      // A press is a new interaction: whatever swallow was still owed is void.
+      DRAG.until = 0;
+      DRAG.id = '';
+      if (event.button !== 0) return;
+      var row = devRowOf(event.target);
+      if (!row || ui.renaming) return;
+      // Text fields keep the pointer (selection inside the rename box).
+      if (event.target.closest('input, textarea, select')) return;
+      DRAG.id = row.getAttribute('data-devrow');
+      DRAG.row = row;
+      DRAG.pointer = event.pointerId;
+      DRAG.x = event.clientX;
+      DRAG.y = event.clientY;
+      DRAG.on = false;
+    });
+
+    document.addEventListener('pointermove', function (event) {
+      if (!DRAG.id) return;
+      if (DRAG.pointer !== null && event.pointerId !== DRAG.pointer) return;
+      if (!DRAG.on) {
+        // A short press stays a press: only 4px of travel turns it into a drag,
+        // so the row's own buttons keep their click.
+        if (Math.abs(event.clientX - DRAG.x) < 4 && Math.abs(event.clientY - DRAG.y) < 4) return;
+        DRAG.on = true;
+        DRAG.row.classList.add('dragging');
+        doc.classList.add('reorder');
+        try { DRAG.row.setPointerCapture(event.pointerId); } catch (error) { /* synthetic pointer */ }
+      }
+      event.preventDefault();
+      dragScroll(event.clientY);
+      markDropLine(dropSpot(devRows(), event.clientY, DRAG.row));
+    });
+
+    function finish(commit) {
+      if (!DRAG.id) return;
+      var moved = DRAG.on;
+      var id = DRAG.id;
+      var target = DRAG.target;
+      var after = DRAG.after;
+      endDrag();
+      if (!moved) return;
+      // The click that follows this pointerup belongs to the drag, not to a row
+      // control: one click inside a row, within half a second of the drop, is
+      // the drag's own click.
+      DRAG.until = Date.now() + 500;
+      if (!commit || !target || target === id) { render(); return; }
+      writeOrder(orderWith(fullOrder(), id, target, after));
+    }
+
+    document.addEventListener('pointerup', function () { finish(true); });
+    document.addEventListener('pointercancel', function () { finish(false); });
+
+    document.addEventListener('keydown', function (event) {
+      if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+      var row = devRowOf(event.target);
+      if (!row) return;
+      event.preventDefault();
+      var id = row.getAttribute('data-devrow');
+      var rows = devRows();
+      var at = rows.indexOf(row);
+      var neighbour = at < 0 ? null : rows[at + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (!neighbour) return;
+      writeOrder(orderWith(fullOrder(), id, neighbour.getAttribute('data-devrow'), event.key === 'ArrowDown'));
+    });
+  }
+
+  bindReorder();
 
   /* ---------------- page 02 · look ---------------- */
 
@@ -851,7 +1022,6 @@
 
     return '<section class="sec" id="sec-look">' +
       secHead('02', 'navLook', 'APPEARANCE / F19') +
-      '<p class="sub">' + esc(t('lookSkin')) + ' \u00b7 ' + esc(t('lookTransition')) + ' \u00b7 ' + esc(t('msTransition')) + '</p>' +
       grp(L('任务栏', 'Taskbar'),
         row(t('lookTray'), seg('trayForm', prefs.trayForm, forms),
           forms.map(function (form) { return form[1]; }).join(' / ')) +
@@ -926,46 +1096,35 @@
     var inert = prefs.widgetLocked && prefs.widgetClickThrough;
     return '<section class="sec" id="sec-widget">' +
       secHead('03', 'navWidget', 'WIDGETS / F14') +
-      '<p class="sub">' + esc(L('这里改的每一项立刻作用到桌面小组件。',
-        'Every control here lands on the desktop widget immediately.')) + '</p>' +
       grp(L('桌面', 'Desktop'),
         row(t('wShow'),
           '<button type="button" class="sw' + (RP.widgetVisible ? ' on' : '') + '" data-act="widgetToggle" role="switch" aria-checked="' +
           (RP.widgetVisible ? 'true' : 'false') + '" aria-label="' + esc(t('wShow')) + '"><i aria-hidden="true"></i></button>' +
-          msgHtml('widget'), t('wShowHint'))) +
+          msgHtml('widget'))) +
       grp(L('形态', 'Form'),
-        row(t('wForm'), '<div style="width:100%">' + widgetFormsHtml() + '</div>', t('wDesktopOnly')) +
+        row(t('wForm'), '<div style="width:100%">' + widgetFormsHtml() + '</div>') +
         row(t('wSize'), seg('widgetSize', prefs.widgetSize,
           [['s', t('sizeS')], ['m', t('sizeM')], ['l', t('sizeL')]]))) +
       grp(L('行为', 'Behaviour'),
-        row(t('wLock'), sw('toggle', 'widgetLocked', !!prefs.widgetLocked, t('wLock')),
-          prefs.widgetLocked
-            ? L('已固定：位置不变，点一下仍开面板。', 'Fixed: holds its place; a click still opens the panel.')
-            : L('可移动：拖到哪就记到哪。', 'Movable: wherever you drop it is remembered.')) +
+        row(t('wLock'), sw('toggle', 'widgetLocked', !!prefs.widgetLocked, t('wLock'))) +
         row(L('位置', 'Position'),
           '<button type="button" class="btn" data-act="widgetReset">' + esc(L('回到默认位置', 'Reset position')) + '</button>' +
           msgHtml('widgetPos'),
-          t('wDragHint')) +
+          prefs.widgetLocked ? '' : t('wDragHint')) +
         row(t('wClick'), sw('toggle', 'widgetClickThrough', !!prefs.widgetClickThrough, t('wClick')),
-          t('wGrip') + (inert ? ' \u00b7 ' + L('锁定与点穿同时开着时，组件只显示、点不动——要交互先关掉其中一个。',
-            'Lock and click-through together make the widget display-only; turn one off to interact.') : '')) +
+          inert ? L('锁定与点穿同时开着：组件只显示，点不动。', 'Lock + click-through: the widget is display-only.') : '') +
         row(t('wAnim'), sw('toggle', 'widgetAnim', !!prefs.widgetAnim, t('wAnim')), '') +
         row(t('widgetFilter'), seg('widgetFilter', prefs.widgetFilter,
-          [['all', t('filterAll')], ['featured', t('filterFeatured')]]),
-          L('没有已固定的设备时，组件会提示先固定一台。', 'With nothing pinned, the widget says how to pin one.')) +
+          [['all', t('filterAll')], ['featured', t('filterFeatured')]])) +
         row(t('displayMode'), seg('displayMode', prefs.displayMode,
-          [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]]),
-          L('卡片窗可拖动并记住位置；任务栏、屏幕右侧、悬浮图标是固定落点，不能拖。',
-            'The card is draggable and remembers its place; taskbar, right edge and badge are fixed spots.'))) +
+          [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]]))) +
       grp(L('角色', 'Pet'),
-        row(t('pet'), petPicker(), t('petHint')) +
+        row(t('pet'), petPicker()) +
         row(t('petImport'),
           '<button type="button" class="btn" data-act="petImport">' + esc(t('petImport')) + '</button>' +
           (RP.petImage() ? '<button type="button" class="btn" data-act="petClear">' + esc(t('petClear')) + '</button>' : '') +
           (RP.petImage() ? '<span class="mini">' + esc(RP.petImage().split(/[\\/]/).pop()) + '</span>' : '') +
-          msgHtml('petImport'),
-          L('导入 PNG/GIF/WebP/JPEG（≤4 MB）会替换上面的角色；移除后回到像素角色。',
-            'PNG/GIF/WebP/JPEG up to 4 MB replaces the character above; removing it restores the pixel pets.'))) +
+          msgHtml('petImport'))) +
       '</section>';
   }
 
@@ -976,12 +1135,10 @@
     var dndNow = RP.inDnd();
     return '<section class="sec" id="sec-alert">' +
       secHead('04', 'navAlert', 'ALERTS / F20') +
-      '<p class="sub">' + esc(t('alertOnce')) + ' \u00b7 ' + esc(t('alertDndHint')) + '</p>' +
       grp(L('低电量', 'Low battery'),
         row(t('alertEnable'), sw('toggle', 'notifyEnabled', !!prefs.notifyEnabled, t('alertEnable')), '', 'M6') +
         row(t('alertThreshold'), seg('threshold', prefs.threshold,
-          [[15, '15%'], [20, '20%'], [30, '30%']], 'mono'),
-          L('阈值直接决定低电态与曲线高亮。', 'Drives the low state and the chart highlight.')) +
+          [[15, '15%'], [20, '20%'], [30, '30%']], 'mono')) +
         row(t('alertFull'), sw('toggle', 'fullAlert', !!prefs.fullAlert, t('alertFull')), '', 'M6')) +
       grp(L('免打扰', 'Quiet hours'),
         row(t('alertDnd'),
@@ -994,16 +1151,13 @@
           '" aria-label="' + esc(t('alertDnd') + ' \u00b7 ' + t('to')) + '">' +
           '</div>' +
           '<span class="mini msg">' + esc(dndNow ? t('notifDnd') : L('当前不在免打扰时段', 'Not in quiet hours now')) +
-          '</span>' + msgHtml('dnd'),
-          t('alertDndHint'))) +
+          '</span>' + msgHtml('dnd'))) +
       grp(L('场景', 'Context'),
-        row(t('alertGame'), sw('toggle', 'gameDefer', !!prefs.gameDefer, t('alertGame')), t('alertGameHint'), 'M6')) +
+        row(t('alertGame'), sw('toggle', 'gameDefer', !!prefs.gameDefer, t('alertGame')), '', 'M6')) +
       grp(L('测试', 'Test'),
         row(t('alertTest'),
           '<button type="button" class="btn" data-act="testNotify">' + esc(t('alertTest')) + '</button>' +
-          msgHtml('test'),
-          L('会用当前语言的标题与正文发一条真实通知，并显示成应用内提示。',
-            'Sends a real notification using the current language and shows it as an in-app toast.'))) +
+          msgHtml('test'))) +
       '</section>';
   }
 
@@ -1033,7 +1187,6 @@
       : '';
     return '<section class="sec" id="sec-read">' +
       secHead('05', 'navRead', 'READING / F18') +
-      '<p class="sub">' + esc(t('readReadOnlyHint')) + '</p>' +
       grp(L('节奏', 'Cadence'),
         row(t('readInterval'), seg('refreshMin', prefs.refreshMin,
           [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min']], 'mono'), '', 'M6') +
@@ -1042,13 +1195,11 @@
       grp(L('权限与手动', 'Permission'),
         row(t('readReadOnly'),
           '<div class="ctl-line">' + lockSw(t('readReadOnly'), t('readReadOnlyHint')) +
-          '<span class="badge ver">' + esc(t('readOnlyBadge')) + '</span></div>', t('readReadOnlyHint')) +
+          '<span class="badge ver">' + esc(t('readOnlyBadge')) + '</span></div>') +
         row(t('readNow'),
           '<div class="ctl-line"><button type="button" class="btn" data-act="refresh">' + esc(t('refresh')) +
           '</button><span class="mini" data-slot="lastread">' + esc(lastReadText()) + '</span></div>' +
-          msgHtml('refresh'),
-          L('真实 HID 读数在 M6 接入；现在点只会拿到失败原因，不会给出假数字。',
-            'Real HID reads land in M6; right now this only returns the failure reason, never a fake number.'), 'M6')) +
+          msgHtml('refresh'))) +
       grp(L('读取器', 'Providers'),
         row(t('readProviders'), '<div style="width:100%;max-width:420px">' + providersHtml() + '</div>')) +
       failBlock +
@@ -1074,11 +1225,10 @@
     var prefs = RP.prefs || {};
     return '<section class="sec" id="sec-general">' +
       secHead('06', 'navGeneral', 'GENERAL / F22') +
-      '<p class="sub">' + esc(t('genSingleHint')) + '</p>' +
       grp(L('语言', 'Language'),
         row(t('genLang'), seg('lang', RP.lang, [['zh', t('langZh')], ['en', t('langEn')]]))) +
       grp(L('启动', 'Startup'),
-        row(t('genAutostart'), sw('toggle', 'autostart', !!prefs.autostart, t('genAutostart')), L('写入当前用户的启动项（HKCU\\...\\Run），不装服务、不要管理员。', 'Writes the current user\'s Run key; no service, no admin rights.')) +
+        row(t('genAutostart'), sw('toggle', 'autostart', !!prefs.autostart, t('genAutostart'))) +
         row(t('genStartMin'), sw('toggle', 'startMin', !!prefs.startMin, t('genStartMin')), '', 'M7') +
         row(t('genSingle'), '<div class="ctl-line">' + lockSw(t('genSingle'), t('genSingleHint')) + '</div>',
           '', 'M7')) +
@@ -1089,8 +1239,7 @@
         row(t('genExport'),
           '<div class="ctl-line"><button type="button" class="btn" data-act="exportLog">' + esc(t('genExport')) +
           '</button><button type="button" class="btn" data-act="copyDiag">' + esc(t('genCopy')) + '</button>' +
-          msgHtml('diag') + '</div>' + msgHtml('exportLog'),
-          t('genExportHint'))) +
+          msgHtml('diag') + '</div>' + msgHtml('exportLog'))) +
       grp(L('危险区', 'Destructive'),
         row(t('resetDefaults'), resetControl())) +
       '</section>';
@@ -1155,7 +1304,7 @@
 
     return '<section class="sec" id="sec-stats">' +
       secHead('07', 'navStats', 'HISTORY / F23') +
-      '<p class="sub">' + esc(t('drained')) + '</p>' +
+
       '<div class="note warn">' + esc(L('M6 真实读数接入前，曲线来自本机种子快照。',
         'Before real reads land in M6, the curve comes from the local seed snapshot.')) + '</div>' +
       grp(L('范围', 'Range'),
@@ -1189,8 +1338,7 @@
 
     return '<section class="sec" id="sec-about">' +
       secHead('08', 'navAbout', 'ABOUT / F24') +
-      '<p class="sub">' + esc(L('本页数字来自本机进程实测；取不到的显示 —。',
-        'Every number here is measured on this machine; unreadable ones show —.')) + '</p>' +
+
       '<div class="stat-grid four" style="margin-top:14px">' +
       '<div class="fact"><em>' + esc(t('aboutVersion')) + '</em><b>' + esc(version) + '</b></div>' +
       '<div class="fact"><em>' + esc(t('aboutSize')) + '</em><b>' + esc(metricText(metrics.exeMb > 0 ? metrics.exeMb : null, ' MB', 1)) + '</b></div>' +
@@ -1204,18 +1352,16 @@
       grp(L('承诺', 'Promise'),
         row(t('aboutNet'),
           '<div class="ctl-line"><b style="font:600 12px/1 var(--mono);color:var(--green)">' + esc(t('aboutNetVal')) +
-          '</b><span class="mini">' + esc(L('无更新检查、无遥测', 'no update checks, no telemetry')) + '</span></div>',
-          t('privacyBody')) +
-        row(t('promiseTitle'), '<span class="badge ver">' + esc(t('promiseAudit')) + '</span>', t('promiseBody')) +
-        row(t('privacyTitle'), '<span class="mini">' + esc(t('privacyNoNet')) + ' \u00b7 0</span>', t('privacyBody'))) +
+          '</b></div>') +
+        row(t('promiseTitle'), '<span class="badge ver">' + esc(t('promiseAudit')) + '</span>') +
+        row(t('privacyTitle'), '<span class="mini">' + esc(t('privacyNoNet')) + ' \u00b7 0</span>')) +
       grp(L('版本与参考', 'Version and references'),
         row(t('thanks'),
           '<div class="ctl-line"><button type="button" class="btn" data-act="checkUpdate">' + esc(t('aboutCheck')) +
           '</button>' + msgHtml('update') + '</div>',
           t('aboutRefs'))) +
       grp(L('日志', 'Log'),
-        '<div class="row"><div class="rl"><b>' + esc(t('logTitle')) + '</b><span>' + esc(L('最近 20 条',
-          'Latest 20 entries')) + '</span></div><div class="rc" style="width:100%">' +
+        '<div class="row"><div class="rl"><b>' + esc(t('logTitle')) + '</b></div><div class="rc" style="width:100%">' +
         '<div class="logbox">' + logHtml + '</div>' +
         '<div class="ctl-line" style="margin-top:8px"><button type="button" class="btn" data-act="exportLog">' +
         esc(t('logExport')) + '</button>' + msgHtml('exportLog') + '</div></div></div>') +
@@ -1244,6 +1390,9 @@
   function focusKey() {
     var active = document.activeElement;
     if (!active || !active.getAttribute) return null;
+    // A reordered row keeps the keyboard on itself, so Alt+↓ can be pressed twice.
+    var row = active.getAttribute('data-devrow');
+    if (row) return '[data-devrow="' + row.replace(/"/g, '\\"') + '"]';
     var act = active.getAttribute('data-act');
     if (act === 'opacity') return '[data-act="opacity"]';
     if (!act) return null;
@@ -2080,7 +2229,7 @@
     var meta = [RP.typeLabel(device), device.provider || '', pct === '\u2014' ? L('读不到', 'no reading') : pct + '%'];
     return '<button type="button" class="wzpick' + (on ? ' on' : '') + '" data-act="wizDev" data-v="' + esc(device.id) +
       '" data-f="wz:dev:' + esc(device.id) + '" aria-pressed="' + on + '">' +
-      '<span class="lg" style="--bc:' + esc(brand.color) + '">' + esc(brand.abbr) + '</span>' +
+      '<span class="lg" style="--bc:' + esc(brand.color) + '">' + RP.brandMark(device.brand, 15) + '</span>' +
       '<span class="wztx"><b>' + esc(RP.nameOf(device)) +
       (device.hidden ? ' <em class="wzflag">' + esc(L('已隐藏', 'hidden')) + '</em>' : '') + '</b>' +
       '<span>' + esc(meta.filter(function (value) { return value && value !== '\u2014'; }).join(' \u00b7 ')) + '</span></span>' +
@@ -2098,7 +2247,7 @@
     return '<button type="button" class="wzpick probe' + (on ? ' on' : '') + '" data-act="wizProbe" data-v="' + esc(probe.id) +
       '" data-f="wz:probe:' + esc(probe.id) + '" aria-pressed="' + on + '"' +
       (unsupported ? ' disabled aria-disabled="true"' : '') + '>' +
-      '<span class="lg">' + esc(String(probe.brand || '?').slice(0, 3).toUpperCase()) + '</span>' +
+      '<span class="lg plain">' + RP.brandMark(String(probe.brand || '').toLowerCase(), 15) + '</span>' +
       '<span class="wztx"><b>' + esc(probe.product || probe.id) + '</b>' +
       '<span>' + esc(meta.filter(function (value) { return value && value !== '\u2014'; }).join(' \u00b7 ')) + '</span>' +
       (probe.note ? '<span class="wznote">' + esc(probe.note) + '</span>' : '') + '</span>' +
@@ -2207,7 +2356,10 @@
 
   function wizMarkup() {
     var body = WIZ.step === 1 ? wizStepOne() : WIZ.step === 2 ? wizStepTwo() : wizStepThree();
-    var footer = '<div class="wzfoot"><span class="wzwho">' + esc(wizName() || t('wizPick')) + '</span><span class="wzsp"></span>' +
+    var sel = WIZ.deviceId ? RP.byId(WIZ.deviceId) : null;
+    var who = '<span class="wzwho">' + (sel ? '<i class="wzb">' + RP.brandMark(sel.brand, 12) + '</i>' : '') +
+      esc(wizName() || t('wizPick')) + '</span>';
+    var footer = '<div class="wzfoot">' + who + '<span class="wzsp"></span>' +
       '<button type="button" class="btn" data-act="wizClose" data-f="wz:cancel">' + esc(t('wizCancel')) + '</button>' +
       (WIZ.step > 1
         ? '<button type="button" class="btn" data-act="wizBack" data-f="wz:back"' + (WIZ.busy ? ' disabled' : '') + '>' +
@@ -2220,7 +2372,7 @@
           esc(WIZ.busy ? L('写入中…', 'Writing…') : t('wizFinish')) + '</button>') +
       '</div>';
     return '<div class="wz" role="dialog" aria-modal="true" aria-label="' + esc(t('wizTitle')) + '">' +
-      '<div class="wzhd"><div><h3>' + esc(t('wizTitle')) + '</h3><p>' + esc(t('wizSub')) + '</p></div>' +
+      '<div class="wzhd"><div><h3>' + esc(t('wizTitle')) + '</h3></div>' +
       '<button type="button" class="wzx" data-act="wizClose" data-f="wz:x" aria-label="' + esc(t('close')) + '">\u2715</button></div>' +
       wizSteps() +
       '<div class="wzsave"><i></i>' + esc(t('wizSaved', { n: WIZ.step, p: wizSavedPath() })) + '</div>' +
@@ -2249,6 +2401,12 @@
   /* ---------------- events ---------------- */
 
   document.addEventListener('click', function (event) {
+    // The click that closes a row drag is not a button press — and only a click
+    // that lands in a row can be that click, so buttons elsewhere stay live.
+    if (Date.now() < DRAG.until && event.target.closest && event.target.closest('[data-devrow]')) {
+      DRAG.until = 0;
+      return;
+    }
     var target = event.target && event.target.closest ? event.target.closest('[data-act]') : null;
     if (!target) return;
     if (target.disabled) return;

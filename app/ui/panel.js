@@ -7,7 +7,6 @@
   var search = document.getElementById('search');
   var title = document.getElementById('title');
   var count = document.getElementById('count');
-  var foot = document.getElementById('foot');
   var refresh = document.getElementById('refresh');
   var close = document.getElementById('close');
   var backdrop = document.getElementById('backdrop');
@@ -52,6 +51,25 @@
     return '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M9.4 1 3 9h4.1L7 15l6.3-8H9.2L9.4 1Z" fill="currentColor"/></svg>';
   }
 
+  function checkSvg() {
+    return '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.6 8.4 6.2 12l7.2-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+
+  /* The charge verdict is the Rust power field, never the legacy boolean:
+     only "charging" may draw the bolt; "fullOnPower" gets the solid check
+     instead (a device sitting at 100% on power may be float-charging, which is
+     not the same claim as charging); every other verdict draws nothing, so a
+     row that is on power but idle stays quiet. A missing field reads as
+     "no claim", never as a negative. */
+  function powerOf(device) { return (device && device.power) || 'unknown'; }
+
+  function chargeMark(device) {
+    var power = powerOf(device);
+    if (power === 'charging') return '<span class="pch on" aria-hidden="true">' + boltSvg() + '</span>';
+    if (power === 'fullOnPower') return '<span class="pch full" aria-hidden="true">' + checkSvg() + '</span>';
+    return '';
+  }
+
   function minPct() {
     var found = [];
     RP.visible().forEach(function (device) {
@@ -85,7 +103,8 @@
     button.dataset.id = device.id;
     button.setAttribute('role', 'listitem');
     button.setAttribute('aria-pressed', device.pinned ? 'true' : 'false');
-    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + pct + (pct === '\u2014' ? '' : '%') + ' · ' + t(device.stateKey));
+    button.dataset.power = powerOf(device);
+    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + pct + (pct === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
     button.tabIndex = 0;
 
     if (device.pinned) {
@@ -111,7 +130,7 @@
 
     var pv = document.createElement('span');
     pv.className = 'pv';
-    if (device.state === 'charging') pv.insertAdjacentHTML('beforeend', boltSvg());
+    pv.insertAdjacentHTML('beforeend', chargeMark(device));
     pv.appendChild(document.createTextNode(pct));
     if (pct !== '\u2014') {
       var unit = document.createElement('i');
@@ -344,9 +363,9 @@
       tab.setAttribute('aria-selected', on ? 'true' : 'false');
     });
 
-    foot.textContent = t('pinnedN', { n: RP.pinned().length });
-    // No footer sentence: closing is the ✕ button, the same in every skin, so
-    // the layout explains itself instead of printing a hint under it.
+    // No footer sentence. Closing is the ✕ button and the 桌面 tab is the pin
+    // filter, so a line under the list only restated what the layout already
+    // says; AURORA and PORCELAIN dropped theirs for the same reason.
 
     var devices = filtered();
     // Keep the reader where they were: a scan every few minutes must not yank

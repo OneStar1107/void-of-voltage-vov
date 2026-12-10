@@ -206,12 +206,20 @@
 .vovband[data-skin="aurora"] .vb-dial .vb-num { position: absolute; left: -3px; right: -3px; bottom: 3px; justify-content: center; font-size: 7.4px; font-weight: 500; }
 
 /* ---------------- PORCELAIN · printed ledger ---------------- */
-.vovband[data-skin="porcelain"] { gap: 4px; }
+.vovband[data-skin="porcelain"] { gap: 4px; --vb-chip-w: 68px; }
 .vovband[data-skin="porcelain"] .vb { border-radius: 3px; }
 .vovband[data-skin="porcelain"] .vb-mark svg { width: 16px; height: 16px; }
 .vovband[data-skin="porcelain"] .vb-num { font-family: var(--vb-serif); font-size: 13.5px; font-weight: 400; letter-spacing: -.01em; }
 .vovband[data-skin="porcelain"] .vb-num u { font-size: .72em; color: var(--vb-mut2); margin-left: .04em; }
-.vovband[data-skin="porcelain"] .vb-chip { height: 28px; padding: 0 6px 0 5px; gap: 5px; }
+/* The chip is a fixed plate (--vb-chip-w), and vov-band.js reserves the same 68px
+   in its slot table: a porcelain row is the same width whatever the readings say,
+   so the 220px right-hand strip draws three chips (3 x 68 + 2 x 4 = 212px, exactly
+   the 212px it has) instead of two. The inner spacing is the budget that lets the
+   widest reading fit without shrinking the figure: 4 + 16 (mark) + 3 + 28.3 (100%
+   in serif) + 3 + 9 (charging bolt) = 63.3px of 68 (61.4px with the 7.1px check).
+   The old 5px/5px layout needed 73.8px for 100% + bolt, which is why the digits
+   used to end up pressed against the state mark. */
+.vovband[data-skin="porcelain"] .vb-chip { width: var(--vb-chip-w); height: 28px; padding: 0 4px; gap: 3px; }
 .vovband[data-skin="porcelain"] .vb-chip .vb-mark { margin-top: 1px; }
 .vovband[data-skin="porcelain"] .vb-chip .vb-num,
 .vovband[data-skin="porcelain"] .vb-chip .vb-mark,
@@ -223,17 +231,24 @@
 .vovband[data-skin="porcelain"] .vb-chip:hover { background: var(--vb-hover); }
 .vovband[data-skin="porcelain"][data-theme="light"] .vb-chip:hover { background: #F2F1EC; }
 /* The figure and its rule are one vertical stack (design .b-chip .bnw), so the
-   ink line sits 1-2px under the digits instead of on the chip's bottom edge. */
+   ink line sits 1-2px under the digits instead of on the chip's bottom edge. The
+   stack keeps its own width (flex 0 0 auto): on a fixed-width chip it must not be
+   squeezed, or the digits would slide under the state mark instead of keeping the
+   3px gap. The width budget above is what guarantees it fits. */
 .vovband[data-skin="porcelain"] .vb-stack {
   display: inline-flex;
   flex-direction: column;
   align-items: flex-start;
+  flex: 0 0 auto;
   gap: 1.5px;
-  min-width: 0;
 }
+/* The rule follows the figure instead of setting a floor: vov-band.js prints a
+   width from the reading (12 + p*0.14px) and max-width keeps it inside the stack,
+   so a chip can never be widened by its own underline. */
 .vovband[data-skin="porcelain"] .vb-ul {
   display: block;
   height: 1px;
+  max-width: 100%;
   background: var(--vb-ink);
   opacity: .82;
 }

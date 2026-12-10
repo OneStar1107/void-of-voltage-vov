@@ -65,7 +65,7 @@
     var rows = list.slice(0, limit).map(function (item, index) {
       return '<div class="r ' + W.stateClass(item).trim() + '"><span>' + esc(String(index + 1).padStart(2, '0') + ' ' + W.name(item)) + '</span>' +
         '<i class="ld" aria-hidden="true"></i>' +
-        '<b>' + (W.charging(item) ? W.bolt(8) : '') + esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b></div>';
+        '<b>' + W.mark(item, 8) + esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b></div>';
     }).join('');
     return '<div class="card">' + header(device, t('wMulti'), list.length + ' DEV') +
       '<div class="rows">' + rows + '</div>' +
