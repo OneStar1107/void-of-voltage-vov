@@ -258,12 +258,6 @@
       watermark: true
     });
   }
-  function bandMarkup(form) {
-    var fit = bandFit(form);
-    if (fit) return fit.html;
-    return '<div class="vovband" data-skin="aurora" data-theme="' +
-      (state.bandTheme === 'light' ? 'light' : 'dark') + '" data-form="' + esc(form) + '"></div>';
-  }
   /* The appearance card's specimen is fitted to the row it lives in, at 1:1.
      It used to draw the real bar's width and then zoom the whole drawing down to
      the row; at ~0.25 that turned two chips into unreadable scratches. Fitting
