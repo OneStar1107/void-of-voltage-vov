@@ -437,9 +437,10 @@ pub fn scan() -> Scan {
         }
     }
 
-    // 2. XIBERIA T7 headset: 36F9:F009 on 0xFF90 and 36F9:F008 on 0xFF00, both
-    //    asked one 55 65 00 query. A headset that does not answer is an error;
-    //    the scan must not block on it, so the read timeout is 300ms.
+    // 2. XIBERIA T7 headset: 36F9:F009 on 0xFF90 answers `55 10 01 00` and
+    //    36F9:F008 on 0xFF00 answers the legacy `55 65 00`. The GT takes up to
+    //    ~290 ms because the query crosses the 2.4 GHz link, so it gets a 900 ms
+    //    read timeout; the older model answers from the receiver and keeps 300.
     for info in &collections {
         if info.vid != xiberia::VID_XIBERIA || info.output_len == 0 {
             continue;
@@ -453,7 +454,12 @@ pub fn scan() -> Scan {
             "hid-{:04x}-{:04x}-{:04x}-{}",
             info.vid, info.pid, info.usage_page, info.usage
         );
-        match converse(&mut driver, info, 300) {
+        let timeout = if info.pid == xiberia::PID_T7_GT {
+            900
+        } else {
+            300
+        };
+        match converse(&mut driver, info, timeout) {
             Ok(reading) => {
                 let (name_zh, name_en) = xiberia_names(info.pid, &info.product);
                 devices.push(Candidate {
@@ -477,7 +483,34 @@ pub fn scan() -> Scan {
                     note: reading.note,
                 });
             }
-            Err(error) => errors.push(format!("{} {}: {error}", info.vidpid(), info.label())),
+            Err(error) => {
+                // A T7 that does not answer is not a broken scan. It is a headset
+                // that is off, out of range, or sitting on its charging dock —
+                // where the receiver answers from memory with the link flag
+                // clear. The row keeps its last measured level and goes asleep;
+                // it is never dropped and its level is never shown as 0%.
+                let (name_zh, name_en) = xiberia_names(info.pid, &info.product);
+                devices.push(Candidate {
+                    id,
+                    vidpid: info.vidpid(),
+                    product: if info.product.is_empty() {
+                        name_en.clone()
+                    } else {
+                        info.product.clone()
+                    },
+                    name_zh,
+                    name_en,
+                    instance: info.key.clone(),
+                    protocol: xiberia::ID.to_string(),
+                    kind: "headset".to_string(),
+                    conn: "rf".to_string(),
+                    battery: None,
+                    charge_flag: None,
+                    trust: "verified".to_string(),
+                    connected: false,
+                    note: error,
+                });
+            }
         }
     }
 

@@ -102,7 +102,7 @@ fn provider_label(protocol: &str) -> String {
     match protocol {
         asus_omni::ID => "ASUS Omni · report 0x02 / 0x03".to_string(),
         hidpp::ID => "Logitech HID++ 2.0".to_string(),
-        xiberia::ID => "XIBERIA T7 · 55 65 query".to_string(),
+        xiberia::ID => "XIBERIA T7 · 55 10 01 query".to_string(),
         _ => "Windows PnP · Bluetooth battery".to_string(),
     }
 }

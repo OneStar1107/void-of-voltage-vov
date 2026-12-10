@@ -5,26 +5,61 @@
 //! refuses any answer whose header is not the one it asked for instead of
 //! guessing a number.
 //!
-//! # Layout
+//! # Two models, two queries
 //!
-//! | product           | pid      | usage page | report | query the host writes |
-//! | ----------------- | -------- | ---------- | ------ | --------------------- |
-//! | T7 GT (36F9:F009) | 0xF009   | 0xFF90     | 64 B   | 55 65 00 + 61 zeros   |
-//! | T7    (36F9:F008) | 0xF008   | 0xFF00     | 64 B   | 55 65 00 + 61 zeros   |
+//! | product           | pid    | usage page | query the host writes    | level at |
+//! | ----------------- | ------ | ---------- | ------------------------ | -------- |
+//! | T7 GT (36F9:F009) | 0xF009 | 0xFF90     | 55 10 01 00 + 60 zeros   | byte 7   |
+//! | T7    (36F9:F008) | 0xF008 | 0xFF00     | 55 65 00 + 61 zeros      | byte 3   |
 //!
-//! Measured on the machine this repository runs on: the 西伯利亚 T7 GT exposes
-//! 36F9:F009 with usage page 0xFF90 and a 64-byte input and output report, and
-//! answers the query above with 55 65 00 4E ...:
+//! # Why the T7 GT is read with 55 10 01
 //!
-//! * bytes 0..=1 echo the query header (55 65),
-//! * byte 3 is the charge level in percent (0x4E = 78).
+//! 0.3.0 read the T7 GT with the same `55 65 00` the older T7 uses. That answer
+//! arrives in 1-2 ms and its byte 3 sat on 87 for a full day while the vendor
+//! application (XIBERIA HUB) showed 100%. A USB capture of the vendor
+//! application on this machine (2026-12-10) shows it never sends `55 65 00` at
+//! all: it sends `55 10 01 00` and waits 100-290 ms for an answer that really
+//! does cross the 2.4 GHz link. The 1-2 ms reply is the receiver answering out
+//! of its own memory; the 100-290 ms reply is the headset answering.
 //!
-//! The F008 (older T7) uses the same three-byte query on usage page 0xFF00,
-//! which is what the Voltide/open adapter notes document for that model.
+//! # The two answers `55 10 01 00` can produce
 //!
-//! The headset reports no charge state at all, so [Reading::charging] is `None`
-//! and a driver must not invent one. A byte-3 value above 100 is not a level and
-//! becomes an [Error::OutOfRange] rather than a clamped guess.
+//! Connected (receiver has the headset on the link):
+//!
+//! ```text
+//! 55 10 01 0B 01 64 22 64 01 00 00 01 01 00 07 00
+//!          ^^ ^^ ^^ ^^ ^^
+//!          |  |  |  |  +- byte 8..: flags, effect not decoded yet
+//!          |  |  |  +---- byte 7: charge level in percent (0x64 = 100)
+//!          |  |  +------- byte 6: volume (0x22 = 34; the user pressed the
+//!          |  |                   volume keys and this byte moved 50 -> 34)
+//!          |  +---------- byte 5: 100 in every sample, connected or not
+//!          +------------- byte 4: 01 = headset is on the link
+//! byte 3 = payload length (0x08 or 0x0B)
+//! ```
+//!
+//! Not connected — the headset sits on its charging dock, where the vendor
+//! application also cannot read anything and asks the user to reconnect:
+//!
+//! ```text
+//! 55 10 01 08 00 64 32 00 00 00 00 00
+//!              ^^    ^^
+//!              |     +- byte 7: 00, no measurement exists
+//!              +------- byte 4: 00, no link
+//! ```
+//!
+//! The docked answer is a receiver-local placeholder (1-2 ms, no radio). Its
+//! byte 5 also reads 100, so byte 5 is a constant and never the level; byte 7
+//! is the only byte that is 0 without a link and a percentage with one. Walking
+//! the headset 5-10 m away left byte 7 at 100, which rules out a signal
+//! strength reading.
+//!
+//! # Charge state
+//!
+//! Nothing here is decoded as a charge flag: while the headset charges it sits
+//! on the dock, which is exactly when the link is down, so there is no sample of
+//! "connected and charging" to read a bit from. [Reading::charging] stays `None`
+//! and the core layer falls back to its rise-based inference.
 
 use super::{Error, Reading, Step};
 
@@ -36,7 +71,7 @@ pub const VID_XIBERIA: u16 = 0x36F9;
 /// 西伯利亚 T7 GT (the model verified on this machine).
 pub const PID_T7_GT: u16 = 0xF009;
 
-/// Older 西伯利亚 T7; same query, different usage page.
+/// Older 西伯利亚 T7; same legacy query, different usage page.
 pub const PID_T7: u16 = 0xF008;
 
 /// Vendor usage page of the T7 GT.
@@ -48,14 +83,32 @@ pub const PAGE_T7: u16 = 0xFF00;
 /// Both models take and return a 64-byte report.
 pub const REPORT_LEN: usize = 64;
 
-/// Bytes 0..=2 of the query; the rest of the report is zero padding.
-pub const QUERY: [u8; 3] = [0x55, 0x65, 0x00];
+/// Legacy query of the older T7: bytes 0..=2, the rest zero padding.
+pub const LEGACY_QUERY: [u8; 3] = [0x55, 0x65, 0x00];
 
-/// Byte index of the level inside the answer.
-pub const LEVEL_INDEX: usize = 3;
+/// Byte index of the level inside a legacy answer.
+pub const LEGACY_LEVEL_INDEX: usize = 3;
 
-/// Shortest answer that can still hold the level.
-pub const MIN_REPORT_LEN: usize = LEVEL_INDEX + 1;
+/// Shortest legacy answer that can still hold the level.
+pub const LEGACY_MIN_LEN: usize = LEGACY_LEVEL_INDEX + 1;
+
+/// T7 GT status query: bytes 0..=3, the rest zero padding.
+pub const STATUS_QUERY: [u8; 4] = [0x55, 0x10, 0x01, 0x00];
+
+/// Byte index of the payload length inside a T7 GT status answer.
+pub const STATUS_LEN_INDEX: usize = 3;
+
+/// Byte index of the link flag inside a T7 GT status answer.
+pub const STATUS_LINK_INDEX: usize = 4;
+
+/// Byte index of the level inside a T7 GT status answer.
+pub const STATUS_LEVEL_INDEX: usize = 7;
+
+/// Shortest T7 GT answer that can still hold the level.
+pub const STATUS_MIN_LEN: usize = STATUS_LEVEL_INDEX + 1;
+
+/// The value of [STATUS_LINK_INDEX] when the headset is on the link.
+pub const STATUS_LINK_UP: u8 = 0x01;
 
 /// Highest level a reading may carry (PRD: 0..=100).
 pub const MAX_LEVEL: u8 = 100;
@@ -78,44 +131,94 @@ pub fn matches(vid: u16, pid: u16, usage_page: u16) -> bool {
     vid == VID_XIBERIA && page_for_pid(pid) == Some(usage_page)
 }
 
-/// The 64-byte query: 55 65 00 then zeros.
-pub fn query() -> [u8; REPORT_LEN] {
+/// The 64-byte legacy query: 55 65 00 then zeros.
+pub fn legacy_query() -> [u8; REPORT_LEN] {
     let mut report = [0u8; REPORT_LEN];
-    report[..QUERY.len()].copy_from_slice(&QUERY);
+    report[..LEGACY_QUERY.len()].copy_from_slice(&LEGACY_QUERY);
     report
 }
 
-/// Read the charge level out of one answer.
-///
-/// * A report shorter than four bytes is [Error::ShortReport]; there is no level
-///   to read.
-/// * A report whose first two bytes are not 55 65 is [Error::Unexpected]: this is
-///   a different answer, not a battery one.
-/// * Byte 3 above 100 is [Error::OutOfRange]; a value that cannot be a level is
-///   never clamped into one.
-/// * 0 and 100 are legal readings and are returned as such.
-pub fn parse_reading(report: &[u8]) -> Result<Reading, Error> {
-    if report.len() < MIN_REPORT_LEN {
-        return Err(Error::short(report.len(), MIN_REPORT_LEN));
+/// The 64-byte T7 GT status query: 55 10 01 00 then zeros.
+pub fn status_query() -> [u8; REPORT_LEN] {
+    let mut report = [0u8; REPORT_LEN];
+    report[..STATUS_QUERY.len()].copy_from_slice(&STATUS_QUERY);
+    report
+}
+
+/// Read the level out of an older-T7 answer (`55 65 00 …`).
+pub fn parse_legacy(report: &[u8]) -> Result<Reading, Error> {
+    if report.len() < LEGACY_MIN_LEN {
+        return Err(Error::short(report.len(), LEGACY_MIN_LEN));
     }
-    if report[0] != QUERY[0] || report[1] != QUERY[1] {
+    if report[0] != LEGACY_QUERY[0] || report[1] != LEGACY_QUERY[1] {
         return Err(Error::unexpected(format!(
-            "header {:02X} {:02X}, the T7 query is {:02X} {:02X}",
-            report[0], report[1], QUERY[0], QUERY[1]
+            "header {:02X} {:02X}, the legacy T7 query is {:02X} {:02X}",
+            report[0], report[1], LEGACY_QUERY[0], LEGACY_QUERY[1]
         )));
     }
-    let level = report[LEVEL_INDEX];
+    let level = report[LEGACY_LEVEL_INDEX];
     if level > MAX_LEVEL {
         return Err(Error::OutOfRange(i64::from(level)));
     }
-    // The answer's only payload byte is byte 3. The measured 64-byte reply is
-    // `55 65 00 4E` followed by 60 zero bytes, byte-for-byte stable across 44s of
-    // sampling (docs/charging-detection.md §2.2), so there is no charge bit to
-    // read: `None`, never `false`.
     Ok(Reading::without_charge(
         level,
-        format!("XIBERIA T7 55 65 level {level}% at byte {LEVEL_INDEX} (charging unknown)"),
+        format!(
+            "XIBERIA T7 55 65 level {level}% at byte {LEGACY_LEVEL_INDEX} (charging unknown)"
+        ),
     ))
+}
+
+/// Read the level out of a T7 GT status answer (`55 10 01 …`).
+///
+/// * The header must be the one asked for.
+/// * Byte 3 is the payload length; the answer needs at least 8 bytes.
+/// * Byte 4 must be [STATUS_LINK_UP]: with the headset on its charging dock the
+///   receiver answers from memory with the link flag clear, and that answer
+///   carries no measurement — it is refused instead of being shown as a level.
+/// * Byte 7 is the level; above 100 is [Error::OutOfRange], never clamped.
+pub fn parse_status(report: &[u8]) -> Result<Reading, Error> {
+    if report.len() < STATUS_MIN_LEN {
+        return Err(Error::short(report.len(), STATUS_MIN_LEN));
+    }
+    if report[0] != STATUS_QUERY[0] || report[1] != STATUS_QUERY[1] || report[2] != STATUS_QUERY[2] {
+        return Err(Error::unexpected(format!(
+            "header {:02X} {:02X} {:02X}, the T7 GT status query is {:02X} {:02X} {:02X}",
+            report[0], report[1], report[2], STATUS_QUERY[0], STATUS_QUERY[1], STATUS_QUERY[2]
+        )));
+    }
+    if report[STATUS_LINK_INDEX] != STATUS_LINK_UP {
+        return Err(Error::no_reading(format!(
+            "headset not on the link (byte {STATUS_LINK_INDEX} = {:02X}); the charging dock \
+             answers from memory and carries no level",
+            report[STATUS_LINK_INDEX]
+        )));
+    }
+    let level = report[STATUS_LEVEL_INDEX];
+    if level > MAX_LEVEL {
+        return Err(Error::OutOfRange(i64::from(level)));
+    }
+    Ok(Reading::without_charge(
+        level,
+        format!(
+            "XIBERIA T7 GT 55 10 01 level {level}% at byte {STATUS_LEVEL_INDEX} (charging unknown)"
+        ),
+    ))
+}
+
+/// Read a level out of whichever answer arrived, by its header.
+///
+/// The wizard feeds pasted captures through here, so it must accept both the
+/// legacy and the status layout without being told which one it is looking at.
+pub fn parse_answer(report: &[u8]) -> Result<Reading, Error> {
+    match report {
+        [0x55, 0x10, ..] => parse_status(report),
+        [0x55, 0x65, ..] => parse_legacy(report),
+        _ => Err(Error::unexpected(format!(
+            "header {:02X} {:02X}, expected 55 10 (T7 GT status) or 55 65 (legacy T7)",
+            report.first().copied().unwrap_or(0),
+            report.get(1).copied().unwrap_or(0)
+        ))),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,7 +255,7 @@ impl Driver {
         }
     }
 
-    /// Emit the one query this protocol has.
+    /// Emit the one query this model has.
     pub fn start(&mut self) -> Step {
         if !matches(self.vid, self.pid, self.usage_page) {
             self.phase = Phase::Finished;
@@ -162,7 +265,10 @@ impl Driver {
             )));
         }
         self.phase = Phase::Asked;
-        Step::Send(query().to_vec())
+        match self.pid {
+            PID_T7_GT => Step::Send(status_query().to_vec()),
+            _ => Step::Send(legacy_query().to_vec()),
+        }
     }
 
     /// Hand back the report the headset answered with.
@@ -173,7 +279,7 @@ impl Driver {
             ));
         }
         self.phase = Phase::Finished;
-        match parse_reading(report) {
+        match parse_answer(report) {
             Ok(reading) => Step::Done(reading),
             Err(error) => Step::Fail(error),
         }
@@ -185,9 +291,16 @@ mod tests {
     use super::*;
     use crate::protocols::parse_hex;
 
-    /// The first four bytes the T7 GT gave on this machine (78% at byte 3); the
-    /// rest of its answer is zero padding.
-    const T7_GT_PREFIX: [u8; 4] = [0x55, 0x65, 0x00, 0x4E];
+    /// The first four bytes the older T7 GT gave on this machine (78% at byte 3).
+    const T7_GT_LEGACY_PREFIX: [u8; 4] = [0x55, 0x65, 0x00, 0x4E];
+
+    /// A real T7 GT status answer, captured 2026-12-10 with the headset on the
+    /// link: 100% at byte 7, volume 34 at byte 6.
+    const STATUS_CONNECTED: &str = "55 10 01 0B 01 64 22 64 01 00 00 01 01 00 07 00";
+
+    /// The same headset answering from the receiver while it sat on its charging
+    /// dock: link flag clear, no measurement.
+    const STATUS_DOCKED: &str = "55 10 01 08 00 64 32 00 00 00 00 00";
 
     fn report64(prefix: &[u8]) -> Vec<u8> {
         let mut report = vec![0u8; REPORT_LEN];
@@ -196,61 +309,105 @@ mod tests {
     }
 
     #[test]
-    fn t7_gt_answer_reads_78_percent() {
-        // The same bytes through both entry points the app uses: the raw parser
-        // and the hex route the wizard pastes into.
+    fn t7_gt_status_reads_100_percent_from_byte_7() {
+        let pasted = parse_hex(STATUS_CONNECTED).expect("hex");
+        let report = report64(&pasted);
+        let reading = parse_status(&report).expect("100%");
+        assert_eq!(reading.battery, 100);
+        assert_eq!(reading.charging, None, "the T7 reports no charge state");
+        assert!(reading.note.contains("byte 7"), "note {}", reading.note);
+    }
+
+    #[test]
+    fn the_docked_answer_is_refused_not_shown_as_a_level() {
+        let pasted = parse_hex(STATUS_DOCKED).expect("hex");
+        let report = report64(&pasted);
+        let error = parse_status(&report).expect_err("no link");
+        match error {
+            Error::NoReading(detail) => assert!(detail.contains("not on the link"), "detail {detail}"),
+            other => panic!("expected NoReading, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_docked_answer_still_carries_100_at_byte_5() {
+        // Why byte 5 cannot be the level: it reads 100 in an answer that reports
+        // no link at all, so a driver that parsed it would show 100% for a
+        // headset it never reached.
+        let report = report64(&parse_hex(STATUS_DOCKED).expect("hex"));
+        assert_eq!(report[5], 100);
+        assert_eq!(report[7], 0);
+    }
+
+    #[test]
+    fn zero_and_full_are_legal_status_levels() {
+        let mut zero = report64(&parse_hex(STATUS_CONNECTED).expect("hex"));
+        zero[STATUS_LEVEL_INDEX] = 0;
+        assert_eq!(parse_status(&zero).expect("0%").battery, 0);
+        let mut full = report64(&parse_hex(STATUS_CONNECTED).expect("hex"));
+        full[STATUS_LEVEL_INDEX] = 100;
+        assert_eq!(parse_status(&full).expect("100%").battery, 100);
+    }
+
+    #[test]
+    fn a_status_level_above_100_is_out_of_range() {
+        let mut report = report64(&parse_hex(STATUS_CONNECTED).expect("hex"));
+        report[STATUS_LEVEL_INDEX] = 101;
+        assert_eq!(parse_status(&report), Err(Error::OutOfRange(101)));
+    }
+
+    #[test]
+    fn a_status_answer_with_the_legacy_header_is_rejected() {
+        let report = report64(&[0x55, 0x65, 0x00, 0x4E]);
+        match parse_status(&report) {
+            Err(Error::Unexpected { detail }) => {
+                assert!(detail.contains("55 10 01"), "detail {detail}")
+            }
+            other => panic!("expected Unexpected, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn t7_gt_legacy_answer_reads_78_percent() {
         let pasted = parse_hex("55 65 00 4E").expect("hex");
         let report = report64(&pasted);
-        assert_eq!(report.len(), REPORT_LEN);
-        assert_eq!(&report[..4], &T7_GT_PREFIX);
-        let reading = parse_reading(&report).expect("78%");
+        assert_eq!(&report[..4], &T7_GT_LEGACY_PREFIX);
+        let reading = parse_legacy(&report).expect("78%");
         assert_eq!(reading.battery, 78);
         assert_eq!(reading.charging, None, "the T7 reports no charge state");
         assert!(reading.note.contains("78"), "note {}", reading.note);
     }
 
     #[test]
-    fn zero_and_full_are_legal_levels() {
-        assert_eq!(
-            parse_reading(&report64(&[0x55, 0x65, 0x00, 0x00]))
-                .expect("0%")
-                .battery,
-            0
-        );
-        assert_eq!(
-            parse_reading(&report64(&[0x55, 0x65, 0x00, 100]))
-                .expect("100%")
-                .battery,
-            100
-        );
-    }
-
-    #[test]
-    fn a_short_answer_is_a_short_report() {
-        let error = parse_reading(&[0x55, 0x65, 0x00]).expect_err("3 bytes");
+    fn a_short_legacy_answer_is_a_short_report() {
+        let error = parse_legacy(&[0x55, 0x65, 0x00]).expect_err("3 bytes");
         match error {
             Error::ShortReport { got, need } => {
                 assert_eq!(got, 3);
-                assert_eq!(need, MIN_REPORT_LEN);
+                assert_eq!(need, LEGACY_MIN_LEN);
             }
             other => panic!("expected ShortReport, got {other:?}"),
         }
     }
 
     #[test]
-    fn a_wrong_header_is_rejected_not_guessed() {
-        let error = parse_reading(&report64(&[0xAA, 0xBB, 0x00, 0x4E])).expect_err("wrong header");
-        match error {
-            Error::Unexpected { detail } => assert!(detail.contains("55 65"), "detail {detail}"),
-            other => panic!("expected Unexpected, got {other:?}"),
-        }
+    fn a_level_above_100_is_out_of_range() {
+        let error = parse_legacy(&report64(&[0x55, 0x65, 0x00, 0x65])).expect_err("101");
+        assert_eq!(error, Error::OutOfRange(101));
     }
 
     #[test]
-    fn a_level_above_100_is_out_of_range() {
-        // 0x65 = 101: a byte that cannot be a level.
-        let error = parse_reading(&report64(&[0x55, 0x65, 0x00, 0x65])).expect_err("101");
-        assert_eq!(error, Error::OutOfRange(101));
+    fn the_answer_parser_dispatches_on_the_header() {
+        let status = report64(&parse_hex(STATUS_CONNECTED).expect("hex"));
+        assert_eq!(parse_answer(&status).expect("status").battery, 100);
+        let legacy = report64(&[0x55, 0x65, 0x00, 0x32]);
+        assert_eq!(parse_answer(&legacy).expect("legacy").battery, 50);
+        match parse_answer(&[0xAA, 0xBB, 0x00, 0x4E]) {
+            Err(Error::Unexpected { detail }) => {
+                assert!(detail.contains("55 10"), "detail {detail}")
+            }
+            other => panic!("expected Unexpected, got {other:?}"),
+        }
     }
 
     #[test]
@@ -266,34 +423,64 @@ mod tests {
     }
 
     #[test]
-    fn the_query_is_55_65_00_then_zeros() {
-        let query = query();
-        assert_eq!(query.len(), REPORT_LEN);
-        assert_eq!(&query[..3], &QUERY);
-        assert!(query[3..].iter().all(|byte| *byte == 0));
+    fn the_queries_are_the_measured_bytes_then_zeros() {
+        let status = status_query();
+        assert_eq!(status.len(), REPORT_LEN);
+        assert_eq!(&status[..4], &STATUS_QUERY);
+        assert!(status[4..].iter().all(|byte| *byte == 0));
+
+        let legacy = legacy_query();
+        assert_eq!(legacy.len(), REPORT_LEN);
+        assert_eq!(&legacy[..3], &LEGACY_QUERY);
+        assert!(legacy[3..].iter().all(|byte| *byte == 0));
     }
 
     #[test]
-    fn driver_sends_the_query_and_finishes_on_the_answer() {
+    fn the_t7_gt_driver_asks_with_the_status_query() {
         let mut driver = Driver::new(VID_XIBERIA, PID_T7_GT, PAGE_T7_GT, "crocis T7 GT");
         match driver.start() {
             Step::Send(report) => {
                 assert_eq!(report.len(), REPORT_LEN);
-                assert_eq!(&report[..3], &QUERY);
+                assert_eq!(&report[..4], &STATUS_QUERY);
             }
             other => panic!("expected Send, got {other:?}"),
         }
-        let answer = report64(&T7_GT_PREFIX);
+        let answer = report64(&parse_hex(STATUS_CONNECTED).expect("hex"));
         match driver.feed(&answer) {
-            Step::Done(reading) => assert_eq!(reading.battery, 78),
+            Step::Done(reading) => assert_eq!(reading.battery, 100),
             other => panic!("expected Done, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_older_t7_driver_still_asks_with_the_legacy_query() {
+        let mut driver = Driver::new(VID_XIBERIA, PID_T7, PAGE_T7, "");
+        match driver.start() {
+            Step::Send(report) => assert_eq!(&report[..3], &LEGACY_QUERY),
+            other => panic!("expected Send, got {other:?}"),
+        }
+        match driver.feed(&report64(&[0x55, 0x65, 0x00, 0x32])) {
+            Step::Done(reading) => assert_eq!(reading.battery, 50),
+            other => panic!("expected Done, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_driver_fails_honestly_while_the_headset_is_docked() {
+        let mut driver = Driver::new(VID_XIBERIA, PID_T7_GT, PAGE_T7_GT, "");
+        assert!(matches!(driver.start(), Step::Send(_)));
+        match driver.feed(&report64(&parse_hex(STATUS_DOCKED).expect("hex"))) {
+            Step::Fail(Error::NoReading(detail)) => {
+                assert!(detail.contains("not on the link"), "detail {detail}")
+            }
+            other => panic!("expected a refusal, got {other:?}"),
         }
     }
 
     #[test]
     fn driver_refuses_a_second_answer_after_it_settled() {
         let mut driver = Driver::new(VID_XIBERIA, PID_T7_GT, PAGE_T7_GT, "");
-        let answer = report64(&T7_GT_PREFIX);
+        let answer = report64(&parse_hex(STATUS_CONNECTED).expect("hex"));
         assert!(matches!(driver.feed(&answer), Step::Done(_)));
         match driver.feed(&answer) {
             Step::Fail(Error::Unexpected { detail }) => {
@@ -316,7 +503,6 @@ mod tests {
 
     #[test]
     fn feed_works_without_start_for_a_pasted_capture() {
-        // The wizard builds a driver and feeds the pasted bytes directly.
         let mut driver = Driver::new(VID_XIBERIA, PID_T7, PAGE_T7, "");
         let answer = report64(&[0x55, 0x65, 0x00, 0x32]);
         match driver.feed(&answer) {

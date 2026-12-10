@@ -1,6 +1,6 @@
 [package]
 name = "vov-core"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2021"
 description = "VOV domain state: devices, six-state rules, i18n, prefs, wizard, log"
 license = "LicenseRef-VOV-Personal-1.0"

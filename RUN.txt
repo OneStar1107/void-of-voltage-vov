@@ -1,4 +1,4 @@
-Void Of Voltage (VOV) 0.5.1 - portable build
+Void Of Voltage (VOV) 0.6.0 - portable build
 
 1. Unzip anywhere.
 2. Run vov.exe. No installer, no admin rights, no services.
@@ -18,6 +18,8 @@ Licence: see LICENSE. Brand assets: see TRADEMARK.md.
 
 Known limits: when hardware has no charge bit (XIBERIA T7), charging is inferred
 from a measured battery rise, so it stays "unknown" until the pack visibly gains
-charge. Logitech HID++ is implemented from documented report layouts and has never
-been run against real Logitech hardware. Dual display, 125%/175% scaling and
-screen readers are unverified.
+charge. The T7 GT sits on its charging dock with the radio link down -- the vendor
+app cannot read it there either -- so VOV shows the last reading, marked asleep.
+Logitech HID++ is implemented from documented report layouts and has never been
+run against real Logitech hardware. Dual display, 125%/175% scaling and screen
+readers are unverified.
