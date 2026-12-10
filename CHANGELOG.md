@@ -1,5 +1,21 @@
 # 更新记录
 
+## v0.8.1 · 2026-12-10
+
+修 0.8.0 里「检查更新能拿到版本，但下载一直 0 KB」。
+
+**修复**
+- curl.exe 不读 Windows 的 WinINET 代理。这台机器浏览器走 `127.0.0.1:7890`，而 curl 直连 `github.com:443` 超时；`api.github.com` 却能直连，所以版本号和 4.6 MB 大小都拿到了，卡在下载。现在 updater 先读 `HTTPS_PROXY` / `HTTP_PROXY` 等环境变量，再读 `HKCU\...\Internet Settings` 的 `ProxyEnable` / `ProxyServer`（含 `http=...;https=...` 形式），把同一个代理传给 curl。
+- 失败提示是一行表头：curl 的进度表 `% Total ...` 被当成 stderr 首行显示成错误。现在用 `-sS` 关掉进度表，从 stderr 里挑真正的 `curl: (28) ...` 一行；并加 `--connect-timeout 15`，不再让界面停在 0 KB 等 65 秒。
+- 新增 updater 单测：代理补 scheme、从进度表里挑错误行。
+
+**验证**
+- 同一代理参数手动下载 0.8.0 的 zip 成功（HTTP 200，4,848,074 字节）。
+- `cargo test --workspace` 223 项全过（18 + 159 + 37 + 9）。
+
+**已知限制**
+- 只识别 WinINET 的固定代理与 http/https/socks 环境变量，不解析 PAC（`AutoConfigURL`）；如果代理只存在于浏览器扩展里，curl 仍会直连失败。
+
 ## v0.8.0 · 2026-12-10
 
 这一版先修「说了但没做」的东西：构建输入、提醒、三个死偏好、浅色对比度，以及把 NSIS 变成仓库自带。

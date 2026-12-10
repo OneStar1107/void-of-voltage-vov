@@ -154,28 +154,130 @@ fn is_newer(candidate: &str, current: &str) -> bool {
     false
 }
 
+/// The proxy the browser would use.
+///
+/// curl.exe ignores Windows' WinINET proxy settings, so on a machine that
+/// reaches GitHub through a local proxy (the common setup here: 127.0.0.1:7890)
+/// the release API answers but the asset on github.com times out. 0.8.1 reads
+/// the same settings the browser does: the HTTPS/HTTP proxy environment
+/// variables first, then HKCU\...\Internet Settings (ProxyEnable/ProxyServer,
+/// including the per-protocol "http=...;https=..." form).
+fn proxy_url() -> Option<String> {
+    for key in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"] {
+        if let Ok(value) = std::env::var(key) {
+            let value = value.trim();
+            if !value.is_empty() {
+                return Some(normalise_proxy(value));
+            }
+        }
+    }
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings")
+        .ok()?;
+    let enabled: u32 = key.get_value("ProxyEnable").unwrap_or(0);
+    if enabled == 0 {
+        return None;
+    }
+    let server: String = key.get_value("ProxyServer").ok()?;
+    let server = server.trim();
+    if server.is_empty() {
+        return None;
+    }
+    let value = if server.contains('=') {
+        let mut picked: Option<&str> = None;
+        let mut https: Option<&str> = None;
+        for part in server.split(';') {
+            let Some((scheme, address)) = part.split_once('=') else {
+                continue;
+            };
+            if scheme.eq_ignore_ascii_case("https") {
+                https = Some(address.trim());
+            } else if scheme.eq_ignore_ascii_case("http") {
+                picked = Some(address.trim());
+            }
+        }
+        https.or(picked)?
+    } else {
+        server
+    };
+    if value.is_empty() {
+        None
+    } else {
+        Some(normalise_proxy(value))
+    }
+}
+
+fn normalise_proxy(value: &str) -> String {
+    if value.starts_with("http://")
+        || value.starts_with("https://")
+        || value.starts_with("socks5://")
+        || value.starts_with("socks5h://")
+    {
+        value.to_string()
+    } else {
+        format!("http://{value}")
+    }
+}
+
+/// curl writes its progress meter to stderr; the first line is the table
+/// header, which is not an error. Pick the first line that actually says
+/// something (curl errors start with "curl: (").
+fn curl_error_line(stderr: &str) -> String {
+    let mut fallback = String::new();
+    for line in stderr.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        // curl's own error lines are the only ones worth showing.
+        if line.starts_with("curl:") {
+            return line.to_string();
+        }
+        if line.starts_with('%')
+            || line.contains("Dload")
+            || line.contains("Xferd")
+            || line.contains("Average Speed")
+            || line.contains("--:--:--")
+        {
+            continue;
+        }
+        fallback = line.to_string();
+    }
+    if fallback.is_empty() {
+        "no detail from curl".to_string()
+    } else {
+        fallback
+    }
+}
+
 fn curl_json(url: &str) -> Result<String, String> {
-    let output = Command::new("curl.exe")
-        .args([
-            "-fsSL",
-            "--max-time",
-            "30",
-            "-H",
-            "User-Agent: Void-Of-Voltage",
-            "-H",
-            "Accept: application/vnd.github+json",
-            url,
-        ])
+    let mut command = Command::new("curl.exe");
+    command.args([
+        "-fsSL",
+        "-S",
+        "--connect-timeout",
+        "15",
+        "--max-time",
+        "30",
+        "-H",
+        "User-Agent: Void-Of-Voltage",
+        "-H",
+        "Accept: application/vnd.github+json",
+    ]);
+    if let Some(proxy) = proxy_url() {
+        command.args(["--proxy", &proxy]);
+    }
+    let output = command
+        .arg(url)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .output()
         .map_err(|error| format!("E_UPDATE: cannot run curl.exe: {error}"))?;
     if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
             "E_UPDATE: GitHub answered {} ({})",
             output.status.code().unwrap_or(-1),
-            detail.trim().lines().next().unwrap_or("no detail")
+            curl_error_line(&String::from_utf8_lossy(&output.stderr))
         ));
     }
     String::from_utf8(output.stdout).map_err(|error| format!("E_UPDATE: {error}"))
@@ -312,20 +414,27 @@ fn install(app: &AppHandle, asset: &Asset) -> Result<(), String> {
     });
     publish(app);
 
-    let mut child = Command::new("curl.exe")
-        .args([
-            "-fL",
-            "--retry",
-            "2",
-            "--retry-delay",
-            "1",
-            "--max-time",
-            "600",
-            "-H",
-            "User-Agent: Void-Of-Voltage",
-            "-o",
-        ])
-        .arg(&zip)
+    let mut command = Command::new("curl.exe");
+    command.args([
+        "-fsSL",
+        "-S",
+        "--connect-timeout",
+        "15",
+        "--retry",
+        "2",
+        "--retry-delay",
+        "1",
+        "--max-time",
+        "600",
+        "-H",
+        "User-Agent: Void-Of-Voltage",
+        "-o",
+    ]);
+    command.arg(&zip);
+    if let Some(proxy) = proxy_url() {
+        command.args(["--proxy", &proxy]);
+    }
+    let mut child = command
         .arg(&asset.browser_download_url)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
@@ -348,12 +457,7 @@ fn install(app: &AppHandle, asset: &Asset) -> Result<(), String> {
                         use std::io::Read;
                         let mut buffer = Vec::new();
                         let _ = stderr.read_to_end(&mut buffer);
-                        detail = String::from_utf8_lossy(&buffer)
-                            .trim()
-                            .lines()
-                            .next()
-                            .unwrap_or_default()
-                            .to_string();
+                        detail = curl_error_line(&String::from_utf8_lossy(&buffer));
                     }
                     return Err(format!("E_UPDATE: download failed ({detail})"));
                 }
@@ -445,4 +549,28 @@ pub fn check_on_launch(app: &AppHandle) {
         std::thread::sleep(Duration::from_millis(6000));
         check(&handle, true);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proxy_values_get_a_scheme_without_one() {
+        assert_eq!(normalise_proxy("127.0.0.1:7890"), "http://127.0.0.1:7890");
+        assert_eq!(normalise_proxy("http://127.0.0.1:7890"), "http://127.0.0.1:7890");
+        assert_eq!(normalise_proxy("socks5h://127.0.0.1:7891"), "socks5h://127.0.0.1:7891");
+    }
+
+    #[test]
+    fn the_progress_table_is_not_reported_as_the_error() {
+        // Exactly what 0.7.0 showed in the UI: curl's meter header, captured as
+        // the first stderr line, instead of the connection error below it.
+        let stderr = "  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current\n                                 Dload  Upload   Total   Spent    Left  Speed\n\r  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0\ncurl: (28) Failed to connect to github.com:443 after 21049 ms: Could not connect to server";
+        assert_eq!(
+            curl_error_line(stderr),
+            "curl: (28) Failed to connect to github.com:443 after 21049 ms: Could not connect to server"
+        );
+        assert_eq!(curl_error_line("  % Total    % Received\n"), "no detail from curl");
+    }
 }
