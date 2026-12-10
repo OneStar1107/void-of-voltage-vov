@@ -91,11 +91,11 @@
 
   function scoped() {
     if (!RP) return [];
-    var list = RP.devices.filter(function (d) { return !d.hidden; });
-    /* The desktop widget is a live surface: a sleeping device's last level is
-       not a reading, so it is left out while anything is awake. */
-    var awake = list.filter(function (d) { return d.state !== 'asleep'; });
-    list = awake.length ? awake : list;
+    /* A sleeping device keeps its slot: the vendor app put it to sleep, not the
+       user, and the last level it reported is still the last thing anyone knew.
+       Only a device with no level at all stays out — there is nothing honest to
+       draw for it. The three-device cap the forms enforce is unchanged. */
+    var list = RP.devices.filter(function (d) { return !d.hidden && d.battery != null; });
     if (featured()) list = list.filter(function (d) { return d.pinned; });
     return list;
   }
@@ -157,10 +157,21 @@
       'stroke-linecap="round" stroke-linejoin="round"/></svg>';
   }
 
-  /* One mark per row: bolt while charging, check while full, nothing else. */
+  /* A dark lamp: the same shape as a lit state mark, drawn hollow, for a device
+     whose level is a memory rather than a measurement. */
+  function lamp(size) {
+    var px = size || 10;
+    return '<svg class="wsleep" width="' + px + '" height="' + px + '" viewBox="0 0 12 12" aria-hidden="true" focusable="false">' +
+      '<circle cx="6" cy="6" r="3.1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+  }
+
+  /* One mark per row: bolt while charging, check while full, a dark lamp while
+     asleep, nothing else. The order follows stateClass, so a row and its mark
+     cannot disagree about which claim wins. */
   function mark(d, px) {
     if (charging(d)) return bolt(px);
     if (full(d)) return check(px);
+    if (asleep(d)) return lamp(px);
     return '';
   }
 
@@ -399,6 +410,7 @@
     remain: remain,
     bolt: bolt,
     check: check,
+    lamp: lamp,
     mark: mark,
     ringSegments: ringSegments,
     petSvg: petSvg,

@@ -86,8 +86,9 @@
     var state = RP.stateOf(device);
     if (state === 'charging') return '<span class="vb-bolt" aria-hidden="true">' + boltSvg() + '</span>';
     if (state === 'full') return '<span class="vb-ok" aria-hidden="true">\u2713</span>';
-    // "asleep" is already carried by the muted figure and the em dash; the old
-    // trailing middle dot added a second, unexplained mark after the number.
+    // "asleep" is carried by the muted figure, the dimmed trim and one dark lamp
+    // in the plate's own corner (vov-band.css, .vb.asleep::before) - not by a
+    // mark after the number: the old trailing middle dot read as punctuation.
     if (state === 'unknown') return '<span class="vb-q" aria-hidden="true">?</span>';
     return '';
   }
@@ -104,7 +105,12 @@
       (state === 'unknown' ? ' unk' : '') + (extra ? ' ' + extra : '');
     return ' type="button" class="' + cls + '"' + (level ? ' data-level="' + level + '"' : '') +
       ' data-id="' + esc(device.id) + '" style="--vb-frac:' + fracOf(device).toFixed(4) + '"' +
-      ' aria-label="' + esc(titleFor(device)) + '" title="' + esc(titleFor(device)) + '"';
+      // No native title: a title= attribute makes WebView2 open its own tooltip
+      // window, and inside the hosted band that window can outlive the hover
+      // (Explorer owns hit-testing, so the page may never see the mouse leave).
+      // The aria-label keeps the text for screen readers and the click map; the
+      // hover label is the Rust tooltip window, one source for all three skins.
+      ' aria-label="' + esc(titleFor(device)) + '"';
   }
 
   /* The ghost of the device outline: the brand mark says who the device is, the
@@ -369,14 +375,20 @@
 
   /* How many items fit a band of "width" CSS px. Pure: the same arguments give
      the same answer everywhere, and it reads no window state — the caller owns
-     the width. side "right" keeps the short right-hand strip capped at 3. */
+     the width. The right-hand strip used to be capped at 3 because the host
+     reserved exactly three plates; a sleeping device keeps its chip now, so a
+     desk with a mouse, a keyboard, a headset and a controller is four plates and
+     the cap hid the last one. The strip is sized for five (see
+     WIDTH_LOGICAL_RIGHT in taskbar.rs) and the loop below still drops a plate
+     that does not fit, so the cap is only a ceiling, not a promise. */
+  var SIDE_PLATE_CAP = 5;
   function slotLimit(count, form, skin, width, side) {
     if (!count) return 0;
     var item = slot(form, skin);
     var gap = gapFor(skin);
     var px = Number(width);
     var room = Math.max(0, (isFinite(px) && px > 0 ? px : 544) - BAND_PAD);
-    var limit = side === 'right' ? Math.min(3, count) : count;
+    var limit = side === 'right' ? Math.min(SIDE_PLATE_CAP, count) : count;
     for (var n = limit; n >= 1; n -= 1) {
       if (n * item + (n - 1) * gap <= room + FIT_EPSILON) return n;
     }
@@ -385,16 +397,17 @@
     return 1;
   }
 
-  /* Every surface shows what is awake. A sleeping device only holds the last
-     level it reported hours ago; drawing it beside the live ones is what made the
-     taskbar disagree with the panel's "online" count. When nothing is awake the
-     last readings stay on screen, so an all-asleep desk is not an empty band. */
+  /* Every device with a last known level is in the band, sleeping or not: a
+     device its vendor app put to sleep still holds the last level it reported,
+     and dropping it made the row (and the click map reported to Rust) shrink
+     while the panel still listed the device. A device that has never been read
+     has no level to draw, so it stays out instead of borrowing the "0%" the
+     product bans. Sleeping devices count against the same slot budget as live
+     ones: the row is measured once, from the list this returns. */
   function visibleList(devices) {
-    var list = (devices || []).filter(function (device) {
-      return device && device.chipShow !== false;
+    return (devices || []).filter(function (device) {
+      return device && device.chipShow !== false && rawPct(device) != null;
     });
-    var awake = list.filter(function (device) { return device.state !== 'asleep'; });
-    return awake.length ? awake : list;
   }
 
   /* Items only, no width fitting: draws the first opts.max devices. Kept for a

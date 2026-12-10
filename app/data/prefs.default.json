@@ -27,6 +27,7 @@
     "notifyEnabled": true,
     "threshold": 20,
     "fullAlert": false,
+    "chargeAlert": true,
     "dndEnabled": false,
     "dndFrom": "23:00",
     "dndTo": "08:00",

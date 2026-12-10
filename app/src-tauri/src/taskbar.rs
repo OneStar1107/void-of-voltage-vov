@@ -11,10 +11,11 @@ use tauri_plugin_deskband11lib::{
     HostEvent, TaskbarContentHostOptions, TaskbarContentPlacement, TaskbarWindowController,
     TaskbarWindowHandle, taskbar_window_builder,
 };
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, FindWindowExW, FindWindowW, GetMessageW, GetWindowRect, TranslateMessage, MSG,
+    DispatchMessageW, FindWindowExW, FindWindowW, GetCursorPos, GetMessageW, GetWindowRect,
+    TranslateMessage, MSG,
 };
 
 /// Every band window label starts with this; `present` and `teardown` rely on it.
@@ -33,10 +34,15 @@ thread_local! {
 /// second controller fail to build its window and the band never came back (the
 /// side switch, the tray/taskbar switch and the DPI rebuild all rebuild it).
 static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-// The right-hand strip carries up to three plates. 3 x 66 + 2 x 6 + 12 px of
-// band padding is 222; the extra room covers the widest figure and the host's
-// fractional scale so the safety re-measure does not drop the third device.
-const WIDTH_LOGICAL_RIGHT: f64 = 240.0;
+// The right-hand strip is sized for five plates, not three. A sleeping device
+// keeps its chip now (its last level is real information, and the panel lists
+// it anyway), so a desk with a mouse, a keyboard, a headset and a controller is
+// four plates on every machine. 5 x 66 + 4 x 6 + 12 px of band padding is 366;
+// the extra room covers the widest figure and the host's fractional scale so a
+// re-measure does not drop the last device. The strip paints nothing of its own
+// and the host still clamps it to the free stretch before the notification area,
+// so on a narrow taskbar the page keeps its own fitting and draws fewer plates.
+const WIDTH_LOGICAL_RIGHT: f64 = 372.0;
 const WIDTH_LOGICAL_LEFT: f64 = 543.0;
 const HEIGHT_LOGICAL: f64 = 54.0;
 
@@ -133,7 +139,10 @@ pub fn set_hits(label: &str, next: Vec<TaskbarHit>) {
         map.insert(label.to_string(), next);
     }
     // A re-layout can move a chip out from under the pointer; the next move
-    // re-resolves the hover label from the new rectangles.
+    // re-resolves the hover label from the new rectangles. Clearing this does not
+    // hide the label - the tooltip watchdog owns hiding and drops a label whose
+    // chip the pointer no longer rests on - and it is what lets the next pointer
+    // jitter look like a fresh crossing, which `show` folds into a no-op.
     if let Ok(mut hover) = HOVER.lock() {
         *hover = None;
     }
@@ -268,20 +277,46 @@ fn hit_at(x: i32, y: i32) -> Option<(String, String, String, i32, i32)> {
     None
 }
 
-fn on_global_click(x: i32, y: i32) {
-    let Some((id, _, _, _, _)) = hit_at(x, y) else { return };
-    if let Some(app) = CLICK_APP.get() {
-        let app = app.clone();
-        let anchor_x = x;
-        let _ = app.clone().run_on_main_thread(move || {
-            let _ = crate::tooltip::hide(&app);
-            let _ = crate::panel::show_for_at(&app, &id, Some(anchor_x));
-        });
+/// The chip under the pointer right now, or `None` when the pointer is over
+/// empty taskbar or Windows cannot report it. The tooltip watchdog polls this to
+/// prove that a visible label still names the chip the pointer rests on; it reads
+/// the same hit snapshot the hook worker reads, so "the same chip" means one
+/// thing in both places, and it holds the maps only long enough to copy an id.
+pub(crate) fn cursor_hover_id() -> Option<String> {
+    let mut point = POINT { x: 0, y: 0 };
+    if unsafe { GetCursorPos(&mut point) } == 0 {
+        return None;
     }
+    hit_at(point.x, point.y).map(|(id, _, _, _, _)| id)
+}
+
+/// A press retires the hover label before it does anything else, and it does so
+/// whether or not the press landed on a chip: the pointer cannot be resting on a
+/// chip while the panel opens, and when the panel is slow or fails to open the
+/// label must still be gone. Opening the panel comes second, so a failure there
+/// can never leave the label behind.
+fn on_global_click(x: i32, y: i32) {
+    let hit = hit_at(x, y);
+    // Every press on the machine reaches this function: skip the main-thread hop
+    // when there is neither a panel to open nor a label to retire.
+    if hit.is_none() && !crate::tooltip::is_visible() {
+        return;
+    }
+    let Some(app) = CLICK_APP.get().cloned() else { return };
+    let _ = app.clone().run_on_main_thread(move || {
+        let _ = crate::tooltip::hide(&app);
+        if let Some((id, _, _, _, _)) = hit {
+            let _ = crate::panel::show_for_at(&app, &id, Some(x));
+        }
+    });
 }
 
 /// Move the hover label with the pointer, one update per chip crossing. Runs on
 /// the hook worker, never in the hook callback.
+///
+/// This is the only path that shows the label and the only one that retires it
+/// early; hiding does not depend on it, because the tooltip's own watchdog drops
+/// a label whose chip the pointer left even when no mouse event arrives at all.
 fn on_global_move(x: i32, y: i32) {
     let next = hit_at(x, y);
     let next_id = next.as_ref().map(|(id, _, _, _, _)| id.clone());
@@ -300,8 +335,8 @@ fn on_global_move(x: i32, y: i32) {
     }
     let Some(app) = CLICK_APP.get().cloned() else { return; };
     let _ = app.clone().run_on_main_thread(move || match next {
-        Some((_, tip, state, anchor_x, anchor_y)) => {
-            let _ = crate::tooltip::show(&app, &tip, &state, Some((anchor_x, anchor_y)));
+        Some((id, tip, state, anchor_x, anchor_y)) => {
+            let _ = crate::tooltip::show(&app, &id, &tip, &state, Some((anchor_x, anchor_y)));
         }
         None => crate::tooltip::hide(&app),
     });
@@ -575,6 +610,8 @@ pub fn teardown(app: &AppHandle) {
     if let Ok(mut hover) = HOVER.lock() {
         *hover = None;
     }
+    // This also stops the tooltip watchdog: the label and the thread that would
+    // retire it both go, so a band rebuilt over this one cannot inherit a label.
     crate::tooltip::hide(app);
     // Stop the controllers before their windows go away: a controller that is
     // still running recreates its window (Explorer restart, DPI change) and a

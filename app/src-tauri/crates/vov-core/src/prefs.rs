@@ -40,6 +40,11 @@ pub struct Prefs {
     pub notify_enabled: bool,
     pub threshold: i64,
     pub full_alert: bool,
+    /// Announce the transition into charging, once per device per charge session.
+    /// Separate from full_alert on purpose: "it started charging" and
+    /// "it is full" are different moments and the user may want only one.
+    #[serde(default = "default_charge_alert")]
+    pub charge_alert: bool,
     pub dnd_enabled: bool,
     pub dnd_from: String,
     pub dnd_to: String,
@@ -58,6 +63,13 @@ pub struct Prefs {
 }
 
 fn default_update_check() -> bool {
+    true
+}
+
+/// The charge alert ships on: a device that starts charging is a state change
+/// nobody can see while the panel is closed, which is the whole point of a toast.
+/// The serde default also covers a state file written before the field existed.
+fn default_charge_alert() -> bool {
     true
 }
 

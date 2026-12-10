@@ -214,10 +214,6 @@
     addLog: function (kind, zh, en) {
       return call('vov_add_log', { kind: String(kind || ''), zh: String(zh || ''), en: String(en || '') });
     },
-    notify: function (kind, device) {
-      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
-      return invoke('vov_notify', { kind: kind, deviceId: device ? device.id : null });
-    },
     logText: function () {
       if (!snapshot) return '';
       return snapshot.log.map(function (entry) {

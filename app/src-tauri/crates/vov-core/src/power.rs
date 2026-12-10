@@ -40,10 +40,28 @@ pub const FULL_MS: u64 = 120_000;
 pub const SETTLE_SAMPLES: u8 = 3;
 pub const SETTLE_MS: u64 = 90_000;
 
-/// Entering `Offline`: 2 samples and 60 s (§4.3⑤: a 2.4G device dozes off for
-/// 44 s at a time, so one missed answer is not "offline").
-pub const OFFLINE_SAMPLES: u8 = 2;
-pub const OFFLINE_MS: u64 = 60_000;
+/// Entering `Offline` is a statement about time, not about samples: a row that
+/// has stopped answering for this long is gone. Three minutes is longer than the
+/// 44 s doze a 2.4G channel takes (measured: five answers in 24 s, then two
+/// misses), so a sleeping device is not dragged out of its claim, and it is short
+/// enough that the row cannot sit on a stale verdict for a whole refresh cycle.
+pub const OFFLINE_MS: u64 = 180_000;
+
+/// How long a `Charging` / `FullOnPower` claim may outlive the last power
+/// evidence when the device has stopped answering.
+///
+/// Three minutes, mirroring the freshness ladder the vendor tools use (BatteryHub:
+/// "delayed" at 3 min or two poll intervals, "stale" at 10 min or three): a reading
+/// that old may describe the past, and a past reading must never back a claim
+/// about now.
+///
+/// Without this a claim could survive forever: the entry gate needs consecutive
+/// samples, a missing answer never advances a streak, and a 2.4G channel that
+/// answers three times out of four never lets the exit gate complete. Because it
+/// is checked before the [OFFLINE_MS] silence rule, a charge claim that loses its
+/// device ends in `Unplugged` (the honest "it is off power now") instead of an
+/// `Offline` row that still hides a stale bolt behind it.
+pub const CHARGE_STALE_MS: u64 = 180_000;
 
 /// `Unplugged` memory period (§4.3④): ten minutes without a fresh verdict and
 /// "taken off" stops being a fact about now.
@@ -143,6 +161,10 @@ pub struct Watch {
     /// It has been on power at least once. `Unplugged` needs this: "taken off"
     /// is a change, so a device that was never on may not claim it (§4.4).
     had_power: bool,
+    /// When this device last answered. Zero means "never in this process": the
+    /// sentinel the machine uses to tell a device it has simply not met yet from
+    /// one that answered and then went quiet. Memory only.
+    last_answer_ms: u64,
     streak: Option<Streak>,
 }
 
@@ -168,6 +190,9 @@ impl Watch {
                     | PowerState::PoweredIdle
                     | PowerState::Unplugged
             ),
+            // A resumed row starts its silence clock now: the gap while the app
+            // was closed says nothing about the device that is attached now.
+            last_answer_ms: now_ms,
             streak: None,
         }
     }
@@ -188,6 +213,11 @@ impl Watch {
     pub fn had_power(self) -> bool {
         self.had_power
     }
+
+    /// When this device last answered, or 0 when it never has in this process.
+    pub fn last_answer_ms(self) -> u64 {
+        self.last_answer_ms
+    }
 }
 
 impl Default for Watch {
@@ -202,39 +232,12 @@ impl Default for Watch {
 pub fn resolve(prev: Watch, s: Signals, now_ms: u64) -> Watch {
     let mut next = prev;
 
-    // ---- the device did not answer ---------------------------------------
+    // An answer is the one thing that proves the device is here, and it is what
+    // every silence rule below measures its window from.
     if !s.online {
-        // A device that was never reached has no power history worth freezing,
-        // and "no answer" is not "not charging": it stays Unknown.
-        if matches!(next.state, PowerState::Unknown) {
-            next.streak = None;
-            return next;
-        }
-        // ⑤: "did not answer" is Offline only while the receiver still holds the
-        // device's pairing slot. Without that evidence the hardware is gone, not
-        // asleep, and an "已离线" row would keep describing something that is no
-        // longer attached. (The probe cannot produce this today: a candidate only
-        // exists because a slot or an answer backed it. The rule is here because
-        // the transport carries the fact and a future scan must be able to use
-        // it.)
-        if matches!(
-            s.transport,
-            Transport::Rf {
-                receiver_present: false
-            }
-        ) {
-            advance(&mut next, PowerState::Unknown, now_ms);
-            return next;
-        }
-        if next.state == PowerState::Offline {
-            // Frozen: the last power verdict is kept, the age is on the device
-            // row (`seen`) so the UI can say "已离线 · 上次 78%（12 分钟前）".
-            next.streak = None;
-            return next;
-        }
-        advance(&mut next, PowerState::Offline, now_ms);
-        return next;
+        return absent(next, s, now_ms);
     }
+    next.last_answer_ms = now_ms;
 
     // ---- the device answered ---------------------------------------------
     let resuming = next.state == PowerState::Offline;
@@ -273,6 +276,27 @@ pub fn resolve(prev: Watch, s: Signals, now_ms: u64) -> Watch {
         return next;
     }
 
+    // ② A device that contradicts its own claim is believed on the sample that
+    // carried the contradiction: "not charging" from the device's own bit, or a
+    // pack that is measurably falling, cannot both be true with a live
+    // `Charging` verdict.
+    //
+    // The 90 s exit window exists so a *guess* is not withdrawn on noise. Here
+    // the device spoke, and the window was doing real damage: with a 75 % answer
+    // rate one FF AA in the middle of it restarted the whole count, so a mouse
+    // whose cable had been pulled kept its bolt for as long as the misses kept
+    // coming. The destination is whatever this sample proves (a wire that says
+    // "not charging" is still ③, §5.1); only the timing changes.
+    if matches!(
+        next.state,
+        PowerState::Charging | PowerState::FullOnPower
+    ) && (s.charge_flag == Some(false) || matches!(s.trend, Some(Trend::Falling)))
+        && target != next.state
+    {
+        enter(&mut next, target, now_ms);
+        return next;
+    }
+
     // A charge bit that says "charging" is a statement, not an inference. The
     // 60 s dwell of ① exists so a *guess* (a level that rose) does not flap; a
     // device that reports the bit has already told us the fact at the moment it
@@ -290,12 +314,97 @@ pub fn resolve(prev: Watch, s: Signals, now_ms: u64) -> Watch {
     next
 }
 
+/// One pass that did not reach the device.
+///
+/// The rule that shapes the whole function: a missing answer is not a verdict.
+/// It may retire a claim once the *hardware* is gone (a wire, a receiver slot) or
+/// once the claim has gone stale, but it never counts against a dwell that is
+/// still being earned, and it never resets one.
+///
+/// Before this split every FF AA of a 2.4G channel called `advance(Offline)`,
+/// whose first act is to clear the streak. With a measured 75 % answer rate and a
+/// 60 s timer, the three consecutive samples that `PoweredIdle` / `Unplugged`
+/// need were almost never reached, and a "charging" claim could survive for as
+/// long as the misses kept coming. Absence of evidence now only ever moves the
+/// clock forward.
+fn absent(mut next: Watch, s: Signals, now_ms: u64) -> Watch {
+    // ⑤: "did not answer" is Offline only while the receiver still holds the
+    // device's pairing slot. Without that evidence the hardware is gone, not
+    // asleep, and an "已离线" row would keep describing something that is no
+    // longer attached. (The probe cannot produce this today: a candidate only
+    // exists because a slot or an answer backed it. The rule is here because the
+    // transport carries the fact and a future scan must be able to use it.)
+    if matches!(
+        s.transport,
+        Transport::Rf {
+            receiver_present: false
+        }
+    ) {
+        advance(&mut next, PowerState::Unknown, now_ms);
+        return next;
+    }
+
+    // A device this process has never heard from has no verdict worth freezing,
+    // and "no answer" is not "not charging": it stays Unknown. A streak that is
+    // being earned survives the gap untouched.
+    if next.last_answer_ms == 0 && next.state == PowerState::Unknown && !next.had_power {
+        return next;
+    }
+
+    // The wire carries the data *and* the power, so a wired endpoint that stops
+    // answering has been unplugged: the physical link every claim rested on is
+    // gone. Waiting for two samples and a minute kept a stale bolt on screen for
+    // exactly that minute (§5.1).
+    if matches!(s.transport, Transport::Wired) {
+        next.streak = None;
+        let target = if next.had_power {
+            PowerState::Unplugged
+        } else {
+            PowerState::Offline
+        };
+        enter(&mut next, target, now_ms);
+        return next;
+    }
+
+    // A charge claim may not outlive its evidence by more than a few minutes,
+    // even when the silence rules below have not fired yet.
+    if matches!(
+        next.state,
+        PowerState::Charging | PowerState::FullOnPower
+    ) && now_ms.saturating_sub(next.evidence_ms) >= CHARGE_STALE_MS
+    {
+        let target = if next.had_power {
+            PowerState::Unplugged
+        } else {
+            PowerState::Unknown
+        };
+        enter(&mut next, target, now_ms);
+        return next;
+    }
+
+    if next.state == PowerState::Offline {
+        // Frozen: the last power verdict is kept, the age is on the device row
+        // (`seen`) so the UI can say "已离线 · 上次 78%（12 分钟前）".
+        next.streak = None;
+        return next;
+    }
+
+    // Rf with a slot, or Bt: it is the *answer* that is missing, not a contrary
+    // fact, so the state and the dwell keep what they have and only the clock can
+    // retire them.
+    if now_ms.saturating_sub(next.last_answer_ms) >= OFFLINE_MS {
+        enter(&mut next, PowerState::Offline, now_ms);
+    }
+    next
+}
+
 /// What the available signals can prove about this one sample.
 ///
-/// The order is the doc's: the device's own charge bit, then a rising level,
-/// then an explicit "not charging", then a full level on proven power. Anything
-/// left over is [PowerState::Unknown] — the state that exists so the app never
-/// has to guess.
+/// The order is the doc's, with one addition at the top: a device that
+/// contradicts a live charge claim is answered first, so the contradiction is
+/// what the sample means instead of something the remaining rules have to
+/// out-vote. Anything left over is [PowerState::Unknown] — the state that exists
+/// so the app never has to guess.
 fn verdict(w: &Watch, s: &Signals, resuming: bool) -> PowerState {
     let wired = matches!(s.transport, Transport::Wired);
     let at_full = s.level == Some(100);
@@ -303,9 +412,23 @@ fn verdict(w: &Watch, s: &Signals, resuming: bool) -> PowerState {
     let rising = matches!(s.trend, Some(Trend::Ascending));
     let falling = matches!(s.trend, Some(Trend::Falling));
 
-    // S1, positive: the strongest single evidence there is. At 100 % the device
-    // is on power and full, which is ② and not ① — this is what stops a mouse
-    // on a charging pad from reading "charging" forever.
+    // ② Contrary evidence against a live charge claim. A pack cannot fall while
+    // it charges, and a device that says "not charging" is not charging: either
+    // fact settles the sample. Where the claim ends up is decided by the same
+    // rules every other sample uses — a wire that says "not charging" is still on
+    // power (§5.1), a receiver that says it is not.
+    if matches!(w.state, PowerState::Charging | PowerState::FullOnPower) {
+        if s.charge_flag == Some(false) {
+            return not_charging(w, wired);
+        }
+        if falling {
+            return off_power(w);
+        }
+    }
+
+    // ③ S1, positive: the strongest single evidence there is. At 100 % the
+    // device is on power and full, which is ② and not ① — this is what stops a
+    // mouse on a charging pad from reading "charging" forever.
     //
     // Coming back from Offline we do not jump straight to FullOnPower (§4.4): the
     // 100 % we saw while it was away may be a cached number, so it has to be
@@ -317,54 +440,65 @@ fn verdict(w: &Watch, s: &Signals, resuming: bool) -> PowerState {
         return PowerState::Charging;
     }
 
-    // S4, rising: a level going up while not full can only be a charger. This is
-    // the one signal that rescues hardware with no charge bit at all (§3 rule 1).
+    // ④ S4, rising: a level going up while not full can only be a charger. This
+    // is the one signal that rescues hardware with no charge bit at all
+    // (§3 rule 1).
     if rising && below_full {
         return PowerState::Charging;
     }
 
-    // S4, falling: the pack is doing the work, so the device is not on power.
+    // ⑤ S4, falling: the pack is doing the work, so the device is not on power.
     if falling {
-        return if w.had_power {
-            PowerState::Unplugged
-        } else {
-            PowerState::Unknown
-        };
+        return off_power(w);
     }
 
-    // S1, negative: a positive statement, unlike `None`. Only this branch may
+    // ⑥ S1, negative: a positive statement, unlike `None`. Only this branch may
     // ever produce "not charging".
     if s.charge_flag == Some(false) {
-        if wired {
-            // §5.1: the wire that carries the data carries the power, so an
-            // online wired device is on power — and it just said it is not
-            // charging. That is ③ exactly.
-            return PowerState::PoweredIdle;
-        }
-        // Wireless: online proves the receiver, not the mouse. If it was on
-        // power before, "not charging" now means it left the pad (§5.4 row 4).
-        return if w.had_power {
-            PowerState::Unplugged
-        } else {
-            // No charge bit history and no proof of power: "已通电" would be a
-            // guess and "已取下" needs a history it does not have. §4.4 forbids
-            // inventing either.
-            PowerState::Unknown
-        };
+        return not_charging(w, wired);
     }
 
-    // No charge bit at all. A full pack on a proven power path is ②; the wire is
-    // proof (§5.1), and a machine on AC can only ever support that, never create
-    // it (§3 rule 3), so the AC term appears only where it cannot upgrade a
-    // wireless device on its own.
+    // ⑦ No charge bit at all. A full pack on a proven power path is ②; the wire
+    // is proof (§5.1), and a machine on AC can only ever support that, never
+    // create it (§3 rule 3), so the AC term appears only where it cannot upgrade
+    // a wireless device on its own.
     if at_full && (wired || (w.had_power && s.ac != Some(false))) {
         return PowerState::FullOnPower;
     }
 
-    // Everything else: no charge bit, no trend that survived the window, nothing
-    // that proves power. This is the default state of the T7 GT and of every
-    // Bluetooth device on this machine, and it is the point of the redesign.
+    // ⑧ Everything else: no charge bit, no trend that survived the window,
+    // nothing that proves power. This is the default state of the T7 GT and of
+    // every Bluetooth device on this machine, and it is the point of the
+    // redesign.
     PowerState::Unknown
+}
+
+/// What the device's own "not charging" means for an online device.
+fn not_charging(w: &Watch, wired: bool) -> PowerState {
+    if wired {
+        // §5.1: the wire that carries the data carries the power, so an online
+        // wired device is on power — and it just said it is not charging. That is
+        // ③ exactly: "已通电", never "已取下" while the cable is in.
+        return PowerState::PoweredIdle;
+    }
+    if w.had_power {
+        // Wireless: online proves the receiver, not the mouse. If it was on power
+        // before, "not charging" now means it left the pad (§5.4 row 4).
+        return PowerState::Unplugged;
+    }
+    // No charge bit history and no proof of power: "已通电" would be a guess and
+    // "已取下" needs a history it does not have. §4.4 forbids inventing either.
+    PowerState::Unknown
+}
+
+/// The device is off power: "taken off" once it has been on power, otherwise
+/// nothing at all.
+fn off_power(w: &Watch) -> PowerState {
+    if w.had_power {
+        PowerState::Unplugged
+    } else {
+        PowerState::Unknown
+    }
 }
 
 /// Enter `target` because its gate is satisfied.
@@ -418,7 +552,9 @@ fn gate(target: PowerState) -> (u8, u64) {
         PowerState::Charging => (ENTER_SAMPLES, ENTER_MS),
         PowerState::FullOnPower => (FULL_SAMPLES, FULL_MS),
         PowerState::PoweredIdle | PowerState::Unplugged => (SETTLE_SAMPLES, SETTLE_MS),
-        PowerState::Offline => (OFFLINE_SAMPLES, OFFLINE_MS),
+        // `Offline` is entered by the silence rule in [absent], never earned
+        // sample by sample, so a gate here would be dead weight.
+        PowerState::Offline => (1, 0),
         PowerState::Unknown => (1, 0),
     }
 }
@@ -545,21 +681,39 @@ mod tests {
     }
 
     #[test]
-    fn offline_needs_two_missed_samples_and_freezes_the_verdict() {
+    fn a_wired_device_that_stops_answering_is_unplugged_at_once() {
+        // The wire carries the data *and* the power, so a wired endpoint that
+        // stops answering has been pulled. The old rule waited two samples and a
+        // minute and then only reached Offline, which froze the claim it should
+        // have withdrawn.
         let mut watch = run(Watch::unknown(), &[charge_at(70); 3]);
         assert_eq!(watch.state(), PowerState::Charging);
-
         watch = resolve(watch, Signals::offline(WIRE), 90_000);
-        assert_eq!(watch.state(), PowerState::Charging, "one miss is a doze");
-        watch = resolve(watch, Signals::offline(WIRE), 120_000);
-        assert_eq!(watch.state(), PowerState::Charging, "two samples is not 60 s");
-        watch = resolve(watch, Signals::offline(WIRE), 150_000);
-        assert_eq!(watch.state(), PowerState::Offline);
+        assert_eq!(watch.state(), PowerState::Unplugged, "the plug is the verdict");
         assert!(watch.had_power(), "the on-power history survives the gap");
 
-        // And one answer brings it back at once.
-        watch = resolve(watch, charge_at(70), 180_000);
-        assert_eq!(watch.state(), PowerState::Charging);
+        // The same rule retires a live ③, not only a bolt.
+        let mut idle = Watch::starting_at(PowerState::PoweredIdle, 0);
+        idle = resolve(idle, Signals::offline(WIRE), 30_000);
+        assert_eq!(idle.state(), PowerState::Unplugged);
+    }
+
+    #[test]
+    fn a_receiver_row_goes_offline_after_three_minutes_of_silence() {
+        // ⑤ for a 2.4G channel that still has its pairing slot: the device is
+        // asleep or switched off, not detached. The window is measured from the
+        // last *answer*, so a miss never shortens it.
+        let mut watch = run(Watch::unknown(), &[rf(Some(70), None); 3]);
+        assert_eq!(watch.state(), PowerState::Unknown);
+        watch = resolve(watch, Signals::offline(DONGLE), 90_000);
+        watch = resolve(watch, Signals::offline(DONGLE), 150_000);
+        assert_eq!(watch.state(), PowerState::Unknown, "still inside OFFLINE_MS");
+        watch = resolve(watch, Signals::offline(DONGLE), 60_000 + OFFLINE_MS);
+        assert_eq!(watch.state(), PowerState::Offline);
+
+        // And one answer brings it back at once, without a second sample.
+        watch = resolve(watch, rf(Some(70), None), 60_000 + OFFLINE_MS + 30_000);
+        assert_eq!(watch.state(), PowerState::Unknown);
     }
 
     #[test]
@@ -712,26 +866,115 @@ mod tests {
     }
 
     #[test]
-    fn leaving_charging_slower_than_entering_it() {
-        // §4.3①: exit needs 3 samples and 90 s, so the UI does not flash.
-        let mut watch = run(Watch::unknown(), &[charge_at(60); 3]);
+    fn a_device_that_says_not_charging_leaves_charging_on_the_same_sample() {
+        // ②: the device's own bit is a statement, not an inference. The 90 s exit
+        // window belongs to guesses; on an explicit "not charging" it was letting
+        // the bolt outlive the cable by minutes, and one FF AA in the middle
+        // restarted it.
+        let watch = run(Watch::unknown(), &[charge_at(60); 3]);
         assert_eq!(watch.state(), PowerState::Charging);
-        watch = resolve(watch, idle(60), 90_000);
-        assert_eq!(watch.state(), PowerState::Charging);
-        watch = resolve(watch, idle(60), 120_000);
-        assert_eq!(watch.state(), PowerState::Charging, "two samples is not three");
-        watch = resolve(watch, idle(60), 180_000);
-        assert_eq!(watch.state(), PowerState::PoweredIdle);
+
+        // Wireless: it left the pad, so one sample is enough.
+        let wireless = resolve(watch, rf(Some(58), Some(false)), 90_000);
+        assert_eq!(wireless.state(), PowerState::Unplugged, "one sample is enough");
+
+        // Wired: the cable is still in, so the honest answer is ③, not ④.
+        let wired = resolve(watch, idle(60), 90_000);
+        assert_eq!(
+            wired.state(),
+            PowerState::PoweredIdle,
+            "the wire is still power (§5.1)"
+        );
     }
 
     #[test]
-    fn a_flicker_of_one_sample_never_moves_the_state() {
+    fn a_falling_level_contradicts_a_stuck_charge_bit() {
+        // ②: a pack cannot fall while it charges. The bit is stuck (the ASUS
+        // receiver reports "charging" on its pad even at 100 %) but the measured
+        // levels are not, and a measurement outranks a stale bit.
+        let mut watch = Watch::starting_at(PowerState::Charging, 0);
+        watch = resolve(
+            watch,
+            Signals {
+                charge_flag: Some(true),
+                trend: Some(Trend::Falling),
+                ..Signals::online(Some(64), DONGLE)
+            },
+            30_000,
+        );
+        assert_eq!(watch.state(), PowerState::Unplugged);
+        assert!(watch.had_power());
+    }
+
+    #[test]
+    fn a_full_pack_that_stops_charging_leaves_full_on_power_at_once() {
+        // FullOnPower is a claim too. The same contrary bit that withdraws a live
+        // ① withdraws ②, on the sample that carries it — always full while the
+        // cable was cut is the other way a bolt outlived its evidence.
+        let mut watch = Watch::starting_at(PowerState::FullOnPower, 0);
+        watch = resolve(watch, rf(Some(99), Some(false)), 30_000);
+        assert_eq!(watch.state(), PowerState::Unplugged);
+    }
+
+    #[test]
+    fn a_one_sample_contradiction_shows_and_the_next_answer_restores_it() {
+        // The price of believing the device immediately: one contrary sample is
+        // visible. It is the right price — the alternative was a claim that
+        // outlived its evidence by minutes — and the next real answer puts the
+        // bolt back without a dwell.
         let mut watch = run(Watch::unknown(), &[charge_at(60); 3]);
         assert_eq!(watch.state(), PowerState::Charging);
-        // One "not charging" answer, then back to charging: no visible change.
         watch = resolve(watch, idle(60), 90_000);
+        assert_eq!(watch.state(), PowerState::PoweredIdle);
         watch = resolve(watch, charge_at(60), 120_000);
         assert_eq!(watch.state(), PowerState::Charging);
+    }
+
+    #[test]
+    fn a_miss_between_two_answers_does_not_reset_the_dwell() {
+        // Root cause 1 in one test: this mouse answers about three scans out of
+        // four (measured: 6 of 8). A miss used to call `advance(Offline)`, whose
+        // first act is to clear the streak, so a 60 s entry gate could never be
+        // satisfied — and its absence also reset whatever claim was being left.
+        fn rising(level: u8) -> Signals {
+            Signals {
+                trend: Some(Trend::Ascending),
+                ..rf(Some(level), None)
+            }
+        }
+        let mut watch = resolve(Watch::unknown(), rising(55), 0);
+        assert_eq!(watch.state(), PowerState::Unknown, "one sample is not the gate");
+        watch = resolve(watch, Signals::offline(DONGLE), 30_000);
+        assert_eq!(watch.state(), PowerState::Unknown, "a miss is not a verdict");
+        watch = resolve(watch, rising(55), 60_000);
+        assert_eq!(
+            watch.state(),
+            PowerState::Charging,
+            "the two-sample / 60 s gate completed straight through the miss"
+        );
+    }
+
+    #[test]
+    fn a_stale_charging_claim_is_retired_without_a_contradiction() {
+        // Root cause 4: nothing used to retire a bolt when the device simply
+        // stopped answering, because a missing answer never advances a streak.
+        // A3 covers the ordinary sequence (the row is Offline after OFFLINE_MS);
+        // this is the backstop the lead asked for: one pass arriving after a long
+        // gap — a suspended process, a stalled watcher, a laptop resume — must not
+        // find the old claim still standing.
+        let watch = run(Watch::unknown(), &[charge_at(80); 3]);
+        assert_eq!(watch.state(), PowerState::Charging);
+        let stale = resolve(
+            watch,
+            Signals::offline(DONGLE),
+            60_000 + CHARGE_STALE_MS + 1,
+        );
+        assert_eq!(
+            stale.state(),
+            PowerState::Unplugged,
+            "a stale claim may not outlive its evidence"
+        );
+        assert!(stale.had_power());
     }
 
     #[test]

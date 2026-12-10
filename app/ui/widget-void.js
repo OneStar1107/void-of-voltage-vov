@@ -102,11 +102,12 @@
     stage.style.setProperty('--pct', (device && device.battery != null ? device.battery : 0) + '');
     if (device) {
       var label = W.name(device) + ' \u00b7 ' + W.pct(device) + (W.unknown(device) ? '' : '%') + ' \u00b7 ' + W.stateText(device);
+      // aria-label only. A title= attribute would hand this text to WebView2's own
+      // tooltip window - the native label that can outlive a hover in the band -
+      // and the widget already prints every field on its face.
       stage.setAttribute('aria-label', label);
-      stage.setAttribute('title', label);
     } else {
       stage.setAttribute('aria-label', W.featured() ? t('wNoPin') : t('noDevices'));
-      stage.removeAttribute('title');
     }
   }
 

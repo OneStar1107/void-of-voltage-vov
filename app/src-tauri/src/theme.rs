@@ -4,7 +4,9 @@
 //! of waiting for the next restart: without it the band and the icons keep the
 //! old ink and disappear on the other background.
 
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicIsize, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::OnceLock;
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -12,7 +14,10 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
-    TranslateMessage, MSG, WNDCLASSW, WM_SETTINGCHANGE,
+    RegisterDeviceNotificationW, TranslateMessage, UnregisterDeviceNotification,
+    DEV_BROADCAST_DEVICEINTERFACE_W, DEVICE_NOTIFY_WINDOW_HANDLE, DBT_DEVICEARRIVAL,
+    DBT_DEVICEREMOVECOMPLETE, DBT_DEVNODES_CHANGED, DBT_DEVTYP_DEVICEINTERFACE, HDEVNOTIFY, MSG,
+    WNDCLASSW, WM_SETTINGCHANGE,
 };
 
 /// WM_DPICHANGED: Windows tells every top-level window when the monitor scale
@@ -20,6 +25,41 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// Settings). The band's host does not resize itself, so this is the signal used
 /// to rebuild it.
 const WM_DPICHANGED: u32 = 0x02E0;
+
+/// WM_POWERBROADCAST: the machine slept, resumed, or changed its power source.
+/// Resume is when every row's reading is stale by definition.
+const WM_POWERBROADCAST: u32 = 0x0218;
+/// PBT_APMRESUMEAUTOMATIC: the machine resumed without user input.
+const PBT_APMRESUMEAUTOMATIC: u32 = 0x0012;
+/// PBT_APMRESUMESUSPEND: the machine resumed because the user woke it.
+const PBT_APMRESUMESUSPEND: u32 = 0x0007;
+
+/// WM_DEVICECHANGE: a device node arrived or left. DBT_DEVNODES_CHANGED is
+/// broadcast to every top-level window; the interface-level arrival/removal
+/// payloads only reach a window that registered for the interface class, which
+/// [pump] does for HID.
+const WM_DEVICECHANGE: u32 = 0x0219;
+
+/// {4D1E55B2-F16F-11CF-88CB-001111000030}: every HID collection belongs to this
+/// interface class, so one registration covers a plugged mouse or keyboard.
+const GUID_DEVINTERFACE_HID: windows_sys::core::GUID =
+    windows_sys::core::GUID::from_u128(0x4D1E55B2_F16F_11CF_88CB_001111000030);
+
+/// Let the device tree settle before reading: one plug produces several
+/// broadcasts (node, interface, sometimes a volume), and a scan started halfway
+/// through sees a half-attached device.
+const EVENT_DEBOUNCE_MS: u64 = 400;
+
+/// A peripheral that was just plugged is *present* before it can *answer*: its
+/// endpoint appears in the tree, then the first query misses while it boots. An
+/// arrival is therefore re-read along a short ladder (seconds from the arrival),
+/// which makes a newly attached device correct instead of merely listed.
+const ARRIVAL_FOLLOW_UP_MS: [u64; 4] = [3_000, 5_000, 10_000, 15_000];
+
+/// One arrival may start at most this many follow-up reads (BatteryHub's
+/// kMaxEventWakesPerStep). A device that keeps re-enumerating itself must not
+/// turn the watcher into a scan loop.
+const EVENT_REFRESH_CAP: u32 = 4;
 
 const CLASS: [u16; 14] = [
     b'V' as u16,
@@ -47,6 +87,27 @@ static MODE: AtomicI64 = AtomicI64::new(-1);
 static LAST_DPI: AtomicI64 = AtomicI64::new(0);
 /// One rebuild at a time: a scaling change produces several broadcasts.
 static REBUILDING: AtomicBool = AtomicBool::new(false);
+/// Device and power broadcasts go to one worker thread. A channel rather than a
+/// flag: the thread blocks on it and costs nothing while nothing happens, and the
+/// message itself says what the burst was (an arrival needs the follow-up reads,
+/// a removal does not).
+static EVENTS: OnceLock<Sender<DeviceEvent>> = OnceLock::new();
+/// The HID notification registration the watcher window holds, released when the
+/// message loop ends.
+static DEVICE_NOTIFY: AtomicIsize = AtomicIsize::new(0);
+
+/// What woke the reader, because the answers differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DeviceEvent {
+    /// A HID interface arrived: read now, and again while it boots.
+    Arrived,
+    /// An interface left, or the node tree changed in a way Windows did not
+    /// itemise (DBT_DEVNODES_CHANGED is all a window gets without a
+    /// registration). One read is enough.
+    Changed,
+    /// The machine resumed from sleep: every persisted reading is stale.
+    Resumed,
+}
 
 /// The taskbar follows `SystemUsesLightTheme` ("Windows mode"), not
 /// `AppsUseLightTheme` ("App mode"): on Windows 11 the two can differ, and the
@@ -67,7 +128,8 @@ fn read_dword(name: &str) -> Option<u32> {
 
 /// Start the watch window. Call once, after the tray exists.
 pub fn start(app: AppHandle) {
-    let _ = APP.set(app);
+    let _ = APP.set(app.clone());
+    spawn_device_worker(app);
     std::thread::spawn(|| unsafe { pump() });
 }
 
@@ -96,6 +158,27 @@ fn wide_text(pointer: *const u16) -> String {
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_DPICHANGED {
         watch_scale();
+    }
+    if msg == WM_DEVICECHANGE {
+        // A plug is noticed here instead of at the next timer tick: without it a
+        // device that was just attached waited up to a whole refresh interval
+        // before it existed, which is the difference the vendor apps do not
+        // have.
+        let event = wp as u32;
+        if event == DBT_DEVICEARRIVAL {
+            signal(DeviceEvent::Arrived);
+        } else if event == DBT_DEVICEREMOVECOMPLETE || event == DBT_DEVNODES_CHANGED {
+            signal(DeviceEvent::Changed);
+        }
+    }
+    if msg == WM_POWERBROADCAST {
+        // Resume is the other half: a laptop that slept for an hour has no
+        // reading younger than the sleep, so every charge claim is stale by the
+        // time the screen comes back.
+        let event = wp as u32;
+        if event == PBT_APMRESUMEAUTOMATIC || event == PBT_APMRESUMESUSPEND {
+            signal(DeviceEvent::Resumed);
+        }
     }
     if msg == WM_SETTINGCHANGE {
         // Only the payloads that matter are acted on. Reacting to every settings
@@ -181,6 +264,67 @@ fn notify() {
     });
 }
 
+/// Hand one event to the worker. Never blocks: if the worker is in the middle of
+/// a read the message queues behind it and the next loop sees it, which is the
+/// debounce by construction.
+fn signal(event: DeviceEvent) {
+    let Some(sender) = EVENTS.get() else { return };
+    // A closed receiver only happens while the process is going away; there is
+    // nothing left to refresh then.
+    let _ = sender.send(event);
+}
+
+/// Start the one thread that turns device and power broadcasts into reads.
+///
+/// It is created once and then blocks on the channel, so an idle machine pays
+/// nothing for it, and a burst cannot spawn a second one. The debounce and the
+/// arrival ladder both live here rather than in the window procedure: a read can
+/// take a few hundred milliseconds, and a window procedure must not wait.
+fn spawn_device_worker(app: AppHandle) {
+    let (sender, receiver) = mpsc::channel::<DeviceEvent>();
+    if EVENTS.set(sender).is_err() {
+        return;
+    }
+    std::thread::spawn(move || {
+        while let Ok(first) = receiver.recv() {
+            let mut arrival = first == DeviceEvent::Arrived;
+            std::thread::sleep(std::time::Duration::from_millis(EVENT_DEBOUNCE_MS));
+            // Drain the rest of the burst; the scan that follows sees the final
+            // state and the burst costs one read, not one read per message.
+            while let Ok(event) = receiver.try_recv() {
+                arrival |= event == DeviceEvent::Arrived;
+            }
+            read_now(&app);
+            if !arrival {
+                continue;
+            }
+            let mut elapsed = 0u64;
+            let mut wakes = 0u32;
+            for offset in ARRIVAL_FOLLOW_UP_MS {
+                if wakes >= EVENT_REFRESH_CAP {
+                    break;
+                }
+                wakes += 1;
+                std::thread::sleep(std::time::Duration::from_millis(
+                    offset.saturating_sub(elapsed),
+                ));
+                elapsed = offset;
+                read_now(&app);
+            }
+        }
+    });
+}
+
+/// One read, with the timer re-planned so the periodic loop does not fire on top
+/// of it. Called from the worker thread: a protocol read never touches the UI
+/// thread, and every surface update is raised from inside [crate::probe::discover].
+fn read_now(app: &AppHandle) {
+    match crate::probe::refresh_now(app) {
+        Ok(_) => crate::refresh::mark_read(),
+        Err(error) => eprintln!("E_DEVICE: read after a device change failed: {error}"),
+    }
+}
+
 unsafe fn pump() {
     let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
     let mut wc: WNDCLASSW = unsafe { std::mem::zeroed() };
@@ -213,6 +357,28 @@ unsafe fn pump() {
         eprintln!("E_THEME: watch window failed");
         return;
     }
+    // DBT_DEVNODES_CHANGED reaches every top-level window, but the interface
+    // payloads (which say *arrived* instead of just "something changed") need a
+    // registration for the class. One HID registration covers every peripheral,
+    // and the handle is released when the loop below ends.
+    let mut filter: DEV_BROADCAST_DEVICEINTERFACE_W = unsafe { std::mem::zeroed() };
+    filter.dbcc_size = std::mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32;
+    filter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
+    filter.dbcc_classguid = GUID_DEVINTERFACE_HID;
+    let registration = unsafe {
+        RegisterDeviceNotificationW(
+            hwnd,
+            &filter as *const _ as *const c_void,
+            DEVICE_NOTIFY_WINDOW_HANDLE,
+        )
+    };
+    if registration.is_null() {
+        // Without it the window still hears DBT_DEVNODES_CHANGED, so a plug is
+        // still noticed; only the arrival ladder is lost.
+        eprintln!("E_THEME: HID notification registration failed");
+    } else {
+        DEVICE_NOTIFY.store(registration as isize, Ordering::SeqCst);
+    }
     // Record the scale the first band was built at, so the first broadcast does
     // not tear it down for no reason.
     LAST_DPI.store(
@@ -225,5 +391,9 @@ unsafe fn pump() {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+    }
+    let registration = DEVICE_NOTIFY.swap(0, Ordering::SeqCst);
+    if registration != 0 {
+        unsafe { UnregisterDeviceNotification(registration as HDEVNOTIFY) };
     }
 }

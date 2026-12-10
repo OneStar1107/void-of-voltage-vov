@@ -54,6 +54,7 @@ svg { display: block; }
 /* Full is a shape, not a brighter colour of bolt: a quiet solid check, because
    "at the top" is not the same claim as "taking current". */
 .wcheck { display: inline-block; margin-right: 2px; color: var(--mut); vertical-align: -1px; }
+.wsleep { display: inline-block; margin-right: 2px; color: var(--mut); vertical-align: -1px; }
 
 /* ---------- multi ---------- */
 .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin-top: 9px; }
@@ -78,6 +79,9 @@ svg { display: block; }
 .r > b i { font: 600 7px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
 .r.low > b, .r.low > b i { color: var(--red); }
 .r.unk > b, .r.unk > b i { color: var(--mut2); }
+/* A sleeping device keeps its row and its last level: the lamp in the value slot
+   and the muted figure say the number is a memory, not a measurement. */
+.r.asleep > b, .r.asleep > b i { color: var(--mut); }
 .foot {
   margin-top: auto;
   display: flex;
@@ -224,6 +228,15 @@ body.w-digits .card { padding: 6px 9px 7px; }
 .wdigits.low { color: var(--red); }
 .wdigits.unk { color: var(--mut2); }
 .wdname { margin-top: auto; font: 500 8.5px/1.2 var(--sans); color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- asleep ----------
+   The single-device forms have no state-mark slot, so the whole figure goes to
+   the muted ink while the device is asleep; the pet already sits in its dormant
+   pose from the same verdict. */
+.wval.asleep, .wsq.asleep, .wdigits.asleep { color: var(--mut); }
+.pill b.asleep, .wbatt b.asleep { color: var(--mut); }
+.cell i.asleep { background: var(--mut); }
+.iconbadge.asleep b, .iconbadge.asleep b i { color: var(--mut); }
 
 /* ---------- empty ---------- */
 .empty { margin: auto 0; font: 500 9px/1.6 var(--mono); color: var(--mut2); text-align: left; }

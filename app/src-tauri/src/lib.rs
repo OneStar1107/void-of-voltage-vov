@@ -76,9 +76,20 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
     } else {
         Vec::new()
     };
+    // The signature has to carry what a tooltip and an icon draw, not only the
+    // ids: a device that falls asleep changes its state word and its level while
+    // the set of ids stays the same, and an id-only signature then left the old
+    // "正常" tooltip in the notification area until some other device appeared.
     let signature = devices
         .iter()
-        .map(|device| device.id.as_str())
+        .map(|device| {
+            format!(
+                "{}|{}|{}",
+                device.id,
+                device.state,
+                device.pct.map(|value| value.round() as i64).unwrap_or(-1)
+            )
+        })
         .collect::<Vec<_>>()
         .join(",");
     let unchanged = TRAY_SET
@@ -222,7 +233,9 @@ fn apply_cli() {
             // without waiting for a level to cross a line.
             std::env::set_var("VOV_NOTIFY_TEST", value);
         } else if argument == "--notify-test" {
-            std::env::set_var("VOV_NOTIFY_TEST", "test");
+            // Bare flag: prove every alert kind once (low / full / charge).
+            // The `--notify-test=<kind>` form above still sends a single toast.
+            std::env::set_var("VOV_NOTIFY_SELFTEST", "1");
         } else if argument == "--menu" {
             // Verification hook: open the tray menu at the cursor without a
             // right click, so a build can be checked from a terminal.
@@ -366,7 +379,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_wizard_next,
             commands::vov_wizard_back,
             commands::vov_add_log,
-            commands::vov_notify,
             commands::vov_refresh,
             commands::vov_taskbar_state,
             commands::vov_taskbar_side,
@@ -574,6 +586,18 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Verification hook: one real Windows notification, so the toast
             // path can be checked from a terminal instead of waiting for a
             // battery to drop.
+            // Verification hook: one real toast of every kind, so a build can
+            // prove the low / full / charge path without waiting for a level.
+            if std::env::var_os("VOV_NOTIFY_SELFTEST").is_some() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                    if let Err(error) = crate::notify::selftest(&handle) {
+                        eprintln!("E_NOTIFY_SELFTEST: {error}");
+                    }
+                });
+            }
+
             if let Ok(kind) = std::env::var("VOV_NOTIFY_TEST") {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {

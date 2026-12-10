@@ -916,10 +916,9 @@
         seg('threshold', 'segnum', prefs.threshold, [[15, '15%'], [20, '20%'], [30, '30%']]),
         '') +
       row('fullAlert', t('alertFull'), tgl('fullAlert', t('alertFull')), '') +
-      /* Saying this out loud is the difference between a switch that works and a
-         switch that only looks like it does: nothing here raises an alert yet. */
-      note('这两个开关目前只保存偏好：VOV 还不会自己弹低电量或充满提醒，只有「测试通知」会立刻发一条。',
-        'These two switches only save their preference: VOV does not raise low or full alerts on its own yet, and only the test button posts one.'), '');
+      row('chargeAlert', L('开始充电时提醒', 'Notify when charging starts'),
+        tglDef('chargeAlert', L('开始充电时提醒', 'Notify when charging starts'), true), '') +
+
     h += card(t('alertDnd'),
       row('dndEnabled', t('alertDnd'), tgl('dndEnabled', t('alertDnd')), '') +
       row('dndFrom', t('from') + ' / ' + t('to'),
@@ -930,9 +929,7 @@
         ' data-f="time:dndTo" aria-label="' + esc(t('to')) + '">',
         RP.inDnd() ? t('notifDnd') : ''), '');
     h += card(t('alertGame'),
-      row('gameDefer', t('alertGame'), tgl('gameDefer', t('alertGame')),
-        L('还没接上：开关只保存偏好。', 'Not wired yet: the switch only saves the preference.')) +
-      row('testNotify', '', '<div class="ctlleft">' + btn('testNotify', t('alertTest'), 'solid') + '</div>', '', true), '');
+      row('gameDefer', t('alertGame'), tgl('gameDefer', t('alertGame')), ''));
     return h;
   }
 
@@ -1795,23 +1792,6 @@
           next ? 'Desktop widget on' : 'Desktop widget off'), 'ok');
         return;
       }
-      case 'testNotify':
-        RP.notify('test').then(function (n) {
-          if (!n) {
-            say('testNotify', '没有返回通知内容。', 'The notification queue returned nothing.', 'warn');
-            return;
-          }
-          toast(n.title || t('notifTest'), n.body || t('notifTestBody'), n.muted ? '' : 'good');
-          if (n.muted) {
-            sayKey('testNotify', 'notifDnd');
-          } else {
-            state.msg = null;
-            render();
-          }
-        }).catch(function (err) {
-          failAt('testNotify', L('测试通知失败：', 'Test notification failed: '), L('测试通知失败：', 'Test notification failed: '), err);
-        });
-        return;
       case 'surface': {
         var dev = RP.byId(value);
         var surface = el && el.getAttribute ? el.getAttribute('data-surface') : '';

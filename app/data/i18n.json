@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 305,
+  "keyCount": 307,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -142,7 +142,7 @@
     "alertEnable": "低电量提醒",
     "alertThreshold": "提醒阈值",
     "alertFull": "充满时也提醒",
-    "alertOnce": "同一台设备 6 小时内只提醒一次。",
+    "alertOnce": "低电量和充满提醒，同一台设备 6 小时内只提醒一次。充电提醒每次充电只响一次。",
     "alertDnd": "免打扰时段",
     "alertDndHint": "只静音通知，不改界面颜色。",
     "alertGame": "全屏游戏 / 演示时延后",
@@ -238,10 +238,12 @@
     "wizCopyPrompt": "复制提示词",
     "wizDone": "这就算适配好了？",
     "wizDoneBody": "够用了：设备会带着\"估算\"小标出现在列表里，不会冒充实测。",
-    "notifLow": "{name} 只剩 {n}%",
-    "notifLowBody": "该充电了。插上电后充电时会显示 ⚡。",
-    "notifFull": "{name} 满电",
-    "notifFullBody": "可以拔下来了，别一直插着。",
+    "notifLow": "{name} 电量 {n}%，该充电了",
+    "notifLowBody": "插上充电线。",
+    "notifFull": "{name} 电量 {n}%，已充满",
+    "notifFullBody": "可以拔掉充电线。",
+    "notifCharge": "{name} 已开始充电",
+    "notifChargeBody": "当前电量 {n}%。",
     "notifTest": "这是一条测试通知",
     "notifTestBody": "位置、字号、时长都按真实提醒来。",
     "notifDeferred": "全屏时收到 {n} 条，已延后",
@@ -449,7 +451,7 @@
     "alertEnable": "Low battery alert",
     "alertThreshold": "Threshold",
     "alertFull": "Also alert when full",
-    "alertOnce": "Once per device per 6 hours.",
+    "alertOnce": "Low and full alerts: once per device per 6 hours. The charge alert fires once per charge session.",
     "alertDnd": "Quiet hours",
     "alertDndHint": "Mutes notifications only — the UI still shows the state.",
     "alertGame": "Defer during fullscreen games",
@@ -545,10 +547,12 @@
     "wizCopyPrompt": "Copy prompt",
     "wizDone": "Is that enough?",
     "wizDoneBody": "Enough: it appears with an “estimated” badge — never disguised as a real reading.",
-    "notifLow": "{name} is down to {n}%",
-    "notifLowBody": "Time to charge. A ⚡ appears while charging.",
-    "notifFull": "{name} is full",
-    "notifFullBody": "You can unplug it now.",
+    "notifLow": "{name} is at {n}% - time to charge",
+    "notifLowBody": "Plug it in.",
+    "notifFull": "{name} is at {n}% - fully charged",
+    "notifFullBody": "You can unplug it.",
+    "notifCharge": "{name} started charging",
+    "notifChargeBody": "Now at {n}%.",
     "notifTest": "This is a test notification",
     "notifTestBody": "Same position, size and duration as a real alert.",
     "notifDeferred": "{n} alerts deferred while fullscreen",
@@ -1177,8 +1181,8 @@
       "en": "Also alert when full"
     },
     "alertOnce": {
-      "zh": "同一台设备 6 小时内只提醒一次。",
-      "en": "Once per device per 6 hours."
+      "zh": "低电量和充满提醒，同一台设备 6 小时内只提醒一次。充电提醒每次充电只响一次。",
+      "en": "Low and full alerts: once per device per 6 hours. The charge alert fires once per charge session."
     },
     "alertDnd": {
       "zh": "免打扰时段",
@@ -1561,20 +1565,28 @@
       "en": "Enough: it appears with an “estimated” badge — never disguised as a real reading."
     },
     "notifLow": {
-      "zh": "{name} 只剩 {n}%",
-      "en": "{name} is down to {n}%"
+      "zh": "{name} 电量 {n}%，该充电了",
+      "en": "{name} is at {n}% - time to charge"
     },
     "notifLowBody": {
-      "zh": "该充电了。插上电后充电时会显示 ⚡。",
-      "en": "Time to charge. A ⚡ appears while charging."
+      "zh": "插上充电线。",
+      "en": "Plug it in."
     },
     "notifFull": {
-      "zh": "{name} 满电",
-      "en": "{name} is full"
+      "zh": "{name} 电量 {n}%，已充满",
+      "en": "{name} is at {n}% - fully charged"
     },
     "notifFullBody": {
-      "zh": "可以拔下来了，别一直插着。",
-      "en": "You can unplug it now."
+      "zh": "可以拔掉充电线。",
+      "en": "You can unplug it."
+    },
+    "notifCharge": {
+      "zh": "{name} 已开始充电",
+      "en": "{name} started charging"
+    },
+    "notifChargeBody": {
+      "zh": "当前电量 {n}%。",
+      "en": "Now at {n}%."
     },
     "notifTest": {
       "zh": "这是一条测试通知",

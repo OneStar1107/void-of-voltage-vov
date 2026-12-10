@@ -70,6 +70,10 @@ enum Command {
         title: String,
         body: String,
         device: Option<String>,
+        /// Answered with the shell's verdict once the notification icon has been
+        /// asked, so the caller learns whether the toast was registered instead
+        /// of only that the message was queued.
+        ack: Sender<bool>,
     },
 }
 
@@ -84,29 +88,51 @@ fn slots() -> &'static Mutex<Vec<(u32, String)>> {
 /// Push the current device list to the tray. Safe to call from any thread.
 pub fn sync(app: &AppHandle, devices: Vec<TrayDevice>) {
     let _ = APP.set(app.clone());
+    let Some(tx) = sender() else { return };
+    let _ = tx.send(Command::Devices(devices));
+}
+
+/// The tray thread's command channel, started on first use.
+///
+/// Device icons and toasts share it, so a toast that arrives before the first
+/// device sync (a very early alert, the settings test button) starts the thread
+/// itself instead of being dropped.
+fn sender() -> Option<&'static Sender<Command>> {
     if let Some(tx) = SENDER.get() {
-        let _ = tx.send(Command::Devices(devices));
-        return;
+        return Some(tx);
     }
     let (tx, rx) = channel();
     std::thread::spawn(move || unsafe { run(rx) });
     let _ = SENDER.set(tx);
-    if let Some(tx) = SENDER.get() {
-        let _ = tx.send(Command::Devices(devices));
-    }
+    SENDER.get()
 }
 
-/// Show one Windows notification through the same hidden window the device
-/// icons live on. Fire-and-forget: the shell does not report whether the toast
-/// was allowed to show, and the caller has already recorded the notification.
+/// How long a caller waits for the tray thread to answer.
+///
+/// One toast is a single Shell_NotifyIcon call on that thread (a few
+/// milliseconds). The bound exists so a thread that stopped pumping messages
+/// cannot hang the caller, which may be the IPC thread.
+const TOAST_ACK: Duration = Duration::from_millis(500);
+
+/// Show one Windows notification through the same hidden window the device icons
+/// live on.
+///
+/// Returns what the shell answered. A notification is not "sent" because the
+/// message was queued: the notifier that carries it has to exist and accept
+/// NIF_INFO, and this is the only place that can observe both.
 pub fn balloon(title: &str, body: &str, device: Option<&str>) -> bool {
-    let Some(tx) = SENDER.get() else { return false };
-    tx.send(Command::Balloon {
+    let Some(tx) = sender() else { return false };
+    let (ack, wait) = channel();
+    let queued = tx.send(Command::Balloon {
         title: title.to_string(),
         body: body.to_string(),
         device: device.map(|value| value.to_string()),
-    })
-    .is_ok()
+        ack,
+    });
+    if queued.is_err() {
+        return false;
+    }
+    wait.recv_timeout(TOAST_ACK).unwrap_or(false)
 }
 
 const HOST_CLASS: [u16; 11] = [
@@ -146,7 +172,11 @@ unsafe fn run(rx: std::sync::mpsc::Receiver<Command>) {
                 title,
                 body,
                 device,
-            }) => unsafe { show_balloon(hwnd, &live, &title, &body, device.as_deref()) },
+                ack,
+            }) => {
+                let shown = unsafe { show_balloon(hwnd, &live, &title, &body, device.as_deref()) };
+                let _ = ack.send(shown);
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -288,10 +318,19 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
 }
 
 
-/// UID of the hidden fallback notifier. Deliberately outside the device window
-/// (0x5100..=0x51FF) so traypromote's orphan pruning never touches it and a
-/// device id can never hash onto it.
-const BALLOON_UID: u32 = 0x50FE;
+/// UID of the hidden fallback notifier.
+///
+/// Inside the device window (0x5100..=0x51FF) on purpose. traypromote treats
+/// every other uID of this executable as the application icon and promotes it
+/// onto the taskbar, and a second visible "Void Of Voltage" icon next to the real
+/// one is exactly the duplicate the 0.8.x cleanup removed. The same range also
+/// means traypromote prunes this notifier's saved settings row on every launch,
+/// which costs nothing: the row is recreated when the icon is registered again,
+/// and this notifier is meant to stay hidden, never to be placed.
+const BALLOON_UID: u32 = 0x51FE;
+/// Whether this session's fallback notifier was registered successfully. Set only
+/// after Shell_NotifyIcon accepted it, and cleared again when it refuses a toast,
+/// so one failure cannot disable delivery for the rest of the session.
 static BALLOON_ADDED: AtomicBool = AtomicBool::new(false);
 
 /// Show a Windows notification on the tray thread.
@@ -306,45 +345,30 @@ unsafe fn show_balloon(
     title: &str,
     body: &str,
     device: Option<&str>,
-) {
-    let target = device
+) -> bool {
+    let borrowed = device
         .and_then(|id| {
             live.iter()
                 .find(|(candidate, _)| candidate == id)
                 .map(|(_, uid)| *uid)
         })
         .or_else(|| live.first().map(|(_, uid)| *uid));
-    let uid = match target {
-        Some(uid) => uid,
-        None => {
-            if !BALLOON_ADDED.swap(true, Ordering::SeqCst) {
-                let icon = unsafe { app_icon_hicon() };
-                let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
-                data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
-                data.hWnd = hwnd;
-                data.uID = BALLOON_UID;
-                data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_STATE;
-                data.uCallbackMessage = CALLBACK_MSG;
-                data.hIcon = icon;
-                // Hidden: the icon is a notifier for toasts, not another slot in
-                // the notification area the user has to manage.
-                data.dwState = NIS_HIDDEN;
-                data.dwStateMask = NIS_HIDDEN;
-                set_tip(&mut data, "Void Of Voltage");
-                let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &data) } != 0;
-                if !ok {
-                    eprintln!("E_TRAYDEV: hidden notifier add failed");
-                }
-                unsafe {
-                    if !icon.is_null() {
-                        DestroyIcon(icon);
-                    }
-                }
-            }
-            BALLOON_UID
+    if let Some(uid) = borrowed {
+        if unsafe { toast(hwnd, uid, title, body) } {
+            return true;
         }
-    };
+        // The device icon is gone (Explorer restarted, or the row was reset):
+        // that is not a reason to drop the alert, so fall through to the fallback.
+        eprintln!("E_TRAYDEV: notifier {uid} refused the toast; falling back");
+    }
+    if !unsafe { ensure_balloon_notifier(hwnd) } {
+        return false;
+    }
+    unsafe { toast(hwnd, BALLOON_UID, title, body) }
+}
 
+/// One NIF_INFO update on an existing notifier. Returns the shell's answer.
+unsafe fn toast(hwnd: HWND, uid: u32, title: &str, body: &str) -> bool {
     let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
     data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     data.hWnd = hwnd;
@@ -356,7 +380,46 @@ unsafe fn show_balloon(
     let ok = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) } != 0;
     if !ok {
         eprintln!("E_TRAYDEV: notification refused for uid {uid}");
+        if uid == BALLOON_UID {
+            // The notifier is gone. Clear the marker so the next toast registers
+            // a fresh hidden icon instead of failing for the rest of the session.
+            BALLOON_ADDED.store(false, Ordering::SeqCst);
+        }
     }
+    ok
+}
+
+/// Register the hidden fallback notifier, once per session, and only after the
+/// shell accepted it.
+unsafe fn ensure_balloon_notifier(hwnd: HWND) -> bool {
+    if BALLOON_ADDED.load(Ordering::SeqCst) {
+        return true;
+    }
+    let icon = unsafe { app_icon_hicon() };
+    let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+    data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+    data.hWnd = hwnd;
+    data.uID = BALLOON_UID;
+    data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_STATE;
+    data.uCallbackMessage = CALLBACK_MSG;
+    data.hIcon = icon;
+    // Hidden: the icon is a notifier for toasts, not another slot in the
+    // notification area the user has to manage.
+    data.dwState = NIS_HIDDEN;
+    data.dwStateMask = NIS_HIDDEN;
+    set_tip(&mut data, "Void Of Voltage");
+    let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &data) } != 0;
+    if ok {
+        BALLOON_ADDED.store(true, Ordering::SeqCst);
+    } else {
+        eprintln!("E_TRAYDEV: hidden notifier add failed");
+    }
+    unsafe {
+        if !icon.is_null() {
+            DestroyIcon(icon);
+        }
+    }
+    ok
 }
 
 /// Copy text into one of NOTIFYICONDATAW's fixed UTF-16 buffers, zero-filling

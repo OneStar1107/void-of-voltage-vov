@@ -138,6 +138,26 @@
 .vovband .vb.asleep .vb-ok,
 .vovband .vb.asleep .vb-q { opacity: .38; }
 .vovband .vb.asleep .vb-num { opacity: 1; }
+/* The sleeping lamp: one dark ring in the plate's own corner, the way an
+   instrument shows a channel that is on standby. It is a positioned layer, so a
+   chip that falls asleep cannot change the width the slot table promises and the
+   row cannot reflow when a device stops answering. Chip and capsule carry it
+   (they are the forms that already draw a state mark); the ring and the dial
+   keep their scale-only language and rely on the dimmed trim plus the tooltip. */
+.vovband .vb.asleep.vb-chip::before,
+.vovband .vb.asleep.vb-cap::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 1px;
+  width: 4px;
+  height: 4px;
+  border: 1px solid var(--vb-mut);
+  border-radius: 50%;
+  opacity: .9;
+  z-index: 2;
+  pointer-events: none;
+}
 
 .vovband .vb-empty {
   display: inline-flex;

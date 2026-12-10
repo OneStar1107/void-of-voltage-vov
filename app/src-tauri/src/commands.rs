@@ -3,7 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
-use vov_core::{HistoryPoint, Lang, Notification, Snapshot, StateStore};
+use vov_core::{HistoryPoint, Lang, Snapshot, StateStore};
 
 use crate::AppState;
 
@@ -126,9 +126,21 @@ pub fn vov_taskbar_state() -> TaskbarState {
 
 /// Show the hover label for a taskbar chip. The label is its own transparent
 /// window because the band is clipped to the taskbar and cannot paint above it.
+///
+/// The page supplies words but no chip id, so the chip under the pointer is used:
+/// it is the only chip a label anchored at the pointer can belong to, and the
+/// tooltip's watchdog compares the label against that same id. With no chip under
+/// the pointer there is nothing to label, and a label already up is retired
+/// instead of being left for the watchdog to puzzle over.
 #[tauri::command]
 pub fn vov_tooltip_show(app: AppHandle, text: String, state: String) -> CmdResult<()> {
-    crate::tooltip::show(&app, &text, &state, None)
+    match crate::taskbar::cursor_hover_id() {
+        Some(id) => crate::tooltip::show(&app, &id, &text, &state, None),
+        None => {
+            crate::tooltip::hide(&app);
+            Ok(())
+        }
+    }
 }
 
 #[tauri::command]
@@ -426,36 +438,6 @@ pub fn vov_add_log(
         .add_log(&kind, &zh, &en)
         .map_err(|error| format!("E_LOG: {error}"))?;
     finish(&app, store)
-}
-
-#[tauri::command]
-pub fn vov_notify(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    kind: String,
-    device_id: Option<String>,
-) -> CmdResult<Notification> {
-    let mut store = lock(&state)?;
-    let notification = store
-        .notify(&kind, device_id.as_deref())
-        .map_err(|error| format!("E_NOTIFY: {error}"))?;
-    let snapshot = store
-        .snapshot()
-        .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
-    // Same rule as finish: the icon redraw happens after the state lock is gone.
-    drop(store);
-    let _guard = surfaces_lock();
-    let _ = app.emit("vov://state", &snapshot);
-    crate::tray::refresh(&app, &snapshot);
-    // The settings button used to render an in-app toast and nothing else, so
-    // "test notification" never proved the system path. It now goes to the same
-    // Windows toast a scheduled alert uses.
-    crate::notify::show(
-        &notification.title,
-        &notification.body,
-        device_id.as_deref(),
-    );
-    Ok(notification)
 }
 
 #[tauri::command]

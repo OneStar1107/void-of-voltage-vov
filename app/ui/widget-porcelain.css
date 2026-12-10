@@ -62,6 +62,7 @@ svg { display: block; }
 }
 .wbolt { display: inline-block; margin-right: 2px; color: var(--ink); vertical-align: -1px; }
 .wcheck { display: inline-block; margin-right: 2px; color: var(--ink); vertical-align: -1px; }
+.wsleep { display: inline-block; margin-right: 2px; color: var(--mut); vertical-align: -1px; }
 
 /* ---------- multi ---------- */
 .rows { margin-top: 4px; padding-right: 22px; }
@@ -96,6 +97,9 @@ svg { display: block; }
 .r > b i { font: 600 7px/1 var(--sans); font-style: normal; color: var(--mut2); margin-left: 1px; }
 .r.low > b, .r.low > b i { color: var(--red); }
 .r.unk > b, .r.unk > b i { color: var(--mut2); }
+/* A sleeping device keeps its line and its last level: the ink lamp and the
+   muted figure say the number is a memory. */
+.r.asleep > b, .r.asleep > b i { color: var(--mut); }
 
 /* ---------- ring ---------- */
 .card.center { align-items: center; text-align: center; padding: 8px; }
@@ -194,6 +198,12 @@ svg { display: block; }
 .wdigits i { font: 600 8px/1 var(--sans); font-style: normal; color: var(--mut2); }
 .wdigits.low { color: var(--red); }
 .wdigits.unk { color: var(--mut2); }
+/* ---------- asleep ----------
+   The single-device forms carry no state mark, so the printed figure goes quiet
+   while the device sleeps. */
+.wval.asleep, .wsq.asleep, .wdigits.asleep { color: var(--mut); }
+.caprow b.asleep, .battrow b.asleep { color: var(--mut); }
+.iconbadge.asleep b, .iconbadge.asleep b i { color: var(--mut); }
 .wdsub { margin-top: auto; font: 400 8px/1.2 var(--sans); color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- empty ---------- */

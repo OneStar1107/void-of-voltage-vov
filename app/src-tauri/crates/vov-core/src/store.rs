@@ -10,6 +10,7 @@ use crate::data::{
     validate_devices, DataBundle, StorageKeys, KEY_DEVICES, KEY_LOG, KEY_PET, KEY_PREFS, KEY_WIZARD,
 };
 use crate::error::VovError;
+use crate::i18n::I18n;
 use crate::model::{
     Device, DeviceState, HistoryPoint, Lang, LocalizedText, LogEntry, Notification, PetState,
     PowerState, Remaining, WidgetState, Wizard,
@@ -144,6 +145,73 @@ pub struct Applied {
     pub read: bool,
     /// The verdict the power machine reached for this pass.
     pub power: PowerState,
+}
+
+/// The two localized sentences one alert carries, in both languages.
+///
+/// The toast shows one language and the log records both, so one builder serves
+/// the read (current language) and the log (both languages).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlertText {
+    pub title_zh: String,
+    pub title_en: String,
+    pub body_zh: String,
+    pub body_en: String,
+}
+
+impl AlertText {
+    /// The title in the requested language.
+    pub fn title(&self, lang: Lang) -> &str {
+        if lang == Lang::En {
+            &self.title_en
+        } else {
+            &self.title_zh
+        }
+    }
+
+    /// The body in the requested language.
+    pub fn body(&self, lang: Lang) -> &str {
+        if lang == Lang::En {
+            &self.body_en
+        } else {
+            &self.body_zh
+        }
+    }
+}
+
+/// Build the localized title and body of one alert.
+///
+/// Pure: the caller passes the device name and level it already resolved, so the
+/// notification self-test can render the same sentence for a device that has no
+/// row. The name and the level live in the sentence itself, because a toast that
+/// only says "time to charge" names nothing (PRD section 6.5).
+pub fn alert_text(
+    i18n: &I18n,
+    kind: &str,
+    name: Option<(&str, &str)>,
+    level: Option<i32>,
+) -> Result<AlertText, VovError> {
+    let (title_key, body_key) = match kind {
+        "low" => ("notifLow", "notifLowBody"),
+        "full" => ("notifFull", "notifFullBody"),
+        "charge" => ("notifCharge", "notifChargeBody"),
+        "test" => ("notifTest", "notifTestBody"),
+        other => return Err(VovError::InvalidNotification(other.to_string())),
+    };
+    let (name_zh, name_en) = name.unwrap_or(("", ""));
+    // A level nobody measured renders as the em dash, never as "0" (hard rule 2).
+    let level_text = match level {
+        Some(value) => value.clamp(0, 100).to_string(),
+        None => UNKNOWN_PERCENT.to_string(),
+    };
+    let vars_zh = [("name", name_zh), ("n", level_text.as_str())];
+    let vars_en = [("name", name_en), ("n", level_text.as_str())];
+    Ok(AlertText {
+        title_zh: i18n.t(Lang::Zh, title_key, &vars_zh)?,
+        title_en: i18n.t(Lang::En, title_key, &vars_en)?,
+        body_zh: i18n.t(Lang::Zh, body_key, &vars_zh)?,
+        body_en: i18n.t(Lang::En, body_key, &vars_en)?,
+    })
 }
 
 pub struct StateStore {
@@ -1106,68 +1174,59 @@ impl StateStore {
         self.changed()
     }
 
+    /// Record one alert for a device row and return it.
     pub fn notify(
         &mut self,
         kind: &str,
         device_id: Option<&str>,
     ) -> Result<Notification, VovError> {
-        if !matches!(kind, "low" | "full" | "test") {
-            return Err(VovError::InvalidNotification(kind.to_string()));
-        }
-        let device = match device_id {
-            Some(id) => Some(
-                self.by_id(id)
-                    .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?,
-            ),
-            None => None,
+        let (name, level) = match device_id {
+            Some(id) => {
+                let device = self
+                    .by_id(id)
+                    .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
+                (
+                    Some((device.name.zh.clone(), device.name.en.clone())),
+                    device.battery,
+                )
+            }
+            None => (None, None),
         };
-        let lang = self.prefs.lang();
-        let name = device.map(|item| item.name.clone());
-        let name_zh = name.as_ref().map(|item| item.zh.as_str()).unwrap_or("");
-        let name_en = name.as_ref().map(|item| item.en.as_str()).unwrap_or("");
-        let battery = device
-            .and_then(|item| item.battery)
-            .map(|value| value.to_string())
-            .unwrap_or_default();
+        self.record_notification(
+            kind,
+            device_id,
+            name.as_ref().map(|(zh, en)| (zh.as_str(), en.as_str())),
+            level,
+        )
+    }
 
-        let (zh_key, en_key, body_key) = match kind {
-            "low" => ("notifLow", "notifLow", "notifLowBody"),
-            "full" => ("notifFull", "notifFull", "notifFullBody"),
-            _ => ("notifTest", "notifTest", "notifTestBody"),
-        };
-        let title_zh = self.data.i18n.t(
-            Lang::Zh,
-            zh_key,
-            &[("name", name_zh), ("n", battery.as_str())],
-        )?;
-        let title_en = self.data.i18n.t(
-            Lang::En,
-            en_key,
-            &[("name", name_en), ("n", battery.as_str())],
-        )?;
-        let body_zh = self.data.i18n.t(Lang::Zh, body_key, &[])?;
-        let body_en = self.data.i18n.t(Lang::En, body_key, &[])?;
+    /// Record one alert with an explicit name and level.
+    ///
+    /// The notification self-test needs a plausible sentence on a machine with no
+    /// device attached, and the text builders must not need a row to exist. This
+    /// is that entry point; [Self::notify] is the device-row wrapper.
+    pub fn record_notification(
+        &mut self,
+        kind: &str,
+        device_id: Option<&str>,
+        name: Option<(&str, &str)>,
+        level: Option<i32>,
+    ) -> Result<Notification, VovError> {
+        let lang = self.prefs.lang();
+        let text = alert_text(&self.data.i18n, kind, name, level)?;
         let muted = in_dnd(&self.prefs, self.local_minutes());
         let notification = Notification {
             id: format!("n{}{}", now_millis(), self.notifs.len()),
             kind: kind.to_string(),
-            title: if lang == Lang::En {
-                title_en.clone()
-            } else {
-                title_zh.clone()
-            },
-            body: if lang == Lang::En {
-                body_en.clone()
-            } else {
-                body_zh.clone()
-            },
+            title: text.title(lang).to_string(),
+            body: text.body(lang).to_string(),
             t: now_millis(),
             muted,
             dev: device_id.map(|id| id.to_string()),
         };
         self.notifs.insert(0, notification.clone());
         self.notifs.truncate(NOTIFICATION_CAP);
-        self.push_log("notify", &title_zh, &title_en);
+        self.push_log("notify", &text.title_zh, &text.title_en);
         self.changed()?;
         Ok(notification)
     }

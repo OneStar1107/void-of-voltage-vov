@@ -86,9 +86,10 @@
     return RP.visible().filter(function (dev) { return dev.chipShow !== false; });
   }
 
-  /* The widget's own scope (W.scoped): same list, narrowed by the featured filter. */
+  /* The widget's own scope (W.scoped): every visible device with a last known
+     level (a sleeping one included), narrowed by the featured filter. */
   function widgetDevices() {
-    var list = RP.visible();
+    var list = RP.visible().filter(function (dev) { return dev.battery != null; });
     if (get('widgetFilter') === 'featured') list = list.filter(function (dev) { return dev.pinned; });
     return list;
   }
@@ -845,6 +846,8 @@
       seg('threshold', th, [[15, '15%'], [20, '20%'], [30, '30%']], T('alertThreshold')) +
       mini(L('当前 ' + below + ' 台低于阈值', below + ' device(s) at or below now')));
     h += cl(lab('alertFull'), sw('fullAlert', T('alertFull')));
+    h += cl('<span>' + esc(L('开始充电时提醒', 'Notify when charging starts')) + '</span>',
+      sw('chargeAlert', L('开始充电时提醒', 'Notify when charging starts'), true));
     h += cl(lab('alertDnd'),
       sw('dndEnabled', T('alertDnd')) + '<span class="mini">' + esc(T('from')) + '</span>' +
       '<input class="tin" type="time" value="' + esc(from) + '" data-change="dndFrom" data-k="i:from" aria-label="' + esc(T('from')) + '">' +
@@ -852,7 +855,6 @@
       '<input class="tin" type="time" value="' + esc(to) + '" data-change="dndTo" data-k="i:to" aria-label="' + esc(T('to')) + '">',
       { msg: 'dnd' });
     h += cl(lab('alertGame'), sw('gameDefer', T('alertGame')));
-    h += cl(lab('alertTest'), button('testNotify', null, T('alertTest')), { msg: 'notify' });
     h += '</div></section>';
     return h;
   }
@@ -1801,23 +1803,6 @@
   function doWizard() {
     openWizard();
   }
-  function doTestNotify() {
-    var p;
-    try { p = RP.notify('test', null); } catch (e) {
-      setMsg('notify', L('通知失败：', 'Notification failed: ') + errText(e), 'bad');
-      return;
-    }
-    if (!p || !p.then) return;
-    p.then(function (res) {
-      var title = res && res.title ? res.title : T('notifTest');
-      var body = res && res.body ? res.body : T('notifTestBody');
-      setMsg('notify', L('应用内提示：', 'In-app toast: ') + title + ' · ' + body, 'ok');
-      toast(L('测试通知', 'TEST NOTIFICATION'), title, body);
-    }, function (e) {
-      setMsg('notify', L('通知失败：', 'Notification failed: ') + errText(e), 'bad');
-      toast(L('通知失败', 'NOTIFY FAILED'), T('alertTest'), errText(e));
-    });
-  }
   function doRefresh() {
     var p;
     try { p = RP.refresh(); } catch (e) {
@@ -2100,7 +2085,6 @@
       case 'wizCopy': wizCopy(); break;
       case 'wizFinish': wizApply(); break;
       case 'skin': doSkin(value); break;
-      case 'testNotify': doTestNotify(); break;
       case 'readNow': doRefresh(); break;
       case 'resetAsk': ui.resetArmed = true; render(); break;
       case 'resetCancel': ui.resetArmed = false; setMsg('reset', ''); render(); break;

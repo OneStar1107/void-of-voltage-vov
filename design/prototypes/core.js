@@ -128,6 +128,7 @@
     notifyEnabled: true,
     threshold: 20,             // 15 | 20 | 30
     fullAlert: false,
+    chargeAlert: true,          // 开始充电时提醒一次（每台设备每次充电一次）
     dndEnabled: false,
     dndFrom: '23:00',
     dndTo: '08:00',
@@ -347,7 +348,7 @@
     alertEnable:        { zh: '低电量提醒', en: 'Low battery alert' },
     alertThreshold:     { zh: '提醒阈值', en: 'Threshold' },
     alertFull:          { zh: '充满时也提醒', en: 'Also alert when full' },
-    alertOnce:          { zh: '同一台设备 6 小时内只提醒一次。', en: 'Once per device per 6 hours.' },
+    alertOnce:          { zh: '低电量和充满提醒，同一台设备 6 小时内只提醒一次。充电提醒每次充电只响一次。', en: 'Low and full alerts: once per device per 6 hours. The charge alert fires once per charge session.' },
     alertDnd:           { zh: '免打扰时段', en: 'Quiet hours' },
     alertDndHint:       { zh: '只静音通知，不改界面颜色。', en: 'Mutes notifications only — the UI still shows the state.' },
     alertGame:          { zh: '全屏游戏 / 演示时延后', en: 'Defer during fullscreen games' },
@@ -454,11 +455,13 @@
     wizDone:            { zh: '这就算适配好了？', en: 'Is that enough?' },
     wizDoneBody:        { zh: '够用了：设备会带着"估算"小标出现在列表里，不会冒充实测。', en: 'Enough: it appears with an “estimated” badge — never disguised as a real reading.' },
 
-    /* notifications */
-    notifLow:           { zh: '{name} 只剩 {n}%', en: '{name} is down to {n}%' },
-    notifLowBody:       { zh: '该充电了。插上电后充电时会显示 ⚡。', en: 'Time to charge. A ⚡ appears while charging.' },
-    notifFull:          { zh: '{name} 满电', en: '{name} is full' },
-    notifFullBody:      { zh: '可以拔下来了，别一直插着。', en: 'You can unplug it now.' },
+    /* notifications: plain sentences, no emoji, the device name and the level in the sentence */
+    notifLow:           { zh: '{name} 电量 {n}%，该充电了', en: '{name} is at {n}% - time to charge' },
+    notifLowBody:       { zh: '插上充电线。', en: 'Plug it in.' },
+    notifFull:          { zh: '{name} 电量 {n}%，已充满', en: '{name} is at {n}% - fully charged' },
+    notifFullBody:      { zh: '可以拔掉充电线。', en: 'You can unplug it.' },
+    notifCharge:        { zh: '{name} 已开始充电', en: '{name} started charging' },
+    notifChargeBody:    { zh: '当前电量 {n}%。', en: 'Now at {n}%.' },
     notifTest:          { zh: '这是一条测试通知', en: 'This is a test notification' },
     notifTestBody:      { zh: '位置、字号、时长都按真实提醒来。', en: 'Same position, size and duration as a real alert.' },
     notifDeferred:      { zh: '全屏时收到 {n} 条，已延后', en: '{n} alerts deferred while fullscreen' },

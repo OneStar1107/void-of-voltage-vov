@@ -204,10 +204,12 @@
     return RP.visible().filter(function (device) { return device.chipShow !== false; });
   }
 
-  /* The widget's own scope (widget-common.js W.scoped): the same visible list,
-     narrowed to pinned devices by the featured filter. Mirrored, not re-sorted. */
+  /* The widget's own scope (widget-common.js W.scoped): every visible device
+     with a last known level (a sleeping one included, because its last level is
+     still drawn), narrowed to pinned devices by the featured filter. Mirrored,
+     not re-sorted. */
   function widgetDevices() {
-    var list = RP.visible();
+    var list = RP.visible().filter(function (device) { return device.battery != null; });
     if (RP.getPref('widgetFilter') === 'featured') {
       list = list.filter(function (device) { return device.pinned; });
     }
@@ -269,7 +271,7 @@
     var el = document.createElement('div');
     el.className = 'toast' + (item.kind === 'err' ? ' err' : '') + (item.muted ? ' muted' : '');
     el.setAttribute('role', 'status');
-    var label = item.kind === 'err' ? 'ERR' : item.kind === 'low' ? 'LOW' : item.kind === 'full' ? 'FULL' : 'INFO';
+    var label = item.kind === 'err' ? 'ERR' : item.kind === 'low' ? 'LOW' : item.kind === 'full' ? 'FULL' : item.kind === 'charge' ? 'CHG' : 'INFO';
     el.innerHTML = '<b><em>' + label + '</em>' + esc(item.title) + '</b>' +
       '<span>' + esc(item.body) + '</span>' +
       (item.muted ? '<span class="muted">' + esc(t('notifDnd')) + '</span>' : '') +
@@ -1146,7 +1148,10 @@
         row(t('alertEnable'), sw('toggle', 'notifyEnabled', !!prefs.notifyEnabled, t('alertEnable'))) +
         row(t('alertThreshold'), seg('threshold', prefs.threshold,
           [[15, '15%'], [20, '20%'], [30, '30%']], 'mono')) +
-        row(t('alertFull'), sw('toggle', 'fullAlert', !!prefs.fullAlert, t('alertFull')))) +
+        row(t('alertFull'), sw('toggle', 'fullAlert', !!prefs.fullAlert, t('alertFull'))) +
+        row(L('开始充电时提醒', 'Notify when charging starts'),
+          sw('toggle', 'chargeAlert', !!prefs.chargeAlert,
+            L('开始充电时提醒', 'Notify when charging starts')))) +
       grp(L('免打扰', 'Quiet hours'),
         row(t('alertDnd'),
           '<div class="ctl-line">' +
@@ -1161,10 +1166,6 @@
           '</span>' + msgHtml('dnd'))) +
       grp(L('场景', 'Context'),
         row(t('alertGame'), sw('toggle', 'gameDefer', !!prefs.gameDefer, t('alertGame')))) +
-      grp(L('测试', 'Test'),
-        row(t('alertTest'),
-          '<button type="button" class="btn" data-act="testNotify">' + esc(t('alertTest')) + '</button>' +
-          msgHtml('test'))) +
       '</section>';
   }
 
@@ -1516,16 +1517,6 @@
     });
   }
 
-  function doTest() {
-    setMsg('test', '', '');
-    RP.notify('test', null).then(function (notification) {
-      pushToast({ kind: 'info', title: notification.title, body: notification.body, muted: notification.muted });
-    }).catch(function (error) {
-      setMsg('test', L('通知失败：', 'Notification failed: ') + errText(error), 'err');
-      render();
-    });
-  }
-
   function doReset() {
     RP.resetPrefs().then(function () {
       ui.confirmReset = false;
@@ -1823,9 +1814,6 @@
         break;
       case 'refresh':
         doRefresh();
-        break;
-      case 'testNotify':
-        doTest();
         break;
       case 'resetAsk':
         ui.confirmReset = true;

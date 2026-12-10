@@ -405,70 +405,128 @@ fn slug(text: &str) -> String {
         .to_string()
 }
 
-/// One watcher while any row is asleep.
+/// One watcher for the two things a full scan is too slow to see.
 ///
 /// A sleeping peripheral does not announce that it woke: the receiver simply
-/// starts answering again. Waiting for the next full refresh meant up to a
-/// minute of a wrong "asleep" row after the owner picked the mouse up, so this
-/// loop probes only the sleeping rows (one lightweight query each) and applies
-/// the first real answer. A full scan is not used: it costs about a second.
+/// starts answering again. And a row that is on power can change its charge bit
+/// between two refresh ticks — the vendor apps show that in milliseconds, which
+/// is exactly what a 60 s timer cannot do. Both problems have the same shape:
+/// probe only the rows that can change, one lightweight query each, and apply
+/// the answer the moment it arrives. A full scan is never used here: it costs
+/// about a second on this machine.
+///
+/// Targets, rebuilt from the snapshot on every pass so a row that changed
+/// elsewhere is picked up without restarting the thread:
+/// * every row the machine calls `charging` / `fullOnPower`, plus every row that
+///   was one of those within [CHARGE_GRACE_MS] — the grace notices a cable that
+///   is pulled a few seconds after the pack settled;
+/// * every row marked asleep, so it wakes on its first answer.
+///
+/// Cadence: while a charge row exists, [CHARGE_POLL_FAST_MS] when the owner
+/// touched the mouse or keyboard in the last [INPUT_MS], otherwise
+/// [CHARGE_POLL_SLOW_MS] (the equivalent of G-Helper's hidden 6 s poll, widened
+/// so an idle machine stays at zero frames). The asleep rows keep their own
+/// 150 ms / 2.5 s ladder; when both kinds are present the sooner one wins. With
+/// nothing in either set the thread exits and the next read starts it again, so
+/// nothing polls while everything is quiet.
 static WATCHING: AtomicBool = AtomicBool::new(false);
+
+/// How long a row that left `Charging` is still probed.
+const CHARGE_GRACE_MS: u64 = 90_000;
+/// On power and the owner is at the machine: follow the vendor apps.
+const CHARGE_POLL_FAST_MS: u64 = 2_000;
+/// On power and the machine is idle: keep the row honest without a busy loop.
+const CHARGE_POLL_SLOW_MS: u64 = 15_000;
+/// Mouse/keyboard input inside this window means the owner is here.
+const INPUT_MS: u64 = 3_000;
+
+/// The few fields one probe pass needs from a row.
+struct WatchedRow {
+    id: String,
+    provider: String,
+    trust: String,
+    /// The Wired/Rf/Bt distinction has to survive the wake path too: a wired
+    /// device that stops answering has been unplugged, a 2.4G one may just be
+    /// asleep, and the power machine treats those differently.
+    transport: vov_core::Transport,
+}
 
 pub fn watch_wake(app: AppHandle) {
     if WATCHING.swap(true, Ordering::SeqCst) {
         return;
     }
     std::thread::spawn(move || {
+        // Rows that left a charge state recently, and when. Memory only; the
+        // periodic read re-runs [discover], which restarts this thread, so losing
+        // it costs at most one refresh interval of notice.
+        let mut grace: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         loop {
-            let sleepers: Vec<(String, String, String)> = {
+            let now = vov_core::rules::now_millis() as u64;
+            let mut charging: Vec<WatchedRow> = Vec::new();
+            let mut sleepers: Vec<WatchedRow> = Vec::new();
+            {
                 let state = app.state::<AppState>();
                 let Ok(store) = state.store.lock() else { break };
                 let Ok(snapshot) = store.snapshot() else { break };
-                snapshot
-                    .devices
-                    .iter()
-                    .filter(|view| view.device.asleep)
-                    .map(|view| {
-                        (
-                            view.device.id.clone(),
-                            view.device.provider.clone(),
-                            view.device.trust.clone(),
-                        )
-                    })
-                    .collect()
-            };
-            if sleepers.is_empty() {
+                for view in &snapshot.devices {
+                    let on_power = matches!(view.state.as_str(), "charging" | "fullOnPower");
+                    if on_power {
+                        grace.insert(view.device.id.clone(), now);
+                    }
+                    let recent = grace
+                        .get(&view.device.id)
+                        .map(|at| now.saturating_sub(*at) <= CHARGE_GRACE_MS)
+                        .unwrap_or(false);
+                    let row = || WatchedRow {
+                        id: view.device.id.clone(),
+                        provider: view.device.provider.clone(),
+                        trust: view.device.trust.clone(),
+                        transport: vov_core::Transport::from_conn(&view.device.conn, true),
+                    };
+                    if on_power || recent {
+                        charging.push(row());
+                    } else if view.device.asleep {
+                        sleepers.push(row());
+                    }
+                }
+                // Forget the grace of rows that went away entirely.
+                grace.retain(|id, at| {
+                    now.saturating_sub(*at) <= CHARGE_GRACE_MS
+                        && snapshot.devices.iter().any(|view| &view.device.id == id)
+                });
+            }
+            if charging.is_empty() && sleepers.is_empty() {
                 break;
             }
-            let mut woke = false;
-            for (id, provider, trust) in &sleepers {
-                let Some(reading) = vov_hid::scan::probe_id(id) else { continue };
+            let mut changed_any = false;
+            for row in charging.iter().chain(sleepers.iter()) {
+                let Some(reading) = vov_hid::scan::probe_id(&row.id) else { continue };
+                // A miss is not applied here: "no answer" is the periodic read's
+                // evidence (and its silence rules), while this thread exists to
+                // turn an *answer* into pixels immediately.
                 if !reading.connected {
                     continue;
                 }
-                let now = vov_core::rules::now_millis() as u64;
-                let update = vov_core::ReadingUpdate::new(reading.battery, trust, provider, now)
-                    .with_online(true)
-                    .with_charge_flag(reading.charge)
-                    .with_asleep(false);
+                let at = vov_core::rules::now_millis() as u64;
+                let update =
+                    vov_core::ReadingUpdate::new(reading.battery, &row.trust, &row.provider, at)
+                        .with_online(true)
+                        .with_charge_flag(reading.charge)
+                        .with_asleep(false)
+                        .with_transport(row.transport);
                 let state = app.state::<AppState>();
                 let changed = state
                     .store
                     .lock()
                     .ok()
-                    .and_then(|mut store| store.apply_reading(id, &update).ok())
+                    .and_then(|mut store| store.apply_reading(&row.id, &update).ok())
                     .map(|applied| applied.changed)
                     .unwrap_or(false);
                 if changed {
-                    woke = true;
-                }
-                if crate::taskbar::recent_input(250) {
-                    // The owner is using the mouse right now; move to the next
-                    // sleeping row without waiting out the slow tick.
-                    continue;
+                    changed_any = true;
                 }
             }
-            if woke {
+            if changed_any {
                 let snapshot = {
                     let state = app.state::<AppState>();
                     state.store.lock().ok().and_then(|store| store.snapshot().ok())
@@ -476,16 +534,30 @@ pub fn watch_wake(app: AppHandle) {
                 if let Some(snapshot) = snapshot {
                     let _ = app.emit("vov://state", &snapshot);
                     crate::tray::refresh(&app, &snapshot);
+                    // A wake is a real reading, so it is also an alert moment: a
+                    // device that woke below the threshold, or that came back onto
+                    // power, must not wait for the next full read to say so.
+                    crate::notify::after_read(&app, &snapshot);
                 }
             }
-            // While the owner is at the mouse, check often enough to show a
-            // woken device in well under a second. With no input the same probe
-            // runs rarely, so an off controller does not keep a core awake.
-            std::thread::sleep(Duration::from_millis(if crate::taskbar::recent_input(1000) {
+            // The fastest active cadence wins: a charging row has to follow a
+            // cable, a sleeping row has to follow the owner's hand.
+            let charge_wait = if crate::taskbar::recent_input(INPUT_MS as i64) {
+                CHARGE_POLL_FAST_MS
+            } else {
+                CHARGE_POLL_SLOW_MS
+            };
+            let wake_wait = if crate::taskbar::recent_input(1_000) {
                 150
             } else {
-                2500
-            }));
+                2_500
+            };
+            let wait = match (charging.is_empty(), sleepers.is_empty()) {
+                (false, false) => charge_wait.min(wake_wait),
+                (false, true) => charge_wait,
+                (true, _) => wake_wait,
+            };
+            std::thread::sleep(Duration::from_millis(wait));
         }
         WATCHING.store(false, Ordering::SeqCst);
     });
@@ -524,11 +596,17 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
     // A pass that reached a device but changed nothing is not a failed pass; the
     // counters below keep those two apart instead of folding both into "quiet".
     let mut read_only = 0usize;
+    // Every row this scan could have spoken for. A row that is not in here after
+    // the loop is hardware that is no longer attached (a receiver that was
+    // unplugged, a Bluetooth device that was removed), and it must not keep a
+    // live-looking chip: see the sweep below.
+    let mut touched: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for candidate in &scan.devices {
         let provider = provider_label(&candidate.protocol);
         let transport = transport_of(candidate);
         match known_for(&store, candidate) {
             Some(id) => {
+                touched.insert(id.clone());
                 // A row created before its brand was known (FlyDigi before
                 // 0.8.0) must adopt the brand now; a refresh otherwise only
                 // touches the reading.
@@ -603,6 +681,7 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     tray_show: true,
                 };
                 let id = candidate.id.clone();
+                touched.insert(id.clone());
                 match store.upsert_device(device) {
                     Ok(()) => {
                         // The row exists now, so the same reading can drive the
@@ -634,6 +713,53 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
         }
     }
 
+    // A row whose hardware is gone must stop claiming to be online.
+    //
+    // `discover` only folds the candidates the scan returned, so an endpoint that
+    // disappeared was never told "you did not answer": the row kept the verdict
+    // and the level of its last pass and — now that the band draws sleeping
+    // devices too — stayed on the taskbar as a live chip for a receiver that was
+    // unplugged. A pass that enumerated nothing (`scan.devices` empty) or that
+    // reported errors is a failed enumeration, not an empty machine, so it sweeps
+    // nothing. An estimated row has no reader at all and is the user's number,
+    // not a measurement, so it is left alone; a hidden row is a user decision.
+    let mut gone = 0usize;
+    if !scan.devices.is_empty() && scan.errors.is_empty() {
+        let now = vov_core::rules::now_millis() as u64;
+        let orphans: Vec<(String, String, String, vov_core::Transport)> = store
+            .devices()
+            .iter()
+            .filter(|device| !touched.contains(&device.id))
+            .filter(|device| {
+                !device.hidden && !device.vidpid.is_empty() && device.trust != "estimated"
+            })
+            .map(|device| {
+                (
+                    device.id.clone(),
+                    device.provider.clone(),
+                    device.trust.clone(),
+                    // No pairing slot backs a row that is not in the scan: the
+                    // receiver itself is gone, so this is "hardware removed",
+                    // not "device asleep behind a live receiver".
+                    vov_core::Transport::from_conn(&device.conn, false),
+                )
+            })
+            .collect();
+        for (id, provider, trust, transport) in orphans {
+            let update = vov_core::ReadingUpdate::new(None, &trust, &provider, now)
+                .with_online(false)
+                .with_transport(transport);
+            match store.apply_reading(&id, &update) {
+                Ok(result) if result.changed => gone += 1,
+                Ok(_) => {}
+                Err(error) => {
+                    eprintln!("E_DISCOVER: cannot retire {id}: {error}");
+                    failed += 1;
+                }
+            }
+        }
+    }
+
     let elapsed = started.elapsed().as_millis() as i64;
     store
         .record_read(elapsed)
@@ -641,11 +767,11 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
     let purge_zh = if purged { " · 已清理示例设备" } else { "" };
     let purge_en = if purged { " · sample devices purged" } else { "" };
     let zh = format!(
-        "读取完成：{applied} 台更新 · {added} 台新增 · {read_only} 台读到了但无变化 · {quiet} 台没读到 · {failed} 次写入失败 · {} 个端点 · {elapsed}ms{purge_zh}",
+        "读取完成：{applied} 台更新 · {added} 台新增 · {read_only} 台读到了但无变化 · {quiet} 台没读到 · {gone} 台已不在 · {failed} 次写入失败 · {} 个端点 · {elapsed}ms{purge_zh}",
         scan.devices.len()
     );
     let en = format!(
-        "Read done: {applied} updated · {added} added · {read_only} read unchanged · {quiet} not read · {failed} write failures · {} endpoints · {elapsed}ms{purge_en}",
+        "Read done: {applied} updated · {added} added · {read_only} read unchanged · {quiet} not read · {gone} no longer attached · {failed} write failures · {} endpoints · {elapsed}ms{purge_en}",
         scan.devices.len()
     );
     store
