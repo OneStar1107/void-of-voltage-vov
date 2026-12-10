@@ -31,19 +31,20 @@ pub struct AppState {
     pub store: Mutex<StateStore>,
 }
 
-/// The device set the tray is currently showing, so the promotion pass only runs
-/// when the icons it targets actually changed.
-static TRAY_SET: Mutex<Option<String>> = Mutex::new(None);
 /// One taskbar attach at a time; a second request while the retry loop runs is
 /// dropped instead of stacking threads.
 static ATTACHING: AtomicBool = AtomicBool::new(false);
 
-/// Mirror every device the tray should show into its own tray icon, so Explorer
-/// lays them out and pushes the hidden-icons caret left on its own.
+/// The device set the tray is currently showing, so a pass only runs when the
+/// icons it targets actually changed.
+static TRAY_SET: Mutex<Option<String>> = Mutex::new(None);
+
+/// Mirror every device the tray should show into its own tray icon.
 ///
-/// Two preferences narrow the list: `surfaces` drops the tray entirely when the
-/// user asked for the taskbar chips alone, and the per-device `trayShow` flag
-/// leaves a device out of the tray without hiding it everywhere else.
+/// Device icons are OFF after the 0.8.x migration (see `migrate_tray_devices`):
+/// Windows' "Other system tray icons" page names every notifier after its
+/// executable, so a per-device icon was indistinguishable from the application
+/// icon. The per-device switch that turns one back on still works.
 pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) {
     let show_tray = snapshot.prefs.surfaces != "taskbar";
     let devices: Vec<traydev::TrayDevice> = if show_tray {
@@ -53,9 +54,6 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
             .filter(|view| !view.device.hidden && view.device.tray_show)
             .map(|view| traydev::TrayDevice {
                 id: view.device.id.clone(),
-                // The tooltip reads the same localized name and state word the
-                // panel shows, so hovering the icon answers "which device, how
-                // much, what state" without opening anything.
                 name: view.name_text.clone(),
                 state: view.state_label.clone(),
                 pct: view.device.battery.map(|value| value as f64),
@@ -63,9 +61,6 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
                 brand: view.brand_abbr.clone(),
                 kind: view.device.device_type.clone(),
                 badge: snapshot.prefs.tray_glyph,
-                // The tray icon is part of the skin's language: a filled chip
-                // in VOID, a hairline halo in AURORA, a printed seal in
-                // PORCELAIN. Redrawn whenever the skin preference changes.
                 skin: snapshot.prefs.skin.clone(),
             })
             .collect()
@@ -77,34 +72,37 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
         .map(|device| device.id.as_str())
         .collect::<Vec<_>>()
         .join(",");
-    traydev::sync(app, devices);
-    if !show_tray {
-        return;
-    }
     let unchanged = TRAY_SET
         .lock()
         .map(|current| current.as_deref() == Some(signature.as_str()))
         .unwrap_or(false);
-    if unchanged {
+    if !unchanged {
+        if let Ok(mut current) = TRAY_SET.lock() {
+            *current = Some(signature);
+        }
+        traydev::sync(app, devices);
+    }
+}
+
+/// One-time migration: stop registering one tray icon per device.
+///
+/// The old per-device notifiers all appeared as "Void Of Voltage" in Windows'
+/// tray settings, with no way to tell the application apart; the cleanup pass in
+/// `traypromote` removes the keys they left. A marker file keeps this from
+/// overriding a user who switches a device icon back on later.
+fn migrate_tray_devices(app: &tauri::AppHandle) {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return };
+    let dir = std::path::PathBuf::from(local).join("VOV");
+    let marker = dir.join("tray-devices-off-v1");
+    if marker.exists() {
         return;
     }
-    if let Ok(mut current) = TRAY_SET.lock() {
-        *current = Some(signature);
+    let state = app.state::<AppState>();
+    if let Ok(mut store) = state.store.lock() {
+        let _ = store.set_all_tray_show(false);
     }
-    // Promotion keys only exist after the first NIM_ADD, so give the tray
-    // thread a moment before writing IsPromoted.
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        traypromote::promote_app_icon();
-        // Device icons default to the overflow area; this runs once and then
-        // leaves the placement to the user (see traypromote).
-        traypromote::hide_device_icons_once();
-        // UIDs are stable now, so a device key that is not live is a real orphan
-        // from an older build (or from a device the user removed). Drop those,
-        // never a live icon and never the app icon.
-        let live = traydev::live_uids();
-        traypromote::prune_stale_device_icons(&live);
-    });
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(&marker, b"1");
 }
 
 /// Apply the two display preferences: which surface is shown, and whether the
@@ -120,6 +118,23 @@ pub fn apply_surfaces(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) {
         // setup is idempotent and closes the extras itself.
         spawn_taskbar_host(app.clone(), snapshot.prefs.dual_screen);
     }
+}
+
+/// Rebuild every hosted band after the display scale changed at run time.
+///
+/// A Windows scaling change moves the taskbar's real width, but the hosted
+/// WebView keeps the size it was created with until it is torn down: the band
+/// then clips in the middle of a chip. Explorer does not restart for a scaling
+/// change, so nothing else recreates it. This is the one path that does.
+pub fn rebuild_taskbar_bands(app: &tauri::AppHandle) {
+    let dual = app
+        .state::<AppState>()
+        .store
+        .lock()
+        .map(|store| store.prefs().dual_screen)
+        .unwrap_or(false);
+    taskbar::teardown(app);
+    spawn_taskbar_host(app.clone(), dual);
 }
 
 /// Attach the taskbar host off the setup path: WebView2 rejects a concurrent
@@ -169,6 +184,12 @@ fn spawn_taskbar_host(app: tauri::AppHandle, dual_screen: bool) {
 /// read, so there is still only one implementation behind each surface.
 fn apply_cli() {
     for argument in std::env::args().skip(1) {
+        // `--menu` opens the tray menu a moment after boot: the menu is otherwise
+        // only reachable by right-clicking a tray icon, which a headless check
+        // cannot do. Same hook as VOV_SHOW_MENU.
+        if argument == "--menu" {
+            std::env::set_var("VOV_SHOW_MENU", "1");
+        }
         if let Some(value) = argument.strip_prefix("--panel=") {
             std::env::set_var("VOV_SHOW_PANEL", value);
         } else if argument == "--panel" {
@@ -282,6 +303,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .setup(|app| {
             use tauri::Manager;
 
+            migrate_tray_devices(app.handle());
             let snapshot = {
                 let state = app.state::<AppState>();
                 let store = state
@@ -301,6 +323,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // a release build makes the persisted preference true, a debug build
             // only reports what is already in the Run key.
             let _ = autostart::reconcile(snapshot.prefs.autostart);
+            // Historical tray keys are removed BEFORE this run registers its
+            // icon. When the pass ran after NIM_ADD, Explorer still had the
+            // previous build's path stored for the same notifier and the pass
+            // deleted the row it had just created.
+            traypromote::prune_legacy_entries();
             tray::setup(app.handle(), &snapshot)?;
             // Follow the Windows mode live: the band and the tray icons are
             // painted once and would keep the old ink without this watch.
@@ -410,6 +437,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             if snapshot.prefs.update_check_on_launch {
                 updater::check_on_launch(app.handle());
             }
+
+            // Promotion keys only exist once Explorer has seen the notifier.
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(1600));
+                traypromote::promote_app_icon();
+            });
 
             // Verification hook: the skinned tray menu, opened at the cursor.
             menu::env_hook(app.handle());

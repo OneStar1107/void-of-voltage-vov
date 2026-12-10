@@ -14,7 +14,6 @@
   var live = document.getElementById('live');
   var toasts = document.getElementById('toasts');
   var brandName = document.getElementById('brandName');
-  var footBrand = document.getElementById('footBrand');
   var closeLabel = document.getElementById('closeLabel');
   var minLabel = document.getElementById('minLabel');
   var kbMove = document.getElementById('kbMove');
@@ -758,8 +757,9 @@
         '<button type="button" data-act="pin" data-v="' + esc(device.id) + '" aria-pressed="' +
         (device.pinned ? 'true' : 'false') + '" title="' + esc(t('devPinned')) + '" aria-label="' +
         esc(t('devPinned')) + '">' + (device.pinned ? '\u229e' : '\u229f') + '</button>' +
-        '<button type="button" data-act="unhide" data-v="' + esc(device.id) + '" title="' + esc(t('devHide')) +
-        '" aria-label="' + esc(t('devHide')) + '">\u25ce</button>' +
+        '<button type="button" class="unhide" data-act="unhide" data-v="' + esc(device.id) + '" title="' +
+        esc(L('恢复显示', 'Show again')) + '" aria-label="' + esc(L('恢复显示', 'Show again')) + '">' +
+        esc(L('显示', 'Show')) + '</button>' +
         '<button type="button" data-act="forget" data-v="' + esc(device.id) + '" title="' + esc(t('devForget')) +
         '" aria-label="' + esc(t('devForget')) + '">\u2715</button></div>'
       : '<div class="dacts">' +
@@ -1372,20 +1372,14 @@
           '</b></div>') +
         row(t('promiseTitle'), '<span class="badge ver">' + esc(t('promiseAudit')) + '</span>') +
         row(t('privacyTitle'), '<span class="mini">' + esc(t('privacyNoNet')) + ' \u00b7 0</span>')) +
-      grp(L('版本与参考', 'Version and references'),
-        row(t('thanks'),
+      grp(L('版本', 'Version'),
+        row(L('检查更新', 'Check for updates'),
           '<div class="ctl-line"><button type="button" class="btn" data-act="checkUpdate">' + esc(t('aboutCheck')) +
           '</button>' +
           (ui.update && ui.update.state === 'available'
             ? '<button type="button" class="btn solid" data-act="updateApply">' + esc(L('下载并安装', 'Download and install')) +
               '</button>' : '') +
-          updateSlot() + '</div>',
-          t('aboutRefs'))) +
-      grp(L('日志', 'Log'),
-        '<div class="row"><div class="rl"><b>' + esc(t('logTitle')) + '</b></div><div class="rc" style="width:100%">' +
-        '<div class="logbox">' + logHtml + '</div>' +
-        '<div class="ctl-line" style="margin-top:8px"><button type="button" class="btn" data-act="exportLog">' +
-        esc(t('logExport')) + '</button>' + msgHtml('exportLog') + '</div></div></div>') +
+          updateSlot() + '</div>')) +
       '</section>';
   }
 
@@ -1434,9 +1428,6 @@
     kbMove.textContent = L('切换控件', 'Move between controls');
     kbClose.textContent = L('关闭设置', 'Close settings');
     kbCommit.textContent = L('提交改名', 'Commit rename');
-    var brandShort = (RP.app && RP.app.short) ? RP.app.short : 'VOV';
-    footBrand.innerHTML = '<b>' + esc(brandShort) + '</b> \u00b7 VOID \u00b7 ' +
-      esc(L('只读 \u00b7 零遥测 \u00b7 不联网', 'read-only \u00b7 zero telemetry \u00b7 offline'));
 
     Array.prototype.forEach.call(document.querySelectorAll('.lang button'), function (button) {
       var on = button.getAttribute('data-v') === lang;

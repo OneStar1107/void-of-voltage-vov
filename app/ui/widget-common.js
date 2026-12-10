@@ -92,6 +92,10 @@
   function scoped() {
     if (!RP) return [];
     var list = RP.devices.filter(function (d) { return !d.hidden; });
+    /* The desktop widget is a live surface: a sleeping device's last level is
+       not a reading, so it is left out while anything is awake. */
+    var awake = list.filter(function (d) { return d.state !== 'asleep'; });
+    list = awake.length ? awake : list;
     if (featured()) list = list.filter(function (d) { return d.pinned; });
     return list;
   }

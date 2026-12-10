@@ -623,6 +623,20 @@ pub fn metrics(window: &WebviewWindow) -> Result<TaskbarMetrics, String> {
 }
 
 
+/// The taskbar's current DPI scale (1.0 = 96 dpi), or 0 when it cannot be
+/// read. The scaling watcher in `theme` compares this value across broadcasts;
+/// a change means the hosted band has to be rebuilt at the new preferred width.
+pub fn taskbar_dpi_scale() -> f64 {
+    let Some(taskbar) = taskbar() else {
+        return 0.0;
+    };
+    let dpi = unsafe { GetDpiForWindow(taskbar.hwnd) };
+    if dpi == 0 {
+        return 0.0;
+    }
+    f64::from(dpi) / 96.0
+}
+
 /// The empty stretch between the end of the app list and the notification area,
 /// in CSS px. Centre/right alignment moves the chips inside this stretch, so the
 /// band must actually own it; a fixed 543 px window only ever moved a little.

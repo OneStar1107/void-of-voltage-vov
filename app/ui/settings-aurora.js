@@ -264,6 +264,24 @@
     return '<div class="vovband" data-skin="aurora" data-theme="' +
       (state.bandTheme === 'light' ? 'light' : 'dark') + '" data-form="' + esc(form) + '"></div>';
   }
+  /* The appearance card's specimen is fitted to the row it lives in, at 1:1.
+     It used to draw the real bar's width and then zoom the whole drawing down to
+     the row; at ~0.25 that turned two chips into unreadable scratches. Fitting
+     the row instead keeps the plates, figures and marks legible; the note under
+     the card says the real bar is wider. */
+  function bandSpecimen(form, room) {
+    if (!window.VOVBand || !(room > 0)) return '';
+    return VOVBand.fit(RP.visible(), {
+      form: form,
+      skin: 'aurora',
+      width: room,
+      side: 'left',
+      theme: state.bandTheme === 'light' ? 'light' : 'dark',
+      open: false,
+      watermark: true,
+      max: 3
+    }).html;
+  }
   /* The six form choices are the widget page itself, one pinned form per frame
      (?form=… overrides the preference inside that frame), so a tile cannot show
      a form, an order or a reading the desktop window does not. The hand-drawn
@@ -770,7 +788,8 @@
     /* The specimen beside the form selector is the real band, not a shrunken
        one: fit() at the band's own width, so it lists the same devices in the
        same order as the taskbar (the old cap of 3 was a second opinion). */
-    var band = bandMarkup(prefs.trayForm);
+    var paneW = (paneEl && paneEl.clientWidth) || 720;
+    var band = bandSpecimen(prefs.trayForm, Math.max(120, paneW - 260));
     var demo = minDev();
     var demoP = demo && demo.battery != null ? demo.battery : 62;
     // The style preview must show the arcs themselves even when the sample
@@ -1217,13 +1236,6 @@
       row('checkUpdate', '', updMarkup(), '', true) +
       note('这是 VOV 唯一的联网功能：只在检查更新与下载安装包时访问 GitHub。',
         'This is the only network feature: GitHub is contacted only to check for or download an update.'), '');
-    h += card(t('logTitle'),
-      '<div class="logbox">' + (logs.length ? logs.map(function (l) {
-        return '<div><b>' + esc(RP.time(l.t)) + '</b><span>' + esc(RP.lang === 'en' ? l.en : l.zh) + '</span></div>';
-      }).join('') : '<div><b>\u2014</b><span>' + esc(t('logEmpty')) + '</span></div>') + '</div>' +
-      '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' + btn('exportLog', t('logExport')) +
-      '<span class="mini mono">' + esc(state.exportPath || '\u2014') + '</span></div>', '');
-    h += card(t('thanks'), '<div class="provider"><span>' + esc(t('aboutRefs')) + '</span></div>');
     return h;
   }
 
@@ -1407,23 +1419,22 @@
     noteEl.innerHTML = notes.map(function (line) { return '<span>' + esc(line) + '</span>'; }).join('');
   }
 
-  /* The appearance card's band specimen lives in a row, not in a measured strip,
-     so its room is only known after the pane is painted. It draws the same
-     batch as the bar (fit() decided that) and is then scaled down to the row -
-     the device set never shrinks to fit, only the drawing does. */
-  function fitSpecimens() {
+  /* The appearance card's band specimen is fitted to the row it lives in.
+     The row's real room is only known after the pane is painted, which is why
+     this measures first and redraws the specimen (never zooms it: at 0.25 the
+     plates turned into scratches). The device set is the live one, capped at
+     three; a wider bar is described in the note under the card. */
+  function fitBandSpecimens() {
     var wraps = paneEl.querySelectorAll('.vovband-wrap');
     Array.prototype.forEach.call(wraps, function (wrap) {
-      var band = wrap.firstElementChild;
-      if (!band) return;
-      band.style.zoom = '';
       var row = wrap.parentNode;
       if (!row) return;
-      var room = row.clientWidth;
       var label = row.querySelector('.mini');
-      if (label) room -= label.getBoundingClientRect().width + 10;
-      var width = band.getBoundingClientRect().width;
-      if (room > 0 && width > room) band.style.zoom = (room / width).toFixed(3);
+      var room = row.clientWidth - (label ? label.getBoundingClientRect().width + 14 : 0) - 22;
+      if (!(room > 60)) return;
+      var form = (RP.prefs && RP.prefs.trayForm) || 'chip';
+      var html = bandSpecimen(form, room);
+      if (html && wrap.innerHTML !== html) wrap.innerHTML = html;
     });
   }
 
@@ -1447,8 +1458,6 @@
         ' data-f="nav:' + p[0] + '"' + (on ? ' aria-current="page"' : '') + '>' + (NIC[p[0]] || NIC.devices) +
         '<span>' + esc(t(p[1])) + '</span></button>';
     }).join('');
-    h += '<div class="navfoot">AURORA<br>v' + esc(appVersion()) + ' \u00b7 ' + esc(t('readOnlyBadge')) +
-      '<br>0 TELEMETRY</div>';
     return h;
   }
 
@@ -1479,7 +1488,6 @@
     document.documentElement.classList.toggle('reduce', !!prefs.reduceMotion);
 
     headTitle.textContent = t('settingsTitle');
-    headSub.textContent = t('appName') + ' \u00b7 AURORA \u00b7 ' + t('readOnlyBadge');
     document.title = 'VOV \u00b7 AURORA \u00b7 ' + t('settingsTitle');
     heroEl.innerHTML = heroInstrument(minDev());
 
@@ -1498,7 +1506,7 @@
 
     navEl.innerHTML = navHtml();
     paneHost().innerHTML = pageHtml();
-    fitSpecimens();
+    window.requestAnimationFrame(fitBandSpecimens);
     /* The preview is built once and only its slots are rewritten: it owns the
        widget iframe, which must not be reloaded by every snapshot event. */
     syncPreview();

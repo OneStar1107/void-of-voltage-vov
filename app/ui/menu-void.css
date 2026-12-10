@@ -115,10 +115,16 @@ button:focus { outline: 0; }
 
 .danger:hover, .danger.cur { color: var(--red-ink); }
 
+/* The report floats over the foot of the card instead of reserving a row: an
+   empty status line used to leave 30px of empty card under the last command. */
 .status {
-  flex: 0 0 30px;
-  padding: 2px 10px 3px;
-  border-top: 1px solid var(--line);
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  padding: 3px 8px 4px;
+  border: 1px solid var(--line);
+  background: var(--card);
   color: var(--mut);
   font-size: 9px;
   line-height: 1.3;
@@ -126,8 +132,9 @@ button:focus { outline: 0; }
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  pointer-events: none;
 }
-.status:empty { visibility: hidden; }
+.status:empty { display: none; }
 .status.wait { color: var(--mut); }
 .status.ok { color: var(--fg); }
 .status.bad { color: var(--red-ink); }

@@ -61,7 +61,7 @@
         '<div class="wdigits ' + cls + '">' + pct(device) + '</div>' +
         '<div class="wdsub">' + esc(W.name(device)) + '</div></div>';
     }
-    var limit = W.prefs().widgetSize === 's' ? 2 : (W.prefs().widgetSize === 'l' ? 4 : 3);
+    var limit = 3;
     var rows = list.slice(0, limit).map(function (item, index) {
       return '<div class="r ' + W.stateClass(item).trim() + '"><span>' + esc(String(index + 1).padStart(2, '0') + ' ' + W.name(item)) + '</span>' +
         '<i class="ld" aria-hidden="true"></i>' +

@@ -1209,3 +1209,14 @@ body.reduce .vovwiz .wzpath { transition: none; }
   background: transparent;
   pointer-events: none;
 }
+
+/* The restore action is a word, not a glyph: after hiding a device the owner
+   could not tell what the small circle did. */
+.dacts .unhide {
+  width: auto;
+  min-width: 0;
+  padding: 0 7px;
+  font: 500 10px/1 var(--mono);
+  letter-spacing: .02em;
+  white-space: nowrap;
+}

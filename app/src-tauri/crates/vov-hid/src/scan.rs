@@ -611,6 +611,25 @@ pub fn scan() -> Scan {
                 }
             }
         };
+        // IsConnected is published on the container, so a paired peripheral can
+        // read false while it is actually in use. A live HID collection of the
+        // same vendor/product and the same kind is the stronger signal; without
+        // it a controller that was being played stayed "asleep" for good.
+        let live_hid_kind = node
+            .vidpid
+            .as_ref()
+            .map(|vidpid| {
+                collections.iter().any(|info| {
+                    &info.vidpid() == vidpid
+                        && match info.usage {
+                            0x02 => "mouse",
+                            0x06 => "keyboard",
+                            0x05 => "gamepad",
+                            _ => "unknown",
+                        } == kind
+                })
+            })
+            .unwrap_or(false);
         let reading = node
             .level
             .and_then(|level| {
@@ -641,7 +660,7 @@ pub fn scan() -> Scan {
             // charge bit to report here (docs/charging-detection.md §2.4).
             charge_flag: None,
             trust: "documented".to_string(),
-            connected: node.connected.unwrap_or(false),
+            connected: node.connected.unwrap_or(false) || live_hid_kind,
             note: format!(
                 "standard Bluetooth battery, connected={}, profiles={:?}",
                 node.connected

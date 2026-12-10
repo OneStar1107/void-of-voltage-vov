@@ -814,6 +814,26 @@ impl StateStore {
         self.changed()
     }
 
+    /// Turn the per-device tray icon off (or on) for every row in one write.
+    ///
+    /// Used by the one-time migration that stops VOV from registering four
+    /// identical "Void Of Voltage" notifiers in Windows' tray settings. The
+    /// per-device switch keeps working afterwards; this only sets the default
+    /// once, for a table written before that default existed.
+    pub fn set_all_tray_show(&mut self, on: bool) -> Result<bool, VovError> {
+        let mut changed = false;
+        for device in self.devices.iter_mut() {
+            if device.tray_show != on {
+                device.tray_show = on;
+                changed = true;
+            }
+        }
+        if changed {
+            self.changed()?;
+        }
+        Ok(changed)
+    }
+
     pub fn forget(&mut self, id: &str) -> Result<(), VovError> {
         let index = self
             .devices

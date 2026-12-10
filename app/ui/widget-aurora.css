@@ -67,6 +67,9 @@ svg { display: block; }
 
 /* ---------- multi ---------- */
 .mgrid {
+  /* Fewer than three devices keep their tiles on the right edge, so the card
+     never looks like a left-anchored table with a hole in it. */
+  justify-items: end;
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-auto-rows: minmax(0, 1fr);

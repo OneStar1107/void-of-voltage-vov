@@ -48,9 +48,12 @@ fn now_ms() -> i64 {
 /// skin rather than measured from its content.
 fn skin_page(skin: &str) -> (&'static str, f64, f64) {
     match skin {
-        "aurora" => ("menu-aurora.html", 316.0, 356.0),
-        "porcelain" => ("menu-porcelain.html", 300.0, 392.0),
-        _ => ("menu-void.html", 264.0, 252.0),
+        // Three sizes, each trimmed to the rows it actually draws: the report
+        // line no longer reserves a footer row (see each menu CSS), and the
+        // menu is a command list, not a panel.
+        "aurora" => ("menu-aurora.html", 292.0, 306.0),
+        "porcelain" => ("menu-porcelain.html", 276.0, 336.0),
+        _ => ("menu-void.html", 240.0, 218.0),
     }
 }
 

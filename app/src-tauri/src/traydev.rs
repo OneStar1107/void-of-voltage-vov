@@ -81,20 +81,6 @@ fn slots() -> &'static Mutex<Vec<(u32, String)>> {
     SLOTS.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-/// UIDs of the per-device tray icons this process currently has registered.
-///
-/// Windows keeps a notification-area setting per (executable, UID) even after
-/// NIM_DELETE. A key that points at this executable, sits in the device UID
-/// window and is not in this list belongs to a device that no longer exists, so
-/// traypromote can drop it without touching the app icon or any other program's
-/// settings.
-pub fn live_uids() -> Vec<u32> {
-    slots()
-        .lock()
-        .map(|table| table.iter().map(|(uid, _)| *uid).collect())
-        .unwrap_or_default()
-}
-
 /// Push the current device list to the tray. Safe to call from any thread.
 pub fn sync(app: &AppHandle, devices: Vec<TrayDevice>) {
     let _ = APP.set(app.clone());

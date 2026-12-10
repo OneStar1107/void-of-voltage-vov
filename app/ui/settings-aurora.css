@@ -654,7 +654,15 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 /* ---------- bands / rings (preview + hero) ---------- */
 /* The specimen beside the form selector is the real band, so it can be wider
    than its slot; the strip clips it and keeps the card's width. */
-.vovband-wrap { max-width: 100%; overflow: hidden; }
+.vovband-wrap { flex: 0 0 auto; max-width: 100%; overflow: hidden; border-radius: 7px; }
+/* The specimen keeps the bar's own ink (white on a dark bar), so it needs a
+   strip that looks like a bar: on the light settings card the bare wrap made the
+   figures invisible and only the coloured marks showed through. */
+.vovband-wrap[data-theme="dark"] { background: #1e1e22; }
+.vovband-wrap[data-theme="light"] { background: #eef0f4; }
+/* The plates are fixed-width instruments: never let the row's flex box squeeze
+   them into slivers. The specimen is fitted to the measured room instead. */
+.vovband-wrap .vovband, .vovband-wrap .vb { flex: 0 0 auto; }
 .hero-ring {
   position: relative;
   width: 52px;

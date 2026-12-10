@@ -18,8 +18,6 @@
 
 #![cfg(windows)]
 
-use std::path::PathBuf;
-
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
 use winreg::RegKey;
 
@@ -32,10 +30,6 @@ const V_PROMOTED: &str = "IsPromoted";
 /// registered is the app's own icon.
 const DEVICE_UID_MIN: u32 = 0x5100;
 const DEVICE_UID_MAX: u32 = 0x51FF;
-
-/// Marker of the one-time device-icon demotion. Its presence means the user (or
-/// an earlier run) already owns that placement, so this build stops touching it.
-const HIDDEN_MARKER: &str = "tray-device-hidden-v1";
 
 /// Keep the app's own icon visible on the taskbar.
 ///
@@ -145,123 +139,21 @@ pub fn promote_app_icon() {
     }
 }
 
-/// Send the per-device icons to the overflow area, exactly once.
+/// Delete every NotifyIconSettings entry that belongs to VOV but is not the
+/// live application icon.
 ///
-/// VOV registers one notifier per device itself, so on the first run of this
-/// build they would all land on the taskbar. The app only wants its own icon
-/// there, so this pass writes IsPromoted = 0 for uIDs 0x5100..=0x51FF of this
-/// executable and then writes a marker. Once the marker exists the setting
-/// belongs to the user: an icon switched on in Settings > Personalization >
-/// Taskbar > Other system tray icons stays on, because nothing here runs again.
-///
-/// The app icon's promoted = 1 logic is not touched, and no entry of another
-/// executable is opened. Called after [promote_app_icon], from the same delayed
-/// tray thread, so the device notifiers already exist.
-///
-/// Errors are reported on stderr and never panic. When no device icon is
-/// registered yet the marker is left unwritten, so a later launch still gets the
-/// one-time demotion instead of silently skipping it.
-pub fn hide_device_icons_once() {
-    let marker = match marker_path() {
-        Some(path) => path,
-        None => {
-            eprintln!("traypromote: LOCALAPPDATA is missing; device icons left as they are");
-            return;
-        }
-    };
-    if marker.exists() {
-        return;
-    }
-    let Some(exe) = current_exe() else {
-        return;
-    };
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    let settings = match hkcu.open_subkey_with_flags(SETTINGS_KEY, KEY_READ) {
-        Ok(key) => key,
-        Err(err) => {
-            eprintln!("traypromote: cannot open HKCU\\{SETTINGS_KEY}: {err}");
-            return;
-        }
-    };
-
-    let mut device_icons = 0usize;
-    let mut written = 0usize;
-    for entry in settings.enum_keys() {
-        let name = match entry {
-            Ok(name) => name,
-            Err(err) => {
-                eprintln!("traypromote: cannot enumerate a subkey name: {err}");
-                continue;
-            }
-        };
-        let sub = match settings.open_subkey_with_flags(&name, KEY_READ | KEY_WRITE) {
-            Ok(key) => key,
-            Err(err) => {
-                eprintln!("traypromote: cannot open subkey {name}: {err}");
-                continue;
-            }
-        };
-        let stored: String = match sub.get_value(V_EXE) {
-            Ok(value) => value,
-            Err(_) => continue,
-        };
-        if !stored_path_matches(&stored, &exe) {
-            continue;
-        }
-        let stored_uid: u32 = match sub.get_value(V_UID) {
-            Ok(value) => value,
-            Err(_) => continue,
-        };
-        if !(DEVICE_UID_MIN..=DEVICE_UID_MAX).contains(&stored_uid) {
-            continue;
-        }
-        device_icons += 1;
-        let current: u32 = sub.get_value(V_PROMOTED).unwrap_or(0);
-        if current == 0 {
-            continue;
-        }
-        if let Err(err) = sub.set_value(V_PROMOTED, &0u32) {
-            eprintln!("traypromote: cannot clear {V_PROMOTED} on subkey {name}: {err}");
-            continue;
-        }
-        written += 1;
-    }
-
-    if device_icons == 0 {
-        eprintln!("traypromote: no device icon registered yet; retrying on a later launch");
-        return;
-    }
-    if let Some(parent) = marker.parent() {
-        if let Err(err) = std::fs::create_dir_all(parent) {
-            eprintln!("traypromote: cannot create {}: {err}", parent.display());
-            return;
-        }
-    }
-    match std::fs::write(&marker, b"1") {
-        Ok(()) => eprintln!(
-            "traypromote: {written} of {device_icons} device icon(s) moved to the overflow area (one-time)"
-        ),
-        Err(err) => eprintln!(
-            "traypromote: cannot write the marker {}: {err}",
-            marker.display()
-        ),
-    }
-}
-
-/// Delete the NotifyIconSettings entries that belong to this executable's
-/// device icons but to no device that still exists.
-///
-/// Windows keeps one subkey per (executable, UID) for every notifier it has ever
-/// shown, even after NIM_DELETE. Because 0.6.0 derived the UID from the device's
-/// position in the list, a reorder left the old keys behind: the Windows
-/// "other system tray icons" page then lists several "Void Of Voltage" rows for
-/// the same mouse. Only keys that (a) point at this executable, (b) sit in the
-/// device UID range and (c) are not in `live` are removed, so the app icon and
-/// every other program's settings are untouched.
+/// Two kinds of leftovers show up on Windows' "other system tray icons" page as
+/// another identical "Void Of Voltage" row: a device notifier from a build that
+/// still registered one per device (uID 0x5100..=0x51FF), and an entry written
+/// by a build that ran from a different path (target\\debug, an old checkout).
+/// The owner cannot tell which row is the real application, so this pass keeps
+/// exactly one: the running executable's non-device notifier. Nothing of another
+/// program is touched.
 ///
 /// Returns how many entries were removed.
-pub fn prune_stale_device_icons(live: &[u32]) -> usize {
+pub fn prune_legacy_entries() -> usize {
     let Some(exe) = current_exe() else { return 0 };
+    let exe_name = exe.rsplit('\\').next().unwrap_or(exe.as_str()).to_string();
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let Ok(settings) = hkcu.open_subkey_with_flags(SETTINGS_KEY, KEY_READ | KEY_WRITE) else {
         return 0;
@@ -272,40 +164,65 @@ pub fn prune_stale_device_icons(live: &[u32]) -> usize {
         let Ok(sub) = settings.open_subkey_with_flags(&name, KEY_READ) else {
             continue;
         };
+        // Prototype leftovers: earlier demo runs registered notifiers from
+        // powershell.exe with a "VOV demo <n>" tooltip. They are VOV's own
+        // debris, not another program's icon, so they are removed by tooltip.
+        if let Ok(tip) = sub.get_value::<String, _>("InitialTooltip") {
+            if tip.to_ascii_lowercase().starts_with("vov demo") {
+                stale.push(name);
+                continue;
+            }
+        }
         let Ok(stored) = sub.get_value::<String, _>(V_EXE) else {
             continue;
         };
-        if !stored_path_matches(&stored, &exe) {
+        let resolved = expand_path(&stored);
+        let file = resolved.rsplit('\\').next().unwrap_or(resolved.as_str());
+        if !file.eq_ignore_ascii_case(&exe_name) {
+            // Another program, or a differently named build: not ours to touch.
             continue;
         }
-        let Ok(uid) = sub.get_value::<u32, _>(V_UID) else {
-            continue;
-        };
-        if !(DEVICE_UID_MIN..=DEVICE_UID_MAX).contains(&uid) {
-            continue;
-        }
-        if live.contains(&uid) {
+        if resolved != exe {
+            // Historic build path: the row cannot represent the running app.
+            stale.push(name);
             continue;
         }
-        stale.push(name);
+        match sub.get_value::<u32, _>(V_UID) {
+            Ok(uid) if (DEVICE_UID_MIN..=DEVICE_UID_MAX).contains(&uid) => stale.push(name),
+            // 0x50FE is the hidden fallback notifier the balloon path used to
+            // register when no device icon existed; it is not the app icon.
+            Ok(uid) if (0x50F0..=0x50FF).contains(&uid) => stale.push(name),
+            _ => {}
+        }
     }
     let mut removed = 0usize;
     for name in &stale {
         match settings.delete_subkey(name) {
             Ok(()) => removed += 1,
-            Err(err) => eprintln!("traypromote: cannot drop stale {name}: {err}"),
+            Err(err) => eprintln!("traypromote: cannot drop {name}: {err}"),
         }
     }
     if removed > 0 {
-        eprintln!("traypromote: removed {removed} stale device icon setting(s)");
+        eprintln!("traypromote: removed {removed} historical/per-device tray key(s)");
     }
     removed
 }
 
-/// %LOCALAPPDATA%\VOV\tray-device-hidden-v1
-fn marker_path() -> Option<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(base).join("VOV").join(HIDDEN_MARKER))
+/// Resolve the KNOWNFOLDERID placeholder Windows may write into ExecutablePath.
+fn expand_path(stored: &str) -> String {
+    let stored = normalize(stored);
+    let Some(rest) = stored.strip_prefix('{') else {
+        return stored;
+    };
+    let Some(close) = rest.find('}') else {
+        return stored;
+    };
+    let guid = &rest[..close];
+    let tail = &rest[close + 1..];
+    match known_folder(guid) {
+        Some(root) => normalize(&format!("{root}{tail}")),
+        None => stored,
+    }
 }
 
 /// The running executable, normalized for path comparison.

@@ -385,10 +385,16 @@
     return 1;
   }
 
+  /* Every surface shows what is awake. A sleeping device only holds the last
+     level it reported hours ago; drawing it beside the live ones is what made the
+     taskbar disagree with the panel's "online" count. When nothing is awake the
+     last readings stay on screen, so an all-asleep desk is not an empty band. */
   function visibleList(devices) {
-    return (devices || []).filter(function (device) {
+    var list = (devices || []).filter(function (device) {
       return device && device.chipShow !== false;
     });
+    var awake = list.filter(function (device) { return device.state !== 'asleep'; });
+    return awake.length ? awake : list;
   }
 
   /* Items only, no width fitting: draws the first opts.max devices. Kept for a

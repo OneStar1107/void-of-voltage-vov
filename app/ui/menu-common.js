@@ -40,9 +40,17 @@
     if (hooks && hooks.status) hooks.status(text || '', kind || '');
   }
 
+  /* The alignment chips say 左对 / 右对: the menu is a command list, and the
+     longer "左对齐" makes the three-up control taller than it needs to be. The
+     full word stays in the dialogue and in the accessible name. */
+  function shortAlign(text) {
+    if (!state || state.lang === 'en') return text;
+    return String(text).replace(/对齐$/, '对');
+  }
+
   function paint() {
     if (!state || !hooks || !hooks.render) return;
-    hooks.render(state, { L: L, time: time });
+    hooks.render(state, { L: L, time: time, shortAlign: shortAlign });
   }
 
   /* ---------------- rows ---------------- */

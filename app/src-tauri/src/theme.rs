@@ -4,7 +4,7 @@
 //! of waiting for the next restart: without it the band and the icons keep the
 //! old ink and disappear on the other background.
 
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::OnceLock;
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -14,6 +14,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
     TranslateMessage, MSG, WNDCLASSW, WM_SETTINGCHANGE,
 };
+
+/// WM_DPICHANGED: Windows tells every top-level window when the monitor scale
+/// changed (moving the display to another scaling level, or a scale change in
+/// Settings). The band's host does not resize itself, so this is the signal used
+/// to rebuild it.
+const WM_DPICHANGED: u32 = 0x02E0;
 
 const CLASS: [u16; 14] = [
     b'V' as u16,
@@ -37,6 +43,10 @@ static LAST: AtomicI64 = AtomicI64::new(0);
 /// -1 unknown, 0 dark, 1 light: the last mode acted on, so a repeated broadcast
 /// never repaints the same palette twice.
 static MODE: AtomicI64 = AtomicI64::new(-1);
+/// The taskbar scale (x1000) the band was built at; 0 until the first sample.
+static LAST_DPI: AtomicI64 = AtomicI64::new(0);
+/// One rebuild at a time: a scaling change produces several broadcasts.
+static REBUILDING: AtomicBool = AtomicBool::new(false);
 
 /// The taskbar follows `SystemUsesLightTheme` ("Windows mode"), not
 /// `AppsUseLightTheme` ("App mode"): on Windows 11 the two can differ, and the
@@ -84,15 +94,54 @@ fn wide_text(pointer: *const u16) -> String {
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_DPICHANGED {
+        watch_scale();
+    }
     if msg == WM_SETTINGCHANGE {
-        // Only the colour payload matters. Reacting to every settings change
-        // (window metrics, icon changes, session events) made the watcher
-        // repaint the tray in a loop, which is what froze the app.
-        if wide_text(lp as *const u16) == "ImmersiveColorSet" {
+        // Only the payloads that matter are acted on. Reacting to every settings
+        // change (icon changes, session events) made the watcher repaint the tray
+        // in a loop, which is what froze the app.
+        let area = wide_text(lp as *const u16);
+        if area == "ImmersiveColorSet" {
             notify();
+        } else if area == "WindowMetrics" {
+            // A scaling change also arrives this way on some builds; the caller
+            // compares the real scale, so a work-area move is a no-op.
+            watch_scale();
         }
     }
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+}
+
+/// Rebuild the hosted band when the taskbar's real scale changed.
+///
+/// The first sample only records the baseline: the band that was just created is
+/// already correct. A later change is debounced because one scaling change
+/// produces several broadcasts, and rebuilding a WebView host is the expensive
+/// part. Nothing here runs on the watcher thread: the rebuild goes through
+/// `run_on_main_thread`, like every other window operation.
+fn watch_scale() {
+    let Some(app) = APP.get().cloned() else { return };
+    let scale = crate::taskbar::taskbar_dpi_scale();
+    if !scale.is_finite() || scale <= 0.0 {
+        return;
+    }
+    let milli = (scale * 1000.0).round() as i64;
+    let previous = LAST_DPI.swap(milli, Ordering::SeqCst);
+    if previous == 0 || previous == milli {
+        return;
+    }
+    if REBUILDING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        REBUILDING.store(false, Ordering::SeqCst);
+        // Closing and re-creating a hosted WebView is a window operation, so it
+        // goes through the event loop like every other one.
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || crate::rebuild_taskbar_bands(&handle));
+    });
 }
 
 fn notify() {
@@ -164,6 +213,12 @@ unsafe fn pump() {
         eprintln!("E_THEME: watch window failed");
         return;
     }
+    // Record the scale the first band was built at, so the first broadcast does
+    // not tear it down for no reason.
+    LAST_DPI.store(
+        (crate::taskbar::taskbar_dpi_scale() * 1000.0).round() as i64,
+        Ordering::SeqCst,
+    );
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
         unsafe {

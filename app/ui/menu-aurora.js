@@ -31,7 +31,9 @@
     one('[data-time]').textContent = helpers.time(state.lastReadMs);
 
     all('[data-label]').forEach(function (el) {
-      var text = state.labels[el.getAttribute('data-label')];
+      var key = el.getAttribute('data-label');
+      var text = state.labels[key];
+      if (key === 'alignLeft' || key === 'alignRight') text = helpers.shortAlign(text);
       if (text !== undefined) el.textContent = text;
     });
 

@@ -96,9 +96,13 @@ button:focus { outline: 0; }
 .danger:hover, .danger.cur { color: var(--red-ink); }
 
 .status {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 3px 2px 0;
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 8px;
+  padding: 3px 6px 4px;
+  border: 1px solid var(--line);
+  background: var(--paper);
   color: var(--mut2);
   font-size: 10px;
   line-height: 1.35;
@@ -106,8 +110,9 @@ button:focus { outline: 0; }
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  pointer-events: none;
 }
-.status:empty { visibility: hidden; }
+.status:empty { display: none; }
 .status.wait { color: var(--mut); }
 .status.ok { color: var(--ink); }
 .status.bad { color: var(--red-ink); }

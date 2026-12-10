@@ -70,7 +70,9 @@
         '<div class="wdigits ' + cls + '">' + pct(device) + '</div>' +
         '<div class="wdsub">' + esc(W.name(device)) + '</div></div>';
     }
-    var tiles = list.slice(0, 4).map(function (item) {
+    /* Three at most: the card's second row is one column wider than a reading
+       needs, and a fourth tile squeezed the figures. */
+    var tiles = list.slice(0, 3).map(function (item) {
       return '<div class="tile ' + W.stateClass(item).trim() + '"><b>' + W.mark(item, 9) +
         esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b>' +
         '<span>' + esc(W.name(item)) + '</span></div>';

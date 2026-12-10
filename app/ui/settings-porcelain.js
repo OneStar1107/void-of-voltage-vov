@@ -992,12 +992,7 @@
     h += cl(lab('privacyTitle'),
       '<span class="badge ink">' + esc(T('aboutNetVal')) + '</span>');
     h += cl(lab('aboutCheck'), '<div class="upd" data-upd>' + updBody() + '</div>');
-    h += cl(lab('thanks'), mini(T('aboutRefs')));
-    h += cl(lab('logTitle'), button('exportLog', null, T('logExport')), { msg: 'log' });
     h += '</div>';
-    h += '<div class="log">' + (log.length ? log.map(function (l) {
-      return '<div><b>' + RP.time(l.t) + '</b><span>' + esc(RP.lang === 'en' ? l.en : l.zh) + '</span></div>';
-    }).join('') : '<div><b>\u2014</b><span>' + esc(T('logEmpty')) + '</span></div>') + '</div>';
     h += '</section>';
     return h;
   }
@@ -1009,12 +1004,12 @@
     var stamp = now.getFullYear() + '.' + ('0' + (now.getMonth() + 1)).slice(-2) + '.' + ('0' + now.getDate()).slice(-2);
     var h = '<div class="kick"><i></i>PORCELAIN<i></i>' + esc(T('appName')) + '<i></i>WHITE PAPER, BLACK TYPE</div>' +
       '<h1 class="title">' + esc(T('settingsTitle')) + '</h1>' +
-      '<div class="fmeta"><span>Void Of Voltage · ' + esc(T('readOnlyBadge')) + '</span><span>' + esc(T('devicesN', { n: RP.visible().length })) + '</span>' +
+      '<div class="fmeta"><span>' + esc(T('devicesN', { n: RP.visible().length })) + '</span>' +
       '<span>' + esc(T('pinnedN', { n: pinnedCount })) + '</span><span>' + esc(stamp + ' ' + RP.time()) + '</span></div>';
     h += secDevices() + secLook() + secWidget() + secAlert() + secRead() + secGeneral() + secStats() + secAbout();
     h += '<div class="foot"><div class="kb"><span><kbd>Esc</kbd> ' + esc(T('close')) + '</span>' +
       '<span><kbd>Tab</kbd> ' + esc(L('按顺序走完每一行', 'walks every row in order')) + '</span></div>' +
-      '<div>Void Of Voltage · PORCELAIN · ' + esc(T('readOnlyBadge')) + ' · v' + esc((RP.app || {}).version || '\u2014') + '</div></div>';
+      '</div>';
     return h;
   }
   function renderMargin() {
@@ -1024,10 +1019,6 @@
         return '<a href="#' + s[0] + '" data-act="jump" data-v="' + s[0] + '" data-k="j:' + s[0] + '" data-sec="' + s[0] + '">' +
           '<b>' + s[2] + '</b><span>' + esc(T(s[1])) + '</span></a>';
       }).join('');
-    }
-    var foot = document.getElementById('marginFoot');
-    if (foot) {
-      foot.innerHTML = 'Void Of Voltage · ' + esc(T('readOnlyBadge')) + '<br>PORCELAIN · v' + esc((RP.app || {}).version || '\u2014');
     }
     var lang = RP.lang;
     var btns = document.querySelectorAll('.lang button');

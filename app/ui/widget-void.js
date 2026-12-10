@@ -61,12 +61,12 @@
         '<div class="wdigits ' + low + '">' + esc(W.pct(device)) + (W.unknown(device) ? '' : '<i>%</i>') + '</div>' +
         '<div class="wdname">' + esc(W.name(device)) + '</div></div>';
     }
-    var rows = list.slice(0, 4).map(function (item) {
+    var rows = list.slice(0, 3).map(function (item) {
       return '<div class="r ' + W.stateClass(item).trim() + '"><span>' + esc(W.name(item)) + '</span>' +
         '<b>' + W.mark(item, 9) + esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b></div>';
     }).join('');
-    var shown = Math.min(4, list.length);
-    return '<div class="card">' + head(t('wMulti'), (list.length > 4 ? shown + '/' + list.length : list.length) + ' DEV') +
+    var shown = Math.min(3, list.length);
+    return '<div class="card">' + head(t('wMulti'), (list.length > 3 ? shown + '/' + list.length : list.length) + ' DEV') +
       '<div class="rows">' + rows + '</div>' +
       '<div class="foot"><span>' + esc(W.remain(device) || RP.t('updatedAt', { t: RP.time(RP.lastRead) })) + '</span></div></div>';
   }
