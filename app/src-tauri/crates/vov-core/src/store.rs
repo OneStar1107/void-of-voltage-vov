@@ -1535,7 +1535,9 @@ impl StateStore {
             name: self.data.i18n.t(lang, "appName", &[])?,
             short: "VOV".to_string(),
             brand_line: self.data.i18n.t(lang, "brandLine", &[])?,
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            // The shell pins this through vov-core/build.rs; CARGO_PKG_VERSION
+            // here is the domain crate and drifted from the app version.
+            version: env!("VOV_APP_VERSION").to_string(),
             read_only: self.prefs.read_only,
             telemetry: self.prefs.telemetry,
             max_taskbar: MAX_TASKBAR_SLOTS,
