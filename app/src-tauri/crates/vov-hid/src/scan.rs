@@ -322,6 +322,97 @@ fn drop_stale_bluetooth(devices: Vec<Candidate>) -> Vec<Candidate> {
         .collect()
 }
 
+/// One device's answer, without enumerating the rest of the machine.
+///
+/// The wake watcher calls this in a tight loop while a row is asleep: a full
+/// `scan()` takes about a second on this machine, which is too slow to notice a
+/// mouse that was just picked up. Only the collection behind `id` is opened.
+pub struct QuickReading {
+    /// The measured level, when the device answered with one.
+    pub battery: Option<i32>,
+    /// The charge bit, when the protocol carries one.
+    pub charge: Option<bool>,
+    /// Whether the device answered at all. `false` is "no answer", not "0%".
+    pub connected: bool,
+}
+
+pub fn probe_id(id: &str) -> Option<QuickReading> {
+    if let Some(rest) = id.strip_prefix("hid-") {
+        let parts: Vec<&str> = rest.split('-').collect();
+        if parts.len() < 3 {
+            return None;
+        }
+        let vid = u16::from_str_radix(parts[0], 16).ok()?;
+        let pid = u16::from_str_radix(parts[1], 16).ok()?;
+        let page = u16::from_str_radix(parts[2], 16).ok()?;
+        for info in hid::list() {
+            if info.vid != vid || info.pid != pid || info.usage_page != page || info.output_len == 0 {
+                continue;
+            }
+            if vid == asus_omni::VID_ASUS {
+                let mut driver =
+                    asus_omni::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
+                return Some(match converse(&mut driver, &info, 220) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if vid == xiberia::VID_XIBERIA {
+                let mut driver =
+                    xiberia::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
+                let timeout = if info.pid == xiberia::PID_T7_GT { 350 } else { 220 };
+                return Some(match converse(&mut driver, &info, timeout) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if vid == 0x046D {
+                let mut driver =
+                    hidpp::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
+                return Some(match converse(&mut driver, &info, 300) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            return None;
+        }
+        return None;
+    }
+    if let Some(key) = id.strip_prefix("bt-") {
+        for node in crate::bt::read_all() {
+            if node.key == key {
+                let level = node
+                    .level
+                    .and_then(|level| {
+                        hid_battery::from_windows_property(level, node.connected.unwrap_or(false))
+                            .ok()
+                    })
+                    .map(|reading| reading.battery as i32);
+                return Some(QuickReading {
+                    battery: level,
+                    charge: None,
+                    connected: node.connected.unwrap_or(false),
+                });
+            }
+        }
+        // The paired node is gone from the device tree.
+        return Some(QuickReading { battery: None, charge: None, connected: false });
+    }
+    None
+}
+
 /// Everything one scan found. Never fails: a device that cannot be read lands in
 /// "errors" so the UI can say why instead of silently showing nothing.
 pub fn scan() -> Scan {

@@ -5,6 +5,9 @@
 //! the rows the table already owns. The *wizard* is the only path that adds a row,
 //! because adding a device is a user decision, not a side effect.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
 use serde::Serialize;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
@@ -402,6 +405,92 @@ fn slug(text: &str) -> String {
         .to_string()
 }
 
+/// One watcher while any row is asleep.
+///
+/// A sleeping peripheral does not announce that it woke: the receiver simply
+/// starts answering again. Waiting for the next full refresh meant up to a
+/// minute of a wrong "asleep" row after the owner picked the mouse up, so this
+/// loop probes only the sleeping rows (one lightweight query each) and applies
+/// the first real answer. A full scan is not used: it costs about a second.
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
+pub fn watch_wake(app: AppHandle) {
+    if WATCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        loop {
+            let sleepers: Vec<(String, String, String)> = {
+                let state = app.state::<AppState>();
+                let Ok(store) = state.store.lock() else { break };
+                let Ok(snapshot) = store.snapshot() else { break };
+                snapshot
+                    .devices
+                    .iter()
+                    .filter(|view| view.device.asleep)
+                    .map(|view| {
+                        (
+                            view.device.id.clone(),
+                            view.device.provider.clone(),
+                            view.device.trust.clone(),
+                        )
+                    })
+                    .collect()
+            };
+            if sleepers.is_empty() {
+                break;
+            }
+            let mut woke = false;
+            for (id, provider, trust) in &sleepers {
+                let Some(reading) = vov_hid::scan::probe_id(id) else { continue };
+                if !reading.connected {
+                    continue;
+                }
+                let now = vov_core::rules::now_millis() as u64;
+                let update = vov_core::ReadingUpdate::new(reading.battery, trust, provider, now)
+                    .with_online(true)
+                    .with_charge_flag(reading.charge)
+                    .with_asleep(false);
+                let state = app.state::<AppState>();
+                let changed = state
+                    .store
+                    .lock()
+                    .ok()
+                    .and_then(|mut store| store.apply_reading(id, &update).ok())
+                    .map(|applied| applied.changed)
+                    .unwrap_or(false);
+                if changed {
+                    woke = true;
+                }
+                if crate::taskbar::recent_input(250) {
+                    // The owner is using the mouse right now; move to the next
+                    // sleeping row without waiting out the slow tick.
+                    continue;
+                }
+            }
+            if woke {
+                let snapshot = {
+                    let state = app.state::<AppState>();
+                    state.store.lock().ok().and_then(|store| store.snapshot().ok())
+                };
+                if let Some(snapshot) = snapshot {
+                    let _ = app.emit("vov://state", &snapshot);
+                    crate::tray::refresh(&app, &snapshot);
+                }
+            }
+            // While the owner is at the mouse, check often enough to show a
+            // woken device in well under a second. With no input the same probe
+            // runs rarely, so an off controller does not keep a core awake.
+            std::thread::sleep(Duration::from_millis(if crate::taskbar::recent_input(1000) {
+                150
+            } else {
+                2500
+            }));
+        }
+        WATCHING.store(false, Ordering::SeqCst);
+    });
+}
+
 /// Scan, then make the device table match the hardware that was read.
 ///
 /// One path for every reader action: the tray's 立即刷新 and the settings' 重新扫描
@@ -570,6 +659,9 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
     // this is the consumer notifyEnabled / threshold / fullAlert / dnd /
     // gameDefer were missing.
     crate::notify::after_read(app, &snapshot);
+    // A row that just went asleep starts its fast wake watch; the guard makes a
+    // second refresh while it runs a no-op.
+    watch_wake(app.clone());
     Ok(snapshot)
 }
 

@@ -364,8 +364,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // because a protocol read can wait on a sleeping device.
             if std::env::var_os("VOV_READ_NOW").is_none() {
                 let handle = app.handle().clone();
+                // The first read starts with the app, not 1.2 s later: a cold
+                // launch should show the real level as soon as the protocols
+                // answer, and the tray/band already have a surface to paint into.
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(1200));
+                    std::thread::sleep(std::time::Duration::from_millis(40));
                     if let Err(error) = probe::discover(&handle) {
                         eprintln!("E_DISCOVER: {error}");
                     }

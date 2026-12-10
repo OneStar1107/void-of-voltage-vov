@@ -107,6 +107,12 @@ fn surfaces() -> &'static Mutex<HashMap<String, HitSurface>> {
     SURFACES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// True when the owner moved or clicked the mouse within `window_ms`.
+pub fn recent_input(window_ms: i64) -> bool {
+    let at = INPUT_MS.load(Ordering::SeqCst);
+    at > 0 && vov_core::rules::now_millis() - at <= window_ms
+}
+
 pub fn set_hits(label: &str, next: Vec<TaskbarHit>) {
     if let Ok(mut map) = hits().lock() {
         map.insert(label.to_string(), next);
@@ -166,6 +172,10 @@ static CLICK_TX: OnceLock<Sender<(bool, i32, i32)>> = OnceLock::new();
 /// Latest pointer position for hover, coalesced into one atomic pair: the hook
 /// only stores it and sets a flag, the worker does the hit test.
 static MOVE_PACKED: AtomicI64 = AtomicI64::new(i64::MIN);
+/// Wall clock of the last real mouse event the hook saw. The wake watcher reads
+/// it to probe a sleeping mouse the moment the owner touches it instead of
+/// waiting for its next slow tick.
+static INPUT_MS: AtomicI64 = AtomicI64::new(0);
 static MOVE_DIRTY: AtomicBool = AtomicBool::new(false);
 
 fn pack(x: i32, y: i32) -> i64 {
@@ -183,6 +193,7 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
         let info = unsafe { &*(lparam as *const MsllHookStruct) };
         match wparam {
             WM_LBUTTONDOWN => {
+                INPUT_MS.store(vov_core::rules::now_millis(), Ordering::SeqCst);
                 // The grip decision has to be synchronous: returning 1 is what
                 // swallows the press. It is a rectangle test on an atomic.
                 if crate::widget::handle_global_click(info.x, info.y) {
@@ -203,6 +214,7 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
                 }
             }
             WM_MOUSEMOVE => {
+                INPUT_MS.store(vov_core::rules::now_millis(), Ordering::SeqCst);
                 MOVE_PACKED.store(pack(info.x, info.y), Ordering::Relaxed);
                 MOVE_DIRTY.store(true, Ordering::Release);
             }
