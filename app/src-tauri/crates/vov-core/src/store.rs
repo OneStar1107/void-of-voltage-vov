@@ -16,7 +16,7 @@ use crate::model::{
 };
 use crate::power::{self, Signals, Transport, Watch};
 use crate::prefs::Prefs;
-use crate::samples::Samples;
+use crate::samples::{self, Samples, Trend};
 use crate::rules::{
     self, fmt_pct, format_hhmm, in_dnd, minutes_of_day, now_millis, remain_text, remaining,
     state_of, LOG_CAP, MAX_TASKBAR_SLOTS, NOTIFICATION_CAP, UNKNOWN_PERCENT,
@@ -836,6 +836,10 @@ impl StateStore {
             .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
         let clamped = battery.map(|value| value.clamp(0, 100));
         self.devices[index].battery = clamped;
+        // A caller-supplied level is not a measurement, so it carries no
+        // measurement timestamp: the cross-restart rise rule must not compare a
+        // later reading against a number some preview wrote.
+        self.devices[index].battery_at = 0;
         self.devices[index].seen = 0;
         self.changed()?;
         Ok(clamped)
@@ -875,6 +879,9 @@ impl StateStore {
                             ))
                         }
                     };
+                    // Same rule as [StateStore::set_battery]: a patched level is
+                    // not a measurement and may not keep the timestamp.
+                    next.battery_at = 0;
                 }
                 "charging" => {
                     next.charging = value.as_bool().ok_or_else(|| {
@@ -1155,6 +1162,43 @@ impl StateStore {
             }
         }
 
+        // 1b. The cross-restart half of the trend evidence. The ring above is
+        //     memory-only, so after a restart there is nothing to compare a
+        //     fresh level against; these two timestamps are the only pair that
+        //     outlives the process (docs/charging-detection.md §11).
+        //
+        //     `battery_at` moves with every real measurement, so it always names
+        //     when the row's level was last read. `rise_at` moves only when this
+        //     pass measured a rise over the previous level, which is what lets
+        //     the evidence outlive the next pass: that pass compares against the
+        //     level written now, so it can no longer see the rise itself.
+        //
+        //     Both are written in memory on every pass but, deliberately, are not
+        //     part of `changed` below: they travel to state.json with the next
+        //     real change (a new level is exactly such a change), which keeps the
+        //     persisted pair (level, battery_at) consistent and keeps an idle
+        //     refresh from turning into a disk write every 30 s — the same reason
+        //     the sample ring is not persisted.
+        let before_level = self.devices[index].battery;
+        let before_at = self.devices[index].battery_at;
+        let mut rise_at = self.devices[index].rise_at;
+        if update.measured {
+            if let Some(level) = clamped {
+                if samples::is_rise(before_level, before_at, now_ms, level) {
+                    rise_at = now_ms;
+                }
+                let device = &mut self.devices[index];
+                device.battery_at = now_ms;
+                device.rise_at = rise_at;
+            }
+        } else if clamped.is_some() {
+            // A derived level (the wizard's runtime estimate) is not something
+            // the device said, so the row's level stops being a measurement and
+            // the timestamp may not stay attached to it: a later reading must
+            // never be compared against a guessed number.
+            self.devices[index].battery_at = 0;
+        }
+
         // 2. The power machine decides every claim about charging. It keeps its
         //    own hysteresis memory between passes, seeded from the persisted
         //    verdict the first time a device is seen in this process.
@@ -1167,7 +1211,16 @@ impl StateStore {
                 online: update.online,
                 charge_flag: update.charge_flag,
                 level: clamped.map(|value| value as u8),
-                trend: self.samples.get(id).map(Samples::trend),
+                // The ring is the newest measurement; the rise memory keeps a
+                // measured rise alive across the passes the entry gate needs.
+                trend: Some(samples::trend_with_rise(
+                    self.samples
+                        .get(id)
+                        .map(Samples::trend)
+                        .unwrap_or(Trend::Unknown),
+                    rise_at,
+                    now_ms,
+                )),
                 ac: update.ac,
                 transport: update.transport,
             };
@@ -1624,6 +1677,8 @@ mod reorder_tests {
             battery: Some(88),
             charging: false,
             power: PowerState::Unknown,
+            battery_at: 0,
+            rise_at: 0,
             asleep: false,
             pinned: false,
             trust: "verified".to_string(),
@@ -1744,6 +1799,8 @@ mod reading_tests {
             battery: None,
             charging: false,
             power: PowerState::Unknown,
+            battery_at: 0,
+            rise_at: 0,
             asleep: true,
             pinned: false,
             trust: "documented".to_string(),
@@ -1852,5 +1909,124 @@ mod reading_tests {
         let device = store.by_id("m1").expect("row");
         assert_eq!(device.power, PowerState::Unknown);
         assert!(!device.charging);
+    }
+
+    // ---- the cross-restart rise evidence (docs/charging-detection.md §11) ---
+
+    fn rise_path(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "vov-rise-{}-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst),
+            name
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir.join("state.json")
+    }
+
+    fn open_at(path: &Path) -> StateStore {
+        StateStore::open_with_data(path.to_path_buf(), DataBundle::embedded().expect("data"))
+            .expect("open store")
+    }
+
+    /// The measured case this round exists for: the T7 GT says 78, then 87 two
+    /// hours later, and its protocol has no charge bit at all. The rise is the
+    /// only evidence there is, and it has to survive the entry gate (2 passes,
+    /// 60 s) before the row may claim a charger.
+    #[test]
+    fn a_rise_measured_two_hours_apart_becomes_charging() {
+        let t0 = 1_000;
+        let two_hours = 2 * 60 * 60 * 1_000;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(78), t0))
+            .expect("first");
+        let risen = store
+            .apply_reading("m1", &pass(Some(87), t0 + two_hours))
+            .expect("rise");
+        assert_eq!(risen.power, PowerState::Unknown, "one pass is not the gate");
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.battery_at, t0 + two_hours, "the level was measured now");
+        assert_eq!(device.rise_at, t0 + two_hours, "and the rise is remembered");
+
+        // 61 s on, the same level: this pass compares 87 to 87 and can no longer
+        // see the rise, so only the memory of it can carry the answer.
+        let settled = store
+            .apply_reading("m1", &pass(Some(87), t0 + two_hours + 61_000))
+            .expect("second");
+        assert_eq!(settled.power, PowerState::Charging);
+        assert!(settled.changed);
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.power, PowerState::Charging);
+        assert!(device.charging, "the old bool follows the verdict");
+        assert_eq!(device.rise_at, t0 + two_hours, "no new rise, no new stamp");
+    }
+
+    /// A level that does not move proves nothing: an idle pack and a pack
+    /// charging on a dock both sit still between steps.
+    #[test]
+    fn a_level_that_does_not_move_stays_unknown() {
+        let t0 = 1_000;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(87), t0))
+            .expect("first");
+        let quiet = store
+            .apply_reading("m1", &pass(Some(87), t0 + 61_000))
+            .expect("flat");
+        assert_eq!(quiet.power, PowerState::Unknown);
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.rise_at, 0);
+        assert_eq!(device.power, PowerState::Unknown);
+        assert!(!device.charging);
+    }
+
+    /// A drop is a pack doing the work, not a verdict about the charger: the
+    /// two-point rule must never turn "it went down" into [PowerState::Unplugged].
+    #[test]
+    fn a_fall_is_not_evidence_against_a_charger() {
+        let t0 = 1_000;
+        let two_hours = 2 * 60 * 60 * 1_000;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(87), t0))
+            .expect("first");
+        let dropped = store
+            .apply_reading("m1", &pass(Some(60), t0 + two_hours))
+            .expect("fall");
+        assert_ne!(dropped.power, PowerState::Unplugged);
+        assert_eq!(dropped.power, PowerState::Unknown);
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.rise_at, 0, "a fall records no rise");
+        assert_eq!(device.power, PowerState::Unknown);
+    }
+
+    /// The point of the two fields: they are in state.json, so the evidence
+    /// outlives the process. Reopening the store is what a restart is.
+    #[test]
+    fn the_rise_evidence_survives_a_restart() {
+        let path = rise_path("restart");
+        let t0 = 1_000;
+        let two_hours = 2 * 60 * 60 * 1_000;
+        {
+            let mut store = open_at(&path);
+            store.upsert_device(row("m1")).expect("upsert row");
+            store
+                .apply_reading("m1", &pass(Some(78), t0))
+                .expect("first");
+        }
+
+        let mut store = open_at(&path);
+        let kept = store.by_id("m1").expect("row");
+        assert_eq!(kept.battery, Some(78));
+        assert_eq!(kept.battery_at, t0, "the timestamp came back with the level");
+
+        store
+            .apply_reading("m1", &pass(Some(87), t0 + two_hours))
+            .expect("rise");
+        store
+            .apply_reading("m1", &pass(Some(87), t0 + two_hours + 61_000))
+            .expect("gate");
+        assert_eq!(store.by_id("m1").expect("row").power, PowerState::Charging);
     }
 }

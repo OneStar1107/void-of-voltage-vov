@@ -36,6 +36,20 @@ pub const MIN_STEP: i32 = 2;
 /// At least this many samples inside the window.
 pub const MIN_POINTS: usize = 3;
 
+/// The longest gap the cross-restart rise rule may bridge. A state file can be
+/// hours old; past this, "higher than last time" stops saying anything about
+/// the charger that is attached right now.
+pub const RISE_SPAN_MS: u64 = 6 * 60 * 60 * 1_000;
+
+/// How long one measured rise keeps counting as evidence of charging.
+///
+/// This is not a second trend: it is the memory that lets a *fresh* rise survive
+/// the 60 s entry gate in [crate::power], and it is the same 30 min the ring
+/// itself looks at, so a rise can never outlive the window a full ring would
+/// have covered. When it expires the answer falls back to the ring, which by
+/// then has real recent points to speak for itself.
+pub const RISE_MEMORY_MS: u64 = 30 * 60 * 1_000;
+
 /// The direction a level is moving.
 ///
 /// `Unknown` is not an error: it is the honest answer when there is not enough
@@ -163,6 +177,60 @@ pub fn trend(samples: &[Sample]) -> Trend {
     Trend::Flat
 }
 
+/// Did the newest reading rise above the earlier one?
+///
+/// This is the cross-restart half of the trend evidence. The ring lives in
+/// memory, so after a restart a device with no charge bit (XIBERIA T7) has
+/// nothing to compare against; the persisted level and its timestamp are the
+/// only pair that predates the process. A measured rise over that pair is a
+/// measurement, not a guess — the project's hard rule is that a number the app
+/// never measured must not become a claim.
+///
+/// Deliberate asymmetry, from `docs/charging-detection.md` §11:
+/// * one point is enough to call it a rise (unlike [MIN_STEP] inside the ring):
+///   the pair can be hours apart, and a full hour of +1 pp is real charging;
+/// * at 100 % there is no room to rise, so being "full" proves nothing and the
+///   rule stays quiet;
+/// * a *fall* is **not** the mirror image. A pack loses charge while it is in
+///   use, so "it went down" cannot disprove a charger and must never produce
+///   [Trend::Falling].
+pub fn is_rise(before: Option<i32>, before_ms: u64, now_ms: u64, level: i32) -> bool {
+    let Some(before) = before else {
+        return false;
+    };
+    if before_ms == 0 || level >= 100 {
+        return false;
+    }
+    if now_ms.saturating_sub(before_ms) > RISE_SPAN_MS {
+        return false;
+    }
+    level > before
+}
+
+/// The direction to hand to [crate::power::resolve]: the newest ring answer,
+/// extended by the memory of a measured rise.
+///
+/// Order of authority:
+/// * a [Trend::Falling] ring wins outright. It is the newest measurement and the
+///   only one that lets the power machine withdraw "charging"; a rise seen
+///   before the pack started draining is older news than that;
+/// * a rise inside [RISE_MEMORY_MS], or a rising ring, means [Trend::Ascending].
+///   The rise memory exists for exactly one job: keeping the evidence alive
+///   across the passes the entry gate below needs;
+/// * otherwise the ring's own answer stands, including [Trend::Flat] and
+///   [Trend::Unknown].
+pub fn trend_with_rise(ring: Trend, rise_at: u64, now_ms: u64) -> Trend {
+    if ring == Trend::Falling {
+        return Trend::Falling;
+    }
+    let fresh = rise_at != 0 && now_ms.saturating_sub(rise_at) <= RISE_MEMORY_MS;
+    if fresh || ring == Trend::Ascending {
+        Trend::Ascending
+    } else {
+        ring
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,5 +354,69 @@ mod tests {
         let mut ring = Samples::with_capacity();
         ring.push(0, 200);
         assert_eq!(ring.last().expect("last").level, 100);
+    }
+
+    // ---- the cross-restart rise rule (docs/charging-detection.md §11) -------
+
+    /// Wall clock of the earlier reading. Never 0: that value is the sentinel
+    /// for "no timestamp" in [is_rise].
+    const BEFORE: u64 = 1_700_000_000_000;
+
+    #[test]
+    fn one_point_over_two_hours_is_a_rise() {
+        let two_hours = 2 * 60 * 60 * 1_000;
+        assert!(is_rise(Some(78), BEFORE, BEFORE + two_hours, 87));
+    }
+
+    #[test]
+    fn a_fall_is_never_a_rise_and_never_falling() {
+        let now = BEFORE + 3_600_000;
+        assert!(!is_rise(Some(87), BEFORE, now, 60));
+        // Even with a rise in memory, a falling ring withdraws the claim.
+        assert_eq!(trend_with_rise(Trend::Falling, now, now), Trend::Falling);
+    }
+
+    #[test]
+    fn a_rise_older_than_six_hours_is_not_evidence() {
+        let seven_hours = 7 * 60 * 60 * 1_000;
+        assert!(!is_rise(Some(78), BEFORE, BEFORE + seven_hours, 87));
+        let six_hours = 6 * 60 * 60 * 1_000;
+        assert!(is_rise(Some(78), BEFORE, BEFORE + six_hours, 87));
+    }
+
+    #[test]
+    fn a_full_pack_and_a_missing_history_are_not_rises() {
+        assert!(!is_rise(Some(99), BEFORE, BEFORE + 1_000, 100));
+        assert!(!is_rise(None, BEFORE, BEFORE + 1_000, 87));
+        assert!(!is_rise(Some(78), BEFORE, BEFORE + 1_000, 78));
+        // A state file with no timestamp cannot say how old the level is.
+        assert!(!is_rise(Some(78), 0, BEFORE, 87));
+    }
+
+    #[test]
+    fn a_rise_in_memory_keeps_the_answer_ascending_across_flat_passes() {
+        let now = 4_000_000;
+        let rise_at = now - 61_000;
+        assert_eq!(trend_with_rise(Trend::Unknown, rise_at, now), Trend::Ascending);
+        assert_eq!(trend_with_rise(Trend::Flat, rise_at, now), Trend::Ascending);
+        assert_eq!(
+            trend_with_rise(Trend::Ascending, 0, now),
+            Trend::Ascending,
+            "a rising ring needs no rise memory"
+        );
+    }
+
+    #[test]
+    fn an_old_rise_falls_back_to_the_ring() {
+        let now = 4_000_000;
+        let rise_at = now - RISE_MEMORY_MS - 1;
+        assert_eq!(trend_with_rise(Trend::Unknown, rise_at, now), Trend::Unknown);
+        assert_eq!(trend_with_rise(Trend::Flat, rise_at, now), Trend::Flat);
+        assert_eq!(trend_with_rise(Trend::Unknown, 0, now), Trend::Unknown);
+        // The newest memory that still counts.
+        assert_eq!(
+            trend_with_rise(Trend::Unknown, now - RISE_MEMORY_MS, now),
+            Trend::Ascending
+        );
     }
 }

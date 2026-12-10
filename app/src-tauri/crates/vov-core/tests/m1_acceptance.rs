@@ -76,6 +76,8 @@ fn sample_device(battery: Option<i32>, charging: bool, asleep: bool) -> Device {
         drain: 2.0,
         provider: "test".to_string(),
         vidpid: "0B05:1ACE".to_string(),
+        battery_at: 0,
+        rise_at: 0,
         seen: 0,
         hidden: false,
         host: String::new(),

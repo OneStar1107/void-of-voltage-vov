@@ -134,6 +134,26 @@ pub struct Device {
     /// charging".
     #[serde(default)]
     pub power: PowerState,
+    /// When [Device::battery] was last actually measured, in ms since the Unix
+    /// epoch. 0 means "never measured": a state file written before this field
+    /// existed, or a row that only ever carried the wizard's estimate.
+    ///
+    /// The sample ring lives in memory (see [crate::samples]), so this timestamp
+    /// is the only thing that survives a restart. Without it a device with no
+    /// charge bit (XIBERIA T7) could never prove a charger again after the app
+    /// was restarted, and the honest answer would have to stay "unknown".
+    #[serde(default)]
+    pub battery_at: u64,
+    /// When a rise over the previous measured level was last seen, in ms since
+    /// the epoch. 0 means never.
+    ///
+    /// A measured rise is evidence of charging, but the power machine needs two
+    /// passes at least 60 s apart before it may say so
+    /// ([crate::power::ENTER_SAMPLES]/[crate::power::ENTER_MS]). The very next
+    /// pass compares against the level this one just wrote, so without a memory
+    /// of the rise the evidence would be gone before the gate could open.
+    #[serde(default)]
+    pub rise_at: u64,
     #[serde(default)]
     pub asleep: bool,
     #[serde(default)]

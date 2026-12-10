@@ -1,6 +1,6 @@
 [package]
 name = "vov"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "Void Of Voltage - read-only peripheral battery for Windows (M1 data layer)"
 license = "LicenseRef-VOV-Personal-1.0"

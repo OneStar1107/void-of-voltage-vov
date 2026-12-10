@@ -1,6 +1,6 @@
 [package]
 name = "vov-hid"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "VOV M6 transport: Win32 HID reports and the Windows Bluetooth battery property"
 license = "LicenseRef-VOV-Personal-1.0"

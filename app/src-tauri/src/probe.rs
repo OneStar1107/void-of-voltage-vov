@@ -334,6 +334,9 @@ pub async fn vov_wizard_finish(
                 drain: 2.6,
                 provider,
                 vidpid: candidate.vidpid.clone(),
+                // The wizard writes a level, not a measurement history.
+                battery_at: 0,
+                rise_at: 0,
                 seen: 0,
                 hidden: false,
                 host: String::new(),
@@ -493,6 +496,10 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     drain: 2.6,
                     provider: provider.clone(),
                     vidpid: candidate.vidpid.clone(),
+                    // A brand new row has no history yet; the pass below fills
+                    // it if the device answered.
+                    battery_at: 0,
+                    rise_at: 0,
                     seen: 0,
                     hidden: false,
                     host: String::new(),
