@@ -7,6 +7,7 @@
 2. **写更新说明**：在 `CHANGELOG.md` 顶部加一节，日期用当天，列出新增/修复/已知限制。Release 说明直接用这一节。
 3. **构建**：`cmd /c "E:\sdk-nuget\build-vov.bat build --release"`（工作目录 `app/src-tauri`，先把运行中的 `vov.exe` 停掉）。
 4. **打包**：把 `vov.exe`、`deskband11lib.dll`、`README.md`、`CHANGELOG.md`、`LICENSE`、`TRADEMARK.md`、`RUN.txt` 放进 `dist/VOV-<版本>-win64/`，生成 `SHA256SUMS.txt`，压缩成同名 zip。
+   **安装包**：`powershell -File tools/build-installer.ps1`（需要 NSIS 3.10 的 `makensis.exe`，脚本会从 `$env:NSISDIR`、PATH 或 `%TEMP%\nsis310` 里找）。它把 `tools/installer/vov.nsi` 里的版本号、payload 一起打进 `dist\VOV-<版本>-win64-setup.exe`；装完在「设置 → 应用」里有卸载条目，卸载问你是否保留 `%APPDATA%\VOV`。
 5. **跑一遍**：解压后的 `vov.exe` 必须能启动、任务栏与小组件正常，再发布。
 6. **提交与打标签**：`git commit` → `git tag v<版本>` → `git push origin main --tags`。
 7. **发 Release**：`gh release create v<版本> dist/VOV-<版本>-win64.zip --title "VOV <版本>" --notes-file CHANGELOG.md`。
