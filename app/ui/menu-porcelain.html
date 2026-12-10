@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOV · menu</title>
+  <link rel="stylesheet" href="menu-porcelain.css">
+</head>
+<body>
+  <div class="slip" role="menu" aria-label="VOV">
+    <div class="hd">
+      <div class="tt">Void Of Voltage</div>
+      <div class="sb"><span data-text="menu">菜单</span><span class="dot">·</span><span data-time>—</span></div>
+    </div>
+    <div class="rule" aria-hidden="true"></div>
+
+    <button class="it" type="button" role="menuitem" data-item data-act="refresh">
+      <span class="lb" data-label="refresh">立即刷新</span><span class="ck"></span>
+    </button>
+
+    <button class="it" type="button" role="menuitemcheckbox" aria-checked="false" data-item data-act="autostart">
+      <span class="lb" data-label="autostart">开机自启</span><span class="ck" data-check="autostart"></span>
+    </button>
+
+    <div class="sec" data-label="taskbar">任务栏位置</div>
+
+    <button class="it sub" type="button" data-item data-act="side:left" data-dep="side" data-val="left" aria-pressed="false">
+      <span class="lb" data-text="sideLeft">任务栏左侧</span><span class="ck"></span>
+    </button>
+    <button class="it sub" type="button" data-item data-act="side:right" data-dep="side" data-val="right" aria-pressed="false">
+      <span class="lb" data-text="sideRight">任务栏右侧</span><span class="ck"></span>
+    </button>
+
+    <div class="sec" data-text="align">对齐</div>
+
+    <button class="it sub" type="button" data-item data-act="align:left" data-dep="align" data-val="left" aria-pressed="false">
+      <span class="lb" data-label="alignLeft">左对齐</span><span class="ck"></span>
+    </button>
+    <button class="it sub" type="button" data-item data-act="align:center" data-dep="align" data-val="center" aria-pressed="false">
+      <span class="lb" data-label="alignCenter">居中</span><span class="ck"></span>
+    </button>
+    <button class="it sub" type="button" data-item data-act="align:right" data-dep="align" data-val="right" aria-pressed="false">
+      <span class="lb" data-label="alignRight">右对齐</span><span class="ck"></span>
+    </button>
+
+    <div class="rule soft" aria-hidden="true"></div>
+
+    <div class="ft">
+      <button class="it" type="button" role="menuitem" data-item data-act="settings">
+        <span class="lb" data-label="settings">设置</span><span class="ck"></span>
+      </button>
+      <button class="it danger" type="button" role="menuitem" data-item data-act="quit">
+        <span class="lb" data-label="quit">退出 VOV</span><span class="ck"></span>
+      </button>
+    </div>
+
+    <div class="status" data-status role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="menu-common.js"></script>
+  <script src="menu-porcelain.js"></script>
+</body>
+</html>

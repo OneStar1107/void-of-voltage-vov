@@ -50,6 +50,15 @@ pub struct Prefs {
     pub reduce_motion: bool,
     pub read_only: bool,
     pub telemetry: bool,
+    /// Check GitHub for a newer release once per launch. The only networked
+    /// feature; the check itself is one HTTPS GET and sends nothing but a
+    /// user-agent. Off means the app never talks to the network by itself.
+    #[serde(default = "default_update_check")]
+    pub update_check_on_launch: bool,
+}
+
+fn default_update_check() -> bool {
+    true
 }
 
 impl Prefs {

@@ -153,17 +153,29 @@ kbd {
 }
 .badge.ver { border-color: var(--green); color: var(--green); }
 .badge.est { border-color: var(--amber); color: var(--amber); }
-/* milestone badge: capability lands later, the preference is already live */
-.ms {
-  font: 600 8px/1 var(--mono);
-  letter-spacing: .1em;
-  padding: 2px 4px;
-  border: 1px dashed var(--line2);
-  border-radius: 2px;
-  color: var(--mut2);
-  white-space: nowrap;
+/* per-device surface chips: which readout this device is allowed on */
+.dsurf {
+  display: flex;
+  gap: 4px;
+  margin-top: 5px;
 }
-.row:has(.ms) .rl b { color: var(--fg); }
+.surf {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--line2);
+  border-radius: 2px;
+  color: var(--mut);
+  cursor: pointer;
+  font: 600 9px/1 var(--mono);
+  letter-spacing: .06em;
+  padding: 3px 6px;
+}
+.surf.on {
+  border-color: var(--fg2);
+  color: var(--fg);
+  background: rgba(242, 242, 245, .06);
+}
+.surf:focus-visible { outline: 1px solid #f2f2f5; outline-offset: 1px; }
 
 /* ---------- layout ---------- */
 .wrap {

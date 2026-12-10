@@ -1,25 +1,21 @@
-Void Of Voltage (VOV) 0.6.0 - portable build
+Void Of Voltage (VOV) 0.7.0 - portable build
 
 1. Unzip anywhere.
-2. Run vov.exe. No installer, no admin rights, no services.
-3. Left click the tray icon opens the panel. Right click: refresh now / start with
-   Windows / taskbar position / settings / quit.
-
-Real readings: ASUS Omni (ROG 2.4G receivers), XIBERIA T7 / T7 GT, Logitech HID++,
-and the standard Bluetooth battery Windows publishes. Read-only: VOV only sends
-query reports and never changes a lighting, DPI, polling or macro setting.
-A device that cannot be read shows a dash, never 0%.
-
-Settings and the desktop widget open from the panel gear or the tray menu.
-Requires Windows 10/11 x64 with WebView2 (included with Windows 11).
-State is kept in %APPDATA%\VOV; delete that folder and this one to uninstall.
-
-Licence: see LICENSE. Brand assets: see TRADEMARK.md.
-
-Known limits: when hardware has no charge bit (XIBERIA T7), charging is inferred
-from a measured battery rise, so it stays "unknown" until the pack visibly gains
-charge. The T7 GT sits on its charging dock with the radio link down -- the vendor
-app cannot read it there either -- so VOV shows the last reading, marked asleep.
-Logitech HID++ is implemented from documented report layouts and has never been
-run against real Logitech hardware. Dual display, 125%/175% scaling and screen
-readers are unverified.
+2. Run vov.exe. No admin rights, no services, no device writes.
+3. Left click the tray icon opens the panel. Right click opens the VOV menu
+   (it follows the skin): refresh now / start with Windows / taskbar position /
+   settings / quit.
+4. Only one copy runs at a time: a second launch exits immediately.
+5. Reads: ASUS Omni (0xFF00 keyboard, 0xFF01 mouse, paired PIDs), XIBERIA T7
+   (36F9:F008, 55 65 00) and T7 GT (36F9:F009, 55 10 01 00), Logitech HID++
+   2.0 (0x1000/0x1001/0x1004), Windows Bluetooth battery. Read-only queries only.
+6. A device that does not answer keeps its last reading and greys out; it never
+   shows 0%.
+7. Read cadence follows Settings > Reading (1/5/15/30 min); it drops to one
+   minute while a device is charging and doubles while everything is asleep.
+8. Update check: on by default at launch (one request to GitHub), and the
+   "check for updates" button downloads, installs and restarts VOV in place.
+   Turn the launch check off in Settings > General > Updates.
+9. State lives in %APPDATA%\VOV; delete that folder for a clean start.
+10. License: see LICENSE. Brand assets are not part of the code license
+    (TRADEMARK.md). Commercial licensing: hyx110702@163.com.

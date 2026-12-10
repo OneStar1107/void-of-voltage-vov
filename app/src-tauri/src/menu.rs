@@ -1,0 +1,454 @@
+//! The tray's right-click menu, drawn by VOV instead of by Windows.
+//!
+//! Windows paints its own context menus in the system style, so no skin could
+//! ever own that surface. This module pops a real window on the cursor instead:
+//! one borderless, transparent, always-on-top page per skin, loaded from the skin
+//! that is selected at the moment the menu opens, so a skin switch is visible the
+//! very next time the menu appears.
+//!
+//! The page behaves like a menu, not like a dialog: it takes the keyboard while
+//! it is up (Esc closes it, the arrow keys walk it), it collapses the moment it
+//! loses focus, and it never joins the taskbar or Alt+Tab. Every row runs the
+//! same Rust action the old native menu ran, and an action that fails is reported
+//! on the menu's own status line instead of disappearing into stderr.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow};
+use vov_core::Snapshot;
+
+use crate::AppState;
+
+const LABEL: &str = "vov-menu";
+/// One window, one hide handler; a rebuilt window clears this first.
+static AUTO_HIDE: AtomicBool = AtomicBool::new(false);
+/// WebView2 answers ERROR_BUSY while the taskbar host is still building its own
+/// environment, which is exactly when a first right click can arrive.
+const ATTEMPTS: u8 = 3;
+
+/// When the menu was last shown, in epoch milliseconds. The blur that Windows
+/// sends while the previous foreground window is giving the focus up must not
+/// close a menu that has not been seen yet.
+static SHOWN_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+fn now_ms() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|span| span.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// The page and the box it was drawn in, per skin.
+///
+/// The three menus are three different documents with three different heights
+/// (a list, a floating card and a paper slip), so the window is sized by the
+/// skin rather than measured from its content.
+fn skin_page(skin: &str) -> (&'static str, f64, f64) {
+    match skin {
+        "aurora" => ("menu-aurora.html", 316.0, 356.0),
+        "porcelain" => ("menu-porcelain.html", 300.0, 392.0),
+        _ => ("menu-void.html", 264.0, 252.0),
+    }
+}
+
+/// Open the menu at the cursor. Called from the tray event, which already runs on
+/// the event-loop thread: the work is posted so the click that asked for the menu
+/// is never blocked by the WebView being built.
+pub fn popup(app: &AppHandle) {
+    schedule(app.clone(), 0);
+}
+
+fn schedule(app: AppHandle, attempt: u8) {
+    let handle = app.clone();
+    if app
+        .run_on_main_thread(move || {
+            if let Err(error) = present(&handle) {
+                eprintln!("{error}");
+                // Only a window that never came up is worth another round: a
+                // placement error would fail the same way again.
+                if handle.get_webview_window(LABEL).is_none() && attempt < ATTEMPTS {
+                    retry(handle, attempt + 1);
+                }
+            }
+        })
+        .is_err()
+    {
+        eprintln!("E_MENU: the event loop is gone");
+    }
+}
+
+fn retry(app: AppHandle, attempt: u8) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        schedule(app, attempt);
+    });
+}
+
+pub fn hide(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.hide();
+    }
+}
+
+/// Verification hook, in the same family as `VOV_SHOW_PANEL` and
+/// `VOV_SHOW_SETTINGS`: `VOV_SHOW_MENU=1` opens the menu a moment after boot, so
+/// a build can be screenshotted without driving a right click on the tray icon.
+/// It opens at the cursor, which is also how the real menu is placed.
+#[allow(dead_code)] // only called when the shell wires it up (see the report)
+pub fn env_hook(app: &AppHandle) {
+    if std::env::var_os("VOV_SHOW_MENU").is_none() {
+        return;
+    }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(2500));
+        popup(&handle);
+    });
+}
+
+/// Bring the window up for the current skin, near the cursor. Runs on the
+/// event-loop thread: a WebView2 built anywhere else comes up blank on Windows.
+fn present(app: &AppHandle) -> Result<(), String> {
+    let (page, width, height) = skin_page(crate::panel::current_skin());
+    // A window that was just built already points at this page; only a window
+    // that survived a skin switch needs the document swapped. Deriving the new
+    // address from the current URL at creation time was the bug that made the
+    // menu open on WebView2's "cannot reach this page": the URL of a window that
+    // has not navigated yet is about:blank, and a path pasted onto that is not
+    // an asset URL.
+    let window = match app.get_webview_window(LABEL) {
+        Some(window) => {
+            let loaded = window
+                .url()
+                .ok()
+                .map(|url| url.path().trim_start_matches('/').to_string())
+                .unwrap_or_default();
+            if !loaded.ends_with(page) {
+                if let Ok(mut target) = window.url() {
+                    if target.scheme().starts_with("http") {
+                        target.set_path(page);
+                        target.set_query(None);
+                        let _ = window.navigate(target);
+                    }
+                }
+            }
+            window
+        }
+        None => create(app, page, width, height)?,
+    };
+    size_to(&window, width, height)?;
+    place(&window, width, height)?;
+    // Stamp the show before the blur can arrive, not after: the event handler
+    // reads this to tell "the focus has not landed yet" from "the user left".
+    SHOWN_AT.store(now_ms(), Ordering::SeqCst);
+    window
+        .show()
+        .map_err(|error| format!("E_MENU: cannot show the menu: {error}"))?;
+    let _ = window.set_always_on_top(true);
+    // The menu owns the keyboard while it is up. skip_taskbar also sets
+    // WS_EX_TOOLWINDOW, which is what keeps it out of Alt+Tab even focused.
+    let _ = window.set_focus();
+    // The page can still be loading on its first open and would miss this; it
+    // reads the state when it loads, and this covers an already warm window.
+    let _ = window.eval("window.__vovMenuOpen && window.__vovMenuOpen();");
+    Ok(())
+}
+
+fn create(
+    app: &AppHandle,
+    page: &str,
+    width: f64,
+    height: f64,
+) -> Result<WebviewWindow, String> {
+    let window = tauri::WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(page.into()))
+        .title("Void Of Voltage \u{b7} Menu")
+        .inner_size(width, height)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .closable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .focused(true)
+        .focusable(true)
+        .visible(false)
+        .build()
+        .map_err(|error| format!("E_MENU: cannot build the menu window: {error}"))?;
+    // The builder's logical size is not honoured as-is for this transparent,
+    // non-resizable window, so pin the physical size once it exists.
+    size_to(&window, width, height)?;
+    AUTO_HIDE.store(false, Ordering::SeqCst);
+    ensure_auto_hide(&window);
+    Ok(window)
+}
+
+/// Give the window the exact box the skin was drawn for, in physical pixels.
+fn size_to(window: &WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+    let scale = window
+        .scale_factor()
+        .map_err(|error| format!("E_MENU: cannot read the scale factor: {error}"))?;
+    let wanted = PhysicalSize::new(
+        (width * scale).round() as u32,
+        (height * scale).round() as u32,
+    );
+    let current = window
+        .outer_size()
+        .map_err(|error| format!("E_MENU: cannot read the menu size: {error}"))?;
+    if current.width == wanted.width && current.height == wanted.height {
+        return Ok(());
+    }
+    window
+        .set_size(wanted)
+        .map_err(|error| format!("E_MENU: cannot size the menu: {error}"))
+}
+
+/// Put the menu at the cursor, opening up and to the left when the cursor sits
+/// near the right or bottom edge (which is where a tray icon lives), and never
+/// outside the work area of the monitor the cursor is on.
+///
+/// The box comes from the skin table, not from `outer_size`: a window that was
+/// just resized for a different skin can still report the old box for a frame,
+/// and the menu would then be placed as if it were the previous size.
+fn place(window: &WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let width = (width * scale).round() as i32;
+    let height = (height * scale).round() as i32;
+    let cursor = window
+        .cursor_position()
+        .unwrap_or(PhysicalPosition::new(0.0, 0.0));
+    let gap = (2.0 * scale) as i32;
+    let monitors = window.available_monitors().unwrap_or_default();
+    let monitor = monitors
+        .into_iter()
+        .find(|monitor| {
+            let area = monitor.work_area();
+            let left = area.position.x as f64;
+            let top = area.position.y as f64;
+            cursor.x >= left
+                && cursor.x < left + area.size.width as f64
+                && cursor.y >= top
+                && cursor.y < top + area.size.height as f64
+        })
+        .or_else(|| window.current_monitor().ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let mut x = cursor.x as i32 + gap;
+    let mut y = cursor.y as i32 + gap;
+    if let Some(monitor) = monitor {
+        let area = monitor.work_area();
+        let left = area.position.x;
+        let top = area.position.y;
+        let right = left + area.size.width as i32;
+        let bottom = top + area.size.height as i32;
+        if x + width > right {
+            x = cursor.x as i32 - width - gap;
+        }
+        if y + height > bottom {
+            y = cursor.y as i32 - height - gap;
+        }
+        x = x.clamp(left, (right - width).max(left));
+        y = y.clamp(top, (bottom - height).max(top));
+    }
+    window
+        .set_position(PhysicalPosition::new(x, y))
+        .map_err(|error| format!("E_MENU: cannot position the menu: {error}"))
+}
+
+/// Click outside, or anything that takes the focus away, closes the menu - the
+/// same rule the panel follows, so the two never stack.
+fn ensure_auto_hide(window: &WebviewWindow) {
+    if AUTO_HIDE.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let target = window.clone();
+    window.on_window_event(move |event| match event {
+        tauri::WindowEvent::Focused(false) => {
+            // A window that has just been shown reports a blur before the focus
+            // it was given lands (the old foreground is still giving it up), and
+            // acting on that first event hid the menu the instant it opened.
+            let elapsed = now_ms() - SHOWN_AT.load(Ordering::SeqCst);
+            if elapsed < 700 {
+                return;
+            }
+            let _ = target.hide();
+        }
+        tauri::WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = target.hide();
+        }
+        _ => {}
+    });
+}
+
+/* ------------------------------------------------------------------ data --- */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuLabels {
+    pub refresh: String,
+    pub autostart: String,
+    pub taskbar: String,
+    pub align_left: String,
+    pub align_center: String,
+    pub align_right: String,
+    pub settings: String,
+    pub quit: String,
+}
+
+/// Everything the three menu pages render. One shape for all three skins, so a
+/// row can never show a value the other two would contradict.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuState {
+    pub skin: String,
+    pub lang: String,
+    pub autostart: bool,
+    pub side: String,
+    pub align: String,
+    pub last_read_ms: i64,
+    pub labels: MenuLabels,
+}
+
+/// What one row did: the state to paint, whether the menu should close now, and
+/// how many devices the refresh actually found (real count, never a guess).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuReply {
+    pub state: MenuState,
+    pub close: bool,
+    pub refreshed: Option<usize>,
+}
+
+fn label(snapshot: &Snapshot, key: &str) -> String {
+    snapshot
+        .i18n
+        .get(key)
+        .cloned()
+        .unwrap_or_else(|| key.to_string())
+}
+
+fn state_of(app: &AppHandle) -> Result<MenuState, String> {
+    let state = app.state::<AppState>();
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| "E_STATE_LOCK: state lock poisoned".to_string())?;
+    let snapshot = store
+        .snapshot()
+        .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
+    drop(store);
+    Ok(MenuState {
+        skin: crate::panel::current_skin().to_string(),
+        lang: snapshot.lang.clone(),
+        // The Run key is the truth for "starts with Windows", the same source the
+        // native menu used, so the check mark cannot drift from reality.
+        autostart: crate::autostart::read(),
+        side: crate::taskbar::current_side(),
+        align: crate::taskbar::current_align(),
+        // The *timestamp* of the last read, not how long it took: the header
+        // prints a clock, and last_read_ms is the duration of the scan.
+        last_read_ms: snapshot.last_read,
+        labels: MenuLabels {
+            refresh: label(&snapshot, "ctxRefresh"),
+            autostart: label(&snapshot, "genAutostart"),
+            taskbar: label(&snapshot, "taskbarPos"),
+            align_left: label(&snapshot, "alignLeft"),
+            align_center: label(&snapshot, "alignCenter"),
+            align_right: label(&snapshot, "alignRight"),
+            settings: label(&snapshot, "settingsTitle"),
+            quit: label(&snapshot, "quitApp"),
+        },
+    })
+}
+
+/* -------------------------------------------------------------- commands --- */
+
+#[tauri::command]
+pub fn vov_menu_state(app: AppHandle) -> Result<MenuState, String> {
+    state_of(&app)
+}
+
+#[tauri::command]
+pub fn vov_menu_close(app: AppHandle) -> Result<(), String> {
+    hide(&app);
+    Ok(())
+}
+
+/// Run one menu row. Every arm calls the same command or module the native menu
+/// called; an arm that fails returns its error text, which the page prints on its
+/// status line. Nothing is swallowed.
+#[tauri::command]
+pub async fn vov_menu_pick(app: AppHandle, action: String) -> Result<MenuReply, String> {
+    match action.as_str() {
+        "refresh" => {
+            // A scan talks to hardware and waits for answers, so it runs off the
+            // async thread; the store lock is only taken once it is done.
+            let handle = app.clone();
+            let snapshot =
+                tauri::async_runtime::spawn_blocking(move || crate::probe::refresh_now(&handle))
+                    .await
+                    .map_err(|error| format!("E_READ: {error}"))??;
+            Ok(MenuReply {
+                state: state_of(&app)?,
+                close: true,
+                refreshed: Some(snapshot.devices.len()),
+            })
+        }
+        "autostart" => {
+            let next = !crate::autostart::read();
+            crate::commands::set_pref_value(&app, "autostart", serde_json::json!(next))?;
+            Ok(MenuReply {
+                state: state_of(&app)?,
+                close: true,
+                refreshed: None,
+            })
+        }
+        "settings" => {
+            crate::panel::open_settings(&app)?;
+            Ok(MenuReply {
+                state: state_of(&app)?,
+                close: true,
+                refreshed: None,
+            })
+        }
+        "quit" => {
+            // Read the state before asking the app to stop: after exit(0) the
+            // store is on its way out and a snapshot read could fail for a menu
+            // that is about to disappear anyway.
+            let state = state_of(&app)?;
+            app.exit(0);
+            Ok(MenuReply {
+                state,
+                close: true,
+                refreshed: None,
+            })
+        }
+        other => {
+            if let Some(side) = other.strip_prefix("side:") {
+                // Moving the band restarts the app, which takes the menu with it,
+                // so the state is read before the restart is asked for.
+                let state = state_of(&app)?;
+                crate::commands::vov_taskbar_side(app.clone(), side.to_string())?;
+                return Ok(MenuReply {
+                    state,
+                    close: true,
+                    refreshed: None,
+                });
+            }
+            if let Some(align) = other.strip_prefix("align:") {
+                crate::commands::vov_taskbar_align(app.clone(), align.to_string())?;
+                return Ok(MenuReply {
+                    state: state_of(&app)?,
+                    close: true,
+                    refreshed: None,
+                });
+            }
+            Err(format!("E_MENU: unknown action {other}"))
+        }
+    }
+}

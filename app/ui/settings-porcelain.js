@@ -1,5 +1,5 @@
 /* ==========================================================================
-   VOV · SETTINGS · PORCELAIN (M4) — eight pages, one printed document.
+   VOV · SETTINGS · PORCELAIN — eight pages, one printed document.
    Every number comes from RP; every control writes a real preference; every
    capability that is not wired yet says so in the row instead of pretending.
    Classic script, no modules, one IIFE, nothing leaks but window.VOVSettings.
@@ -22,14 +22,6 @@
   var WFORM = { multi: 'wMulti', ring: 'wRing', squircle: 'wSquircle', capsule: 'wCapsule', battery: 'wBattery', digits: 'wDigits' };
   var SKINCOL = { void: ['#0A0A0C', '#FF002C'], aurora: ['#F5F5F7', '#1D1D1F'], porcelain: ['#FAFAF8', '#141414'] };
   var NUMKEYS = { threshold: 1, refreshMin: 1, panelOpacity: 1 };
-
-  /* milestone notice, always spelled out on the row that carries the badge */
-  var MDESC = {
-    M3: ['双屏未实机验证', 'dual display never verified on hardware'],
-    M5: ['保存后于 M5 生效', 'saved now, takes effect in M5'],
-    M6: ['保存后于 M6 生效', 'saved now, takes effect in M6'],
-    M7: ['保存后于 M7 生效', 'saved now, takes effect in M7']
-  };
 
   var TI = {
     mouse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 3v6"/></svg>',
@@ -68,6 +60,12 @@
   function esc(s) { return RP.escape(s); }
   function get(k) { return (RP.prefs || {})[k]; }
   function on(k) { return !!get(k); }
+  /* Preferences whose factory value is true: an absent key must not read as
+     off, or the switch would show the opposite of what the shell does. */
+  function onDef(k, def) {
+    var v = get(k);
+    return v === undefined || v === null ? !!def : !!v;
+  }
   /* ---------------- one device order for every preview ----------------
 
      The single order source is RP.visible(): the Rust device table order, which
@@ -127,10 +125,6 @@
     m = m.replace(/^Error:\s*/, '').replace(/\s+/g, ' ').trim();
     return m || L('未知原因', 'unknown reason');
   }
-  function mdesc(m) {
-    var pair = MDESC[m] || MDESC.M5;
-    return pair[0] + ' · ' + pair[1];
-  }
   function msgSlot(key) {
     var item = MSG[key];
     return '<span class="msg' + (item && item.kind ? ' ' + item.kind : '') + '" data-msg="' + key + '" role="status">' +
@@ -173,15 +167,11 @@
   }
 
   /* ---------------- atoms ---------------- */
-  function ms(m) {
-    return '<span class="ms" data-m="' + m + '" aria-hidden="true">' + m + '</span>';
-  }
   function lab(key, opts) {
     opts = opts || {};
     var vars = opts.vars || null;
     if (opts.count !== undefined && opts.count !== null) vars = { n: opts.count };
     var h = '<span>' + esc(vars ? T(key, vars) : T(key)) + '</span>';
-    if (opts.m) h += ms(opts.m);
     if (opts.hint) h += '<i>' + esc(T(opts.hint)) + '</i>';
     else if (opts.hintText) h += '<i>' + esc(opts.hintText) + '</i>';
     return h;
@@ -189,35 +179,34 @@
   function cl(labelHtml, controlHtml, opts) {
     opts = opts || {};
     var d = '';
-    if (opts.m) d = ' title="' + esc(mdesc(opts.m)) + '" aria-description="' + esc(mdesc(opts.m)) + '"';
-    else if (opts.desc) d = ' title="' + esc(opts.desc) + '" aria-description="' + esc(opts.desc) + '"';
+    if (opts.desc) d = ' title="' + esc(opts.desc) + '" aria-description="' + esc(opts.desc) + '"';
     return '<div class="cl"' + d + '><div class="cl-l">' + labelHtml + '</div>' +
       '<div class="cl-r' + (opts.wide ? ' wide' : '') + '">' + controlHtml + (opts.msg ? msgSlot(opts.msg) : '') + '</div></div>';
   }
-  function sw(key, label, m) {
-    var state = on(key);
+  function sw(key, label, def) {
+    var state = onDef(key, def);
     return '<span class="ckwrap"><button type="button" class="ck' + (state ? ' on' : '') + '" role="switch" aria-checked="' +
       (state ? 'true' : 'false') + '" aria-label="' + esc(label) + '" data-act="toggle" data-v="' + key +
-      '" data-k="t:' + key + '"' + (m ? ' title="' + esc(mdesc(m)) + '"' : '') + '>' + (state ? '✓' : '') + '</button>' +
+      '" data-d="' + (def ? '1' : '0') + '" data-k="t:' + key + '">' + (state ? '✓' : '') + '</button>' +
       '<span aria-hidden="true">' + esc(state ? T('on') : T('off')) + '</span></span>';
   }
-  function lockSw(label, m) {
+  function lockSw(label) {
     return '<span class="ckwrap"><button type="button" class="ck on" role="switch" aria-checked="true" aria-disabled="true" aria-label="' +
-      esc(label) + '"' + (m ? ' title="' + esc(mdesc(m)) + '"' : '') + '>✓</button>' +
+      esc(label) + '">✓</button>' +
       '<span aria-hidden="true">' + esc(T('on')) + '</span></span>';
   }
-  function seg(key, value, options, label, m) {
+  function seg(key, value, options, label) {
     var body = options.map(function (o) {
       var hit = String(value) === String(o[0]);
       return '<button type="button" data-act="seg" data-k="s:' + key + '" data-v="' + esc(o[0]) + '" aria-pressed="' +
         (hit ? 'true' : 'false') + '" class="' + (hit ? 'on' : '') + '">' + esc(o[1]) + '</button>';
     }).join('');
-    return '<div class="nums" role="group" aria-label="' + esc(label) + '"' + (m ? ' title="' + esc(mdesc(m)) + '"' : '') + '>' + body + '</div>';
+    return '<div class="nums" role="group" aria-label="' + esc(label) + '">' + body + '</div>';
   }
-  function button(act, value, text, cls, m) {
+  function button(act, value, text, cls) {
     return '<button type="button" class="btn ' + (cls || '') + '" data-act="' + act + '"' +
       (value === null || value === undefined ? '' : ' data-v="' + esc(value) + '"') +
-      (m ? ' title="' + esc(mdesc(m)) + '"' : '') + '>' + esc(text) + '</button>';
+      '>' + esc(text) + '</button>';
   }
   function mini(text) { return '<span class="mini">' + esc(text) + '</span>'; }
   function brandMark(dev, size) {
@@ -226,6 +215,49 @@
   function pctCell(dev) {
     var p = RP.fmtPct(dev);
     return p === '\u2014' ? '\u2014' : p + '<u>%</u>';
+  }
+  /* Per-device display surfaces: the two switches every ledger row carries.
+     chipShow / trayShow are the snapshot's own fields (absent means yes, the
+     Rust default), and a press writes through RP.setDeviceSurface. The row then
+     repaints from the vov://state snapshot — never from a local guess, so a
+     rejected write cannot leave the sheet showing a state the shell never took. */
+  function surfaceOn(dev, surface) {
+    if (!dev) return true;
+    return (surface === 'tray' ? dev.trayShow : dev.chipShow) !== false;
+  }
+  function surfaceCell(dev, surface) {
+    if (!dev || dev.hidden) return '<div class="l-sf"></div>';
+    var on = surfaceOn(dev, surface);
+    var label = surface === 'tray' ? L('托盘', 'Tray') : L('任务栏', 'Taskbar');
+    return '<div class="l-sf"><button type="button" class="ck' + (on ? ' on' : '') + '" role="switch" aria-checked="' +
+      (on ? 'true' : 'false') + '" aria-label="' + esc(label) + '" title="' + esc(label) +
+      '" data-act="surface" data-v="' + esc(dev.id) + '|' + surface + '" data-k="y:' + esc(dev.id) + ':' + surface + '">' +
+      (on ? '✓' : '') + '</button></div>';
+  }
+  /* The ledger's column head: 托盘 / 任务栏 printed once for the whole table
+     instead of repeated on every row. Each switch still carries the same words
+     as its own accessible name. */
+  function ledgerHead() {
+    return '<div class="l-hd" aria-hidden="true"><span></span><span>' + esc(L('设备', 'Device')) +
+      '</span><span>' + esc(L('电量', 'Charge')) + '</span><span>' + esc(L('状态', 'State')) + '</span>' +
+      '<span>' + esc(L('托盘', 'Tray')) + '</span><span>' + esc(L('任务栏', 'Taskbar')) + '</span><span></span></div>';
+  }
+  function doSurface(dev, surface) {
+    if (!dev || (surface !== 'tray' && surface !== 'chip')) return;
+    if (typeof RP.setDeviceSurface !== 'function') {
+      setMsg('surface', L('这一版外壳没有开放逐设备的托盘 / 任务栏开关。',
+        'This shell build does not expose the per-device tray / taskbar switches.'), 'bad');
+      return;
+    }
+    var p;
+    try { p = RP.setDeviceSurface(dev.id, surface, !surfaceOn(dev, surface)); } catch (e) {
+      setMsg('surface', L('写入失败：', 'Write failed: ') + errText(e), 'bad');
+      return;
+    }
+    if (!p || !p.then) { setMsg('surface', L('外壳没有回报结果。', 'The shell reported no result.'), 'bad'); return; }
+    p.then(function () { setMsg('surface', ''); }, function (e) {
+      setMsg('surface', L('写入失败：', 'Write failed: ') + errText(e), 'bad');
+    });
   }
   function boltMark(dev) {
     if (RP.stateOf(dev) !== 'charging') return '';
@@ -663,6 +695,7 @@
       '<div class="l-sub">' + brandMark(dev, 10) + '<span>' + esc(sub) + '</span></div></div>' +
       '<div class="l-num">' + pctCell(dev) + boltMark(dev) + '</div>' +
       '<div class="l-st">' + esc(stateText) + '</div>' +
+      surfaceCell(dev, 'tray') + surfaceCell(dev, 'chip') +
       '<div class="l-tools">' + hideSw + forget + '</div></div>';
   }
   function secDevices() {
@@ -671,6 +704,7 @@
     RP.devices.forEach(function (d) { if (d.hidden) hidden.push(d); });
     var h = chapter('01', 'navDevices', 'DEVICES');
     h += '<p class="lead">' + esc(T('devOnline', { n: online.length })) + '</p><div class="cx">';
+    if (RP.visible().length) h += ledgerHead();
     if (online.length) h += online.map(function (d) { return ledgerRow(d, false); }).join('');
     else h += '<div class="l-emp">' + esc(T('noDevices')) + '<br>' + esc(T('noDevicesHint')) + '</div>';
     if (asleep.length) {
@@ -682,7 +716,8 @@
       h += '<div class="l-grp"><span>' + esc(T('hiddenSection')) + ' · ' + hidden.length + '</span><span></span></div>';
       h += hidden.map(function (d) { return ledgerRow(d, true); }).join('');
     }
-    h += '<span class="msg" data-msg="rename" role="status"></span>';
+    h += '<span class="msg" data-msg="rename" role="status"></span>' +
+      '<span class="msg" data-msg="surface" role="status"></span>';
     h += '<div class="cta"><div class="ct"><b>' + esc(T('noBatteryCta')) + '</b></div>' +
       button('wizard', null, T('ctxWizard'), 'solid') + '</div>';
     h += cl(lab('devDetected'),
@@ -746,9 +781,9 @@
     h += cl(lab('lookDensity'), seg('density', get('density'), [['normal', T('densityNormal')], ['dense', T('densityDense')]], T('lookDensity')));
     h += cl(lab('pairedName'), sw('pairedName', T('pairedName')));
     h += cl(lab('lookSkin'), skins, { wide: true, msg: 'skin' });
-    h += cl(lab('lookDual', { m: 'M3' }), sw('dualScreen', T('lookDual'), 'M3') +
-      mini(L('本机只有一块显示器，双屏未实机验证。', 'One display on this machine; dual display is untested on hardware.')), { m: 'M3' });
-    h += cl(lab('lookFollow', { hintText: L('未接入：面板按皮肤显示，只有任务栏带与托盘跟随系统明暗。', 'Not wired yet: panels keep their skin; only the band and the tray follow the Windows mode.') }), sw('followSystem', T('lookFollow'), '\u5f85\u63a5\u5165'));
+    h += cl(lab('lookDual'), sw('dualScreen', T('lookDual')) +
+      mini(L('本机只有一块显示器，双屏未实机验证。', 'One display on this machine; dual display is untested on hardware.')));
+    h += cl(lab('lookFollow', { hintText: L('未接入：面板按皮肤显示，只有任务栏带与托盘跟随系统明暗。', 'Not wired yet: panels keep their skin; only the band and the tray follow the Windows mode.') }), sw('followSystem', T('lookFollow')));
     h += '</div></section>';
     return h;
   }
@@ -806,18 +841,18 @@
     var from = get('dndFrom') || '23:00', to = get('dndTo') || '08:00';
     var h = chapter('04', 'navAlert', 'ALERTS');
     h += '<p class="lead">' + esc(T('alertOnce')) + '</p><div class="cx">';
-    h += cl(lab('alertEnable', { m: 'M6' }), sw('notifyEnabled', T('alertEnable'), 'M6'), { m: 'M6' });
+    h += cl(lab('alertEnable'), sw('notifyEnabled', T('alertEnable')));
     h += cl(lab('alertThreshold'),
       seg('threshold', th, [[15, '15%'], [20, '20%'], [30, '30%']], T('alertThreshold')) +
       mini(L('当前 ' + below + ' 台低于阈值', below + ' device(s) at or below now')));
-    h += cl(lab('alertFull', { m: 'M6' }), sw('fullAlert', T('alertFull'), 'M6'), { m: 'M6' });
+    h += cl(lab('alertFull'), sw('fullAlert', T('alertFull')));
     h += cl(lab('alertDnd'),
       sw('dndEnabled', T('alertDnd')) + '<span class="mini">' + esc(T('from')) + '</span>' +
       '<input class="tin" type="time" value="' + esc(from) + '" data-change="dndFrom" data-k="i:from" aria-label="' + esc(T('from')) + '">' +
       '<span class="mini">' + esc(T('to')) + '</span>' +
       '<input class="tin" type="time" value="' + esc(to) + '" data-change="dndTo" data-k="i:to" aria-label="' + esc(T('to')) + '">',
       { msg: 'dnd' });
-    h += cl(lab('alertGame', { m: 'M6' }), sw('gameDefer', T('alertGame'), 'M6'), { m: 'M6' });
+    h += cl(lab('alertGame'), sw('gameDefer', T('alertGame')));
     h += cl(lab('alertTest'), button('testNotify', null, T('alertTest')), { msg: 'notify' });
     h += '</div></section>';
     return h;
@@ -837,17 +872,17 @@
     }).join('') || '<div><span>' + esc(T('noDevices')) + '</span><b>0</b></div>';
     var h = chapter('05', 'navRead', 'READING');
     h += '<div class="cx">';
-    h += cl(lab('readInterval', { m: 'M6' }),
-      seg('refreshMin', get('refreshMin'), [[1, '1'], [5, '5'], [15, '15'], [30, '30']], T('readInterval'), 'M6') + mini('MIN'), { m: 'M6' });
-    h += cl(lab('readBoost', { m: 'M6' }), sw('chargeBoost', T('readBoost'), 'M6'), { m: 'M6' });
-    h += cl(lab('readSleep', { m: 'M6' }), sw('sleepBackoff', T('readSleep'), 'M6'), { m: 'M6' });
+    h += cl(lab('readInterval'),
+      seg('refreshMin', get('refreshMin'), [[1, '1'], [5, '5'], [15, '15'], [30, '30']], T('readInterval')) + mini('MIN'));
+    h += cl(lab('readBoost'), sw('chargeBoost', T('readBoost')));
+    h += cl(lab('readSleep'), sw('sleepBackoff', T('readSleep')));
     h += cl(lab('readReadOnly'), lockSw(T('readReadOnly')) +
       '<span class="badge ink">' + esc(T('readOnlyBadge')) + '</span>');
     h += cl(lab('readNow'), button('readNow', null, T('readNow')) + mini(last), { msg: 'readNow' });
     h += cl(lab('readProviders'), '<div class="prov">' + provRows + '</div>', { wide: true });
     h += cl(lab('readFail', { count: unread.length }),
       mini(unread.length ? unread.map(function (d) { return RP.nameOf(d); }).join(' · ') : '\u2014') +
-      button('troubleshoot', null, T('readFailCta'), '', 'M6') + ms('M6'), { msg: 'readFail', m: 'M6' });
+      button('troubleshoot', null, T('readFailCta')), { msg: 'readFail' });
     h += '</div></section>';
     return h;
   }
@@ -859,8 +894,13 @@
     h += '<div class="cx">';
     h += cl(lab('genLang'), seg('langSet', lang, [['zh', T('langZh')], ['en', T('langEn')]], T('genLang')), { msg: 'lang' });
     h += cl(lab('genAutostart'), sw('autostart', T('genAutostart')), {});
-    h += cl(lab('genStartMin', { m: 'M7' }), sw('startMin', T('genStartMin'), 'M7'), { m: 'M7' });
-    h += cl(lab('genSingle', { m: 'M7' }), lockSw(T('genSingle'), 'M7'), { m: 'M7' });
+    // Factory value is true, so the switch reads the preference with its
+    // default instead of showing an absent key as "off".
+    h += cl('<span>' + esc(L('启动时检查更新', 'Check for updates on launch')) + '</span>' +
+      '<i>' + esc(L('每次打开 VOV 会在后台静默检查一次。', 'Each VOV launch checks once in the background.')) + '</i>',
+      sw('updateCheckOnLaunch', L('启动时检查更新', 'Check for updates on launch'), true));
+    h += cl(lab('genStartMin'), sw('startMin', T('genStartMin')));
+    h += cl(lab('genSingle'), lockSw(T('genSingle')));
     h += cl(lab('genCtrlK'), sw('ctrlK', T('genCtrlK')));
     h += cl(lab('genReduce'), sw('reduceMotion', T('genReduce')));
     h += cl(lab('genExport'),
@@ -894,10 +934,10 @@
       avg = Math.round(sum / hist.length);
     }
     var h = chapter('07', 'navStats', 'HISTORY');
-    h += '<p class="lead">' + esc(L('M6 真实读数接入前，曲线来自本机种子快照，不是实测历史。',
-      'Until real polling lands in M6 the curve comes from the local seed snapshot, not measured history.')) + '</p>';
+    h += '<p class="lead">' + esc(L('曲线只用真正测到的样本：不足两次读数就留空，不画一条没人测过的线。',
+      'The curve buckets only samples that were really measured: fewer than two readings leaves it empty instead of drawing a line nobody measured.')) + '</p>';
     h += '<div class="cx">';
-    h += cl(lab('statsRange', { m: 'M6' }), seg('statsDays', days, [[7, T('days7')], [14, T('days14')]], T('statsRange'), 'M6'), { m: 'M6' });
+    h += cl(lab('statsRange'), seg('statsDays', days, [[7, T('days7')], [14, T('days14')]], T('statsRange')));
     h += cl(lab('statsCurve'),
       '<div class="nums" role="group" aria-label="' + esc(T('statsCurve')) + '">' + RP.visible().slice(0, 6).map(function (d) {
         var hit = dev && d.id === dev.id;
@@ -952,7 +992,7 @@
     h += cl(lab('promiseTitle'), '<span class="badge ink">' + esc(T('promiseAudit')) + '</span>');
     h += cl(lab('privacyTitle'),
       '<span class="badge ink">' + esc(T('aboutNetVal')) + '</span>');
-    h += cl(lab('aboutCheck'), button('checkUpdate', null, T('aboutCheck')), { msg: 'update' });
+    h += cl(lab('aboutCheck'), '<div class="upd" data-upd>' + updBody() + '</div>');
     h += cl(lab('thanks'), mini(T('aboutRefs')));
     h += cl(lab('logTitle'), button('exportLog', null, T('logExport')), { msg: 'log' });
     h += '</div>';
@@ -1146,7 +1186,7 @@
     } else fallback();
   }
 
-  /* ---------------- adapt wizard (M6) ----------------
+  /* ---------------- adapt wizard ----------------
      One printed form, three steps, all wired to the real commands
      (RP.scan / RP.wizardParseCapture / RP.wizardFinish / RP.wizardSet).
      A failed call prints its real reason in the sheet; nothing is invented. */
@@ -1768,7 +1808,7 @@
   }
 
   /* ---------------- actions ---------------- */
-  function toggleKey(key) { commit(key, !on(key), key); }
+  function toggleKey(key, def) { commit(key, !onDef(key, def), key); }
   function segWrite(key, raw) {
     if (key === 'langSet') {
       var p = RP.setLang(raw);
@@ -1813,7 +1853,7 @@
   function doRefresh() {
     var p;
     try { p = RP.refresh(); } catch (e) {
-      setMsg('readNow', L('真实 HID 读数在 M6 接入，这次没有读到任何设备。', 'Real HID polling lands in M6; nothing was read this time.') + ' (' + errText(e) + ')', 'bad');
+      setMsg('readNow', L('这次没有读到任何设备：', 'Nothing was read this time: ') + errText(e), 'bad');
       return;
     }
     if (!p || !p.then) return;
@@ -1821,8 +1861,8 @@
       setMsg('readNow', L('已刷新。', 'Refreshed.'), 'ok');
     }, function (e) {
       var last = RP.lastRead ? T('readLast', { t: RP.time(RP.lastRead), ms: RP.lastReadMs }) : '\u2014';
-      setMsg('readNow', L('真实 HID 读数在 M6 接入；本次未读取（保留上次结果：' + last + '）。原因：',
-        'Real HID polling lands in M6; nothing read this time (last kept: ' + last + '). Reason: ') + errText(e), 'bad');
+      setMsg('readNow', L('本次未读取（保留上次结果：' + last + '）。原因：',
+        'Nothing read this time (last kept: ' + last + '). Reason: ') + errText(e), 'bad');
     });
   }
   function doExportLog() {
@@ -1866,9 +1906,157 @@
       render();
     });
   }
+  /* ---------------- update check ----------------
+     The one networked feature, and it belongs to the shell: this page draws the
+     UpdateStatus it is handed and calls updateCheck / updateApply. Every word on
+     the row comes from a real field (state / latest / bytes / checkedAt / error),
+     and a failed attempt always lands on a button that can be pressed again — no
+     state spins forever, and a window that was closed recovers through
+     updateState. */
+  var UP = { status: null, listening: false };
+
+  function updApi() {
+    return !!(RP && typeof RP.updateCheck === 'function' && typeof RP.updateApply === 'function' &&
+      typeof RP.updateState === 'function');
+  }
+  function updBytes(n) {
+    var v = Number(n);
+    if (!isFinite(v) || v < 0) v = 0;
+    if (v < 1024) return v + ' B';
+    if (v < 1048576) return (v / 1024).toFixed(1) + ' KB';
+    return (v / 1048576).toFixed(1) + ' MB';
+  }
+  function updPct(s) {
+    var size = Number(s && s.sizeBytes);
+    if (!isFinite(size) || size <= 0) return null;
+    return Math.max(0, Math.min(100, Math.round((Number(s.downloadedBytes) || 0) / size * 100)));
+  }
+  function updLine(kind, text) {
+    return '<span class="upd-st' + (kind ? ' ' + kind : '') + '">' + esc(text) + '</span>';
+  }
+  function updVerNow() {
+    var s = UP.status || {};
+    return s.current || (RP.app || {}).version || '';
+  }
+  /* The update actions are the only controls inside this block, and paintUpdate()
+     replaces the block in place — so each one carries a stable focus key. */
+  function updBtn(act, text, cls) {
+    return '<button type="button" class="btn ' + (cls || '') + '" data-act="' + act +
+      '" data-k="u:' + act + '">' + esc(text) + '</button>';
+  }
+
+  /* One block per state. Each says what the shell is doing and, where there is
+     something to press, exactly one primary action. */
+  function updBody() {
+    if (!updApi()) {
+      return '<div class="upd-h">' + updLine('bad', L(
+        '这一版外壳没有开放更新通道，所以这一行不会假装检查过。',
+        'This shell build exposes no update channel, so this row will not pretend to have checked.')) + '</div>';
+    }
+    var s = UP.status || { state: 'idle' };
+    var st = s.state || 'idle';
+    var cur = updVerNow();
+    var h = '<div class="upd-h">';
+    var bar = '';
+    var acts = '';
+    if (st === 'checking') {
+      h += updLine('live', L('正在检查最新发行版…', 'Checking the latest release…'));
+      bar = '<span class="upd-bar live" aria-hidden="true"><i></i></span>';
+    } else if (st === 'available') {
+      // The number only appears when the shell named one; an em dash would read
+      // like a broken value next to a sentence that already says "available".
+      if (s.latest) h += '<b class="upd-ver">' + esc(s.latest) + '</b>';
+      h += updLine('ok', L('新版本可用；当前 ' + cur + '。', 'A newer release is available; you are on ' + cur + '.'));
+      acts = updBtn('updateApply', L('下载并安装', 'Download and install'), 'solid') +
+        updBtn('checkUpdate', L('再检查一次', 'Check again'));
+    } else if (st === 'downloading') {
+      var pct = updPct(s);
+      h += updLine('live', pct === null
+        ? L('已下载 ' + updBytes(s.downloadedBytes) + '（总大小未知）。',
+          'Downloaded ' + updBytes(s.downloadedBytes) + ' (total size unknown).')
+        : L('已下载 ' + updBytes(s.downloadedBytes) + ' / ' + updBytes(s.sizeBytes) + '（' + pct + '%）。',
+          'Downloaded ' + updBytes(s.downloadedBytes) + ' / ' + updBytes(s.sizeBytes) + ' (' + pct + '%).'));
+      bar = '<span class="upd-bar" aria-hidden="true"><i style="width:' + (pct === null ? 10 : pct) + '%"></i></span>';
+    } else if (st === 'ready') {
+      h += updLine('ok', L('下载完成，正在安装…', 'Downloaded; installing…'));
+      bar = '<span class="upd-bar" aria-hidden="true"><i style="width:100%"></i></span>';
+    } else if (st === 'installing') {
+      h += updLine('live', L('正在安装，VOV 会自动重启。', 'Installing now; VOV restarts itself.'));
+      bar = '<span class="upd-bar" aria-hidden="true"><i style="width:100%"></i></span>';
+    } else if (st === 'latest') {
+      h += updLine('ok', L('已是最新（当前 ' + cur + '）。', 'Up to date (you are on ' + cur + ').'));
+      acts = updBtn('checkUpdate', L('再检查一次', 'Check again'));
+    } else if (st === 'failed') {
+      h += updLine('bad', s.error ? String(s.error)
+        : L('检查失败，外壳没有给出原因。', 'The check failed and the shell reported no reason.'));
+      acts = updBtn('checkUpdate', L('重试', 'Retry'));
+    } else {
+      h += updLine('', L('还没有检查过。', 'Not checked yet.'));
+      acts = updBtn('checkUpdate', T('aboutCheck'));
+    }
+    h += '</div>' + bar + '<div class="upd-a">' + acts + '</div>' +
+      '<p class="upd-n">' + esc(L('只在检查与下载时访问 GitHub。', 'Reaches GitHub only while checking or downloading.')) +
+      (s.checkedAt ? ' · ' + esc(L('检查于 ', 'checked at ') + RP.time(s.checkedAt)) : '') + '</p>';
+    return h;
+  }
+
+  /* Repaint only this block: a download can emit many frames, and rebuilding the
+     whole document for each of them would throw the reader's place away. */
+  function paintUpdate() {
+    var box = document.querySelector('[data-upd]');
+    if (!box) return;
+    var active = document.activeElement;
+    var key = active && active.getAttribute ? active.getAttribute('data-k') : null;
+    box.innerHTML = updBody();
+    // Only this block's own buttons are restored: re-focusing a control from
+    // elsewhere in the document would move the reader's focus.
+    if (key && key.indexOf('u:') === 0) {
+      var again = document.querySelector('[data-k="' + key + '"]');
+      if (again && again.focus) again.focus({ preventScroll: true });
+    }
+  }
+  /* The shell may hand over the status itself or the vov://update event that
+     carries it (rp.js forwards the raw event to every listener), so both are
+     accepted. Anything without a state leaves the row as it was — a payload that
+     failed to serialize must not wipe a real status off the page. */
+  function updAdopt(status) {
+    if (status && status.payload && typeof status.payload === 'object') status = status.payload;
+    if (!status || typeof status !== 'object' || !status.state) { paintUpdate(); return; }
+    UP.status = status;
+    paintUpdate();
+  }
+  function updFail(error) {
+    UP.status = {
+      state: 'failed', current: (RP.app || {}).version || '', latest: null, assetName: null,
+      downloadedBytes: 0, sizeBytes: null, notes: null, publishedAt: null,
+      error: errText(error), checkedAt: Date.now()
+    };
+    paintUpdate();
+  }
+  function updBegin(state) {
+    UP.status = {
+      state: state, current: (RP.app || {}).version || '', latest: null, assetName: null,
+      downloadedBytes: 0, sizeBytes: null, notes: null, publishedAt: null, error: null
+    };
+    paintUpdate();
+  }
   function doCheckUpdate() {
-    setMsg('update', L('没有更新源：本版本不联网检查更新，也就不存在「已是最新」的结论。',
-      'No update source: this build never checks online, so there is no "up to date" verdict to give.'), '');
+    if (!updApi()) { paintUpdate(); return; }
+    updBegin('checking');
+    var p;
+    try { p = RP.updateCheck(); } catch (e) { updFail(e); return; }
+    if (!p || !p.then) { updFail(new Error('E_UPDATE: the shell returned no status')); return; }
+    p.then(updAdopt, updFail);
+  }
+  /* No local "starting" state: until the shell answers, the row keeps saying a
+     newer release is available and the button stays pressable, so a request that
+     never answers cannot leave the row spinning. */
+  function doUpdateApply() {
+    if (!updApi()) { paintUpdate(); return; }
+    var p;
+    try { p = RP.updateApply(); } catch (e) { updFail(e); return; }
+    if (!p || !p.then) { updFail(new Error('E_UPDATE: the shell returned no status')); return; }
+    p.then(updAdopt, updFail);
   }
   function doPetImport() {
     setMsg('petImport', L('打开文件选择…', 'Opening the picker…'), '');
@@ -1900,8 +2088,8 @@
   function doTroubleshoot() {
     var unread = RP.visible().filter(function (d) { return d.battery == null; });
     setMsg('readFail', unread.length
-      ? L('排障流程在 M6 接入。现在能确认的是：' + unread.length + ' 台读不到，多由厂商软件独占 HID 句柄。',
-        'Troubleshooting lands in M6. What is known now: ' + unread.length + ' device(s) unreadable, usually a vendor app holding the HID handle.')
+      ? L('排障流程尚未接入。现在能确认的是：' + unread.length + ' 台读不到，多由厂商软件独占 HID 句柄。',
+        'A troubleshooting flow is not wired up yet. What is known now: ' + unread.length + ' device(s) unreadable, usually a vendor app holding the HID handle.')
       : L('当前没有读不到的设备。', 'No unreadable device right now.'), '');
   }
   function doRenameStart(id) {
@@ -1958,7 +2146,6 @@
       case 'jump': jump(value); break;
       case 'close': RP.hideSettings().catch(function () { /* the shell may already be closing */ }); break;
       case 'minimize': RP.minimizeSettings().catch(function () { /* the window may already be down */ }); break;
-      case 'toggle': toggleKey(value); break;
       case 'pin': var pd = devById(value); if (pd) RP.pin(pd.id, !pd.pinned); break;
       case 'hide': var hd = devById(value); if (hd) RP.hide(hd.id, !hd.hidden); break;
       case 'forget': if (value) RP.forget(value); break;
@@ -1986,6 +2173,13 @@
       case 'resetCancel': ui.resetArmed = false; setMsg('reset', ''); render(); break;
       case 'resetConfirm': doReset(); break;
       case 'checkUpdate': doCheckUpdate(); break;
+      case 'updateApply': doUpdateApply(); break;
+      case 'surface': {
+        var bits = String(value || '').split('|');
+        var sdev = bits[0] ? devById(bits[0]) : null;
+        if (sdev) doSurface(sdev, bits[1]);
+        break;
+      }
       case 'petImport': doPetImport(); break;
       case 'petClear': doPetClear(); break;
       case 'widgetToggle': doWidgetToggle(); break;
@@ -2186,6 +2380,9 @@
       segWrite(key, value);
       return;
     }
+    // A toggle writes the opposite of what the row shows, which for a
+    // factory-true preference is not the opposite of what the key holds.
+    if (name === 'toggle') { toggleKey(value, node.getAttribute('data-d') === '1'); return; }
     act(name, value);
   });
 
@@ -2272,6 +2469,17 @@
     ui.boot = true;
     render();
     window.setTimeout(loadMetrics, 300);
+    // Update state: whatever the shell already knows (a launch check may still be
+    // running) plus every later vov://update event. A shell without the channel
+    // leaves the row saying exactly that instead of offering a dead button.
+    if (updApi()) {
+      RP.updateState().then(updAdopt, function () { /* keep the row on "not checked" */ });
+      if (typeof RP.onUpdate === 'function' && !UP.listening) {
+        UP.listening = true;
+        RP.onUpdate(updAdopt).then(function (stop) { UP.unlisten = stop; },
+          function () { UP.listening = false; });
+      }
+    }
     updateCurrent();
     var deep = /[?&]page=([a-z]+)/.exec(window.location.search || '');
     if (deep) window.setTimeout(function () {

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   VOV · M4 settings · AURORA
+   VOV · settings · AURORA
    Structure: 胶囊导航 + 卡片正文 + 实时预览（design/prototypes/02-aurora.html）
    Tokens mirror app/ui/aurora.css so both windows read as one skin.
    ========================================================================== */
@@ -173,26 +173,8 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .srow:first-of-type { border-top: 0; }
 .sl { min-width: 0; flex: 1 1 auto; }
 .sl b { display: block; font: 500 12px/1.4 var(--sans); }
-.sl > span:not(.ms) { display: block; font: 400 10px/1.5 var(--sans); color: var(--mut); margin-top: 2px; overflow-wrap: anywhere; }
+.sl > span { display: block; font: 400 10px/1.5 var(--sans); color: var(--mut); margin-top: 2px; overflow-wrap: anywhere; }
 .sc { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 62%; }
-
-/* module badge: capability lands in a later milestone */
-.ms {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 2px 4px;
-  border-radius: 4px;
-  border: 1px solid rgba(110, 139, 255, .42);
-  background: rgba(110, 139, 255, .08);
-  color: #4e6ad8;
-  font: 600 7.5px/1 ui-monospace, Consolas, monospace;
-  letter-spacing: .08em;
-  vertical-align: 1px;
-  white-space: nowrap;
-}
-.ms[data-m="M3"] { border-color: rgba(255, 159, 10, .45); background: rgba(255, 159, 10, .09); color: #b26a00; }
-.ms[data-m="M6"] { border-color: rgba(255, 159, 10, .45); background: rgba(255, 159, 10, .09); color: #b26a00; }
-.ms[data-m="M7"] { border-color: rgba(255, 159, 10, .45); background: rgba(255, 159, 10, .09); color: #b26a00; }
 
 /* ---------- controls ---------- */
 .seg {
@@ -385,18 +367,22 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 /* ---------- devices ---------- */
 .sdev {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto auto;
+  /* icon | name | level | tray/taskbar | pin-hide-remove */
+  grid-template-columns: 34px minmax(0, 1fr) auto auto auto;
   gap: 9px;
   align-items: center;
   padding: 8px 0;
   border-top: 1px solid var(--line);
 }
 .sdev:first-of-type { border-top: 0; }
+/* A hidden device has no surface switches (it appears on none), so the row
+   closes up instead of leaving a cell of empty grid. */
+.sdev.hid { grid-template-columns: 34px minmax(0, 1fr) auto auto; }
 /* Drag reorder: the row only fades while it follows the pointer (the list keeps
    its geometry), and the insert line is the single piece of new furniture. The
    row body is the grab area; its buttons keep the pointer cursor and their click. */
 .sdev { cursor: grab; }
-.sdev .nmbtn, .sdev .sacts button { cursor: pointer; }
+.sdev .nmbtn, .sdev .sacts button, .sdev .srf { cursor: pointer; }
 .sdev.dragging { opacity: .45; }
 .sdev.dragging, .sdev.dragging * { cursor: grabbing; }
 .is-reordering { user-select: none; }
@@ -470,6 +456,32 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .sacts button:hover { background: #f3f3f6; color: var(--ink); }
 .sacts button.on { color: var(--accent); background: rgba(110, 139, 255, .11); }
 .sacts svg { width: 15px; height: 15px; }
+
+/* Per-device surface chips: two capsules stacked in the row own column, at the
+   same 9.5px the row already uses for its secondary line, so the label stays
+   readable and the name/level keep their width. On is a filled capsule, off is
+   an outline one: the difference is fill and ink, not hue alone. */
+.sdevsurf { display: grid; gap: 3px; justify-items: stretch; align-content: center; flex: 0 0 auto; }
+.srf {
+  font: 600 9.5px/1 var(--sans);
+  letter-spacing: .01em;
+  padding: 4px 6px;
+  min-width: 42px;
+  border-radius: 6px;
+  border: 1px solid var(--line2);
+  background: #fff;
+  color: var(--mut);
+  text-align: center;
+  white-space: nowrap;
+  transition: color var(--t), background 160ms ease, border-color 160ms ease;
+}
+.srf:hover { color: var(--ink); border-color: #c3c3cd; }
+.srf.on {
+  color: #3a56cf;
+  border-color: rgba(110, 139, 255, .5);
+  background: rgba(110, 139, 255, .12);
+}
+.srf.on:hover { background: rgba(110, 139, 255, .18); }
 .empty { padding: 14px 0 6px; font: 400 10.5px/1.6 var(--sans); color: var(--mut); }
 .empty b { display: block; font: 600 12px/1.4 var(--sans); color: var(--ink); }
 .empty span { display: block; margin-top: 3px; }
@@ -722,7 +734,6 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .tbwin { display: grid; grid-template-columns: repeat(2, 4px); gap: 1.5px; color: #59606b; flex: 0 0 auto; }
 .tbwin i { width: 4px; height: 4px; background: currentColor; display: block; }
 
-
 /* ---------- right: live preview ---------- */
 .pvcol {
   border-left: 1px solid var(--line);
@@ -874,8 +885,16 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   user-select: text;
 }
 
+/* ---------- update card (the one network feature) ---------- */
+.upd { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; width: 100%; }
+.updline { font: 500 11.5px/1.5 var(--sans); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.updline.bad { color: var(--bad); }
+.updbar { display: block; width: 100%; height: 4px; border-radius: 3px; background: rgba(29, 29, 31, .07); overflow: hidden; }
+.updbar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 200ms ease; }
+.updmeta { font: 400 9.5px/1.4 var(--mono); color: var(--mut2); }
+.updact { margin-left: auto; }
 
-/* ---------- skin cards, pets and the band specimen (M5 polish) ---------- */
+/* ---------- skin cards, pets and the band specimen ---------- */
 .petsel .glyph { display: grid; place-items: center; }
 .petsel .glyph svg { display: block; width: 22px; height: 22px; }
 .petsel .pet-glass, .petsel .eye-halo { display: none; }
@@ -909,7 +928,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .pvtaskbar[data-bandtheme="dark"] .clock { color: #9B9BA3; }
 
 /* ==========================================================================
-   Adapt wizard (M6) · AURORA
+   Adapt wizard · AURORA
    Structure + class names follow design/prototypes/02-aurora.html: a floating
    .wizwrap sheet, numbered .wstep pills, .devpick rows, numbered .wpath cards
    and a .wizresult verdict. Scoped to #vovwiz so nothing leaks into the page.

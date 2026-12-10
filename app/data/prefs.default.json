@@ -32,9 +32,10 @@
     "dndTo": "08:00",
     "gameDefer": true,
     "autostart": true,
-    "startMin": false,
+    "startMin": true,
     "ctrlK": true,
     "reduceMotion": false,
+    "updateCheckOnLaunch": true,
     "readOnly": true,
     "telemetry": false
   },

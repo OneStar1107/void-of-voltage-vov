@@ -9,6 +9,7 @@
     "panel-porcelain",
     "settings",
     "widget",
+    "vov-menu",
     "taskbar-*"
   ],
   "permissions": [

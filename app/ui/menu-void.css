@@ -1,0 +1,135 @@
+/* ==========================================================================
+   VOV · tray menu · VOID
+   A right-angle list: hairline rules, a monospaced face, one red edge that only
+   appears under the pointer. No radius, no glow - the whole card is a table of
+   commands with 1px separators, which is the only shape VOID ever uses.
+   ========================================================================== */
+:root {
+  --bg: #0a0a0c;
+  --card: #101013;
+  --line: rgba(255, 255, 255, .09);
+  --line2: rgba(255, 255, 255, .16);
+  --fg: #f2f2f5;
+  --mut: #8a8a93;
+  --mut2: #6a6a72;
+  --red: #ff002c;
+  /* The marker keeps the brand red; text at 9px uses a lighter ink so an error
+     can actually be read on a #101013 card. */
+  --red-ink: #ff5a76;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body { color: var(--fg); font: 400 12px/1.35 var(--mono); -webkit-font-smoothing: antialiased; user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+button:focus { outline: 0; }
+
+.m {
+  position: absolute;
+  inset: 6px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--line2);
+  border-radius: 0;
+  box-shadow: 0 20px 48px -26px #000;
+}
+
+.mh {
+  flex: 0 0 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 9px;
+  letter-spacing: .2em;
+  color: var(--mut);
+}
+.mk { color: var(--fg); }
+.tm { letter-spacing: .06em; color: var(--mut); }
+
+.list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.list::-webkit-scrollbar { width: 0; height: 0; }
+
+.r {
+  position: relative;
+  flex: 0 0 27px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.r:last-child { border-bottom: 0; }
+.r:hover, .r.cur { background: rgba(255, 255, 255, .05); }
+.r:hover::before, .r.cur::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--red);
+}
+
+.gut { flex: 0 0 10px; color: var(--fg); font-size: 11px; line-height: 1; }
+.lb { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.sec {
+  flex: 0 0 18px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 9px;
+  letter-spacing: .16em;
+}
+
+.pick { gap: 8px; }
+.chips { flex: 0 0 auto; display: flex; gap: 4px; }
+.chip {
+  height: 19px;
+  padding: 0 7px;
+  border: 1px solid var(--line2);
+  border-radius: 0;
+  color: var(--mut);
+  font: 400 10.5px/1 var(--mono);
+  letter-spacing: .04em;
+}
+.chip:hover, .chip.cur { color: var(--fg); border-color: var(--fg); }
+.chip.on { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+.chip.on:hover, .chip.on.cur { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+
+.danger:hover, .danger.cur { color: var(--red-ink); }
+
+.status {
+  flex: 0 0 30px;
+  padding: 2px 10px 3px;
+  border-top: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 9px;
+  line-height: 1.3;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.status:empty { visibility: hidden; }
+.status.wait { color: var(--mut); }
+.status.ok { color: var(--fg); }
+.status.bad { color: var(--red-ink); }
+
+html.busy .r, html.busy .chip { pointer-events: none; }

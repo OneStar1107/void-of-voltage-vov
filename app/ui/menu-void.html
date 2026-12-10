@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOV · menu</title>
+  <link rel="stylesheet" href="menu-void.css">
+</head>
+<body>
+  <div class="m" role="menu" aria-label="VOV">
+    <div class="mh">
+      <span class="mk">VOV</span>
+      <span class="tm" data-time>—</span>
+    </div>
+
+    <div class="list">
+      <button class="r" type="button" role="menuitem" data-item data-act="refresh">
+        <span class="gut"></span><span class="lb" data-label="refresh">立即刷新</span>
+      </button>
+
+      <button class="r" type="button" role="menuitemcheckbox" aria-checked="false" data-item data-act="autostart">
+        <span class="gut" data-check="autostart"></span><span class="lb" data-label="autostart">开机自启</span>
+      </button>
+
+      <div class="sec" data-label="taskbar">任务栏位置</div>
+
+      <div class="r pick" role="group" aria-label="侧边">
+        <span class="lb" data-text="side">侧边</span>
+        <span class="chips">
+          <button class="chip" type="button" data-item data-act="side:left" data-dep="side" data-val="left" aria-pressed="false" data-text="sideLeft">左</button>
+          <button class="chip" type="button" data-item data-act="side:right" data-dep="side" data-val="right" aria-pressed="false" data-text="sideRight">右</button>
+        </span>
+      </div>
+
+      <div class="r pick" role="group" aria-label="对齐">
+        <span class="lb" data-text="align">对齐</span>
+        <span class="chips">
+          <button class="chip" type="button" data-item data-act="align:left" data-dep="align" data-val="left" aria-pressed="false" data-label="alignLeft">左对齐</button>
+          <button class="chip" type="button" data-item data-act="align:center" data-dep="align" data-val="center" aria-pressed="false" data-label="alignCenter">居中</button>
+          <button class="chip" type="button" data-item data-act="align:right" data-dep="align" data-val="right" aria-pressed="false" data-label="alignRight">右对齐</button>
+        </span>
+      </div>
+
+      <button class="r" type="button" role="menuitem" data-item data-act="settings">
+        <span class="gut"></span><span class="lb" data-label="settings">设置</span>
+      </button>
+
+      <button class="r danger" type="button" role="menuitem" data-item data-act="quit">
+        <span class="gut"></span><span class="lb" data-label="quit">退出 VOV</span>
+      </button>
+    </div>
+
+    <div class="status" data-status role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="menu-common.js"></script>
+  <script src="menu-void.js"></script>
+</body>
+</html>

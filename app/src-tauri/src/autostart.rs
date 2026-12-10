@@ -28,7 +28,13 @@ pub fn read() -> bool {
     let Ok(raw) = key.get_value::<String, _>(VALUE_NAME) else {
         return false;
     };
-    let path = raw.trim().trim_matches('"');
+    // The value is '"<exe>" --autostart'; take the quoted program, not the switch.
+    let trimmed = raw.trim();
+    let path = if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("")
+    } else {
+        trimmed.split_whitespace().next().unwrap_or("")
+    };
     if path.is_empty() {
         return false;
     }
@@ -42,7 +48,9 @@ pub fn apply(on: bool) -> Result<bool, String> {
     if on {
         let exe = std::env::current_exe()
             .map_err(|error| format!("E_AUTOSTART: no executable path: {error}"))?;
-        let value = format!("\"{}\"", exe.display());
+        // --autostart lets the app tell a Windows launch from a double click: a
+        // boot launch must never pop a window.
+        let value = format!("\"{}\" --autostart", exe.display());
         key.set_value(VALUE_NAME, &value)
             .map_err(|error| format!("E_AUTOSTART: cannot write the Run value: {error}"))?;
     } else if key.get_value::<String, _>(VALUE_NAME).is_ok() {

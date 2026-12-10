@@ -1,0 +1,59 @@
+/* VOV · tray menu · VOID ---------------------------------------------------
+   VOID owns the table: every row is the same 27px line, the check mark lives in
+   a fixed 10px gutter, and side/alignment are square chips instead of the
+   segmented pill AURORA uses or the indented rows PORCELAIN uses. */
+(function () {
+  'use strict';
+
+  var TEXT = {
+    side: ['侧边', 'Side'],
+    sideLeft: ['左', 'L'],
+    sideRight: ['右', 'R'],
+    align: ['对齐', 'Align'],
+    menu: ['VOV 菜单', 'VOV menu']
+  };
+
+  function all(selector) { return Array.prototype.slice.call(document.querySelectorAll(selector)); }
+  function one(selector) { return document.querySelector(selector); }
+
+  var root = one('.m');
+  var statusEl = one('[data-status]');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text || '';
+    statusEl.className = 'status' + (kind ? ' ' + kind : '');
+    statusEl.title = text || '';
+  }
+
+  function render(state, helpers) {
+    var L = helpers.L;
+    root.setAttribute('aria-label', L(TEXT.menu[0], TEXT.menu[1]));
+    one('[data-time]').textContent = helpers.time(state.lastReadMs);
+
+    all('[data-label]').forEach(function (el) {
+      var text = state.labels[el.getAttribute('data-label')];
+      if (text !== undefined) el.textContent = text;
+    });
+
+    all('[data-text]').forEach(function (el) {
+      var pair = TEXT[el.getAttribute('data-text')];
+      if (pair) el.textContent = L(pair[0], pair[1]);
+    });
+
+    all('[data-check]').forEach(function (el) {
+      el.textContent = state[el.getAttribute('data-check')] ? '✓' : '';
+    });
+
+    all('[role="menuitemcheckbox"]').forEach(function (el) {
+      el.setAttribute('aria-checked', state[el.getAttribute('data-act')] ? 'true' : 'false');
+    });
+
+    all('[data-dep]').forEach(function (el) {
+      var on = state[el.getAttribute('data-dep')] === el.getAttribute('data-val');
+      el.classList.toggle('on', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  VOVMenu.start({ render: render, status: setStatus });
+})();

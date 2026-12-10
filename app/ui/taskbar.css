@@ -1,5 +1,7 @@
 /* VOV · taskbar host layout. The band items themselves are styled by
-   vov-band.css, which the settings previews load too — one source, no drift. */
+   vov-band.css, which the settings previews load too — one source, no drift.
+   This file only places the row inside the hosted window: which side of the bar
+   it hugs, how much air it keeps from the bar's edge, and the window height. */
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
 body {
@@ -15,19 +17,24 @@ body[data-align="left"] { justify-content: flex-start; }
 body[data-align="center"] { justify-content: center; }
 body[data-align="right"] { justify-content: flex-end; }
 
+/* The band is the row's own box. 6px of air on each side is also the number
+   vov-band.js reserves as BAND_PAD when it decides how many devices fit, so a
+   fitted row never touches the band's edge and a full row is never clipped. */
 .band {
   height: 36px;
   width: max-content;
   max-width: 100%;
   display: flex;
   align-items: center;
-  padding: 0 4px;
+  padding: 0 6px;
   background: transparent;
   border: 0;
   box-shadow: none;
   overflow: hidden;
 }
-.items { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
-body[data-side="left"] .items { gap: 3px; }
+/* The column gap is written inline by VOVBand.fit() (per skin, see its GAP
+   table) so the taskbar and every preview step with the same rhythm; this is
+   only the fallback for markup that was inserted without fit(). */
+.items { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
 
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }

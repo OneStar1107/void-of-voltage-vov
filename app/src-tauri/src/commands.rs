@@ -96,6 +96,14 @@ pub fn set_pref_value(app: &AppHandle, key: &str, value: Value) -> CmdResult<Sna
     store
         .set_pref(key, &value)
         .map_err(|error| format!("E_PREF: {error}"))?;
+    // The read cadence is live: shortening the interval has to be felt now, not
+    // after the current wait. This never blocks (the timer re-plans itself).
+    if matches!(
+        key,
+        "refreshMin" | "chargeBoost" | "sleepBackoff" | "updateCheckOnLaunch"
+    ) {
+        crate::refresh::reconfigure();
+    }
     finish(app, store)
 }
 
@@ -409,9 +417,32 @@ pub async fn vov_refresh(app: AppHandle) -> CmdResult<Snapshot> {
     // them. A device that answers nothing keeps its last value instead of a zero.
     // The scan talks to hardware and waits for answers, so it runs off the UI
     // thread; the store lock is only taken once the scan is done.
-    tauri::async_runtime::spawn_blocking(move || crate::probe::refresh_now(&app))
+    let result = tauri::async_runtime::spawn_blocking(move || crate::probe::refresh_now(&app))
         .await
-        .map_err(|error| format!("E_READ: {error}"))?
+        .map_err(|error| format!("E_READ: {error}"))?;
+    // A manual read resets the timer so the scheduled one does not fire straight
+    // after it; the next automatic read is a full interval away.
+    crate::refresh::mark_read();
+    result
+}
+
+/// Check GitHub for a newer release. `auto` is the launch check: report only.
+#[tauri::command]
+pub fn vov_update_check(app: AppHandle, auto: Option<bool>) -> crate::updater::UpdateStatus {
+    crate::updater::check(&app, auto.unwrap_or(false));
+    crate::updater::status()
+}
+
+/// Download and install what the last check found, then restart into it.
+#[tauri::command]
+pub fn vov_update_apply(app: AppHandle) -> crate::updater::UpdateStatus {
+    crate::updater::apply(&app);
+    crate::updater::status()
+}
+
+#[tauri::command]
+pub fn vov_update_state() -> crate::updater::UpdateStatus {
+    crate::updater::status()
 }
 
 #[tauri::command]

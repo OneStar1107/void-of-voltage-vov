@@ -248,6 +248,60 @@ pub fn hide_device_icons_once() {
     }
 }
 
+/// Delete the NotifyIconSettings entries that belong to this executable's
+/// device icons but to no device that still exists.
+///
+/// Windows keeps one subkey per (executable, UID) for every notifier it has ever
+/// shown, even after NIM_DELETE. Because 0.6.0 derived the UID from the device's
+/// position in the list, a reorder left the old keys behind: the Windows
+/// "other system tray icons" page then lists several "Void Of Voltage" rows for
+/// the same mouse. Only keys that (a) point at this executable, (b) sit in the
+/// device UID range and (c) are not in `live` are removed, so the app icon and
+/// every other program's settings are untouched.
+///
+/// Returns how many entries were removed.
+pub fn prune_stale_device_icons(live: &[u32]) -> usize {
+    let Some(exe) = current_exe() else { return 0 };
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok(settings) = hkcu.open_subkey_with_flags(SETTINGS_KEY, KEY_READ | KEY_WRITE) else {
+        return 0;
+    };
+    let mut stale: Vec<String> = Vec::new();
+    for entry in settings.enum_keys() {
+        let Ok(name) = entry else { continue };
+        let Ok(sub) = settings.open_subkey_with_flags(&name, KEY_READ) else {
+            continue;
+        };
+        let Ok(stored) = sub.get_value::<String, _>(V_EXE) else {
+            continue;
+        };
+        if !stored_path_matches(&stored, &exe) {
+            continue;
+        }
+        let Ok(uid) = sub.get_value::<u32, _>(V_UID) else {
+            continue;
+        };
+        if !(DEVICE_UID_MIN..=DEVICE_UID_MAX).contains(&uid) {
+            continue;
+        }
+        if live.contains(&uid) {
+            continue;
+        }
+        stale.push(name);
+    }
+    let mut removed = 0usize;
+    for name in &stale {
+        match settings.delete_subkey(name) {
+            Ok(()) => removed += 1,
+            Err(err) => eprintln!("traypromote: cannot drop stale {name}: {err}"),
+        }
+    }
+    if removed > 0 {
+        eprintln!("traypromote: removed {removed} stale device icon setting(s)");
+    }
+    removed
+}
+
 /// %LOCALAPPDATA%\VOV\tray-device-hidden-v1
 fn marker_path() -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")?;

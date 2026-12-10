@@ -393,8 +393,21 @@ fn create_settings(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Close the settings window on the event-loop thread.
+///
+/// The command used to call window.close() straight from the IPC thread.
+/// Tearing a WebView2 window down anywhere but the loop wedges the loop, and a
+/// wedged loop is a wedged low-level mouse hook: the pointer stops and the app
+/// looks crashed (reported on 0.6.0: open settings, close it, pointer freezes).
+/// Teardown is therefore posted, never called, and the caller returns at once.
 pub fn close_settings(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
-        let _ = window.close();
+    if app.get_webview_window(SETTINGS_LABEL).is_none() {
+        return;
     }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window(SETTINGS_LABEL) {
+            let _ = window.close();
+        }
+    });
 }

@@ -169,6 +169,20 @@
       return call('vov_set_battery', { id: id, battery: battery }).then(function () { return battery; });
     },
     setDev: function (id, patch) { return call('vov_set_device', { id: id, patch: patch || {} }); },
+    // Which surface a single device appears on: 'tray' or 'chip'. The snapshot
+    // that comes back is the only truth; the caller must not cache its own copy.
+    setDeviceSurface: function (id, surface, on) {
+      return call('vov_set_device_surface', { id: String(id), surface: String(surface), on: !!on });
+    },
+
+    /* ---------- update (the one networked feature) ---------- */
+    updateCheck: function (auto) { return call('vov_update_check', { auto: !!auto }); },
+    updateApply: function () { return call('vov_update_apply'); },
+    updateState: function () { return call('vov_update_state'); },
+    onUpdate: function (fn) {
+      if (!listen) return Promise.resolve(function () {});
+      return listen('vov://update', fn);
+    },
 
     /* ---------- wizard ---------- */
     wizardSet: function (patch) { return call('vov_wizard_set', { patch: patch || {} }); },

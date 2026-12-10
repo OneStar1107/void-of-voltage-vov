@@ -1,14 +1,23 @@
 /* ==========================================================================
    VOV · taskbar band renderer, one source for the real band and every preview.
 
-   The band is the one surface where the three skins must not look alike:
-   VOID is a dark instrument chip, AURORA is a light glass reading with a
-   hairline arc, PORCELAIN is a printed ledger line with serif figures. The
-   structure (brand mark + number, four forms) stays the same so the forms and
-   the click map keep working; the drawing language changes with data-skin.
+   Three skins, three instruments, one contract. What changes with data-skin is
+   the object, not the paint:
+     VOID      an ink plate: mono figure, a straight level gauge cut into the
+               plate, no light anywhere.
+     AURORA    a glass pill: light figure, the level as one continuous arc under
+               it, a soft (never neon) halo.
+     PORCELAIN a paper label: serif figure, a printed rule under the digits, no
+               glow, square corners.
 
-   Markup contract: every item is a <button class="vb vb-<form>">, the wrapper is
-   .vovband[data-skin][data-theme]. Styles live in vov-band.css.
+   Markup contract: every item is a <button class="vb vb-<form>"> carrying
+     data-id        the device the Rust hit map must resolve a click to
+     data-level     low | mid | high, the three-tone scale each skin colours
+     --vb-frac      0..1 reading, the one number every gauge is drawn from
+   the wrapper is .vovband[data-skin][data-theme][data-form]; styles live in
+   vov-band.css. The six-state power mark (charging / full / plugged / draining
+   / low / unknown) is drawn for every skin and every form; the words come from
+   stateLabel, the band only shows the mark.
 
    Fitting contract: VOVBand.fit(devices, { form, skin, width, side }) is the one
    rule that decides how many items fit a band of "width" CSS px. The real
@@ -29,10 +38,31 @@
     var value = pref('skin');
     return SKINS.indexOf(value) >= 0 ? value : 'void';
   }
+  /* null / "" / undefined are "no reading", not zero: Number(null) is 0, and a
+     gauge drawn at 0% for an unknown device is exactly the 0% lie the product
+     bans. Every gauge below reads this, so they can never show a reading that
+     isn't there. */
   function rawPct(device) {
-    var value = Number(device && device.battery);
+    var raw = device ? device.battery : null;
+    if (raw == null || raw === '') return null;
+    var value = Number(raw);
     if (!isFinite(value)) return null;
     return Math.max(0, Math.min(100, value));
+  }
+  function fracOf(device) {
+    var value = rawPct(device);
+    return value == null ? 0 : value / 100;
+  }
+
+  /* The three-tone scale. One definition for every skin and every form: a chip,
+     a ring and a dial cannot disagree about what "low" is. Unknown ("—") has no
+     level at all, so it never borrows the low colour and never reads as 0%. */
+  function levelOf(device) {
+    var value = rawPct(device);
+    if (value == null) return '';
+    if (value <= 20) return 'low';
+    if (value < 50) return 'mid';
+    return 'high';
   }
   function pctText(device) {
     var value = RP.fmtPct(device);
@@ -41,10 +71,13 @@
   function stateText(device) {
     try { return RP.t(RP.stateKey(device)); } catch (error) { return ''; }
   }
-  function numHtml(device) {
+  /* compact = the gauge forms (ring, dial). A 24px ring already draws the scale
+     around the figure, so the unit glyph would only crowd the ticks; the number
+     stays the panel's number and the unit is in the tooltip and the aria label. */
+  function numHtml(device, compact) {
     var value = RP.fmtPct(device);
     if (value === '\u2014') return '<span class="vb-num">\u2014</span>';
-    return '<span class="vb-num">' + value + '<u>%</u></span>';
+    return '<span class="vb-num">' + value + (compact ? '' : '<u>%</u>') + '</span>';
   }
   function boltSvg() {
     return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M13.4 2 5 13.2h4.9L8.6 22 19 10.4h-5.2L13.4 2Z"/></svg>';
@@ -53,7 +86,7 @@
     var state = RP.stateOf(device);
     if (state === 'charging') return '<span class="vb-bolt" aria-hidden="true">' + boltSvg() + '</span>';
     if (state === 'full') return '<span class="vb-ok" aria-hidden="true">\u2713</span>';
-    // "asleep" is already carried by the dimmed row and the em dash; the old
+    // "asleep" is already carried by the muted figure and the em dash; the old
     // trailing middle dot added a second, unexplained mark after the number.
     if (state === 'unknown') return '<span class="vb-q" aria-hidden="true">?</span>';
     return '';
@@ -66,159 +99,219 @@
   }
   function attrs(device, form, extra) {
     var state = RP.stateOf(device);
+    var level = levelOf(device);
     var cls = 'vb vb-' + form + (state === 'low' ? ' low' : '') + (state === 'asleep' ? ' asleep' : '') +
       (state === 'unknown' ? ' unk' : '') + (extra ? ' ' + extra : '');
-    return ' type="button" class="' + cls + '" data-id="' + esc(device.id) + '" aria-label="' +
-      esc(titleFor(device)) + '" title="' + esc(titleFor(device)) + '"';
+    return ' type="button" class="' + cls + '"' + (level ? ' data-level="' + level + '"' : '') +
+      ' data-id="' + esc(device.id) + '" style="--vb-frac:' + fracOf(device).toFixed(4) + '"' +
+      ' aria-label="' + esc(titleFor(device)) + '" title="' + esc(titleFor(device)) + '"';
   }
 
-  /* The ghost of the device outline behind the figure: the brand mark says who
-     the device is, the ghost says what kind of device it is. It is skipped
-     entirely when type-marks.js was not loaded (the AURORA/PORCELAIN settings
-     pages, any preview without the glyph sheet), so a missing glyph leaves no
-     empty box and no console error. Size belongs to the skin: VOID draws the
-     widest ghost, AURORA a finer one, PORCELAIN a smaller print; position and
-     opacity are the --vb-wm-top / --vb-wm-left / --vb-wm-opacity custom
-     properties in vov-band.css. */
+  /* The ghost of the device outline: the brand mark says who the device is, the
+     ghost says what kind of device it is. Skipped entirely when type-marks.js
+     was not loaded (any preview without the glyph sheet), so a missing glyph
+     leaves no empty box and no console error. Chip form only, always 17% ink —
+     the concentration is the user's. At 22px the plate has no empty field, so
+     the ghost sits at the right end (--vb-wm-right / --vb-wm-top in
+     vov-band.css): a solid figure over a faint outline still reads, while a
+     logo and an outline at the same size cross each other into a smudge. */
   function watermark(device, skin) {
     if (!global.typeMark) return '';
-    var size = skin === 'void' ? 22 : (skin === 'aurora' ? 18 : 20);
+    var size = skin === 'aurora' ? 17 : 18;
     return '<span class="vb-wm" aria-hidden="true">' + global.typeMark(device.type, size) + '</span>';
   }
 
+  /* ---------------- the reading, drawn four ways ----------------
+     One fill language per skin: a straight gauge cut into the plate (VOID), one
+     continuous arc under the figure (AURORA), a printed rule under the digits
+     (PORCELAIN). All of them read --vb-frac and the level colour, so the three
+     skins show the same reading with the same scale. */
+
+  function gauge(device) {
+    var dash = (fracOf(device) * 100).toFixed(1);
+    return '<span class="vb-gauge" aria-hidden="true"><i style="width:' + dash + '%"></i></span>';
+  }
+  function arcRule() {
+    /* No width here: the printed rule sizes itself from --vb-frac as a share of
+       the figure's own column (vov-band.css), so it can never outgrow the
+       digits it underlines. */
+    return '<span class="vb-rule"></span>';
+  }
+
+  /* AURORA: one path, pathLength="100", so the dash is percent and no
+     circumference constant can drift from the drawn radius. non-scaling-stroke
+     keeps the hairline 1px while the box stretches. */
+  var ARC_PATH = 'M2 5.7C24 1.2 76 1.2 98 5.7';
+  function arcSvg(device) {
+    var dash = (fracOf(device) * 100).toFixed(1);
+    return '<svg class="vb-arcs" viewBox="0 0 100 7" preserveAspectRatio="none" aria-hidden="true" focusable="false">' +
+      '<path class="vb-arc-track" d="' + ARC_PATH + '" pathLength="100" fill="none" stroke-width="1"' +
+      ' vector-effect="non-scaling-stroke"/>' +
+      '<path class="vb-arc-fill" d="' + ARC_PATH + '" pathLength="100" fill="none" stroke-width="1"' +
+      ' vector-effect="non-scaling-stroke" stroke-dasharray="' + dash + ' 100"/></svg>';
+  }
+
   function chip(device, skin, opts) {
-    var p = rawPct(device);
-    var underline = 12 + (p == null ? 0 : p * 0.14);
-    var mark = RP.brandMark(device.brand, skin === 'void' ? 14 : 16);
     var ghost = opts && opts.watermark ? watermark(device, skin) : '';
-    var rule = skin === 'aurora' ? '' :
-      '<span class="vb-ul" style="width:' + underline.toFixed(0) + 'px"></span>';
-    /* PORCELAIN prints the figure on its own ink rule (the design's .b-chip
-       .bnw column): number and 1px line share one vertical stack, so the rule
-       sits under the digits instead of stranded on the chip's bottom edge.
-       VOID keeps the rule pinned to the edge as the dark chip's waterline. */
+    var mark = '<span class="vb-mark">' + RP.brandMark(device.brand, skin === 'aurora' ? 14 : 13) + '</span>';
     if (skin === 'porcelain') {
-      return '<button' + attrs(device, 'chip') + '>' + ghost +
-        '<span class="vb-mark">' + mark + '</span>' +
-        '<span class="vb-stack">' + numHtml(device) + rule + '</span>' +
-        stateMark(device) +
-        '</button>';
+      /* The figure and its rule are one vertical stack (a printed column), so
+         the ink line sits 1-2px under the digits instead of on the plate edge. */
+      return '<button' + attrs(device, 'chip') + '>' + ghost + mark +
+        '<span class="vb-stack">' + numHtml(device) + arcRule() + '</span>' +
+        stateMark(device) + '</button>';
     }
-    return '<button' + attrs(device, 'chip') + '>' + ghost +
-      '<span class="vb-mark">' + mark + '</span>' +
-      numHtml(device) +
-      (skin === 'aurora' ? '' : stateMark(device)) +
-      rule +
-      '</button>';
+    if (skin === 'aurora') {
+      return '<button' + attrs(device, 'chip') + '>' + ghost + mark +
+        numHtml(device) + stateMark(device) + arcSvg(device) + '</button>';
+    }
+    return '<button' + attrs(device, 'chip') + '>' + ghost + mark +
+      numHtml(device) + stateMark(device) + gauge(device) + '</button>';
   }
 
+  /* Capsule: a shallow track instead of a deep chip. Same three surfaces — ink
+     plate, glass pill, paper strip — and the same level ink in the fill. */
   function capsule(device, skin, opts) {
-    var p = rawPct(device);
-    return '<button' + attrs(device, 'cap') + '>' +
-      '<span class="vb-fill" style="width:' + (p == null ? 0 : p) + '%"></span>' +
-      '<span class="vb-mark">' + RP.brandMark(device.brand, 13) + '</span>' +
+    var bar = '<span class="vb-fill" aria-hidden="true"></span>';
+    return '<button' + attrs(device, 'cap') + '>' + bar +
+      '<span class="vb-mark">' + RP.brandMark(device.brand, skin === 'aurora' ? 13 : 12) + '</span>' +
       numHtml(device) + stateMark(device) +
-      '</button>';
+      (skin === 'aurora' ? arcSvg(device) : '') + '</button>';
   }
 
-  /* ringStyle = "segmented" (the preference every preview and the taskbar read):
-     three arcs with a clear 8 degree gap. The track is drawn arc by arc, not as
-     one full circle, so the three pieces read as three on a light sheet; each
-     arc then fills with its share of the reading. */
-  function ringSegs(r, value, width, trackOpacity) {
+  /* ---------------- ring geometry ----------------
+     VOID draws a scale of twelve ticks, AURORA one continuous arc plus its own
+     halo, PORCELAIN a hairline register circle around a fine arc. Colours live
+     in CSS (the track/fill/halo classes); only geometry is here. ringStyle
+     ("segmented") groups the scale into three arcs in all three skins, so the
+     preference is never a dead control. */
+  function tickRing(frac, segmented) {
+    var out = '';
+    for (var i = 0; i < 12; i += 1) {
+      /* "Segmented" is the same three-arc grouping the other two skins draw:
+         four ticks 24 degrees apart, then a visible gap before the next group.
+         The lit rule stays sequential, so a group fills before the next starts
+         exactly like the arcs do. */
+      var group = segmented ? Math.floor(i / 4) : 0;
+      var index = segmented ? i % 4 : i;
+      var deg = segmented ? (-90 + group * 120 + 6 + index * 24) : (-90 + i * 30);
+      var angle = deg * Math.PI / 180;
+      var lit = (i + 1) / 12 <= frac + 0.02;
+      out += '<line class="vb-tick' + (lit ? ' on' : '') + '" x1="' + (12 + 9.3 * Math.cos(angle)).toFixed(2) +
+        '" y1="' + (12 + 9.3 * Math.sin(angle)).toFixed(2) + '" x2="' + (12 + 10.9 * Math.cos(angle)).toFixed(2) +
+        '" y2="' + (12 + 10.9 * Math.sin(angle)).toFixed(2) + '"/>';
+    }
+    return out;
+  }
+  function segArcs(frac, r, width) {
     var circ = 2 * Math.PI * r;
     var span = circ / 3 - circ * 8 / 360;
     var out = '';
     for (var i = 0; i < 3; i += 1) {
-      var frac = Math.max(0, Math.min(1, (value - i * 100 / 3) / (100 / 3)));
-      var len = span * frac;
+      var part = Math.max(0, Math.min(1, (frac * 100 - i * 100 / 3) / (100 / 3)));
       /* Rotate each arc to its own start (12 o'clock + i*120 + half the gap)
          instead of shifting the dash pattern with dashoffset, so the fill always
          begins where its track begins. */
       var rot = 'rotate(' + (-90 + i * 120 + 4).toFixed(2) + ' 12 12)';
-      out += '<circle cx="12" cy="12" r="' + r + '" fill="none" stroke="currentColor" stroke-opacity="' + trackOpacity +
-        '" stroke-width="' + width + '" stroke-linecap="butt" stroke-dasharray="' + span.toFixed(1) + ' ' +
-        (circ - span).toFixed(1) + '" transform="' + rot + '"/>';
-      if (len > 0.2) {
-        out += '<circle cx="12" cy="12" r="' + r + '" fill="none" stroke="currentColor" stroke-width="' + width +
-          '" stroke-linecap="butt" stroke-dasharray="' + len.toFixed(1) + ' ' + (circ - len).toFixed(1) +
+      out += '<circle class="vb-arc-track" cx="12" cy="12" r="' + r + '" fill="none" stroke-width="' + width +
+        '" stroke-dasharray="' + span.toFixed(1) + ' ' + (circ - span).toFixed(1) + '" transform="' + rot + '"/>';
+      if (part > 0.004) {
+        out += '<circle class="vb-arc-fill" cx="12" cy="12" r="' + r + '" fill="none" stroke-width="' + width +
+          '" stroke-dasharray="' + (span * part).toFixed(1) + ' ' + (circ - span * part).toFixed(1) +
           '" transform="' + rot + '"/>';
       }
     }
     return out;
   }
-
+  function radialArc(frac, r, width, cls, cap) {
+    var circ = 2 * Math.PI * r;
+    var len = circ * frac;
+    if (len < 0.2) return '';
+    return '<circle class="' + cls + '" cx="12" cy="12" r="' + r + '" fill="none" stroke-width="' + width +
+      '" stroke-linecap="' + (cap || 'round') + '" stroke-dasharray="' + len.toFixed(2) + ' ' + circ.toFixed(2) +
+      '" transform="rotate(-90 12 12)"/>';
+  }
   function ringSvg(device, skin) {
-    var p = rawPct(device);
-    var unknown = p == null;
-    var value = unknown ? 0 : p;
+    var frac = fracOf(device);
     var segmented = pref('ringStyle') === 'segmented';
     var out = '<svg class="vb-rings" viewBox="0 0 24 24" aria-hidden="true" focusable="false">';
-    var r = 9.1;
-    var circ = 2 * Math.PI * r;
-    var len = circ * value / 100;
-    if (skin === 'porcelain') {
-      out += '<circle cx="12" cy="12" r="11.1" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width=".55"/>';
+    if (skin === 'void') {
+      return out + tickRing(frac, segmented) + '</svg>';
+    }
+    if (skin === 'aurora') {
       if (segmented) {
-        out += ringSegs(8.4, value, '1.6', '.16');
+        out += segArcs(frac, 8.9, 1.6);
       } else {
-        out += '<circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-opacity=".16" stroke-width="1"/>';
-        if (!unknown) {
-          out += '<circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"' +
-            ' stroke-dasharray="' + (2 * Math.PI * 8.4 * value / 100).toFixed(1) + ' ' + (2 * Math.PI * 8.4).toFixed(1) +
-            '" transform="rotate(-90 12 12)"/>';
-        }
+        out += '<circle class="vb-arc-track" cx="12" cy="12" r="9.1" fill="none" stroke-width="1.6"/>';
+        out += radialArc(frac, 9.1, 3.8, 'vb-arc-halo');
+        out += radialArc(frac, 9.1, 1.6, 'vb-arc-fill');
       }
-      out += '</svg>';
-      return out;
+      return out + '</svg>';
     }
+    out += '<circle class="vb-arc-outline" cx="12" cy="12" r="11.1" fill="none" stroke-width=".55"/>';
     if (segmented) {
-      out += ringSegs(r, value, skin === 'aurora' ? '1.7' : '2.6', skin === 'aurora' ? '.12' : '.16');
+      out += segArcs(frac, 8.4, 1.4);
     } else {
-      out += '<circle cx="12" cy="12" r="' + r + '" fill="none" stroke="currentColor" stroke-opacity="' +
-        (skin === 'aurora' ? '.12' : '.16') + '" stroke-width="' + (skin === 'aurora' ? '2' : '2.6') + '"/>';
-      if (!unknown) {
-        out += '<circle cx="12" cy="12" r="' + r + '" fill="none" stroke="currentColor" stroke-width="' +
-          (skin === 'aurora' ? '1.7' : '2.6') + '" stroke-linecap="round" stroke-dasharray="' + len.toFixed(1) + ' ' +
-          circ.toFixed(1) + '" transform="rotate(-90 12 12)"/>';
-      }
+      out += '<circle class="vb-arc-track" cx="12" cy="12" r="8.4" fill="none" stroke-width="1.1"/>';
+      out += radialArc(frac, 8.4, 1.5, 'vb-arc-fill');
     }
-    out += '</svg>';
-    return out;
+    return out + '</svg>';
   }
-  function ring(device, skin, opts) {
-    return '<button' + attrs(device, 'ring') + '>' + ringSvg(device, skin) + numHtml(device) + '</button>';
+  function ring(device, skin) {
+    return '<button' + attrs(device, 'ring') + '>' + ringSvg(device, skin) + numHtml(device, true) + '</button>';
   }
 
+  /* ---------------- dial geometry ----------------
+     A 240-degree scale with a pointer. VOID keeps a bare scale and a square
+     pointer, AURORA adds the continuous trail a glass instrument would hold,
+     PORCELAIN a hairline register circle outside the ticks. */
   function dialSvg(device, skin) {
+    /* Start at 150 degrees and sweep clockwise to 390 (= 30): the scale opens
+       at the bottom, which is where the figure sits, instead of opening on the
+       left the way the old -120..120 sweep did. */
     var count = 12;
-    var start = -120;
+    var start = 150;
     var sweep = 240;
     var center = 13;
+    var frac = fracOf(device);
     var out = '<svg class="vb-dials" viewBox="0 0 26 26" aria-hidden="true" focusable="false">';
+    if (skin === 'aurora') {
+      /* The trail is the same continuous-arc language as the chip, drawn on the
+         tick radius so it sits just inside the scale. */
+      var circ = 2 * Math.PI * 9.4;
+      var len = circ * frac * (240 / 360);
+      if (len > 0.2) {
+        out += '<circle class="vb-dial-trail" cx="13" cy="13" r="9.4" fill="none" stroke-width="2.2"' +
+          ' stroke-linecap="round" stroke-dasharray="' + len.toFixed(2) + ' ' + circ.toFixed(2) +
+          '" transform="rotate(150 13 13)"/>';
+      }
+    }
+    if (skin === 'porcelain') {
+      out += '<circle class="vb-arc-outline" cx="13" cy="13" r="12.1" fill="none" stroke-width=".5"/>';
+    }
     for (var i = 0; i < count; i += 1) {
       var angle = (start + sweep * i / count) * Math.PI / 180;
       /* The last tick closes the 100% end of the sweep, so it is a major tick
          too: without it the scale stops one step short of full. */
       var major = (i % 3 === 0) || (i === count - 1);
-      var inner = major ? 8.2 : 9.5;
-      var outer = skin === 'porcelain' ? 11.3 : 11.2;
-      var x1 = (center + inner * Math.cos(angle)).toFixed(2);
-      var y1 = (center + inner * Math.sin(angle)).toFixed(2);
-      var x2 = (center + outer * Math.cos(angle)).toFixed(2);
-      var y2 = (center + outer * Math.sin(angle)).toFixed(2);
-      out += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
-        '" stroke="currentColor" stroke-opacity="' + (major ? '.82' : (skin === 'aurora' ? '.34' : '.42')) +
-        '" stroke-width="' + (major ? '1.3' : '.85') + '"/>';
+      var inner = major ? 8.4 : 9.6;
+      var outer = skin === 'porcelain' ? 11.4 : 11.2;
+      out += '<line class="vb-tick' + (major ? ' major' : '') + '" x1="' +
+        (center + inner * Math.cos(angle)).toFixed(2) + '" y1="' + (center + inner * Math.sin(angle)).toFixed(2) +
+        '" x2="' + (center + outer * Math.cos(angle)).toFixed(2) + '" y2="' +
+        (center + outer * Math.sin(angle)).toFixed(2) + '"/>';
     }
     out += '</svg>';
     return out;
   }
-  function dial(device, skin, opts) {
-    var p = rawPct(device);
-    var angle = -120 + 240 * (p || 0) / 100;
-    var needle = p == null ? '' : '<span class="vb-needle" style="transform:rotate(' + angle.toFixed(1) + 'deg)"></span>';
-    return '<button' + attrs(device, 'dial') + '>' + dialSvg(device, skin) + needle + numHtml(device) + '</button>';
+  function dial(device, skin) {
+    var frac = fracOf(device);
+    /* CSS rotate(0) points up; the scale starts at 150 degrees from 3 o'clock,
+       which is rotate(240) for a pointer. */
+    var angle = 240 + 240 * frac;
+    var needle = rawPct(device) == null ? '' :
+      '<span class="vb-needle" style="transform:rotate(' + angle.toFixed(1) + 'deg)"></span>';
+    return '<button' + attrs(device, 'dial') + '>' + dialSvg(device, skin) + needle + numHtml(device, true) + '</button>';
   }
 
   function item(device, form, skin, opts) {
@@ -230,59 +323,48 @@
 
   /* ---------------- width model ----------------
      One table decides who fits where, for the real band and every preview.
-     slot = the width an item of that form/skin occupies in a row, measured
-     against vov-band.css in the app's own WebView (1:1, no zoom):
+     slot = the width one item of that form/skin occupies in a row, taken from
+     the fixed box each form declares in vov-band.css (1:1, no zoom):
 
        skin        chip  capsule  ring  dial
-       void         46     56      24    30   (all four fixed in CSS)
-       aurora       62     64      26    30   (chip content sized: 48 - 61.5)
-       porcelain    68     58      26    30   (chip fixed: --vb-chip-w = 68px)
+       void         62     59      24    26
+       aurora       65     64      24    26
+       porcelain    66     66      24    26
 
-     PORCELAIN's chip is a fixed plate now (width: var(--vb-chip-w) in
-     vov-band.css), so 68 is its exact width, not a worst case: three of them
-     plus two 4px gaps are 212px, exactly what the 220px right-hand strip has
-     after its own padding, and a row of them never changes width as the
-     readings do. The chip's inner spacing was tuned so the widest reading
-     (100% + charging bolt) still sits inside 68px with the state mark 3px clear
-     of the figure - see the comment on .vb-chip in vov-band.css.
+     Chip and capsule are fixed plates, not content-sized: a row of them never
+     changes width as the readings do, so the hit rectangles reported to Rust
+     never move under a hover either. Each plate is a computed budget: padding
+     + the brand mark + a gap + the widest figure ("100%" plus a 6-state mark,
+     measured in the app's own WebView at 2x) + the state mark + the skin's own
+     padding. The numbers are the plates' own min-widths in vov-band.css; if a
+     future font shifts the widest figure, taskbar.js re-measures the drawn row
+     and drops a device rather than clipping one.
 
-     AURORA is the one chip left that grows with its digits, so its slot carries
-     the widest case ("100%" plus a state mark): a fitted row can never clip its
-     last chip, and a row of short readings just leaves a few unused px at the
-     end of the strip. The old table under-counted aurora (58) and porcelain
-     (54), which is how a 100% chip ended up cut off.
-
-     GAP is the column gap from vov-band.css, except that taskbar.css packs the
-     left-aligned band at 3px whatever the skin. Previews receive the same
-     number through fit(), so the two cannot drift apart.
-     BAND_PAD is the .band padding (4px + 4px, border-box) in taskbar.css. */
+     GAP is the column gap per skin (vov-band.css): VOID packs at 3px like a
+     rack of instruments, AURORA breathes at 6px, PORCELAIN sets 4px like a line
+     of printed labels. BAND_PAD is the .band padding (6px + 6px) in
+     taskbar.css, border-box. */
   var SLOT = {
-    void: { chip: 46, capsule: 56, ring: 24, dial: 30 },
-    aurora: { chip: 62, capsule: 64, ring: 26, dial: 30 },
-    porcelain: { chip: 68, capsule: 58, ring: 26, dial: 30 }
+    void: { chip: 62, capsule: 59, ring: 24, dial: 26 },
+    aurora: { chip: 65, capsule: 64, ring: 24, dial: 26 },
+    porcelain: { chip: 66, capsule: 66, ring: 24, dial: 26 }
   };
-  /* PORCELAIN packs at 3px on both sides: with 68px chips that is 210px for
-     three in the 220px right strip, leaving 2px of real margin instead of the
-     0px an exactly-full row has (the caller's width comes from a DPI division
-     and can land a fraction under 220, which would drop the whole strip to two
-     chips even though nothing would be clipped). */
-  var GAP = { void: 3, aurora: 6, porcelain: 3 };
-  var BAND_PAD = 8;
+  var GAP = { void: 3, aurora: 6, porcelain: 4 };
+  var BAND_PAD = 12;
   /* Half a pixel of slack, the same tolerance taskbar.js uses when it re-measures
-     the drawn row. A porcelain row is exactly the band's content box (3 x 68 +
-     2 x 4 = 212px), and the host reports the band as outer size / scale factor,
-     which can land a fraction under the 220px it was asked for: without the slack
-     such a machine would drop to two chips for a tenth of a pixel. Every chip
-     carries at least 3px of padding, so borrowing this much can only shave
+     the drawn row: the host reports the band as outer size / scale factor, which
+     can land a fraction under the width it was asked for, and without the slack
+     such a machine would drop a whole device for a tenth of a pixel. Every plate
+     carries at least 5px of padding, so borrowing this much can only shave
      padding, never ink. */
   var FIT_EPSILON = 0.5;
 
   function slot(form, skin) {
     var row = SLOT[skin] || SLOT.void;
-    return row[form] || SLOT.void[form] || 46;
+    return row[form] || SLOT.void[form] || 56;
   }
-  function gapFor(skin, side) {
-    return side === 'left' ? 3 : (GAP[skin] || 3);
+  function gapFor(skin) {
+    return GAP[skin] || 3;
   }
 
   /* How many items fit a band of "width" CSS px. Pure: the same arguments give
@@ -291,7 +373,7 @@
   function slotLimit(count, form, skin, width, side) {
     if (!count) return 0;
     var item = slot(form, skin);
-    var gap = gapFor(skin, side === 'right' ? 'right' : 'left');
+    var gap = gapFor(skin);
     var px = Number(width);
     var room = Math.max(0, (isFinite(px) && px > 0 ? px : 544) - BAND_PAD);
     var limit = side === 'right' ? Math.min(3, count) : count;
@@ -380,7 +462,7 @@
     var theme = opts.theme === 'light' ? 'light' : 'dark';
     var px = Number(opts.width);
     var width = isFinite(px) && px > 0 ? px : 544;
-    var gap = gapFor(skin, side);
+    var gap = gapFor(skin);
     var room = Math.max(0, width - BAND_PAD);
     var list = visibleList(devices);
     var limit = slotLimit(list.length, form, skin, width, side);
@@ -404,10 +486,10 @@
     };
   }
 
-  /* How many items fit in a band of `width` CSS px. The real taskbar and every
+  /* How many items fit in a band of "width" CSS px. The real taskbar and every
      preview call this, so the preview cannot promise slots the band will not
-     actually draw. Now a thin alias of slotLimit, so an un-migrated caller
-     and fit() cannot disagree; new code calls fit(). */
+     actually draw. A thin alias of slotLimit, so an un-migrated caller and
+     fit() cannot disagree; new code calls fit(). */
   function maxSlots(count, form, skin, width, side) {
     return slotLimit(count, FORMS.indexOf(form) >= 0 ? form : 'chip',
       SKINS.indexOf(skin) >= 0 ? skin : currentSkin(), width, side);
@@ -424,6 +506,7 @@
     gap: gapFor,
     maxSlots: maxSlots,
     currentSkin: currentSkin,
-    pctText: pctText
+    pctText: pctText,
+    levelOf: levelOf
   };
 })(window);

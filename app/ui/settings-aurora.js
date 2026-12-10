@@ -1,9 +1,9 @@
 /* ==========================================================================
-   VOV · M4 settings · AURORA
+   VOV · settings · AURORA
    8 pages. Every control reads RP and writes RP.setPref (immediate persist).
-   Capabilities that land later (M5/M6/M7) keep their real preference write but
-   carry an M badge and answer a click with an honest inline line — never a fake
-   success. No number is invented here: everything renders from the snapshot.
+   The few switches the shell does not honour yet say so in a plain inline
+   line, never a fake success. No number is invented here: everything renders
+   from the snapshot.
    ========================================================================== */
 (function () {
   'use strict';
@@ -69,7 +69,12 @@
     placeTimer: 0,
     /* The order a drop just wrote, held on screen until the snapshot matches it. */
     pendingOrder: null,
-    updating: false,
+    /* The last UpdateStatus the shell sent (updateState / onUpdate). null means
+       nothing has been asked yet, so the card says so instead of guessing. */
+    update: null,
+    /* A click is in flight between the press and the first status: it only
+       disables the button, it never claims a state the shell has not sent. */
+    updBusy: false,
     exportPath: '',
     copied: false,
     msg: null
@@ -388,23 +393,13 @@
     return '<section class="scard"><div class="scardh"><h4>' + esc(title) + '</h4>' +
       (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>' + body + '</section>';
   }
-  function badge(m) {
-    return m ? ' <span class="ms" data-m="' + m + '">' + m + '</span>' : '';
-  }
-  function row(key, label, ctrl, hint, m, block) {
-    var attrs = '';
-    if (m) {
-      var tip = L('保存后于 ' + m + ' 生效', 'Takes effect in ' + m);
-      attrs = ' title="' + esc(tip) + '" aria-description="' + esc(tip) + '"';
-    }
+  function row(key, label, ctrl, hint, block) {
     /* A block row whose card title already names it passes no label at all: an
        empty <b> would still be one line of markup saying nothing. */
-    return '<div class="srow' + (block ? ' block' : '') + '" data-row="' + key + '"' + attrs + '>' +
-      '<div class="sl">' + (label ? '<b>' + esc(label) + badge(m) + '</b>' : '') +
+    return '<div class="srow' + (block ? ' block' : '') + '" data-row="' + key + '">' +
+      '<div class="sl">' + (label ? '<b>' + esc(label) + '</b>' : '') +
       (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>' +
-      /* With no label the milestone pill rides with the control, so it never
-         floats alone on a line above it. */
-      '<div class="sc">' + (label ? '' : badge(m)) + ctrl + '</div></div>' + noteFor(key, '');
+      '<div class="sc">' + ctrl + '</div></div>' + noteFor(key, '');
   }
   function seg(key, act, value, opts, small) {
     var h = '<div class="seg' + (small ? ' sm' : '') + '" role="group">';
@@ -421,6 +416,15 @@
     return '<button type="button" class="switch' + (on ? ' on' : '') + '" data-act="toggle" data-v="' + key + '"' +
       ' data-f="tgl:' + key + '" role="switch" aria-checked="' + on + '" aria-label="' + esc(label) + '"><i></i></button>';
   }
+  /* A switch whose pref is missing from an older state file still draws the state
+     the shell really behaves with: the caller's default stands in for the key. */
+  function tglDef(key, label, dflt) {
+    var raw = RP.getPref(key);
+    var on = raw === undefined || raw === null ? !!dflt : !!raw;
+    return '<button type="button" class="switch' + (on ? ' on' : '') + '" data-act="toggle" data-v="' + key + '"' +
+      ' data-f="tgl:' + key + '" role="switch" aria-checked="' + on + '" aria-label="' + esc(label) + '"><i></i></button>';
+  }
+
   function widgetTgl(label) {
     var on = RP.widgetVisible;
     return '<button type="button" class="switch' + (on ? ' on' : '') + '" data-act="widgetToggle" data-f="tgl:widget"' +
@@ -448,7 +452,36 @@
     return t({ s: 'sizeS', m: 'sizeM', l: 'sizeL' }[s] || 'sizeM');
   }
 
-  /* ---------- page 1: devices ---------- */
+  /* ---------- page 1: devices ----------
+     Two per-device surface flags live in the device table (chipShow / trayShow,
+     true when the key is absent). Every surface reads them from the same
+     snapshot, so a switch here is never flipped locally: the write goes to Rust
+     and the row redraws when vov://state comes back with what actually happened. */
+  function surfBtn(d, surface, on, label, aria) {
+    return '<button type="button" class="srf' + (on ? ' on' : '') + '" data-act="surface" data-v="' + esc(d.id) + '"' +
+      ' data-surface="' + surface + '" data-f="surf:' + esc(d.id) + ':' + surface + '"' +
+      ' aria-pressed="' + on + '" aria-label="' + esc(aria) + ' · ' + esc(RP.nameOf(d)) + '">' + esc(label) + '</button>';
+  }
+  function surfCell(d) {
+    var tray = d.trayShow !== false;
+    var chip = d.chipShow !== false;
+    return '<div class="sdevsurf" role="group" aria-label="' + esc(L('显示位置', 'Where it shows')) + '">' +
+      surfBtn(d, 'tray', tray, L('托盘', 'Tray'), L('在托盘显示', 'Show in the tray')) +
+      surfBtn(d, 'chip', chip, L('任务栏', 'Taskbar'), L('在任务栏电量区显示', 'Show in the taskbar band')) +
+      '</div>';
+  }
+  function setSurface(id, surface, on) {
+    var write = RP.setDeviceSurface;
+    if (typeof write !== 'function') {
+      say('surf:' + id, '这个开关的写入接口还没接上，设备没有改动。',
+        'The write call behind this switch is not wired up yet; nothing was changed.', 'warn');
+      return;
+    }
+    write.call(RP, id, surface, on).catch(function (err) {
+      failAt('surf:' + id, L('保存失败：', 'Save failed: '), L('保存失败：', 'Save failed: '), err);
+    });
+  }
+
   function devRow(d) {
     var brand = RP.brandOf(d);
     var pct = RP.fmtPct(d);
@@ -468,11 +501,12 @@
     if (d.hostText) sub.push(d.hostText);
     var pinnedOn = !!d.pinned;
     var forgetArmed = state.forgetArm === d.id;
-    var h = '<div class="sdev" data-dev="' + esc(d.id) + '" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">' +
+    var h = '<div class="sdev' + (d.hidden ? ' hid' : '') + '" data-dev="' + esc(d.id) + '" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">' +
       '<span class="sicon" style="--bc:' + esc(brand.color) + '">' + RP.brandMark(d.brand, 18) + '</span>' +
       '<div class="sinfo"><span class="au-line">' + name + '</span>' +
       '<span class="sub">' + esc(sub.filter(Boolean).join(' \u00b7 ')) + '</span></div>' +
       '<b class="spct ' + pctCls(d) + '">' + esc(pct) + (pct === '\u2014' ? '' : '%') + '</b>' +
+      (d.hidden ? '' : surfCell(d)) +
       '<div class="sacts">' +
       '<button type="button" data-act="pin" data-v="' + esc(d.id) + '" data-f="pin:' + esc(d.id) + '"' + (pinnedOn ? ' class="on"' : '') +
       ' title="' + esc(t('devPinned')) + '" aria-label="' + esc(t('devPinned')) + '" aria-pressed="' + pinnedOn + '">' + I_PIN + '</button>' +
@@ -489,7 +523,7 @@
       h += '<span class="snote warn" role="status">' +
         esc(L('再点一次移除按钮，这只会删掉本机记录。', 'Click remove again \u2014 this only deletes the local record.')) + '</span>';
     }
-    return h + noteFor('rename:' + d.id, '');
+    return h + noteFor('rename:' + d.id, '') + noteFor('surf:' + d.id, '');
   }
 
   /* The optimistic order: rows follow the order a drop just wrote until Rust's
@@ -512,6 +546,21 @@
     var asleep = vis.filter(function (d) { return RP.stateOf(d) === 'asleep'; });
     var hidden = orderedDevices(RP.devices.filter(function (d) { return d.hidden; }));
     var h = noteFor('order', '');
+    /* The hint only appears beside real rows: an empty list keeps its own empty
+       state, and two switches with no device to act on would be a lie. */
+    if (vis.length || hidden.length) {
+      /* One line covers the two chips; when the whole tray or the whole band is
+         off in Appearance, the same line also says those chips cannot act. */
+      var surfs = (RP.prefs || {}).surfaces;
+      var tailZh = surfs === 'taskbar'
+        ? '整个托盘已在「外观」里关掉，逐设备托盘开关这时不生效。'
+        : (surfs === 'tray' ? '任务栏电量区已在「外观」里关掉，逐设备任务栏开关这时不生效。' : '');
+      var tailEn = surfs === 'taskbar'
+        ? 'The whole tray is off in Appearance, so the per-device tray switches cannot act right now.'
+        : (surfs === 'tray' ? 'The taskbar band is off in Appearance, so the per-device taskbar switches cannot act right now.' : '');
+      h += note('每台设备可单独决定出现在托盘还是任务栏电量区。' + (tailZh ? ' ' + tailZh : ''),
+        'Each device can be shown in the tray, the taskbar band, both or neither.' + (tailEn ? ' ' + tailEn : ''));
+    }
     h += card(t('devOnline', { n: online.length }), online.map(devRow).join('') ||
       '<div class="empty">' + esc(t('noDevicesHint')) + '</div>', '');
     h += card(t('devAsleep', { n: asleep.length }), asleep.map(devRow).join('') ||
@@ -675,7 +724,7 @@
     var el = event.target;
     var row = el && el.closest ? el.closest('.sdev') : null;
     if (!row || !draggable(row)) return;
-    if (el.closest('.sacts')) return;
+    if (el.closest('.sacts') || el.closest('.sdevsurf')) return;
     drag = {
       id: row.getAttribute('data-dev'), row: row, pointerId: event.pointerId,
       x: event.clientX, y: event.clientY, active: false
@@ -732,7 +781,7 @@
     var h = '';
 
     h += card(t('lookTray'),
-      row('trayForm', '', '<div class="ctlleft">' + seg('trayForm', 'seg', prefs.trayForm, forms) + '</div>', '', '', true) +
+      row('trayForm', '', '<div class="ctlleft">' + seg('trayForm', 'seg', prefs.trayForm, forms) + '</div>', '', true) +
       '<div class="note" style="align-items:center;gap:10px"><span class="mini">' + esc(t('taskbar')) + '</span>' +
       '<span class="vovband-wrap" data-theme="' + bandTheme + '" style="margin-left:auto">' +
       band + '</span></div>', '');
@@ -770,13 +819,15 @@
       VOVSkinCards.html(prefs.skin || 'aurora') + noteFor('skin', ''), '');
 
     h += card(L('显示与主题', 'Display & theme'),
-      row('dualScreen', t('lookDual'), tgl('dualScreen', t('lookDual')), '', 'M3') +
-      row('followSystem', t('lookFollow'), tgl('followSystem', t('lookFollow')), '', '\u5f85\u63a5\u5165') +
+      row('dualScreen', t('lookDual'), tgl('dualScreen', t('lookDual')), '') +
+      row('followSystem', t('lookFollow'), tgl('followSystem', t('lookFollow')), '') +
+      note('跟随系统与双屏开关目前只保存偏好，窗口与托盘的绘制还没有读取它们。',
+        'The follow-system and dual-screen switches only save their preference; the window and tray drawing do not read them yet.') +
       note('本机只有一块屏，双屏未真机验证。', 'Dual-screen is unproven: this machine has one display.'), '');
     return h;
   }
 
-  /* ---------- page 3: widgets (whole page M5) ---------- */
+  /* ---------- page 3: widgets ---------- */
   function petPicker(cur) {
     var h = '<span class="petsel" role="group" aria-label="' + esc(t('pet')) + '">';
     h += '<button type="button" data-act="pet" data-v="none" data-f="pet:none"' + (cur === 'none' ? ' class="on"' : '') +
@@ -814,26 +865,26 @@
     }).join('');
     var h = '';
     h += card(L('桌面', 'Desktop'), row('widget', t('wShow'), widgetTgl(t('wShow')), ''), '');
-    h += card(t('wForm'), row('widgetForm', '', '<div class="formgrid">' + tiles + '</div>', '', '', true), '');
+    h += card(t('wForm'), row('widgetForm', '', '<div class="formgrid">' + tiles + '</div>', '', true), '');
     /* No specimen of its own: the size changes the widget drawn in the preview
        column, and a second drawing here was a second opinion about both. */
-    h += card(t('wSize'), row('widgetSize', '', '<div class="sizerow">' + sizes + '</div>', '', '', true), '');
+    h += card(t('wSize'), row('widgetSize', '', '<div class="sizerow">' + sizes + '</div>', '', true), '');
     h += card(t('widgetFilter'),
       row('widgetFilter', '', '<div class="ctlleft">' + seg('widgetFilter', 'seg', prefs.widgetFilter,
-        [['all', t('filterAll')], ['featured', t('filterFeatured')]]) + '</div>', '', '', true) +
+        [['all', t('filterAll')], ['featured', t('filterFeatured')]]) + '</div>', '', true) +
       '<div class="dmstate"><span>' + esc(L('当前显示', 'Showing')) + ' <b>' + shownN + '</b> / ' + RP.visible().length +
       ' \u00b7 ' + esc(L('已固定', 'pinned')) + ' ' + RP.pinned().length + '</span></div>', '');
     h += card(t('displayMode'),
       row('displayMode', '', '<div class="ctlleft">' + seg('displayMode', 'seg', prefs.displayMode,
-        [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]], true) + '</div>', '', '', true), '');
+        [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]], true) + '</div>', '', true), '');
     h += card(t('petWidget'),
-      row('pet', '', '<div class="ctlleft"><div class="petctl">' + petPicker(prefs.pet) + '</div></div>', '', '', true) +
+      row('pet', '', '<div class="ctlleft"><div class="petctl">' + petPicker(prefs.pet) + '</div></div>', '', true) +
       row('petImport', '',
         '<div class="ctlleft"><div class="petctl">' + btn('petImport', t('petImport')) +
         (RP.petImage() ? btn('petClear', t('petClear')) : '') +
         (RP.petImage() ? '<span class="mini">' + esc(RP.petImage().split(/[\\/]/).pop()) + '</span>' : '') +
         '</div><span class="mini">' + esc(L('PNG/GIF/WebP/JPEG ≤ 4 MB', 'PNG/GIF/WebP/JPEG up to 4 MB')) + '</span></div>',
-        '', '', true), '');
+        '', true), '');
     h += card(t('wLock'),
       row('widgetLocked', t('wLock'), tgl('widgetLocked', t('wLock')), '') +
       row('widgetReset', L('位置', 'Position'), btn('widgetReset', L('回到默认位置', 'Reset position')),
@@ -848,11 +899,15 @@
     var prefs = RP.prefs || {};
     var h = '';
     h += card(t('alertEnable'),
-      row('notifyEnabled', t('alertEnable'), tgl('notifyEnabled', t('alertEnable')), '', 'M6') +
+      row('notifyEnabled', t('alertEnable'), tgl('notifyEnabled', t('alertEnable')), '') +
       row('threshold', t('alertThreshold'),
         seg('threshold', 'segnum', prefs.threshold, [[15, '15%'], [20, '20%'], [30, '30%']]),
         '') +
-      row('fullAlert', t('alertFull'), tgl('fullAlert', t('alertFull')), '', 'M6'), '');
+      row('fullAlert', t('alertFull'), tgl('fullAlert', t('alertFull')), '') +
+      /* Saying this out loud is the difference between a switch that works and a
+         switch that only looks like it does: nothing here raises an alert yet. */
+      note('这两个开关目前只保存偏好：VOV 还不会自己弹低电量或充满提醒，只有「测试通知」会立刻发一条。',
+        'These two switches only save their preference: VOV does not raise low or full alerts on its own yet, and only the test button posts one.'), '');
     h += card(t('alertDnd'),
       row('dndEnabled', t('alertDnd'), tgl('dndEnabled', t('alertDnd')), '') +
       row('dndFrom', t('from') + ' / ' + t('to'),
@@ -863,8 +918,9 @@
         ' data-f="time:dndTo" aria-label="' + esc(t('to')) + '">',
         RP.inDnd() ? t('notifDnd') : ''), '');
     h += card(t('alertGame'),
-      row('gameDefer', t('alertGame'), tgl('gameDefer', t('alertGame')), '', 'M6') +
-      row('testNotify', '', '<div class="ctlleft">' + btn('testNotify', t('alertTest'), 'solid') + '</div>', '', '', true), '');
+      row('gameDefer', t('alertGame'), tgl('gameDefer', t('alertGame')),
+        L('还没接上：开关只保存偏好。', 'Not wired yet: the switch only saves the preference.')) +
+      row('testNotify', '', '<div class="ctlleft">' + btn('testNotify', t('alertTest'), 'solid') + '</div>', '', true), '');
     return h;
   }
 
@@ -886,21 +942,21 @@
     var unread = RP.visible().filter(function (d) { return d.battery == null; });
     var last = RP.lastReadMs
       ? t('readLast', { t: RP.time(RP.lastRead), ms: RP.lastReadMs })
-      : L('上次读取 \u2014（本里程碑还没有真实读数）', 'Last read \u2014 (no real reading in this milestone)');
+      : L('上次读取 —（还没读过）', 'Last read — (never read)');
     var h = '';
     h += card(t('readInterval'),
       row('refreshMin', t('readInterval'),
         seg('refreshMin', 'segnum', prefs.refreshMin,
-          [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min']]), '', 'M6') +
-      row('chargeBoost', t('readBoost'), tgl('chargeBoost', t('readBoost')), '', 'M6') +
-      row('sleepBackoff', t('readSleep'), tgl('sleepBackoff', t('readSleep')), '', 'M6'), '');
+          [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min']]), '') +
+      row('chargeBoost', t('readBoost'), tgl('chargeBoost', t('readBoost')), '') +
+      row('sleepBackoff', t('readSleep'), tgl('sleepBackoff', t('readSleep')), ''), '');
     h += card(t('readReadOnly'),
       row('readOnly', '',
         '<div class="ctlleft">' + lockedTgl(t('readReadOnly')) + '<span class="tag ver">' + esc(t('readOnlyBadge')) + '</span></div>',
-        '', '', true), '');
+        '', true), '');
     h += card(t('readNow'),
       row('readNow', '', '<div class="ctlleft">' + btn('readNow', t('refresh'), 'solid') +
-        '<span class="mini">' + esc(last) + '</span></div>', '', 'M6', true) +
+        '<span class="mini">' + esc(last) + '</span></div>', '', true) +
       (unread.length ? '<div class="note warn">' + I_WARN + '<span>' +
         esc(t('readFail', { n: unread.length })) + '</span></div>' : ''), '');
     h += card(t('readProviders'), providersHtml());
@@ -912,20 +968,28 @@
     var h = '';
     h += card(t('genLang'),
       row('lang', '', '<div class="ctlleft">' + seg('lang', 'lang', RP.lang, [['zh', t('langZh')], ['en', t('langEn')]]) +
-        '</div>', '', '', true), '');
+        '</div>', '', true), '');
     h += card(t('genAutostart'),
       row('autostart', t('genAutostart'), tgl('autostart', t('genAutostart')), '') +
-      row('startMin', t('genStartMin'), tgl('startMin', t('genStartMin')), '', 'M7') +
-      row('single', t('genSingle'), lockedTgl(t('genSingle')), '', 'M7'), '');
+      row('startMin', t('genStartMin'), tgl('startMin', t('genStartMin')), '') +
+      row('single', t('genSingle'), lockedTgl(t('genSingle')), ''), '');
+    /* The launch check is the only network feature, so this card says so in one
+       line instead of leaving the reader to guess what goes online. */
+    h += card(L('更新', 'Updates'),
+      row('updateCheckOnLaunch', L('启动时检查更新', 'Check for updates on launch'),
+        tglDef('updateCheckOnLaunch', L('启动时检查更新', 'Check for updates on launch'), true),
+        L('每次打开 VOV 会在后台静默检查一次。', 'Every launch quietly checks once in the background.')) +
+      note('只在检查更新和下载安装包时访问 GitHub，其余时间不联网。',
+        'GitHub is contacted only for an update check or an installer download; nothing else goes online.'), '');
     h += card(t('genCtrlK'),
       row('ctrlK', t('genCtrlK'), tgl('ctrlK', t('genCtrlK')),
         '') +
-      row('reduceMotion', t('genReduce'), tgl('reduceMotion', t('genReduce')), '', ''), '');
+      row('reduceMotion', t('genReduce'), tgl('reduceMotion', t('genReduce')), ''), '');
     h += card(t('genExport'),
-      row('exportLog', '', '<div class="ctlleft">' + btn('exportLog', L('导出…', 'Export…')) + '</div>', '', '', true) +
+      row('exportLog', '', '<div class="ctlleft">' + btn('exportLog', L('导出…', 'Export…')) + '</div>', '', true) +
       (state.exportPath ? '<div class="pathline">' + esc(state.exportPath) + '</div>' : '') +
       row('copyDiag', '', '<div class="ctlleft">' + btn('copyDiag', L('复制诊断信息', 'Copy diagnostics')) +
-        (state.copied ? '<span class="tag ver">' + esc(t('genCopied')) + '</span>' : '') + '</div>', '', '', true), '');
+        (state.copied ? '<span class="tag ver">' + esc(t('genCopied')) + '</span>' : '') + '</div>', '', true), '');
     h += card(t('resetDefaults'),
       '<div class="cta"><div class="sl"><span>' +
       esc(L('全部偏好回到出厂默认，设备表不动。', 'Every pref returns to its shipped default; the device table stays.')) + '</span></div>' +
@@ -958,8 +1022,8 @@
   function pageStats() {
     var list = RP.visible();
     var days = state.statsRange;
-    var honest = L('M6 真实读数接入前，曲线来自本机种子快照。',
-      'Before real readings land in M6, this curve comes from local seed snapshots.');
+    var honest = L('曲线只画真正测到的采样，采样不足时留空。',
+      'The curve only draws samples that were actually measured; too few samples leave it empty.');
     if (!list.length) {
       return card(t('statsCurve'), '<div class="empty">' + esc(t('statsEmptyHint')) + '</div>');
     }
@@ -1007,6 +1071,127 @@
     if (!state.metrics) return '\u2014';
     try { return fn(state.metrics); } catch (e) { return '\u2014'; }
   }
+  /* ---------- updates: one state machine, drawn from the shell's status ----------
+     updateCheck / updateApply / updateState / onUpdate all resolve to the same
+     camelCase status, so nothing below is invented: the version, the byte counts
+     and the failure text are exactly what the shell last sent. The single local
+     flag (updBusy) only disables the button between the press and the first
+     status; it never claims a state of its own. */
+  function updBytes(n) {
+    n = Number(n) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return n + ' B';
+  }
+  function updCurrent() {
+    return state.update && state.update.current ? String(state.update.current) : appVersion();
+  }
+  function updFail(message) {
+    state.updBusy = false;
+    state.update = {
+      state: 'failed', current: updCurrent(), latest: null, assetName: null,
+      downloadedBytes: 0, sizeBytes: null, notes: null, publishedAt: null,
+      error: message, checkedAt: Date.now()
+    };
+    render();
+  }
+  function updButton(act, label, busy) {
+    return '<button type="button" class="btn' + (busy ? '' : ' solid') + '" data-act="' + act + '" data-f="btn:' + act + '"' +
+      (busy ? ' disabled' : '') + '>' + esc(label) + '</button>';
+  }
+  function updMarkup() {
+    var u = state.update;
+    var st = u && u.state ? String(u.state) : 'idle';
+    var cur = updCurrent();
+    var latest = u && u.latest ? String(u.latest) : '';
+    var line = '';
+    var bar = '';
+    var meta = '';
+    var action = '';
+    if (st === 'checking') {
+      line = L('正在向 GitHub 查询最新发行版…', 'Asking GitHub for the latest release…');
+      action = updButton('checkUpdate', t('aboutChecking'), true);
+    } else if (st === 'available') {
+      line = L('新版本 ' + latest + '（当前 ' + cur + '）', 'Version ' + latest + ' is available (current ' + cur + ')');
+      action = updButton('updateApply', L('下载并安装', 'Download and install'), state.updBusy);
+    } else if (st === 'downloading') {
+      var got = Number(u.downloadedBytes) || 0;
+      var size = u.sizeBytes == null ? null : Number(u.sizeBytes);
+      var pct = size && size > 0 ? Math.max(0, Math.min(100, Math.round(got / size * 100))) : null;
+      line = pct == null
+        ? L('正在下载 ' + latest + '，已下载 ' + updBytes(got), 'Downloading ' + latest + ', ' + updBytes(got) + ' so far')
+        : L('正在下载 ' + latest + '，已下载 ' + updBytes(got) + ' / ' + updBytes(size) + '（' + pct + '%）',
+            'Downloading ' + latest + ', ' + updBytes(got) + ' / ' + updBytes(size) + ' (' + pct + '%)');
+      if (pct != null) bar = '<span class="updbar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>';
+      action = updButton('updateApply', L('下载中…', 'Downloading…'), true);
+    } else if (st === 'ready') {
+      line = L('安装包已下载完成（' + updBytes(u.sizeBytes == null ? u.downloadedBytes : u.sizeBytes) + '）。',
+        'The installer is downloaded (' + updBytes(u.sizeBytes == null ? u.downloadedBytes : u.sizeBytes) + ').');
+      action = updButton('updateApply', L('安装并重启', 'Install and restart'), state.updBusy);
+    } else if (st === 'installing') {
+      line = L('正在安装，VOV 会自动重启。', 'Installing — VOV restarts on its own.');
+      action = updButton('updateApply', L('安装中…', 'Installing…'), true);
+    } else if (st === 'latest') {
+      line = L('已是最新（当前 ' + cur + '）', 'Up to date (current ' + cur + ')');
+      action = updButton('checkUpdate', t('aboutCheck'), state.updBusy);
+    } else if (st === 'failed') {
+      var why = u && u.error ? String(u.error) : L('没有返回原因', 'no reason given');
+      line = L('检查更新失败：' + why, 'Update failed: ' + why);
+      action = updButton('checkUpdate', L('重试', 'Retry'), state.updBusy);
+    } else {
+      line = L('还没有检查过。', 'Not checked yet.');
+      action = updButton('checkUpdate', t('aboutCheck'), state.updBusy);
+    }
+    if (st !== 'failed' && u && u.checkedAt) {
+      meta = '<span class="updmeta">' +
+        esc(L('上次检查 ' + RP.time(u.checkedAt), 'Checked ' + RP.time(u.checkedAt))) + '</span>';
+    }
+    return '<div class="upd"><div class="updline' + (st === 'failed' ? ' bad' : '') + '" role="status">' +
+      esc(line) + '</div>' + bar + meta + '<div class="ctlleft updact">' + action + '</div></div>';
+  }
+  function updRun(name) {
+    var call = RP[name];
+    if (typeof call !== 'function') {
+      updFail(L('更新接口还没接上（RP.' + name + ' 不存在）。', 'The update API is missing (RP.' + name + ' is not defined).'));
+      return;
+    }
+    if (state.updBusy) return;
+    state.updBusy = true;
+    render();
+    call.call(RP).then(function (status) {
+      state.updBusy = false;
+      if (status && status.state) {
+        state.update = status;
+        render();
+        return;
+      }
+      /* No status and no event: say so, so the button never spins forever. */
+      updFail(L('没有收到更新状态。', 'The update call returned no status.'));
+    }).catch(function (err) {
+      updFail(errText(err));
+    });
+  }
+  function wireUpdate() {
+    if (typeof RP.onUpdate === 'function') {
+      try {
+        var feed = RP.onUpdate(function (status) {
+          state.updBusy = false;
+          if (!status || !status.state) return;
+          state.update = status;
+          if (state.page === 'about') render();
+        });
+        if (feed && feed.catch) feed.catch(function () { /* no live feed; updateState still answers */ });
+      } catch (e) { /* the button still reads the state through updateState */ }
+    }
+    if (typeof RP.updateState === 'function') {
+      RP.updateState().then(function (status) {
+        if (!status || !status.state) return;
+        state.update = status;
+        if (state.page === 'about') render();
+      }).catch(function () { /* stay "not checked yet" instead of inventing one */ });
+    }
+  }
+
   function pageAbout() {
     var logs = RP.log.slice(0, 20);
     var h = '';
@@ -1023,17 +1208,16 @@
         return m.cpuPct == null ? '\u2014' : m.cpuPct.toFixed(1) + '%';
       })) + '</b></div>' +
       '</div>' +
-      row('metrics', t('aboutNet'), '<b class="mini" style="font:600 12px/1 var(--disp)">' + esc(t('aboutNetVal')) + '</b>',
-        state.metricsErr || ''), '');
+      row('metrics', t('aboutNet'), '<b class="mini" style="font:600 12px/1 var(--disp)">' +
+        esc(L('只在检查 / 下载更新时', 'Only for update checks')) + '</b>', state.metricsErr || ''), '');
     h += card(t('promiseTitle'),
       '<div class="note">' + I_INFO + '<span>' + esc(t('promiseBody')) + '<br><b>' + esc(t('promiseAudit')) +
       '</b></span></div><div class="note">' + I_INFO + '<span><b>' + esc(t('privacyTitle')) + '</b> \u00b7 ' +
       esc(t('privacyBody')) + '</span></div>', t('readOnlyBadge'));
     h += card(L('更新', 'Updates'),
-      row('checkUpdate', '',
-        '<div class="ctlleft"><button type="button" class="btn" data-act="checkUpdate" data-f="btn:checkUpdate"' +
-        (state.updating ? ' disabled' : '') + '>' +
-        esc(state.updating ? t('aboutChecking') : t('aboutCheck')) + '</button></div>', '', '', true), '');
+      row('checkUpdate', '', updMarkup(), '', true) +
+      note('这是 VOV 唯一的联网功能：只在检查更新与下载安装包时访问 GitHub。',
+        'This is the only network feature: GitHub is contacted only to check for or download an update.'), '');
     h += card(t('logTitle'),
       '<div class="logbox">' + (logs.length ? logs.map(function (l) {
         return '<div><b>' + esc(RP.time(l.t)) + '</b><span>' + esc(RP.lang === 'en' ? l.en : l.zh) + '</span></div>';
@@ -1630,24 +1814,30 @@
           failAt('testNotify', L('测试通知失败：', 'Test notification failed: '), L('测试通知失败：', 'Test notification failed: '), err);
         });
         return;
+      case 'surface': {
+        var dev = RP.byId(value);
+        var surface = el && el.getAttribute ? el.getAttribute('data-surface') : '';
+        if (!dev || (surface !== 'tray' && surface !== 'chip')) return;
+        /* The new value is the opposite of what the snapshot says now, and the
+           snapshot is written by Rust, so a rejected write cannot leave the
+           switch showing something that did not happen. */
+        setSurface(value, surface, surface === 'tray' ? dev.trayShow === false : dev.chipShow === false);
+        return;
+      }
       case 'readNow':
         RP.refresh().then(function () {
           say('readNow', '读数已更新。', 'Reading updated.');
         }).catch(function (err) {
           say('readNow',
-            '真实 HID 读数在 M6 接入（' + errText(err) + '），上次读取时间保持不变。',
-            'Real HID readings land in M6 (' + errText(err) + '); the last read time stays as it was.', 'warn');
+            '读取失败（' + errText(err) + '），上次读取时间保持不变。',
+            'Read failed (' + errText(err) + '); the last read time stays as it was.', 'warn');
         });
         return;
       case 'checkUpdate':
-        state.updating = true;
-        render();
-        window.setTimeout(function () {
-          state.updating = false;
-          say('checkUpdate',
-            '没有更新源：本程序默认不联网，也没有更新服务器，所以这里不会返回「已是最新」。',
-            'No update source: the app never goes online and has no update server, so this cannot claim "up to date".', 'warn');
-        }, 500);
+        updRun('updateCheck');
+        return;
+      case 'updateApply':
+        updRun('updateApply');
         return;
       case 'exportLog':
         RP.exportLog().then(function (path) {
@@ -1692,7 +1882,7 @@
     }
   }
 
-  /* ---------- adapt wizard (M6) ----------
+  /* ---------- adapt wizard ----------
      Real three-step flow: RP.scan / RP.wizardParseCapture / RP.wizardFinish /
      RP.wizardSet. Anything that fails reports the real reason and leaves the
      dialog where it is; no device and no percentage is invented. */
@@ -2431,6 +2621,7 @@
   /* ---------- boot ---------- */
   RP.ready.then(function () {
     RP.on(function () { render(); });
+    wireUpdate();
     /* Tiles are measured, so a window resize (or a late font) moves them. */
     window.addEventListener('resize', function () { placeFormTiles(); });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { placeFormTiles(); });

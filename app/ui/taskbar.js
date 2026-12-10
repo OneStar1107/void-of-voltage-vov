@@ -55,14 +55,23 @@
     for (var i = 0; i < nodes.length; i += 1) total += nodes[i].getBoundingClientRect().width;
     return total + Math.max(0, nodes.length - 1) * gap;
   }
+  /* The row may use the band's content box, not its border box. Read the
+     padding instead of hard-coding it: taskbar.css owns that number and
+     vov-band.js reserves the same 12px as BAND_PAD, so the fit rule and this
+     re-measure cannot drift apart. */
   function roomInBand() {
-    // .band is padding: 0 4px with border-box, so its content box is the limit.
-    return Math.max(0, band.clientWidth - 8);
+    var style = getComputedStyle(band);
+    var pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    return Math.max(0, band.clientWidth - pad);
   }
 
-  function render() {
+  /* skinOverride: a vov://skin payload that already names the skin. Validated
+     against the roster, so render() can also be handed straight to RP.on as a
+     subscriber (whose first argument is a reason string, not a skin). */
+  function render(skinOverride) {
     if (!RP || !RP.prefs || !window.VOVBand) return;
-    var skin = RP.getPref('skin');
+    var skin = skinOverride;
+    if (VOVBand.skins.indexOf(skin) < 0) skin = RP.getPref('skin');
     if (VOVBand.skins.indexOf(skin) < 0) skin = 'void';
     var form = queryForm || RP.getPref('trayForm');
     if (VOVBand.forms.indexOf(form) === -1) form = 'chip';
@@ -163,14 +172,21 @@
       document.body.dataset.align = queryAlign;
       render();
     });
-    // A skin write reopens the panel and the settings window; the band follows
-    // the same preference, in place, without rebuilding the host window.
-    tauri.event.listen('vov://skin', function () { render(); });
+    // A skin write reopens the panel and the settings window, and the band has to
+    // become the new skin in place — no host rebuild, no reload. The event's
+    // payload is used directly when it names a skin, so the band redraws even if
+    // the snapshot has not landed yet; the click map is re-reported either way,
+    // because the three skins draw different-sized items.
+    tauri.event.listen('vov://skin', function (event) {
+      render(typeof event.payload === 'string' ? event.payload : null);
+    });
   }
 
   RP.ready.then(function () {
     return loadMetrics().then(function () {
       render();
+      // Every snapshot carries prefs.skin, so a skin switch reaches the band
+      // through the same event as a reading; the row is redrawn, not reloaded.
       RP.on(render);
     });
   }).catch(function (error) {

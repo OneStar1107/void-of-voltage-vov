@@ -1,13 +1,17 @@
 mod app_logo;
 mod autostart;
 mod commands;
+mod instance;
+mod menu;
 mod probe;
 mod metrics;
+mod refresh;
 mod theme;
 mod tooltip;
 mod panel;
 mod pet;
 mod taskbar;
+mod updater;
 mod widget;
 mod brand_marks;
 mod tray;
@@ -94,6 +98,11 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
         // Device icons default to the overflow area; this runs once and then
         // leaves the placement to the user (see traypromote).
         traypromote::hide_device_icons_once();
+        // UIDs are stable now, so a device key that is not live is a real orphan
+        // from an older build (or from a device the user removed). Drop those,
+        // never a live icon and never the app icon.
+        let live = traydev::live_uids();
+        traypromote::prune_stale_device_icons(&live);
     });
 }
 
@@ -173,11 +182,24 @@ fn apply_cli() {
             std::env::set_var("VOV_SHOW_WIDGET", "1");
         } else if let Some(value) = argument.strip_prefix("--pet=") {
             std::env::set_var("VOV_WIDGET_PET", value);
+        } else if argument == "--menu" {
+            // Verification hook: open the tray menu at the cursor without a
+            // right click, so a build can be checked from a terminal.
+            std::env::set_var("VOV_SHOW_MENU", "1");
+        } else if argument == "--autostart" {
+            // Written into the Run key by autostart.rs: a launch from Windows
+            // must never pop a window.
+            std::env::set_var("VOV_AUTOSTART", "1");
         }
     }
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    // One copy only: a second one would duplicate every surface and the band.
+    if instance::already_running() {
+        eprintln!("VOV is already running");
+        return Ok(());
+    }
     apply_cli();
     let mut store = StateStore::open_default()?;
     let offset_minutes = chrono::Local::now().offset().local_minus_utc() / 60;
@@ -239,6 +261,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_app_metrics,
             commands::vov_tooltip_show,
             commands::vov_tooltip_hide,
+            menu::vov_menu_state,
+            menu::vov_menu_close,
+            menu::vov_menu_pick,
+            commands::vov_update_check,
+            commands::vov_update_apply,
+            commands::vov_update_state,
         ])
         .setup(|app| {
             use tauri::Manager;
@@ -270,6 +298,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // the taskbar band after the event loop is up (WebView2 refuses a
             // concurrent environment creation, so that attach retries).
             apply_surfaces(app.handle(), &snapshot);
+            // The one read timer. 0.6.0 stored refreshMin and never read it, so
+            // a level only moved when 立即刷新 was pressed — and the six-state
+            // machine never saw its second sample, which is why charging never
+            // appeared. Started before any surface so the first wait is honest.
+            refresh::start(app.handle());
             // One transparent window for chip hover labels; created after the
             // taskbar host has settled so the two WebView2 environments do not
             // race (ERROR_BUSY), then hidden until a chip asks for it.
@@ -337,6 +370,34 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     eprintln!("{error}");
                 }
             }
+
+            // 启动后最小化到托盘. Off means a *manual* launch opens the panel
+            // once; a launch from the Run key stays silent either way.
+            let autostarted = std::env::var_os("VOV_AUTOSTART").is_some();
+            let quiet = std::env::var_os("VOV_SHOW_PANEL").is_some()
+                || std::env::var_os("VOV_SHOW_SETTINGS").is_some()
+                || std::env::var_os("VOV_READ_NOW").is_some()
+                || std::env::var_os("VOV_SHOW_WIDGET").is_some();
+            if !snapshot.prefs.start_min && !autostarted && !quiet {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(900));
+                    let target = handle.clone();
+                    let _ = handle.run_on_main_thread(move || {
+                        let _ = panel::show(&target);
+                    });
+                });
+            }
+
+            // The launch update check: one quiet HTTPS GET to the public release
+            // API, only while the preference is on. It reports a newer version;
+            // it never installs without the user pressing the button.
+            if snapshot.prefs.update_check_on_launch {
+                updater::check_on_launch(app.handle());
+            }
+
+            // Verification hook: the skinned tray menu, opened at the cursor.
+            menu::env_hook(app.handle());
 
             // Verification hook: run a pet import without driving the OS dialog.
             // A path written to %APPDATA%\VOV\pet-import.txt is imported once and

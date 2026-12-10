@@ -134,9 +134,11 @@
     gameDefer: true,
     /* general */
     autostart: true,
-    startMin: false,
+    startMin: true,           // 启动后最小化到托盘（关掉时手动启动会弹一次面板）
     ctrlK: true,
     reduceMotion: false,
+    /* update */
+    updateCheckOnLaunch: true, // 每次打开 VOV 静默检查一次 GitHub 发行版
     /* locked by design, shown as read-only in the UI */
     readOnly: true,
     telemetry: false

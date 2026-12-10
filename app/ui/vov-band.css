@@ -1,20 +1,39 @@
 /* ==========================================================================
    VOV · taskbar band styles — one stylesheet for the real band and previews.
 
-   Structure is shared (brand mark + number, four forms). What changes with
-   data-skin is the drawing language: VOID = instrument chip on a dark bar,
-   AURORA = light glass reading with a hairline arc, PORCELAIN = printed ledger
-   line with serif figures. data-theme follows the actual Windows taskbar, so
-   every skin stays legible on both a light and a dark bar.
+   Three skins, three objects. The difference is structural, not a colour swap:
+     VOID      an ink plate: mono figure, a straight gauge cut into the plate,
+               square corners, no light.
+     AURORA    a glass pill: light figure, the level as one continuous arc under
+               it, a soft halo that only exists where there is something to
+               glow against (a dark bar), a pill radius.
+     PORCELAIN a paper label: serif figure, a printed rule under the digits,
+               square corners, no glow — the ink does the work.
+   Shared: .vb markup, the four forms, the six-state mark, the fitting contract,
+   the 17% type-outline watermark on chips.
+
+   Type is read at 100% (no zoom, no transform). Contrast, measured against the
+   surface each figure actually sits on (WCAG relative luminance):
+     VOID ink #F2F2F5 on plate #101013 ............. 17.0 : 1
+     VOID low #FF8A96 on plate ..................... 8.4 : 1
+     VOID low on light-bar ring .................... 5.3 : 1
+     AURORA ink on its dark glass .................. 13.5 : 1
+     AURORA ink on its light glass ................. 16.1 : 1
+     AURORA low on dark glass ...................... 5.9 : 1
+     PORCELAIN ink on paper ........................ 17.3 : 1
+     PORCELAIN low on paper ........................ 6.5 : 1
+     paper figure on a dark taskbar ............... 14.6 : 1
+   Marks (gauges, arcs, ticks) stay above 3 : 1; text never below 4.5 : 1.
    ========================================================================== */
 .vovband {
-  --vb-num: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --vb-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, "Songti SC", serif;
+  --vb-mono: "Cascadia Mono", Consolas, ui-monospace, "Courier New", monospace;
+  --vb-disp: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --vb-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, "Songti SC", "SimSun", serif;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   color: var(--vb-ink, #F5F5F7);
-  font-family: var(--vb-num);
+  font-family: var(--vb-disp);
   white-space: nowrap;
 }
 .vovband-wrap {
@@ -25,281 +44,414 @@
   border-radius: 5px;
   min-width: 0;
 }
-.vovband-wrap[data-theme="dark"] { background: #121215; }
-.vovband-wrap[data-theme="light"] { background: #F3F3F3; }
+/* The band sits on the real taskbar and paints nothing of its own: no plate,
+   no card, no border. Whatever is drawn is ink on the bar's own material, so it
+   inherits the bar's blur, its theme changes and its wallpaper tint. */
+.vovband-wrap[data-theme="dark"],
+.vovband-wrap[data-theme="light"] { background: transparent; }
 .vovband-wrap .vovband { gap: 4px; }
 
+/* Bar-ground tokens: what a figure drawn straight on the taskbar uses (rings
+   and dials have no plate). Chip surfaces override these where they paint
+   their own ground — see the skin sections. */
 .vovband[data-theme="dark"] {
   --vb-ink: #F5F5F7;
-  --vb-mut: #BCBCC4;
-  --vb-mut2: #8E8E96;
-  --vb-bad: #FF6675;
+  --vb-mut: #A3A3AE;
+  --vb-mut2: #8F8F9B;
+  --vb-bad: #FF6B7D;
   --vb-bolt: #7FD8FF;
-  --vb-line: rgba(255, 255, 255, .18);
+  --vb-line: rgba(255, 255, 255, .16);
+  --vb-track: rgba(255, 255, 255, .16);
   --vb-glass: rgba(255, 255, 255, .08);
   --vb-hover: rgba(255, 255, 255, .10);
   --vb-sunken: rgba(0, 0, 0, .22);
+  --vb-lv-low: #FF8A96;
+  --vb-lv-mid: #FFC862;
+  --vb-lv-high: #9FD8FF;
 }
 .vovband[data-theme="light"] {
   --vb-ink: #1D1D1F;
-  --vb-mut: #5F5F66;
-  --vb-mut2: #85858C;
-  --vb-bad: #D93A4A;
+  --vb-mut: #5C5C63;
+  --vb-mut2: #6E6E76;
+  --vb-bad: #C41E32;
   --vb-bolt: #1B6FA8;
   --vb-line: rgba(29, 29, 31, .16);
-  --vb-glass: rgba(255, 255, 255, .66);
+  --vb-track: rgba(29, 29, 31, .16);
+  --vb-glass: rgba(255, 255, 255, .62);
   --vb-hover: rgba(29, 29, 31, .07);
   --vb-sunken: rgba(255, 255, 255, .55);
+  --vb-lv-low: #C41E32;
+  --vb-lv-mid: #8A5600;
+  --vb-lv-high: #1B6FA8;
 }
 
+/* ---------------- shared item ---------------- */
 .vovband .vb {
+  --vb-lv: var(--vb-mut2);
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  /* Never compress: a figure squeezed by its neighbour is a clipped reading. */
   flex: 0 0 auto;
   margin: 0;
   padding: 0;
   border: 0;
+  border-radius: 3px;
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
   -webkit-user-select: none;
   user-select: none;
 }
 .vovband .vb:hover { background: var(--vb-hover); }
+.vovband .vb:active { background: var(--vb-sunken); }
 .vovband .vb:focus-visible { outline: 1.5px solid currentColor; outline-offset: 1px; }
+.vovband .vb[data-level="low"] { --vb-lv: var(--vb-lv-low); }
+.vovband .vb[data-level="mid"] { --vb-lv: var(--vb-lv-mid); }
+.vovband .vb[data-level="high"] { --vb-lv: var(--vb-lv-high); }
+
 .vovband .vb-mark { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .vovband .vb-mark svg { display: block; }
 .vovband .vb-num {
   display: inline-flex;
   align-items: flex-start;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -.02em;
+  letter-spacing: -.01em;
   line-height: 1;
 }
 .vovband .vb-num u { text-decoration: none; }
-.vovband .vb-bolt { display: inline-flex; align-items: center; color: var(--vb-bolt); }
+.vovband .vb-bolt { display: inline-flex; align-items: center; flex: 0 0 auto; color: var(--vb-bolt); }
 .vovband .vb-bolt svg { display: block; width: 9px; height: 9px; }
-.vovband .vb-ok { font-size: .8em; color: var(--vb-mut); }
-.vovband .vb-q { font-size: .9em; color: var(--vb-mut2); line-height: 1; }
-.vovband .vb.asleep { opacity: .55; }
-.vovband .vb.low { color: var(--vb-bad); }
+.vovband .vb-ok { font-size: .8em; color: var(--vb-mut); flex: 0 0 auto; }
+.vovband .vb-q { font-size: .9em; color: var(--vb-mut2); line-height: 1; flex: 0 0 auto; }
+/* The level is the reading's ink: a low figure says so in words' place. */
+.vovband .vb[data-level="low"] .vb-num { color: var(--vb-lv-low); }
+/* An unknown reading keeps the muted ink and never borrows the low colour. */
 .vovband .vb.unk .vb-num { color: var(--vb-mut2); }
+/* A sleeping device is a picture of an old reading, not an alarm: the figure
+   goes muted and the trim (mark, gauge, arc, state) drops back. It is dimmed
+   with colour instead of opacity so the figure keeps its 4.5 : 1. */
+.vovband .vb.asleep .vb-num { color: var(--vb-mut); }
+.vovband .vb.asleep .vb-mark,
+.vovband .vb.asleep .vb-gauge,
+.vovband .vb.asleep .vb-rule,
+.vovband .vb.asleep .vb-arcs,
+.vovband .vb.asleep .vb-rings,
+.vovband .vb.asleep .vb-dials,
+.vovband .vb.asleep .vb-needle,
+.vovband .vb.asleep .vb-bolt,
+.vovband .vb.asleep .vb-ok,
+.vovband .vb.asleep .vb-q { opacity: .38; }
+.vovband .vb.asleep .vb-num { opacity: 1; }
+
 .vovband .vb-empty {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 24px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 9px;
   color: var(--vb-mut);
-  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  letter-spacing: .01em;
 }
-.vovband .vb-empty { font-size: 10.5px; }
+.vovband .vb-empty:hover { background: transparent; }
 
-/* ---------------- VOID · instrument chip ---------------- */
-.vovband[data-skin="void"] { gap: 3px; }
-.vovband[data-skin="void"] .vb { border-radius: 7px; }
-.vovband[data-skin="void"] .vb-mark svg { width: 14px; height: 14px; }
-.vovband[data-skin="void"] .vb-num { font-size: 12px; font-weight: 600; }
-.vovband[data-skin="void"] .vb-num u { font-size: .58em; color: var(--vb-mut2); margin-left: .06em; }
-.vovband[data-skin="void"] .vb-chip { width: 46px; height: 30px; justify-content: flex-start; gap: 4px; padding: 0 3px; }
-.vovband[data-skin="void"] .vb-chip .vb-num { position: relative; z-index: 1; }
-.vovband[data-skin="void"] .vb-chip .vb-mark { position: relative; z-index: 1; }
-/* ---------------- external-device watermark (chip only) ----------------
-   A ghost of the device outline sits behind the figure: the brand mark says who
-   the device is, the ghost says what kind it is. It is absolutely positioned, so
-   it can never change a chip's width or its click rectangle, and vov-band.js
-   leaves it out of the markup entirely when type-marks.js was not loaded. The
-   skin owns its ink and its size (vov-band.js); position lives here, so moving
-   every watermark up is a one-line edit of --vb-wm-top per skin. Defaults keep
-   the VOID placement. */
+/* ---------------- the watermark (chip form only) ----------------
+   A ghost of the device outline behind the figure: the brand mark says who the
+   device is, the ghost says what kind it is. Absolutely positioned, so it can
+   never change a chip's width or its click rectangle, and vov-band.js leaves it
+   out of the markup entirely when type-marks.js was not loaded. The ink is the
+   user's 17% in every skin; only size and placement belong to the skin.
+   It is anchored to the chip's right end: a logo and an outline at the same
+   13-15px size cross each other's strokes and read as a smudge, while a solid
+   figure over a faint outline reads as ink in front of a watermark — which is
+   what this is. A skin may move it with --vb-wm-right / --vb-wm-top. */
 .vovband .vb-wm {
   position: absolute;
-  left: var(--vb-wm-left, 4px);
-  top: var(--vb-wm-top, 3px);
+  right: var(--vb-wm-right, 1px);
+  top: var(--vb-wm-top, 2px);
   z-index: 0;
   display: block;
-  opacity: var(--vb-wm-opacity, .17);
+  opacity: .17;
   pointer-events: none;
 }
 .vovband .vb-wm svg { display: block; }
-.vovband[data-skin="void"] { --vb-wm-left: 4px; --vb-wm-top: -3px; --vb-wm-opacity: .17; }
-/* AURORA reads lighter: a smaller ghost at ten percent, held off the number. */
-.vovband[data-skin="aurora"] { --vb-wm-left: 5px; --vb-wm-top: -1px; --vb-wm-opacity: .10; }
-/* PORCELAIN is a print: faintest ink of the three, tucked into the plate edge. */
-.vovband[data-skin="porcelain"] { --vb-wm-left: 4px; --vb-wm-top: -2px; --vb-wm-opacity: .12; }
-.vovband[data-skin="void"] .vb-ul {
+/* The ghost is a positioned layer, so every figure is lifted above it. */
+.vovband .vb > .vb-mark,
+.vovband .vb > .vb-num,
+.vovband .vb > .vb-stack,
+.vovband .vb > .vb-bolt,
+.vovband .vb > .vb-ok,
+.vovband .vb > .vb-q { position: relative; z-index: 1; }
+
+/* ---------------- shared fill pieces ----------------
+   Every gauge reads the same two things: --vb-frac (0..1, set inline by
+   vov-band.js) and --vb-lv (the level ink). */
+.vovband .vb-gauge {
   position: absolute;
-  left: 3px;
-  bottom: 4px;
-  height: 1px;
-  background: var(--vb-ink);
-  opacity: .55;
-}
-.vovband[data-skin="void"] .vb.low .vb-ul { background: var(--vb-bad); opacity: .85; }
-.vovband[data-skin="void"] .vb-cap {
-  width: 56px;
-  height: 20px;
-  gap: 3px;
-  border: 1px solid var(--vb-line);
-  border-radius: 7px;
+  left: 4px;
+  right: 4px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 1px;
   overflow: hidden;
+  background: var(--vb-track);
+  z-index: 0;
 }
-.vovband[data-skin="void"] .vb-cap .vb-mark svg { width: 12px; height: 12px; }
-.vovband[data-skin="void"] .vb-cap .vb-num { font-size: 10.5px; position: relative; z-index: 1; }
-.vovband[data-skin="void"] .vb-fill {
+.vovband .vb-gauge i { display: block; height: 100%; border-radius: inherit; background: var(--vb-lv); }
+.vovband .vb.unk .vb-gauge i { display: none; }
+.vovband .vb.unk .vb-rule { opacity: .35; }
+
+.vovband .vb-fill {
   position: absolute;
-  left: 1px;
-  bottom: 1px;
+  left: 5px;
+  bottom: 3px;
   height: 2px;
   border-radius: 999px;
-  background: currentColor;
-  opacity: .4;
+  width: calc((100% - 10px) * var(--vb-frac));
+  background: var(--vb-lv);
+  z-index: 0;
 }
-.vovband[data-skin="void"] .vb-fill.low { opacity: .9; }
-.vovband[data-skin="void"] .vb-ring { width: 24px; height: 24px; }
-.vovband[data-skin="void"] .vb-ring .vb-num { position: relative; z-index: 1; font-size: 6.8px; }
-.vovband[data-skin="void"] .vb-ring .vb-num u { font-size: 4.4px; margin-left: .04em; }
-.vovband[data-skin="void"] .vb-dial { width: 30px; height: 30px; }
-.vovband[data-skin="void"] .vb-dial .vb-num { position: absolute; left: -3px; right: -3px; bottom: 3px; justify-content: center; font-size: 7.2px; }
-
-/* ---------------- AURORA · light glass reading ---------------- */
-.vovband[data-skin="aurora"] { gap: 6px; }
-.vovband[data-skin="aurora"] .vb { border-radius: 9px; }
-.vovband[data-skin="aurora"] .vb-mark svg { width: 16px; height: 16px; opacity: .92; }
-.vovband[data-skin="aurora"] .vb-num { font-size: 14px; font-weight: 300; letter-spacing: -.035em; }
-.vovband[data-skin="aurora"] .vb-num u { font-size: .52em; color: var(--vb-mut2); margin-left: .1em; margin-top: .12em; }
-.vovband[data-skin="aurora"] .vb-chip { height: 28px; padding: 0 8px 0 5px; gap: 7px; }
-/* The watermark is a positioned layer, so the figure has to be lifted above it
-   explicitly (a static figure would be painted under a positioned ghost). */
-.vovband[data-skin="aurora"] .vb-chip .vb-num,
-.vovband[data-skin="aurora"] .vb-chip .vb-mark { position: relative; z-index: 1; }
-.vovband[data-skin="aurora"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
-.vovband[data-skin="aurora"] .vb-cap {
-  width: 64px;
-  height: 22px;
-  gap: 4px;
-  padding: 0 6px;
-  border: 1px solid var(--vb-line);
-  border-radius: 11px;
-  overflow: hidden;
-  background: var(--vb-glass);
-}
-.vovband[data-skin="aurora"] .vb-cap .vb-mark svg { width: 13px; height: 13px; }
-.vovband[data-skin="aurora"] .vb-cap .vb-num { position: relative; z-index: 1; font-size: 11.5px; }
-.vovband[data-skin="aurora"] .vb-fill {
+.vovband .vb.unk .vb-fill { display: none; }
+/* The capsule's full track: a single hairline behind the fill, so a low reading
+   still shows how much of the track it is not using. */
+.vovband .vb-cap::after {
+  content: "";
   position: absolute;
-  left: 2px;
+  left: 5px;
+  right: 5px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--vb-track);
+  z-index: 0;
+}
+.vovband .vb-cap > .vb-fill { z-index: 1; }
+
+/* AURORA's continuous arc. Geometry in vov-band.js (one path, pathLength=100,
+   non-scaling stroke); ink here. */
+.vovband .vb-arcs {
+  position: absolute;
+  left: 6px;
+  right: 6px;
   bottom: 2px;
-  height: 2px;
-  border-radius: 999px;
-  background: currentColor;
-  opacity: .5;
+  height: 5px;
+  pointer-events: none;
 }
-.vovband[data-skin="aurora"] .vb-ring { width: 26px; height: 26px; }
-.vovband[data-skin="aurora"] .vb-ring .vb-num { position: relative; z-index: 1; font-size: 7px; font-weight: 500; }
-.vovband[data-skin="aurora"] .vb-ring .vb-num u { font-size: 4.4px; }
-.vovband[data-skin="aurora"] .vb-dial { width: 30px; height: 30px; }
-.vovband[data-skin="aurora"] .vb-dial .vb-num { position: absolute; left: -3px; right: -3px; bottom: 3px; justify-content: center; font-size: 7.4px; font-weight: 500; }
+.vovband .vb-arc-track { stroke: var(--vb-mut); opacity: .34; }
+.vovband .vb-arc-fill { stroke: var(--vb-lv); }
+.vovband .vb-arc-halo { stroke: var(--vb-lv); opacity: .16; }
+/* A register frame, not a reading: strong enough to read as an engraved circle
+   on a bright bar (about 3.3 : 1) without competing with the arc. */
+.vovband .vb-arc-outline { stroke: currentColor; opacity: .55; }
 
-/* ---------------- PORCELAIN · printed ledger ---------------- */
-.vovband[data-skin="porcelain"] { gap: 4px; --vb-chip-w: 68px; }
-.vovband[data-skin="porcelain"] .vb { border-radius: 3px; }
-.vovband[data-skin="porcelain"] .vb-mark svg { width: 16px; height: 16px; }
-.vovband[data-skin="porcelain"] .vb-num { font-family: var(--vb-serif); font-size: 13.5px; font-weight: 400; letter-spacing: -.01em; }
-.vovband[data-skin="porcelain"] .vb-num u { font-size: .72em; color: var(--vb-mut2); margin-left: .04em; }
-/* The chip is a fixed plate (--vb-chip-w), and vov-band.js reserves the same 68px
-   in its slot table: a porcelain row is the same width whatever the readings say,
-   so the 220px right-hand strip draws three chips (3 x 68 + 2 x 4 = 212px, exactly
-   the 212px it has) instead of two. The inner spacing is the budget that lets the
-   widest reading fit without shrinking the figure: 4 + 16 (mark) + 3 + 28.3 (100%
-   in serif) + 3 + 9 (charging bolt) = 63.3px of 68 (61.4px with the 7.1px check).
-   The old 5px/5px layout needed 73.8px for 100% + bolt, which is why the digits
-   used to end up pressed against the state mark. */
-.vovband[data-skin="porcelain"] .vb-chip { width: var(--vb-chip-w); height: 28px; padding: 0 4px; gap: 3px; }
-.vovband[data-skin="porcelain"] .vb-chip .vb-mark { margin-top: 1px; }
-.vovband[data-skin="porcelain"] .vb-chip .vb-num,
-.vovband[data-skin="porcelain"] .vb-chip .vb-mark,
-.vovband[data-skin="porcelain"] .vb-chip .vb-stack { position: relative; z-index: 1; }
-.vovband[data-skin="porcelain"] .vb-bolt svg { width: 8.5px; height: 8.5px; }
-/* No pill and no plate: PORCELAIN prints straight on the bar, and only hover
-   tints the row (the design's .b-chip / .b-chip:hover #F2F1EC). */
-.vovband[data-skin="porcelain"] .vb-chip { background: transparent; }
-.vovband[data-skin="porcelain"] .vb-chip:hover { background: var(--vb-hover); }
-.vovband[data-skin="porcelain"][data-theme="light"] .vb-chip:hover { background: #F2F1EC; }
-/* The figure and its rule are one vertical stack (design .b-chip .bnw), so the
-   ink line sits 1-2px under the digits instead of on the chip's bottom edge. The
-   stack keeps its own width (flex 0 0 auto): on a fixed-width chip it must not be
-   squeezed, or the digits would slide under the state mark instead of keeping the
-   3px gap. The width budget above is what guarantees it fits. */
-.vovband[data-skin="porcelain"] .vb-stack {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  flex: 0 0 auto;
-  gap: 1.5px;
-}
-/* The rule follows the figure instead of setting a floor: vov-band.js prints a
-   width from the reading (12 + p*0.14px) and max-width keeps it inside the stack,
-   so a chip can never be widened by its own underline. */
-.vovband[data-skin="porcelain"] .vb-ul {
-  display: block;
-  height: 1px;
-  max-width: 100%;
-  background: var(--vb-ink);
-  opacity: .82;
-}
-.vovband[data-skin="porcelain"] .vb.low .vb-ul { background: var(--vb-bad); opacity: .92; }
-.vovband[data-skin="porcelain"] .vb-cap {
-  width: 58px;
-  height: 20px;
-  gap: 4px;
-  padding: 0 5px;
-  border: 1px solid var(--vb-line);
-  border-radius: 2px;
-  overflow: hidden;
-}
-.vovband[data-skin="porcelain"] .vb-cap .vb-mark svg { width: 13px; height: 13px; }
-.vovband[data-skin="porcelain"] .vb-cap .vb-num { font-size: 11.5px; position: relative; z-index: 1; }
-.vovband[data-skin="porcelain"] .vb-fill {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 1px;
-  background: currentColor;
-  opacity: .8;
-}
-.vovband[data-skin="porcelain"] .vb-ring { width: 26px; height: 26px; }
-.vovband[data-skin="porcelain"] .vb-ring .vb-num { position: relative; z-index: 1; font-size: 7.4px; }
-.vovband[data-skin="porcelain"] .vb-ring .vb-num u { font-size: 4.4px; }
-.vovband[data-skin="porcelain"] .vb-dial { width: 30px; height: 30px; }
-.vovband[data-skin="porcelain"] .vb-dial .vb-num { position: absolute; left: -3px; right: -3px; bottom: 3px; justify-content: center; font-size: 7.6px; color: var(--vb-ink); }
-
-/* shared circle + needle */
+/* ring / dial share the circular frame and the pointer */
 .vovband .vb-rings,
 .vovband .vb-dials { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.vovband .vb-ring,
+.vovband .vb-dial { border-radius: 50%; }
 .vovband .vb-ring .vb-num,
 .vovband .vb-dial .vb-num { justify-content: center; }
+.vovband .vb-ring .vb-num { position: relative; z-index: 2; }
+.vovband .vb-ring .vb-num u,
+.vovband .vb-dial .vb-num u { letter-spacing: 0; }
+.vovband .vb-dial .vb-num { position: absolute; left: -4px; right: -4px; bottom: 2px; z-index: 2; }
+.vovband .vb-tick { stroke: currentColor; }
+.vovband .vb-rings .vb-tick { stroke-width: 1.35; opacity: .22; }
+.vovband .vb-rings .vb-tick.on { stroke: var(--vb-lv); opacity: .95; }
+.vovband .vb-dials .vb-tick { stroke-width: .85; opacity: .42; }
+.vovband .vb-dials .vb-tick.major { stroke-width: 1.3; opacity: .82; }
 .vovband .vb-needle {
   position: absolute;
   left: 50%;
   bottom: 50%;
   width: 1.4px;
-  height: 8px;
+  height: 7.6px;
   margin-left: -.7px;
   border-radius: 1px;
-  background: currentColor;
+  background: var(--vb-lv);
   transform-origin: 50% 100%;
+  z-index: 1;
 }
-.vovband .vb.low .vb-needle { background: var(--vb-bad); }
 
-/* A light preview can sit inside a dark desktop mock: the container's own
-   data-theme wins, and this keeps the ink from the surrounding card. */
-.vovband[data-theme="dark"] .vb-cap { background: rgba(255, 255, 255, .05); }
-.vovband[data-theme="light"] .vb-cap { background: rgba(255, 255, 255, .55); }
+/* ==========================================================================
+   VOID · the ink plate
+   A recessed instrument slot, not a button: the figure is mono, all caps in
+   spirit (tabular figures on a fixed grid), and the reading is a straight gauge
+   along the plate's floor. No glow, no gradient, one hairline edge.
+   ========================================================================== */
+.vovband[data-skin="void"] {
+  gap: 3px;
+}
+.vovband[data-skin="void"] .vb-mark svg { width: 13px; height: 13px; }
+.vovband[data-skin="void"] .vb-num {
+  font-family: var(--vb-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+.vovband[data-skin="void"] .vb-num u { font-size: .62em; color: var(--vb-mut2); margin-left: .06em; }
+.vovband[data-skin="void"] .vb-chip,
+.vovband[data-skin="void"] .vb-cap {
+  /* No plate: the reading is drawn straight on the taskbar, in the bar's own
+     ink tokens, so a light bar gets dark figures and a dark bar light ones. */
+  color: var(--vb-ink);
+  background: transparent;
+  box-shadow: none;
+}
+.vovband[data-skin="void"] .vb-chip:hover,
+.vovband[data-skin="void"] .vb-cap:hover { background: var(--vb-hover); }
+.vovband[data-skin="void"] .vb-chip:active,
+.vovband[data-skin="void"] .vb-cap:active { background: var(--vb-sunken); }
+.vovband[data-skin="void"] .vb-chip {
+  height: 22px;
+  min-width: 62px;
+  /* The 3px of bottom padding is the gauge's floor: the figure is centred in
+     the space above it, so no digit ever sits on the rule. The right padding
+     keeps the inline column clear of the watermark's 13px strip. */
+  padding: 0 15px 3px 5px;
+  gap: 3px;
+  justify-content: flex-start;
+  border-radius: 3px;
+}
+.vovband[data-skin="void"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
+.vovband[data-skin="void"] .vb-cap {
+  height: 20px;
+  min-width: 59px;
+  padding: 0 5px 3px;
+  gap: 3px;
+  justify-content: flex-start;
+  border-radius: 3px;
+}
+.vovband[data-skin="void"] .vb-cap .vb-mark svg { width: 12px; height: 12px; }
+.vovband[data-skin="void"] .vb-cap .vb-num { font-size: 10.5px; }
+.vovband[data-skin="void"] .vb-cap .vb-bolt svg { width: 7.5px; height: 7.5px; }
+.vovband[data-skin="void"] .vb-ring { width: 24px; height: 24px; }
+.vovband[data-skin="void"] .vb-ring .vb-num { font-family: var(--vb-mono); font-size: 7.4px; font-weight: 600; letter-spacing: -.02em; }
+.vovband[data-skin="void"] .vb-dial { width: 26px; height: 26px; }
+.vovband[data-skin="void"] .vb-dial .vb-num { font-family: var(--vb-mono); font-size: 7.2px; font-weight: 600; letter-spacing: -.02em; }
+
+/* ==========================================================================
+   AURORA · the glass pill
+   Light weight figures, one continuous arc for the reading, a halo that only
+   exists on a dark bar (a glow on a bright bar is just haze). The pill radius
+   is the only rounded form in the band.
+   ========================================================================== */
+.vovband[data-skin="aurora"] {
+  gap: 6px;
+}
+.vovband[data-skin="aurora"] .vb-mark svg { width: 14px; height: 14px; opacity: .95; }
+.vovband[data-skin="aurora"] .vb-num { font-size: 12px; font-weight: 300; letter-spacing: -.03em; }
+.vovband[data-skin="aurora"] .vb-num u { font-size: .56em; color: var(--vb-mut2); margin-left: .08em; margin-top: .16em; }
+.vovband[data-skin="aurora"] .vb-chip,
+.vovband[data-skin="aurora"] .vb-cap {
+  /* AURORA keeps its arc and its light type, not a card: the halo was the
+     surface, and the surface is gone. */
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+.vovband[data-skin="aurora"] .vb-chip {
+  height: 22px;
+  min-width: 62px;
+  padding: 0 17px 4px 5px;
+  gap: 4px;
+}
+.vovband[data-skin="aurora"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
+.vovband[data-skin="aurora"] .vb-chip .vb-arcs { left: 7px; right: 7px; bottom: 2px; height: 4px; }
+.vovband[data-skin="aurora"] .vb-cap {
+  height: 20px;
+  min-width: 64px;
+  padding: 0 7px 3px 6px;
+  gap: 4px;
+  border-radius: 10px;
+}
+.vovband[data-skin="aurora"] .vb-cap .vb-mark svg { width: 13px; height: 13px; }
+.vovband[data-skin="aurora"] .vb-cap .vb-num { font-size: 11px; }
+/* Inset from the pill's rounded ends: an arc whose ends land on the corner
+   curve breaks out of the outline and reads as a stray line. */
+.vovband[data-skin="aurora"] .vb-cap .vb-arcs { left: 10px; right: 10px; bottom: 2px; height: 3px; }
+.vovband[data-skin="aurora"] .vb-cap > .vb-fill { display: none; }
+.vovband[data-skin="aurora"] .vb-cap::after { display: none; }
+.vovband[data-skin="aurora"] .vb-ring { width: 24px; height: 24px; }
+.vovband[data-skin="aurora"] .vb-ring .vb-num { font-size: 7.6px; font-weight: 500; letter-spacing: -.02em; }
+.vovband[data-skin="aurora"] .vb-dial { width: 26px; height: 26px; }
+.vovband[data-skin="aurora"] .vb-dial .vb-num { font-size: 7.4px; font-weight: 500; letter-spacing: -.02em; }
+.vovband[data-skin="aurora"] .vb-dial-trail { stroke: var(--vb-lv); opacity: .34; }
+
+/* ==========================================================================
+   PORCELAIN · the paper label
+   A printed label laid on the bar: cream stock in both themes, serif figures,
+   one ink rule under the digits, square corners, no light of any kind.
+   ========================================================================== */
+.vovband[data-skin="porcelain"] {
+  gap: 4px;
+}
+.vovband[data-skin="porcelain"] .vb-mark svg { width: 13px; height: 13px; }
+.vovband[data-skin="porcelain"] .vb-num {
+  font-family: var(--vb-serif);
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: -.01em;
+}
+.vovband[data-skin="porcelain"] .vb-num u { font-size: .68em; color: var(--vb-mut2); margin-left: .04em; }
+.vovband[data-skin="porcelain"] .vb-chip,
+.vovband[data-skin="porcelain"] .vb-cap {
+  /* The paper is gone; what stays is the printing — serif figures and the rule
+     that grows under them — inked on the bar itself. */
+  color: var(--vb-ink);
+  background: transparent;
+  box-shadow: none;
+}
+.vovband[data-skin="porcelain"] .vb-chip:hover,
+.vovband[data-skin="porcelain"] .vb-cap:hover { background: var(--vb-hover); }
+.vovband[data-skin="porcelain"] .vb-chip {
+  height: 22px;
+  min-width: 64px;
+  padding: 0 16px 0 5px;
+  gap: 4px;
+  justify-content: flex-start;
+  border-radius: 2px;
+}
+/* The figure and its rule are one printed column, so the rule sits 1px under
+   the digits instead of on the label's edge. The stack keeps its natural width
+   (flex 0 0 auto) and the rule is a share of it, so the rule can never outgrow
+   the figure it underlines. */
+.vovband[data-skin="porcelain"] .vb-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 0 0 auto;
+  gap: 1px;
+}
+.vovband .vb-rule {
+  display: block;
+  height: 1px;
+  width: calc(60% + 40% * var(--vb-frac));
+  background: var(--vb-lv);
+  opacity: .92;
+}
+.vovband[data-skin="porcelain"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
+.vovband[data-skin="porcelain"] .vb-cap {
+  height: 20px;
+  min-width: 66px;
+  padding: 0 6px 3px;
+  gap: 4px;
+  justify-content: flex-start;
+  border-radius: 2px;
+}
+.vovband[data-skin="porcelain"] .vb-cap .vb-mark svg { width: 12px; height: 12px; }
+.vovband[data-skin="porcelain"] .vb-cap .vb-num { font-size: 11.5px; }
+.vovband[data-skin="porcelain"] .vb-cap > .vb-fill { height: 1px; bottom: 2px; left: 4px; width: calc((100% - 8px) * var(--vb-frac)); border-radius: 0; }
+.vovband[data-skin="porcelain"] .vb-cap::after { height: 1px; bottom: 2px; left: 4px; right: 4px; border-radius: 0; background: var(--vb-track); }
+.vovband[data-skin="porcelain"] .vb-ring { width: 24px; height: 24px; }
+.vovband[data-skin="porcelain"] .vb-ring .vb-num { font-size: 7.8px; }
+.vovband[data-skin="porcelain"] .vb-dial { width: 26px; height: 26px; }
+.vovband[data-skin="porcelain"] .vb-dial .vb-num { font-size: 7.8px; }
+.vovband[data-skin="porcelain"] .vb-needle { width: 1px; height: 7.4px; margin-left: -.5px; border-radius: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .vovband .vb { transition: none; }

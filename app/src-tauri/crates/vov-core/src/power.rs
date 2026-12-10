@@ -272,6 +272,20 @@ pub fn resolve(prev: Watch, s: Signals, now_ms: u64) -> Watch {
         enter(&mut next, target, now_ms);
         return next;
     }
+
+    // A charge bit that says "charging" is a statement, not an inference. The
+    // 60 s dwell of ① exists so a *guess* (a level that rose) does not flap; a
+    // device that reports the bit has already told us the fact at the moment it
+    // happened, and waiting for a second sample is what made a mouse sit on its
+    // pad for one refresh interval before the row showed a bolt.
+    if s.charge_flag == Some(true)
+        && target == PowerState::Charging
+        && next.state != PowerState::Charging
+    {
+        enter(&mut next, target, now_ms);
+        return next;
+    }
+
     advance(&mut next, target, now_ms);
     next
 }
@@ -453,16 +467,28 @@ mod tests {
     // ---- the table, row by row -------------------------------------------
 
     #[test]
-    fn charging_needs_two_samples_and_sixty_seconds() {
-        // One sample is not enough, however sure the device is.
+    fn a_charge_bit_enters_charging_on_the_first_sample() {
+        // A proven charge bit is evidence, not a guess: the row lights up on the
+        // sample that carried it (0.6.0 waited for a second sample a minute
+        // later, and with no timer running that second sample never came).
         let one = resolve(Watch::unknown(), charge_at(55), 0);
-        assert_eq!(one.state(), PowerState::Unknown);
+        assert_eq!(one.state(), PowerState::Charging);
+    }
 
-        // Three samples land 60 s apart at t = 0 / 30 / 60: only the last one
-        // satisfies both the 2-sample and the 60 s condition.
-        let one = resolve(one, charge_at(55), 30_000);
+    #[test]
+    fn a_rising_level_still_needs_two_samples_and_sixty_seconds() {
+        // The dwell still guards every *inferred* charging verdict (§4.3①).
+        fn rising(level: u8) -> Signals {
+            Signals {
+                trend: Some(Trend::Ascending),
+                ..wire(Some(level), None)
+            }
+        }
+        let one = resolve(Watch::unknown(), rising(55), 0);
+        assert_eq!(one.state(), PowerState::Unknown);
+        let one = resolve(one, rising(55), 30_000);
         assert_eq!(one.state(), PowerState::Unknown, "60 s not reached yet");
-        let one = resolve(one, charge_at(55), 60_000);
+        let one = resolve(one, rising(55), 60_000);
         assert_eq!(one.state(), PowerState::Charging);
     }
 

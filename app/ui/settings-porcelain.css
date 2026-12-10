@@ -3,8 +3,8 @@
    Editorial shell for the settings window (native titlebar, 980×760, min
    900×600): margin contents + one printed document. Tokens mirror
    app/ui/porcelain.css and the 09-porcelain prototype; the shell adds the
-   fixed masthead, the document scroller and the M-badge / inline-message
-   furniture the M4 pages need.
+   fixed masthead, the document scroller and the inline-message furniture the
+   pages need.
    ========================================================================== */
 :root{
   --paper:#FAFAF8; --card:#FFFFFF; --ink:#141414; --mut:#7A7A78; --mut2:#8A8A85;
@@ -124,12 +124,6 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 .tin::-webkit-calendar-picker-indicator{width:9px;height:9px;opacity:.45;cursor:pointer}
 .tin:focus{border-bottom-color:var(--ink)}
 
-/* stage marker: which milestone lights this control up */
-.ms{display:inline-flex;align-items:center;justify-content:center;height:14px;padding:0 4px;border:1px solid var(--line2);border-radius:2px;
-  font:600 7.5px/1 var(--sans);letter-spacing:.1em;color:var(--mut2);background:#fff;white-space:nowrap;vertical-align:1px;flex:0 0 auto}
-.ms[data-m="M6"]{border-color:rgba(228,68,47,.45);color:var(--red)}
-.ms[data-m="M7"]{border-color:var(--line2);color:var(--ink)}
-
 /* honest inline message (real reason / capability boundary) */
 .msg{display:block;flex:1 1 100%;margin-top:7px;padding-left:9px;border-left:1px solid var(--line2);
   font:400 10px/1.75 var(--sans);color:var(--mut);max-width:100%;text-align:left}
@@ -139,7 +133,15 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 
 /* ---------- ledger (devices) ---------- */
 .l-grp{display:flex;justify-content:space-between;gap:12px;padding:14px 0 6px;font:600 8px/1.4 var(--sans);letter-spacing:.2em;color:var(--mut2);text-transform:uppercase;border-bottom:1px solid var(--line)}
-.l-row{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr) 74px 96px 46px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);transition:background var(--t);cursor:grab}
+/* The ledger's column head: one printed line of labels for the whole table, so
+   托盘 / 任务栏 are said once instead of on every row. Same grid as .l-row. */
+.l-hd{display:grid;grid-template-columns:26px minmax(0,1fr) 74px 96px 38px 38px 44px;gap:12px;align-items:end;
+  padding:10px 0 5px;border-bottom:1px solid var(--line2);
+  font:600 8.5px/1.2 var(--sans);letter-spacing:.04em;color:var(--mut2);white-space:nowrap}
+.l-hd span:nth-child(3),.l-hd span:nth-child(4){text-align:right}
+.l-hd span:nth-child(5),.l-hd span:nth-child(6){text-align:center}
+.l-sf{display:flex;justify-content:center;min-width:0}
+.l-row{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr) 74px 96px 38px 38px 44px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);transition:background var(--t);cursor:grab}
 .l-row:hover{background:#F4F3EF}
 /* Row order: the whole row is the handle, the line between rows is the answer.
    The rule is drawn on the row edge, so nothing inside the row moves. */
@@ -298,6 +300,25 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 .log div{display:grid;grid-template-columns:46px minmax(0,1fr);gap:10px;padding:5px 0;border-bottom:1px solid var(--line);font:400 10px/1.5 var(--sans);color:var(--mut)}
 .log b{font-family:var(--serif);font-weight:400;color:var(--mut2);font-size:10px;font-variant-numeric:tabular-nums}
 
+/* ---------- update check (about) ----------
+   One hairline bar, one sentence, one action: the printed page's way of saying
+   "the shell is working". Every state also prints the honest line about when
+   this row is allowed to reach the network. */
+.upd{display:grid;gap:8px;width:100%;min-width:0}
+.upd-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
+.upd-ver{font-family:var(--serif);font-size:19px;line-height:1.1;letter-spacing:-.01em;font-weight:400}
+.upd-st{font:400 10.5px/1.65 var(--sans);color:var(--mut);min-width:0}
+.upd-st.ok{color:var(--ink)}
+.upd-st.bad{color:var(--red)}
+.upd-st.live{color:var(--ink)}
+.upd-bar{display:block;position:relative;height:1px;background:var(--line2);overflow:hidden}
+.upd-bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ink);transition:width 240ms linear}
+.upd-bar.live i{width:32%;animation:updsweep 1.15s cubic-bezier(.32,.72,.3,1) infinite}
+@keyframes updsweep{0%{left:-32%}100%{left:100%}}
+.upd-a{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.upd-a:empty{display:none}
+.upd-n{margin:0;font:400 9px/1.7 var(--sans);color:var(--mut2);letter-spacing:.02em;max-width:430px}
+
 /* ---------- footer ---------- */
 .foot{margin-top:44px;padding-top:12px;border-top:1px solid var(--ink);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
   font:400 9px/1.8 var(--sans);letter-spacing:.08em;color:var(--mut2)}
@@ -325,7 +346,7 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
   .wrap{grid-template-columns:158px minmax(0,1fr);gap:28px;padding:0 20px}
   .cl{grid-template-columns:164px minmax(0,1fr);gap:14px}
   h1.title{font-size:38px}
-  .l-row{grid-template-columns:26px minmax(0,1fr) 66px 82px 46px;gap:9px}
+  .l-row,.l-hd{grid-template-columns:26px minmax(0,1fr) 66px 82px 38px 38px 44px;gap:9px}
 }
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
@@ -333,7 +354,7 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 }
 
 
-/* ---------- real band in the plate, per-skin cards, ink pets (M5 polish) ---------- */
+/* ---------- real band in the plate, per-skin cards, ink pets ---------- */
 .tb[data-bandtheme="dark"] {
   background: #121215;
   color: #F5F5F7;
@@ -419,7 +440,7 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 .prmin:hover .prm { background: var(--paper); }
 
 /* ==========================================================================
-   Adapt wizard (M6) · PORCELAIN
+   Adapt wizard · PORCELAIN
    One more printed form: a .paper sheet with a .ph head, .psteps rule, .prow
    device rows with radios, .opt route options and a .pfoot signature line.
    Class names follow design/prototypes/09-porcelain.html; everything is

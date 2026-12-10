@@ -550,7 +550,10 @@ fn settle(window: &WebviewWindow, from_x: i32, from_y: i32, to_x: i32, to_y: i32
 /// the card ignores the mouse, so the corner grip is the only way to move it.
 /// Returns true when the press belonged to the grip and must be swallowed.
 pub fn handle_global_click(x: i32, y: i32) -> bool {
-    let live = LIVE.lock().ok().and_then(|live| *live);
+    // Called from the low-level mouse hook: a blocking lock here would stall the
+    // pointer of the whole machine, so a busy geometry snapshot simply means
+    // "not the grip this time" (the next press hits a settled one).
+    let live = LIVE.try_lock().ok().and_then(|live| *live);
     let Some(live) = live else { return false };
     if !live.click_through || live.locked {
         return false;

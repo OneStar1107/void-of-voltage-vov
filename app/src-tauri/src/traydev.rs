@@ -72,6 +72,20 @@ fn slots() -> &'static Mutex<Vec<(u32, String)>> {
     SLOTS.get_or_init(|| Mutex::new(Vec::new()))
 }
 
+/// UIDs of the per-device tray icons this process currently has registered.
+///
+/// Windows keeps a notification-area setting per (executable, UID) even after
+/// NIM_DELETE. A key that points at this executable, sits in the device UID
+/// window and is not in this list belongs to a device that no longer exists, so
+/// traypromote can drop it without touching the app icon or any other program's
+/// settings.
+pub fn live_uids() -> Vec<u32> {
+    slots()
+        .lock()
+        .map(|table| table.iter().map(|(uid, _)| *uid).collect())
+        .unwrap_or_default()
+}
+
 /// Push the current device list to the tray. Safe to call from any thread.
 pub fn sync(app: &AppHandle, devices: Vec<TrayDevice>) {
     let _ = APP.set(app.clone());
@@ -158,11 +172,59 @@ unsafe fn create_host_window() -> HWND {
     }
 }
 
+/// Number of tray UIDs the per-device icons live in.
+///
+/// `traypromote.rs` prunes Windows "other system tray icons" entries only inside
+/// this exact window, so the range is a contract between the two modules.
+const UID_BASE: u32 = 0x5100;
+const UID_SPAN: u32 = 0x100;
+
+/// Stable tray UID for a device id, so a device keeps one slot in the
+/// notification area instead of one slot per position in the list.
+///
+/// FNV-1a over the UTF-8 bytes, folded into the device UID window. The value is
+/// a pure function of the id: reordering, adding or removing a device never
+/// moves another device's icon.
+fn uid_for(id: &str) -> u32 {
+    let mut hash: u32 = 0x811C_9DC5;
+    for byte in id.as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    UID_BASE + hash % UID_SPAN
+}
+
+/// First UID at or after `start`, wrapping inside the window, that no live icon
+/// uses yet, so two ids that hash to the same slot still get their own icon.
+fn free_uid(start: u32, taken: &[u32]) -> u32 {
+    let offset = start.wrapping_sub(UID_BASE) % UID_SPAN;
+    for step in 0..UID_SPAN {
+        let candidate = UID_BASE + (offset + step) % UID_SPAN;
+        if !taken.contains(&candidate) {
+            return candidate;
+        }
+    }
+    // More devices than the window holds: keep the hashed slot rather than
+    // panicking or leaving the icon out.
+    start
+}
+
 unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)>) {
     let mut keep: Vec<(String, u32)> = Vec::new();
-    for (index, device) in devices.iter().enumerate() {
+    // UIDs already spoken for. Icons of devices that are gone still hold their
+    // slot until the delete pass below runs, and handing that UID to a new
+    // device would make the delete remove the icon just added.
+    let mut taken: Vec<u32> = live.iter().map(|(_, uid)| *uid).collect();
+    for device in devices.iter() {
         let existing = live.iter().find(|(id, _)| id == &device.id).map(|(_, uid)| *uid);
-        let uid = existing.unwrap_or(0x5100 + index as u32);
+        let uid = match existing {
+            Some(uid) => uid,
+            None => {
+                let uid = free_uid(uid_for(&device.id), &taken);
+                taken.push(uid);
+                uid
+            }
+        };
         let action = if existing.is_some() { NIM_MODIFY } else { NIM_ADD };
         let icon = unsafe {
             draw_icon(
@@ -475,13 +537,18 @@ unsafe fn draw_icon(
     let layout = layout(size, charging, badge_wanted);
 
     // The frame is part of the skin, drawn under the mark so it only shows at
-    // the icon's edge: VOID has none (the filled mark is the whole reading),
-    // AURORA gets a hairline halo that fills clockwise, PORCELAIN a printed
-    // double-ring seal.
+    // the icon's edge: VOID has none (the filled mark is the whole reading) and
+    // AURORA gets a hairline halo that fills clockwise.
     draw_skin_frame(&mut pixels, size, skin, level, pct, palette.ink);
 
     if let Some((mask, art)) = mask_for(brand, layout.art) {
         draw_mark(&mut pixels, size, &mask, art, level, pct, layout.x, layout.y, palette.ink);
+    }
+    // PORCELAIN is printed over the mark instead: its rule and charge rail have
+    // to stay visible where the artwork is solid, and a frame drawn underneath a
+    // 22 px mark is a frame nobody sees once Windows resamples to 16 px.
+    if skin == "porcelain" {
+        porcelain_print(&mut pixels, size, level, pct, palette.ink);
     }
     if charging {
         if let Some(bolt) = crate::brand_marks::bolt_for(size as u8) {
@@ -590,11 +657,148 @@ fn draw_skin_frame(
             }
         }
         "porcelain" => {
-            // Printed seal: two concentric rules, no coloured arc.
-            ring_segment(pixels, size, 10.3 * scale, 0.65 * scale, ink, 360.0, 170);
-            ring_segment(pixels, size, 11.2 * scale, 0.45 * scale, ink, 360.0, 90);
+            // Nothing here: the printed plate is drawn on top of the mark by
+            // porcelain_print. Two thin rings behind the mark were the one
+            // shape AURORA already owns, which is why the skins looked alike.
         }
         _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PORCELAIN: a printed plate
+// ---------------------------------------------------------------------------
+//
+// PORCELAIN is paper and print, so its tray icon is the opposite of AURORA's
+// halo: hard, axis-aligned rules, square corners, and no antialiased curve
+// anywhere. Every edge below is written with `put` instead of `blend`, so a
+// line is either ink or paper. That is what keeps the frame alive when Windows
+// resamples the 24 px canvas to 16 px: a full-coverage 1 px rule keeps about two
+// thirds of its ink, while the 0.45-coverage hairline of the old double ring
+// simply disappeared.
+//
+// The plate carries the reading, in the same order the skin uses everywhere:
+// a double-rule frame, and a charge rail printed across the bottom of the plate
+// from left to right in the level colour.
+
+/// One printed plate's pixel grid at the current canvas size.
+struct PrintBox {
+    /// Inset from the canvas edge to the outer rule.
+    outer: i32,
+    /// Thickness of the outer rule: one pixel at 24, two at 32.
+    thick: i32,
+    /// Inset of the second rule, which is also the left edge of the rail.
+    inner: i32,
+    /// Right and bottom edge of the second rule.
+    inner1: i32,
+    /// First row of the charge rail.
+    rail_top: i32,
+    /// Height of the charge rail.
+    rail_h: i32,
+    /// Arm length of the corner ticks of the blank form.
+    arm: i32,
+}
+
+/// Grid of the printed plate. Every number is derived from the canvas size, so
+/// the 24 px and the 32 px icon are one drawing rather than two hand-tuned
+/// tables.
+fn print_box(size: i32) -> PrintBox {
+    let scale = size as f32 / 24.0;
+    let outer = ((1.2 * scale).round() as i32).max(1);
+    let thick = if size >= 32 { 2 } else { 1 };
+    let gap = (scale.round() as i32).max(1);
+    let inner = outer + thick + gap;
+    let inner1 = size - 1 - inner;
+    let rail_h = ((1.8 * scale).round() as i32).max(2);
+    PrintBox {
+        outer,
+        thick,
+        inner,
+        inner1,
+        rail_top: inner1 - rail_h + 1,
+        rail_h,
+        arm: ((3.0 * scale).round() as i32).max(2),
+    }
+}
+
+/// Print the PORCELAIN plate over the mark: the double rule, the charge rail
+/// that doubles as the bottom rule, and the two forms that are not a plain
+/// reading (unknown and full).
+fn porcelain_print(
+    pixels: &mut [u8],
+    size: i32,
+    level: Option<[u8; 4]>,
+    pct: Option<f64>,
+    ink: [u8; 4],
+) {
+    let plate = print_box(size);
+    let far = size - 1 - plate.outer;
+    for step in 0..plate.thick {
+        for x in plate.outer..=far {
+            put(pixels, size, x, plate.outer + step, ink);
+            put(pixels, size, x, far - step, ink);
+        }
+        for y in plate.outer..=far {
+            put(pixels, size, plate.outer + step, y, ink);
+            put(pixels, size, far - step, y, ink);
+        }
+    }
+
+    let Some(share) = pct else {
+        // Unreadable: an open form. Four corner ticks stand where the second
+        // rule would run and no rail is printed at all, so "no reading" is a
+        // blank form instead of a bar that happens to be empty.
+        for (x, y, dx, dy) in [
+            (plate.inner, plate.inner, 1, 1),
+            (plate.inner1, plate.inner, -1, 1),
+            (plate.inner, plate.inner1, 1, -1),
+            (plate.inner1, plate.inner1, -1, -1),
+        ] {
+            for step in 0..plate.arm {
+                put(pixels, size, x + dx * step, y, ink);
+                put(pixels, size, x, y + dy * step, ink);
+            }
+        }
+        return;
+    };
+
+    // A full device is sealed: the second rule takes the level colour, so 100%
+    // is a closed print and not just a rail that reached the end.
+    let edge = match level {
+        Some(colour) if share >= 99.5 => colour,
+        _ => ink,
+    };
+    for x in plate.inner..=plate.inner1 {
+        put(pixels, size, x, plate.inner, edge);
+    }
+    for y in plate.inner..plate.rail_top {
+        put(pixels, size, plate.inner, y, edge);
+        put(pixels, size, plate.inner1, y, edge);
+    }
+
+    // Charge rail: an ink track printed from the left in the level colour. The
+    // share is rounded rather than truncated, so 99% still reaches the end.
+    let span = plate.inner1 - plate.inner + 1;
+    let lit = (span as f64 * share.clamp(0.0, 100.0) / 100.0).round() as i32;
+    for y in plate.rail_top..plate.rail_top + plate.rail_h {
+        for x in plate.inner..=plate.inner1 {
+            put(pixels, size, x, y, ink);
+        }
+    }
+    if let Some(colour) = level {
+        // At 0% the rail would carry no colour at all, which is the picture the
+        // blank form already uses. A short level tick marks the zero stop, so an
+        // empty device and an unread one stay apart.
+        let width = if lit > 0 {
+            lit
+        } else {
+            ((span as f32 * 0.16).round() as i32).max(2)
+        };
+        for y in plate.rail_top..plate.rail_top + plate.rail_h {
+            for x in plate.inner..plate.inner + width {
+                put(pixels, size, x, y, colour);
+            }
+        }
     }
 }
 
@@ -791,4 +995,193 @@ unsafe fn make_hicon(
         DeleteObject(mask as HGDIOBJ);
     }
     icon
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn in_window(uid: u32) -> bool {
+        (UID_BASE..UID_BASE + UID_SPAN).contains(&uid)
+    }
+
+    /// RGB of one pixel. The canvas itself is BGRA for the DIB, so the channels
+    /// are swapped back here instead of in every assertion.
+    fn rgb_at(pixels: &[u8], size: i32, x: i32, y: i32) -> [u8; 3] {
+        let index = ((y * size + x) * 4) as usize;
+        [pixels[index + 2], pixels[index + 1], pixels[index]]
+    }
+
+    fn alpha_at(pixels: &[u8], size: i32, x: i32, y: i32) -> u8 {
+        pixels[((y * size + x) * 4 + 3) as usize]
+    }
+
+    #[test]
+    fn uid_is_stable_for_the_same_id() {
+        assert_eq!(uid_for("hid:0B05:1ACE"), uid_for("hid:0B05:1ACE"));
+        assert_eq!(uid_for(""), uid_for(""));
+    }
+
+    #[test]
+    fn uid_stays_inside_the_device_window() {
+        for id in [
+            "",
+            "a",
+            "hid:0B05:1ACE",
+            "ROG 夜魔 X",
+            "a-very-long-device-identifier-that-keeps-going-for-a-while",
+        ] {
+            assert!(in_window(uid_for(id)), "{id} fell outside 0x5100..=0x51FF");
+        }
+    }
+
+    #[test]
+    fn shipped_device_ids_land_on_separate_slots() {
+        let ids = [
+            "hid:0B05:1ACE",
+            "hid:0B05:1A72",
+            "hid:36F9:F009",
+            "hid:17EF:6042",
+            "bt:0C:02:54:00:00:01",
+            "hid:046D:C539",
+            "hid:3434:0280",
+            "hid:1B1C:1B49",
+        ];
+        let mut slots: Vec<u32> = ids.iter().map(|id| uid_for(id)).collect();
+        slots.sort_unstable();
+        slots.dedup();
+        assert_eq!(slots.len(), ids.len(), "two shipped device ids collide");
+    }
+
+    #[test]
+    fn a_taken_slot_probes_to_the_next_one() {
+        let start = UID_BASE + 0x40;
+        let taken = [start, UID_BASE + 0x41];
+        assert_eq!(free_uid(start, &taken), UID_BASE + 0x42);
+    }
+
+    #[test]
+    fn probing_wraps_inside_the_window() {
+        let start = UID_BASE + UID_SPAN - 1;
+        assert_eq!(free_uid(start, &[start]), UID_BASE);
+    }
+
+    #[test]
+    fn a_full_window_backs_off_to_the_hashed_slot() {
+        let taken: Vec<u32> = (0..UID_SPAN).map(|offset| UID_BASE + offset).collect();
+        assert_eq!(free_uid(UID_BASE + 7, &taken), UID_BASE + 7);
+    }
+
+    #[test]
+    fn the_plate_fits_both_canvases() {
+        for size in [24, 32] {
+            let plate = print_box(size);
+            assert!(plate.outer >= 1, "no paper margin at {size} px");
+            assert!(
+                plate.inner > plate.outer,
+                "no gap between the rules at {size} px"
+            );
+            assert!(
+                plate.inner1 > plate.inner,
+                "second rule has no width at {size} px"
+            );
+            assert!(
+                plate.rail_h >= 2,
+                "rail thinner than two pixels at {size} px"
+            );
+            assert!(
+                plate.rail_top > plate.inner,
+                "the rail swallows the plate at {size} px"
+            );
+            assert!(
+                plate.inner1 < size - plate.outer,
+                "rule outside the canvas at {size} px"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reading_prints_the_frame_and_the_rail() {
+        let size = 24;
+        let mut pixels = vec![0u8; (size * size * 4) as usize];
+        let ink = [0xF2, 0xF4, 0xF7, 0xFF];
+        let level = [0x37, 0xD6, 0x7A, 0xFF];
+        porcelain_print(&mut pixels, size, Some(level), Some(62.0), ink);
+        let plate = print_box(size);
+
+        // Frame on every edge, paper on the canvas edge.
+        assert_eq!(alpha_at(&pixels, size, 1, 1), 255);
+        assert_eq!(alpha_at(&pixels, size, 22, 1), 255);
+        assert_eq!(alpha_at(&pixels, size, 1, 22), 255);
+        assert_eq!(alpha_at(&pixels, size, 0, 0), 0);
+
+        // The rail is printed across the whole plate, in the level colour only
+        // as far as the share reaches.
+        let rail = plate.rail_top;
+        assert_eq!(alpha_at(&pixels, size, plate.inner, rail), 255);
+        assert_eq!(alpha_at(&pixels, size, plate.inner1, rail), 255);
+        assert_eq!(
+            rgb_at(&pixels, size, plate.inner, rail),
+            [level[0], level[1], level[2]]
+        );
+        assert_eq!(
+            rgb_at(&pixels, size, plate.inner1, rail),
+            [ink[0], ink[1], ink[2]]
+        );
+    }
+
+    #[test]
+    fn an_unreadable_level_prints_no_rail() {
+        let size = 24;
+        let mut pixels = vec![0u8; (size * size * 4) as usize];
+        let ink = [0xF2, 0xF4, 0xF7, 0xFF];
+        porcelain_print(&mut pixels, size, None, None, ink);
+        let plate = print_box(size);
+
+        // The blank form: a corner tick is printed, the rail row is empty.
+        assert_eq!(alpha_at(&pixels, size, plate.inner, plate.inner), 255);
+        assert_eq!(alpha_at(&pixels, size, plate.inner + 3, plate.rail_top), 0);
+        assert_eq!(alpha_at(&pixels, size, plate.inner1 - 1, plate.rail_top), 0);
+    }
+
+    #[test]
+    fn an_empty_level_marks_the_zero_stop() {
+        let size = 24;
+        let mut pixels = vec![0u8; (size * size * 4) as usize];
+        let ink = [0xF2, 0xF4, 0xF7, 0xFF];
+        let level = [0xFF, 0x5A, 0x6E, 0xFF];
+        porcelain_print(&mut pixels, size, Some(level), Some(0.0), ink);
+        let plate = print_box(size);
+
+        // 0% is a real reading, so it keeps the rail and starts with a tick.
+        assert_eq!(
+            rgb_at(&pixels, size, plate.inner, plate.rail_top),
+            [level[0], level[1], level[2]]
+        );
+        assert_eq!(
+            rgb_at(&pixels, size, plate.inner1, plate.rail_top),
+            [ink[0], ink[1], ink[2]]
+        );
+    }
+
+    #[test]
+    fn a_full_level_seals_the_second_rule() {
+        let size = 24;
+        let mut pixels = vec![0u8; (size * size * 4) as usize];
+        let ink = [0x1D, 0x1D, 0x1F, 0xFF];
+        let level = [0x1F, 0xA4, 0x63, 0xFF];
+        porcelain_print(&mut pixels, size, Some(level), Some(100.0), ink);
+        let plate = print_box(size);
+
+        // The top of the second rule carries the level colour at 100%.
+        assert_eq!(
+            rgb_at(&pixels, size, plate.inner + 4, plate.inner),
+            [level[0], level[1], level[2]]
+        );
+        // ...and the rail reaches the far edge of the plate.
+        assert_eq!(
+            rgb_at(&pixels, size, plate.inner1, plate.rail_top),
+            [level[0], level[1], level[2]]
+        );
+    }
 }

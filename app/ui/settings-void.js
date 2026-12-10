@@ -1,5 +1,5 @@
 /* ==========================================================================
-   VOV · M4 settings · skin VOID
+   VOV · settings · skin VOID
    Reads and writes only through window.RP (app/ui/rp.js). Classic script, no
    modules, no globals: everything lives inside this IIFE.
    Layout baseline: design/prototypes/01-void.html (index rail / long document /
@@ -103,14 +103,6 @@
 
   function lowOf(device) { return stateOf(device) === 'low'; }
 
-  function badge(milestone) {
-    return '<span class="ms" data-m="' + milestone + '">' + milestone + '</span>';
-  }
-
-  function msNote(milestone) {
-    return L('保存后于 ' + milestone + ' 生效', 'Takes effect in ' + milestone + ' after saving');
-  }
-
   function setMsg(slot, text, kind) {
     if (!text) { delete ui.msgs[slot]; return; }
     ui.msgs[slot] = { text: text, kind: kind || '' };
@@ -122,13 +114,12 @@
     return '<span class="mini msg ' + esc(entry.kind) + '">' + esc(entry.text) + '</span>';
   }
 
-  function row(label, control, hint, milestone) {
-    var note = milestone ? ' title="' + esc(msNote(milestone)) + '" aria-description="' + esc(msNote(milestone)) + '"' : '';
-    return '<div class="row"' + note + '>' +
+  function row(label, control, hint) {
+    return '<div class="row">' +
       '<div class="rl"><b>' + esc(label) + '</b>' +
       (hint ? '<span>' + esc(hint) + '</span>' : '') +
       '</div>' +
-      '<div class="rc">' + control + (milestone ? badge(milestone) : '') + '</div>' +
+      '<div class="rc">' + control + '</div>' +
       '</div>';
   }
 
@@ -733,6 +724,21 @@
       '<circle class="dot" cx="' + (width - 0.4) + '" cy="' + lastY + '" r="1.4"/></svg></span>';
   }
 
+  /* Which readout surface a device is allowed on. Both default to on; the write
+     goes through Rust (`vov_set_device_surface`) and the snapshot that comes
+     back is the only truth, so a rejected write simply repaints the old value. */
+  function surfaceBtn(device, surface, label) {
+    var on = surface === 'tray' ? device.trayShow !== false : device.chipShow !== false;
+    return '<button type="button" class="surf' + (on ? ' on' : '') + '" data-act="devSurf" data-v="' +
+      esc(device.id + ':' + surface) + '" aria-pressed="' + (on ? 'true' : 'false') +
+      '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + esc(label) + '</button>';
+  }
+
+  function deviceSurfaces(device) {
+    return '<div class="dsurf">' + surfaceBtn(device, 'tray', L('托盘', 'Tray')) +
+      surfaceBtn(device, 'chip', L('任务栏', 'Taskbar')) + '</div>';
+  }
+
   function deviceRow(device, hiddenMode) {
     var state = stateOf(device);
     var unknown = isUnknown(device);
@@ -777,7 +783,8 @@
       '<div class="dn"><div class="dnt">' + nameCell +
         '<em class="bdg" style="--bc:' + esc(brandOf(device).color) + '">' + esc(brandOf(device).abbr) + '</em></div>' +
         '<span class="dmeta">' + esc(meta) + '</span>' +
-        msgHtml('rename:' + device.id) + '</div>' +
+        msgHtml('rename:' + device.id) +
+        (hiddenMode ? '' : deviceSurfaces(device)) + '</div>' +
       sparkHtml(device) + num + actions +
       '</div>';
   }
@@ -1045,7 +1052,7 @@
           [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]])) +
         row(t('pairedName'), sw('toggle', 'pairedName', !!prefs.pairedName, t('pairedName'))) +
         row(t('lookDual'), sw('toggle', 'dualScreen', !!prefs.dualScreen, t('lookDual')),
-          L('本机只有一块屏；双屏显示未实机验证。', 'One display on this machine; dual-screen is unverified.'), 'M3')) +
+          L('本机只有一块屏；双屏显示未实机验证。', 'One display on this machine; dual-screen is unverified.'))) +
       '</section>';
   }
 
@@ -1136,10 +1143,10 @@
     return '<section class="sec" id="sec-alert">' +
       secHead('04', 'navAlert', 'ALERTS / F20') +
       grp(L('低电量', 'Low battery'),
-        row(t('alertEnable'), sw('toggle', 'notifyEnabled', !!prefs.notifyEnabled, t('alertEnable')), '', 'M6') +
+        row(t('alertEnable'), sw('toggle', 'notifyEnabled', !!prefs.notifyEnabled, t('alertEnable'))) +
         row(t('alertThreshold'), seg('threshold', prefs.threshold,
           [[15, '15%'], [20, '20%'], [30, '30%']], 'mono')) +
-        row(t('alertFull'), sw('toggle', 'fullAlert', !!prefs.fullAlert, t('alertFull')), '', 'M6')) +
+        row(t('alertFull'), sw('toggle', 'fullAlert', !!prefs.fullAlert, t('alertFull')))) +
       grp(L('免打扰', 'Quiet hours'),
         row(t('alertDnd'),
           '<div class="ctl-line">' +
@@ -1153,7 +1160,7 @@
           '<span class="mini msg">' + esc(dndNow ? t('notifDnd') : L('当前不在免打扰时段', 'Not in quiet hours now')) +
           '</span>' + msgHtml('dnd'))) +
       grp(L('场景', 'Context'),
-        row(t('alertGame'), sw('toggle', 'gameDefer', !!prefs.gameDefer, t('alertGame')), '', 'M6')) +
+        row(t('alertGame'), sw('toggle', 'gameDefer', !!prefs.gameDefer, t('alertGame')))) +
       grp(L('测试', 'Test'),
         row(t('alertTest'),
           '<button type="button" class="btn" data-act="testNotify">' + esc(t('alertTest')) + '</button>' +
@@ -1189,9 +1196,13 @@
       secHead('05', 'navRead', 'READING / F18') +
       grp(L('节奏', 'Cadence'),
         row(t('readInterval'), seg('refreshMin', prefs.refreshMin,
-          [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min']], 'mono'), '', 'M6') +
-        row(t('readBoost'), sw('toggle', 'chargeBoost', !!prefs.chargeBoost, t('readBoost')), '', 'M6') +
-        row(t('readSleep'), sw('toggle', 'sleepBackoff', !!prefs.sleepBackoff, t('readSleep')), '', 'M6')) +
+          [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min']], 'mono'),
+          L('每台设备在这个间隔被真正读一次；充电时自动缩短到 1 分钟。',
+            'Each device is really read on this interval; it drops to one minute while charging.')) +
+        row(t('readBoost'), sw('toggle', 'chargeBoost', !!prefs.chargeBoost, t('readBoost')),
+          L('有设备在充电时按 1 分钟读一次。', 'Read once a minute while a device is charging.')) +
+        row(t('readSleep'), sw('toggle', 'sleepBackoff', !!prefs.sleepBackoff, t('readSleep')),
+          L('全部设备休眠时把间隔拉长一倍，最久 1 小时。', 'Double the interval while every device is asleep, capped at an hour.'))) +
       grp(L('权限与手动', 'Permission'),
         row(t('readReadOnly'),
           '<div class="ctl-line">' + lockSw(t('readReadOnly'), t('readReadOnlyHint')) +
@@ -1229,9 +1240,17 @@
         row(t('genLang'), seg('lang', RP.lang, [['zh', t('langZh')], ['en', t('langEn')]]))) +
       grp(L('启动', 'Startup'),
         row(t('genAutostart'), sw('toggle', 'autostart', !!prefs.autostart, t('genAutostart'))) +
-        row(t('genStartMin'), sw('toggle', 'startMin', !!prefs.startMin, t('genStartMin')), '', 'M7') +
+        row(t('genStartMin'), sw('toggle', 'startMin', !!prefs.startMin, t('genStartMin')),
+          L('关掉时，手动双击启动会直接弹一次电量面板；开机自启永远静默。',
+            'Off means a manual launch opens the panel once; a Windows launch stays silent.')) +
         row(t('genSingle'), '<div class="ctl-line">' + lockSw(t('genSingle'), t('genSingleHint')) + '</div>',
-          '', 'M7')) +
+          L('始终开启：第二次启动直接退出，不会出现两套任务栏带。',
+            'Always on: a second launch exits, so there is never a second band.'))) +
+      grp(L('更新', 'Updates'),
+        row(L('启动时检查更新', 'Check for updates on launch'),
+          sw('toggle', 'updateCheckOnLaunch', !!prefs.updateCheckOnLaunch, L('启动时检查更新', 'Check for updates on launch')),
+          L('每次打开 VOV 在后台查一次 GitHub 发行版；只有检查与下载会联网，不发送任何设备数据。',
+            'One quiet GitHub request per launch; only the check and the download use the network, and no device data is sent.'))) +
       grp(L('交互', 'Interaction'),
         row(t('genCtrlK'), sw('toggle', 'ctrlK', !!prefs.ctrlK, t('genCtrlK'))) +
         row(t('genReduce'), sw('toggle', 'reduceMotion', !!prefs.reduceMotion, t('genReduce')))) +
@@ -1305,8 +1324,6 @@
     return '<section class="sec" id="sec-stats">' +
       secHead('07', 'navStats', 'HISTORY / F23') +
 
-      '<div class="note warn">' + esc(L('M6 真实读数接入前，曲线来自本机种子快照。',
-        'Before real reads land in M6, the curve comes from the local seed snapshot.')) + '</div>' +
       grp(L('范围', 'Range'),
         row(t('statsRange'), seg('statsRange', ui.statsRange, [[7, t('days7')], [14, t('days14')]])) +
         row(t('devices'), deviceOptions.length
@@ -1358,7 +1375,11 @@
       grp(L('版本与参考', 'Version and references'),
         row(t('thanks'),
           '<div class="ctl-line"><button type="button" class="btn" data-act="checkUpdate">' + esc(t('aboutCheck')) +
-          '</button>' + msgHtml('update') + '</div>',
+          '</button>' +
+          (ui.update && ui.update.state === 'available'
+            ? '<button type="button" class="btn solid" data-act="updateApply">' + esc(L('下载并安装', 'Download and install')) +
+              '</button>' : '') +
+          updateSlot() + '</div>',
           t('aboutRefs'))) +
       grp(L('日志', 'Log'),
         '<div class="row"><div class="rl"><b>' + esc(t('logTitle')) + '</b></div><div class="rc" style="width:100%">' +
@@ -1558,10 +1579,92 @@
     });
   }
 
-  function doCheckUpdate() {
-    setMsg('update', L('本版本没有更新源：不联网检查，也不会自动下载。',
-      'No update source in this build: no network check and no automatic download.'), 'warn');
+  /* ---------------- update ----------------
+     One state machine, driven by Rust: idle / checking / latest / available /
+     downloading / installing / failed. The page never invents a verdict — it
+     renders the status the shell reports and shows the real byte count while a
+     download runs. */
+
+  function mbText(bytes) {
+    var value = Number(bytes) || 0;
+    if (value < 1024 * 1024) return Math.round(value / 1024) + ' KB';
+    return (value / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function updateText() {
+    var s = ui.update;
+    if (!s) return null;
+    var current = s.current || '';
+    var latest = s.latest || '';
+    if (s.state === 'checking') {
+      return { text: L('正在检查 GitHub 上的最新发行版…', 'Checking the latest release on GitHub…'), kind: '' };
+    }
+    if (s.state === 'latest') {
+      return { text: L('已是最新（当前 ' + current + '）', 'Up to date (current ' + current + ')'), kind: 'ok' };
+    }
+    if (s.state === 'available') {
+      return { text: L('发现新版本 ' + latest + '（当前 ' + current + '）',
+        'Version ' + latest + ' is out (current ' + current + ')'), kind: 'ok' };
+    }
+    if (s.state === 'downloading') {
+      var size = Number(s.sizeBytes) || 0;
+      var done = Number(s.downloadedBytes) || 0;
+      var pct = size > 0 ? Math.min(100, Math.floor(done / size * 100)) : null;
+      return {
+        text: L('正在下载 ' + mbText(done) + (size ? ' / ' + mbText(size) : '') + (pct == null ? '' : '（' + pct + '%）'),
+          'Downloading ' + mbText(done) + (size ? ' / ' + mbText(size) : '') + (pct == null ? '' : ' (' + pct + '%)')),
+        kind: ''
+      };
+    }
+    if (s.state === 'installing') {
+      return { text: L('正在安装，VOV 会自动重新打开。', 'Installing; VOV restarts itself.'), kind: '' };
+    }
+    if (s.state === 'failed') {
+      return { text: L('失败：' + (s.error || ''), 'Failed: ' + (s.error || '')), kind: 'err' };
+    }
+    if (s.checkedAt) {
+      return { text: L('上次检查 ' + RP.time(s.checkedAt), 'Last checked ' + RP.time(s.checkedAt)), kind: '' };
+    }
+    return null;
+  }
+
+  function updateSlot() {
+    var state = updateText();
+    if (!state) return '<span class="mini msg" data-slot="update"></span>';
+    return '<span class="mini msg ' + esc(state.kind) + '" data-slot="update">' + esc(state.text) + '</span>';
+  }
+
+  function applyUpdate(status) {
+    var previous = ui.update ? ui.update.state : '';
+    ui.update = status || null;
+    // While bytes are moving, patch the one line instead of rebuilding the page
+    // four times a second (a rebuild would also drop the focus ring).
+    if (previous === 'downloading' && ui.update && ui.update.state === 'downloading' && ui.section === 'about') {
+      var node = doc.querySelector('[data-slot="update"]');
+      var next = updateText();
+      if (node && next) {
+        node.className = 'mini msg ' + next.kind;
+        node.textContent = next.text;
+        return;
+      }
+    }
     render();
+  }
+
+  function doCheckUpdate() {
+    var busy = ui.update && (ui.update.state === 'checking' || ui.update.state === 'downloading' || ui.update.state === 'installing');
+    if (busy) return;
+    RP.updateCheck(false).then(applyUpdate).catch(function (error) {
+      applyUpdate({ state: 'failed', current: (RP.app && RP.app.version) || '', error: errText(error), checkedAt: Date.now() });
+    });
+  }
+
+  function doUpdateApply() {
+    var busy = ui.update && (ui.update.state === 'checking' || ui.update.state === 'downloading' || ui.update.state === 'installing');
+    if (busy) return;
+    RP.updateApply().then(applyUpdate).catch(function (error) {
+      applyUpdate({ state: 'failed', current: (RP.app && RP.app.version) || '', error: errText(error), checkedAt: Date.now() });
+    });
   }
 
   function loadMetrics() {
@@ -1667,6 +1770,15 @@
       case 'refreshMin':
         written('refreshMin', parseInt(value, 10));
         break;
+      case 'devSurf': {
+        var parts = String(value).split(':');
+        var target = RP.byId(parts[0]);
+        var surface = parts[1];
+        if (!target || (surface !== 'tray' && surface !== 'chip')) break;
+        var currently = surface === 'tray' ? target.trayShow !== false : target.chipShow !== false;
+        RP.setDeviceSurface(parts[0], surface, !currently).catch(function (error) { toastFail(error); });
+        break;
+      }
       case 'pet':
         written('pet', value);
         break;
@@ -1775,6 +1887,9 @@
       case 'checkUpdate':
         doCheckUpdate();
         break;
+      case 'updateApply':
+        doUpdateApply();
+        break;
       case 'metrics':
         loadMetrics();
         break;
@@ -1791,7 +1906,7 @@
     }
   }
 
-  /* ---------------- adapt wizard (M6) ----------------
+  /* ---------------- adapt wizard ----------------
      Three real steps. Every value comes from the shell: RP.scan enumerates the
      hardware, RP.wizardParseCapture decodes a pasted report, RP.wizardFinish
      writes the device row, RP.wizardSet stores the step. A missing command or a
@@ -2524,6 +2639,10 @@
     render();
     RP.on(function () { render(); });
     loadMetrics();
+    // Update status survives a page switch and a window reopen, so it is read
+    // from the shell instead of being kept in this page only.
+    RP.updateState().then(applyUpdate).catch(function () { /* no status yet */ });
+    RP.onUpdate(function (event) { applyUpdate(event && event.payload); });
     // Verification deep link: ?page=widget opens the document at that section.
     var deep = /[?&]page=([a-z]+)/.exec(window.location.search || '');
     if (deep) window.setTimeout(function () { scrollToSection(deep[1]); }, 80);

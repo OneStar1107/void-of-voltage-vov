@@ -1,0 +1,59 @@
+/* VOV · tray menu · PORCELAIN ---------------------------------------------
+   PORCELAIN prints instead of drawing: side and alignment are indented rows with
+   dotted leaders, each ticked in the right margin like a tally on a receipt. */
+(function () {
+  'use strict';
+
+  var TEXT = {
+    sideLeft: ['任务栏左侧', 'Left of taskbar'],
+    sideRight: ['任务栏右侧', 'Right of taskbar'],
+    align: ['对齐', 'Align'],
+    menu: ['菜单', 'Menu']
+  };
+
+  function all(selector) { return Array.prototype.slice.call(document.querySelectorAll(selector)); }
+  function one(selector) { return document.querySelector(selector); }
+
+  var root = one('.slip');
+  var statusEl = one('[data-status]');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text || '';
+    statusEl.className = 'status' + (kind ? ' ' + kind : '');
+    statusEl.title = text || '';
+  }
+
+  function render(state, helpers) {
+    var L = helpers.L;
+    root.setAttribute('aria-label', L(TEXT.menu[0], TEXT.menu[1]));
+    one('[data-time]').textContent = helpers.time(state.lastReadMs);
+
+    all('[data-label]').forEach(function (el) {
+      var text = state.labels[el.getAttribute('data-label')];
+      if (text !== undefined) el.textContent = text;
+    });
+
+    all('[data-text]').forEach(function (el) {
+      var pair = TEXT[el.getAttribute('data-text')];
+      if (pair) el.textContent = L(pair[0], pair[1]);
+    });
+
+    all('[data-check]').forEach(function (el) {
+      el.textContent = state[el.getAttribute('data-check')] ? '✓' : '';
+    });
+
+    all('[role="menuitemcheckbox"]').forEach(function (el) {
+      el.setAttribute('aria-checked', state[el.getAttribute('data-act')] ? 'true' : 'false');
+    });
+
+    all('[data-dep]').forEach(function (el) {
+      var on = state[el.getAttribute('data-dep')] === el.getAttribute('data-val');
+      el.classList.toggle('on', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var tick = el.querySelector('.ck');
+      if (tick) tick.textContent = on ? '✓' : '';
+    });
+  }
+
+  VOVMenu.start({ render: render, status: setStatus });
+})();

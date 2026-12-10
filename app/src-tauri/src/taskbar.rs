@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -11,7 +13,7 @@ use tauri_plugin_deskband11lib::{
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GetWindowRect,
+    DispatchMessageW, FindWindowExW, FindWindowW, GetMessageW, GetWindowRect, TranslateMessage, MSG,
 };
 
 /// Every band window label starts with this; `present` and `teardown` rely on it.
@@ -142,29 +144,63 @@ const WM_LBUTTONUP: usize = 0x0202;
 
 /// The widget grip has to swallow both the press and its release, otherwise the
 /// desktop or the window below it would see half a gesture.
-static GRIP_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static GRIP_DOWN: AtomicBool = AtomicBool::new(false);
 /// The chip the pointer is currently over, so a hover label is only rebuilt when
 /// the pointer crosses into a different chip. The band window itself is hosted
 /// over the taskbar and does not receive reliable DOM mouse events, which is why
 /// hover is driven by the same low-level hook as the clicks.
 static HOVER: Mutex<Option<(String, String, String, i32, i32)>> = Mutex::new(None);
+/// Button events leave the hook through this channel. The callback itself must
+/// never take a lock, allocate a label or touch a window: Windows calls a
+/// low-level hook on the installing thread and, while that callback runs, *every*
+/// pointer event on the machine waits for it. A callback that blocks for longer
+/// than LowLevelHooksTimeout gets the hook dropped and the user is left with a
+/// pointer that will not move (the 0.6.0 settings-close hang).
+static CLICK_TX: OnceLock<Sender<(bool, i32, i32)>> = OnceLock::new();
+/// Latest pointer position for hover, coalesced into one atomic pair: the hook
+/// only stores it and sets a flag, the worker does the hit test.
+static MOVE_PACKED: AtomicI64 = AtomicI64::new(i64::MIN);
+static MOVE_DIRTY: AtomicBool = AtomicBool::new(false);
 
+fn pack(x: i32, y: i32) -> i64 {
+    ((x as i64) << 32) | (y as u32 as i64)
+}
+
+fn unpack(value: i64) -> (i32, i32) {
+    ((value >> 32) as i32, (value & 0xFFFF_FFFF) as i32)
+}
+
+/// The hook callback. It runs on the hook thread for every pointer event on the
+/// machine, so it only does atomic work and hands everything else to a worker.
 unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) -> isize {
     if code >= 0 && lparam != 0 {
         let info = unsafe { &*(lparam as *const MsllHookStruct) };
-        if wparam == WM_LBUTTONDOWN {
-            if crate::widget::handle_global_click(info.x, info.y) {
-                GRIP_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
-                return 1;
+        match wparam {
+            WM_LBUTTONDOWN => {
+                // The grip decision has to be synchronous: returning 1 is what
+                // swallows the press. It is a rectangle test on an atomic.
+                if crate::widget::handle_global_click(info.x, info.y) {
+                    GRIP_DOWN.store(true, Ordering::SeqCst);
+                    return 1;
+                }
+                if let Some(tx) = CLICK_TX.get() {
+                    let _ = tx.send((false, info.x, info.y));
+                }
             }
-        } else if wparam == WM_LBUTTONUP {
-            if GRIP_DOWN.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                crate::widget::grip_released();
-                return 1;
+            WM_LBUTTONUP => {
+                if GRIP_DOWN.swap(false, Ordering::SeqCst) {
+                    crate::widget::grip_released();
+                    return 1;
+                }
+                if let Some(tx) = CLICK_TX.get() {
+                    let _ = tx.send((true, info.x, info.y));
+                }
             }
-            on_global_click(info.x, info.y);
-        } else if wparam == WM_MOUSEMOVE {
-            on_global_move(info.x, info.y);
+            WM_MOUSEMOVE => {
+                MOVE_PACKED.store(pack(info.x, info.y), Ordering::Relaxed);
+                MOVE_DIRTY.store(true, Ordering::Release);
+            }
+            _ => {}
         }
     }
     unsafe { CallNextHookEx(0, code, wparam, lparam) }
@@ -211,7 +247,8 @@ fn on_global_click(x: i32, y: i32) {
     }
 }
 
-/// Move the hover label with the pointer, one update per chip crossing.
+/// Move the hover label with the pointer, one update per chip crossing. Runs on
+/// the hook worker, never in the hook callback.
 fn on_global_move(x: i32, y: i32) {
     let next = hit_at(x, y);
     let next_id = next.as_ref().map(|(id, _, _, _, _)| id.clone());
@@ -237,6 +274,26 @@ fn on_global_move(x: i32, y: i32) {
     });
 }
 
+/// Everything the hook cannot do itself: hit tests, the panel call, the hover
+/// label. Coalesced so a fast pointer does not queue hundreds of hit tests.
+fn spawn_hook_worker(rx: Receiver<(bool, i32, i32)>) {
+    std::thread::spawn(move || loop {
+        match rx.recv_timeout(Duration::from_millis(16)) {
+            Ok((released, x, y)) => {
+                if released {
+                    on_global_click(x, y);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        if MOVE_DIRTY.swap(false, Ordering::AcqRel) {
+            let (x, y) = unpack(MOVE_PACKED.load(Ordering::Relaxed));
+            on_global_move(x, y);
+        }
+    });
+}
+
 /// Install the one global mouse hook the app uses. Idempotent: the taskbar host
 /// and the desktop widget both need it, and the hook must not be installed
 /// twice (each install would add a second callback).
@@ -247,12 +304,26 @@ pub(crate) fn ensure_click_hook(app: &AppHandle) {
     }
     HOOKED.set(()).ok();
     let _ = CLICK_APP.set(app.clone());
-    unsafe {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = CLICK_TX.set(tx);
+    spawn_hook_worker(rx);
+    // The hook lives on its own thread, with its own message loop, so the
+    // pointer is never waiting on a window being built, swapped or destroyed on
+    // the UI thread. Windows calls a low-level hook on the thread that installed
+    // it and stops servicing it if that thread is busy: that is exactly how the
+    // settings-close hang froze the cursor machine-wide.
+    std::thread::spawn(|| unsafe {
         let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), std::ptr::null_mut(), 0);
         if hook == 0 {
             eprintln!("E_TASKBAR: mouse hook install failed");
+            return;
         }
-    }
+        let mut message: MSG = std::mem::zeroed();
+        while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    });
 }
 
 #[link(name = "user32")]
