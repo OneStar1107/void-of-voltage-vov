@@ -37,6 +37,7 @@ state.corrupt-*.json
 .dsh-meow/
 /.oil-ui/
 /shots/
+/.local/
 
 # OS and editor files
 .DS_Store
