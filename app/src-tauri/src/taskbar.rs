@@ -18,7 +18,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// Every band window label starts with this; `present` and `teardown` rely on it.
 const BASE_LABEL: &str = "taskbar-";
-const WIDTH_LOGICAL_RIGHT: f64 = 220.0;
+// The right-hand strip carries up to three plates. 3 x 66 + 2 x 6 + 12 px of
+// band padding is 222; the extra room covers the widest figure and the host's
+// fractional scale so the safety re-measure does not drop the third device.
+const WIDTH_LOGICAL_RIGHT: f64 = 240.0;
 const WIDTH_LOGICAL_LEFT: f64 = 543.0;
 const HEIGHT_LOGICAL: f64 = 54.0;
 
