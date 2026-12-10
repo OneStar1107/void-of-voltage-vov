@@ -880,8 +880,7 @@
     h += cl(lab('readNow'), button('readNow', null, T('readNow')) + mini(last), { msg: 'readNow' });
     h += cl(lab('readProviders'), '<div class="prov">' + provRows + '</div>', { wide: true });
     h += cl(lab('readFail', { count: unread.length }),
-      mini(unread.length ? unread.map(function (d) { return RP.nameOf(d); }).join(' · ') : '\u2014') +
-      button('troubleshoot', null, T('readFailCta')), { msg: 'readFail' });
+      unread.length ? mini(unread.map(function (d) { return RP.nameOf(d); }).join(' · ')) : '', { msg: 'readFail' });
     h += '</div></section>';
     return h;
   }
@@ -902,8 +901,6 @@
     h += cl(lab('genSingle'), lockSw(T('genSingle')));
     h += cl(lab('genCtrlK'), sw('ctrlK', T('genCtrlK')));
     h += cl(lab('genReduce'), sw('reduceMotion', T('genReduce')));
-    h += cl(lab('genExport'),
-      button('copyDiag', null, T('genCopy')) + button('exportDiag', null, T('genExport')), { msg: 'diag' });
     h += cl(lab('resetDefaults'),
       ui.resetArmed
         ? button('resetConfirm', null, L('再点一次确认', 'Click again to reset'), 'solid') + button('resetCancel', null, T('close'))
@@ -1155,26 +1152,7 @@
   }
 
   /* ---------------- clipboard ---------------- */
-  function copyText(text, msgKey, okText) {
-    function done() { setMsg(msgKey, okText, 'ok'); }
-    function fallback() {
-      var ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', 'readonly');
-      ta.style.position = 'fixed';
-      ta.style.left = '-9999px';
-      document.body.appendChild(ta);
-      ta.select();
-      var ok = false;
-      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-      document.body.removeChild(ta);
-      if (ok) done();
-      else setMsg(msgKey, L('复制失败：剪贴板不可用。', 'Copy failed: clipboard unavailable.'), 'bad');
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done, fallback);
-    } else fallback();
-  }
+
 
   /* ---------------- adapt wizard ----------------
      One printed form, three steps, all wired to the real commands
@@ -1855,30 +1833,6 @@
         'Nothing read this time (last kept: ' + last + '). Reason: ') + errText(e), 'bad');
     });
   }
-  function doExportLog() {
-    var p;
-    try { p = RP.exportLog(); } catch (e) {
-      setMsg('log', L('导出失败：', 'Export failed: ') + errText(e), 'bad');
-      return;
-    }
-    if (!p || !p.then) return;
-    p.then(function (path) {
-      setMsg('log', L('已导出：', 'Exported: ') + (path || '\u2014'), 'ok');
-    }, function (e) {
-      setMsg('log', L('导出失败：', 'Export failed: ') + errText(e), 'bad');
-    });
-  }
-  function doCopyDiag() { copyText(RP.diagText() || '', 'diag', T('genCopied')); }
-  function doExportDiag() {
-    var p;
-    try { p = RP.exportLog(); } catch (e) {
-      setMsg('diag', L('导出失败：', 'Export failed: ') + errText(e), 'bad');
-      return;
-    }
-    if (!p || !p.then) return;
-    p.then(function (path) { setMsg('diag', L('已导出：', 'Exported: ') + (path || '\u2014'), 'ok'); },
-      function (e) { setMsg('diag', L('导出失败：', 'Export failed: ') + errText(e), 'bad'); });
-  }
   function doReset() {
     var p;
     try { p = RP.resetPrefs(); } catch (e) {
@@ -2075,13 +2029,6 @@
     setMsg('widget', L(next ? '已打开桌面小组件' : '已关闭桌面小组件',
       next ? 'Desktop widget on' : 'Desktop widget off'), 'ok');
   }
-  function doTroubleshoot() {
-    var unread = RP.visible().filter(function (d) { return d.battery == null; });
-    setMsg('readFail', unread.length
-      ? L('排障流程尚未接入。现在能确认的是：' + unread.length + ' 台读不到，多由厂商软件独占 HID 句柄。',
-        'A troubleshooting flow is not wired up yet. What is known now: ' + unread.length + ' device(s) unreadable, usually a vendor app holding the HID handle.')
-      : L('当前没有读不到的设备。', 'No unreadable device right now.'), '');
-  }
   function doRenameStart(id) {
     var dev = devById(id);
     if (!dev) return;
@@ -2155,10 +2102,6 @@
       case 'skin': doSkin(value); break;
       case 'testNotify': doTestNotify(); break;
       case 'readNow': doRefresh(); break;
-      case 'troubleshoot': doTroubleshoot(); break;
-      case 'exportLog': doExportLog(); break;
-      case 'copyDiag': doCopyDiag(); break;
-      case 'exportDiag': doExportDiag(); break;
       case 'resetAsk': ui.resetArmed = true; render(); break;
       case 'resetCancel': ui.resetArmed = false; setMsg('reset', ''); render(); break;
       case 'resetConfirm': doReset(); break;

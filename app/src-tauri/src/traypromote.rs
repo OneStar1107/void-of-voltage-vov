@@ -183,7 +183,13 @@ pub fn prune_legacy_entries() -> usize {
             continue;
         }
         if resolved != exe {
-            // Historic build path: the row cannot represent the running app.
+            // Another installation, or a build that no longer exists. Only the
+            // second kind is debris: deleting the settings of a live install
+            // (the user's D:\Void Of Voltage\vov.exe) drops its icon out of the
+            // taskbar. So the file must really be gone to count as historic.
+            if std::path::Path::new(&resolved).exists() {
+                continue;
+            }
             stale.push(name);
             continue;
         }

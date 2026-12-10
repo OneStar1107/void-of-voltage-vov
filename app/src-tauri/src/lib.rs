@@ -438,7 +438,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 updater::check_on_launch(app.handle());
             }
 
-            // Promotion keys only exist once Explorer has seen the notifier.
+            // Tauri's notifier is GUID-based: Windows only writes a
+            // NotifyIconSettings row for it when the owner opens the "other system
+            // tray icons" page, so there is nothing to promote before that. The
+            // icon itself is in the overflow list with a real tooltip; once the
+            // row exists this pass puts it back on the taskbar.
             std::thread::spawn(|| {
                 std::thread::sleep(std::time::Duration::from_millis(1600));
                 traypromote::promote_app_icon();

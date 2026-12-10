@@ -13,7 +13,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::AppHandle;
 use vov_core::Snapshot;
 
-const TRAY_ID: &str = "vov-tray";
+pub const TRAY_ID: &str = "vov-tray";
 
 static FILTER_PINNED: AtomicBool = AtomicBool::new(false);
 
@@ -42,6 +42,10 @@ pub fn setup(app: &AppHandle, _snapshot: &Snapshot) -> tauri::Result<()> {
                 _ => {}
             }
         })
+        // A named tooltip is what makes the icon findable in the overflow list
+        // and in Windows' "other system tray icons" page: without one the row
+        // is blank and the owner cannot tell it is VOV.
+        .tooltip("Void Of Voltage · 外设电量")
         .build(app)?;
     Ok(())
 }

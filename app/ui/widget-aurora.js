@@ -77,7 +77,8 @@
         esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b>' +
         '<span>' + esc(W.name(item)) + '</span></div>';
     }).join('');
-    return '<div class="card">' + header(device, t('wMulti') + ' \u00b7 ' + list.length) +
+    var shown = Math.min(3, list.length);
+    return '<div class="card">' + header(device, t('wMulti') + ' \u00b7 ' + shown + (list.length > 3 ? '/' + list.length : '')) +
       '<div class="mgrid">' + tiles + '</div>' +
       '</div>';
   }

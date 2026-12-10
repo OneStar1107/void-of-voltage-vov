@@ -1254,11 +1254,6 @@
       grp(L('交互', 'Interaction'),
         row(t('genCtrlK'), sw('toggle', 'ctrlK', !!prefs.ctrlK, t('genCtrlK'))) +
         row(t('genReduce'), sw('toggle', 'reduceMotion', !!prefs.reduceMotion, t('genReduce')))) +
-      grp(L('诊断', 'Diagnostics'),
-        row(t('genExport'),
-          '<div class="ctl-line"><button type="button" class="btn" data-act="exportLog">' + esc(t('genExport')) +
-          '</button><button type="button" class="btn" data-act="copyDiag">' + esc(t('genCopy')) + '</button>' +
-          msgHtml('diag') + '</div>' + msgHtml('exportLog'))) +
       grp(L('危险区', 'Destructive'),
         row(t('resetDefaults'), resetControl())) +
       '</section>';
@@ -1527,32 +1522,6 @@
       pushToast({ kind: 'info', title: notification.title, body: notification.body, muted: notification.muted });
     }).catch(function (error) {
       setMsg('test', L('通知失败：', 'Notification failed: ') + errText(error), 'err');
-      render();
-    });
-  }
-
-  function doExportLog() {
-    RP.exportLog().then(function (path) {
-      setMsg('exportLog', L('已导出：', 'Exported: ') + String(path), '');
-      render();
-    }).catch(function (error) {
-      setMsg('exportLog', L('导出失败：', 'Export failed: ') + errText(error), 'err');
-      render();
-    });
-  }
-
-  function doCopyDiag() {
-    var text = RP.diagText() || '';
-    if (!text) {
-      setMsg('diag', L('诊断文本为空。', 'Diagnostics are empty.'), 'warn');
-      render();
-      return;
-    }
-    copyText(text).then(function () {
-      setMsg('diag', t('genCopied'), 'ok');
-      render();
-    }).catch(function (error) {
-      setMsg('diag', L('复制失败：', 'Copy failed: ') + errText(error), 'err');
       render();
     });
   }
@@ -1857,12 +1826,6 @@
         break;
       case 'testNotify':
         doTest();
-        break;
-      case 'exportLog':
-        doExportLog();
-        break;
-      case 'copyDiag':
-        doCopyDiag();
         break;
       case 'resetAsk':
         ui.confirmReset = true;

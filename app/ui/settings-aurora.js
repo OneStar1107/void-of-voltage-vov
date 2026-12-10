@@ -997,11 +997,6 @@
       row('ctrlK', t('genCtrlK'), tgl('ctrlK', t('genCtrlK')),
         '') +
       row('reduceMotion', t('genReduce'), tgl('reduceMotion', t('genReduce')), ''), '');
-    h += card(t('genExport'),
-      row('exportLog', '', '<div class="ctlleft">' + btn('exportLog', L('导出…', 'Export…')) + '</div>', '', true) +
-      (state.exportPath ? '<div class="pathline">' + esc(state.exportPath) + '</div>' : '') +
-      row('copyDiag', '', '<div class="ctlleft">' + btn('copyDiag', L('复制诊断信息', 'Copy diagnostics')) +
-        (state.copied ? '<span class="tag ver">' + esc(t('genCopied')) + '</span>' : '') + '</div>', '', true), '');
     h += card(t('resetDefaults'),
       '<div class="cta"><div class="sl"><span>' +
       esc(L('全部偏好回到出厂默认，设备表不动。', 'Every pref returns to its shipped default; the device table stays.')) + '</span></div>' +
@@ -1486,9 +1481,11 @@
     heroEl.innerHTML = heroInstrument(minDev());
 
     var rb = document.getElementById('resetAll');
-    rb.textContent = state.resetArm ? L('确认恢复默认？', 'Confirm reset?') : t('resetDefaults');
-    rb.setAttribute('title', L('全部偏好回到 prefs.default.json 的默认值', 'Every pref returns to prefs.default.json'));
-    rb.setAttribute('data-act', state.resetArm ? 'resetConfirm' : 'resetAll');
+    if (rb) {
+      rb.textContent = state.resetArm ? L('确认恢复默认？', 'Confirm reset?') : t('resetDefaults');
+      rb.setAttribute('title', L('全部偏好回到 prefs.default.json 的默认值', 'Every pref returns to prefs.default.json'));
+      rb.setAttribute('data-act', state.resetArm ? 'resetConfirm' : 'resetAll');
+    }
     var cb = document.getElementById('closeBtn');
     cb.setAttribute('aria-label', t('close'));
     cb.setAttribute('title', t('close'));
@@ -1839,19 +1836,6 @@
         return;
       case 'updateApply':
         updRun('updateApply');
-        return;
-      case 'exportLog':
-        RP.exportLog().then(function (path) {
-          state.exportPath = String(path || '');
-          toast(L('日志已导出', 'Log exported'), state.exportPath || '\u2014', 'good');
-          if (state.msg && state.msg.act === 'exportLog') state.msg = null;
-          render();
-        }).catch(function (err) {
-          failAt('exportLog', L('导出失败：', 'Export failed: '), L('导出失败：', 'Export failed: '), err);
-        });
-        return;
-      case 'copyDiag':
-        copyText(RP.diagText() || '');
         return;
       case 'resetAll':
         state.resetArm = true;

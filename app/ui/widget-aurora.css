@@ -67,11 +67,10 @@ svg { display: block; }
 
 /* ---------- multi ---------- */
 .mgrid {
-  /* Fewer than three devices keep their tiles on the right edge, so the card
-     never looks like a left-anchored table with a hole in it. */
-  justify-items: end;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, 1fr) is what lets a long device name ellipsize instead of
+     widening its cell and running over the neighbour. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: minmax(0, 1fr);
   gap: 4px;
   margin-top: 5px;
@@ -90,11 +89,16 @@ svg { display: block; }
   min-width: 0;
   display: flex;
   flex-direction: column;
+  /* The figures stay on the right edge inside a full cell, which is the
+     right-aligned look without shrinking the cell. */
+  align-items: flex-end;
+  text-align: right;
   justify-content: center;
 }
 .tile b { display: flex; align-items: baseline; font: 300 13px/1 var(--disp); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .tile b i { font: 600 8px/1 var(--disp); font-style: normal; color: var(--mut); margin-left: 1px; }
 .tile span {
+  max-width: 100%;
   margin-top: 0;
   font: 500 7px/1.1 var(--sans);
   color: var(--mut);

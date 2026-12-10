@@ -10,7 +10,7 @@
 
 use std::sync::OnceLock;
 
-use windows_sys::Win32::Foundation::HANDLE;
+use windows_sys::Win32::Foundation::{SetLastError, HANDLE};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 
 static HELD: OnceLock<isize> = OnceLock::new();
@@ -24,6 +24,11 @@ pub fn already_running() -> bool {
     let name: Vec<u16> = "Local\\VoidOfVoltage-single-instance\0"
         .encode_utf16()
         .collect();
+    // GetLastError is only meaningful when the call itself failed with
+    // ERROR_ALREADY_EXISTS; without clearing it first, a stale 183 from any
+    // earlier Win32 call reads as "another VOV is running" and this copy exits
+    // before it registers its tray icon.
+    unsafe { SetLastError(0) };
     let handle: HANDLE = unsafe { CreateMutexW(std::ptr::null(), 1, name.as_ptr()) };
     if handle as isize == 0 {
         return false;

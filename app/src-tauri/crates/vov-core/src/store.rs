@@ -168,6 +168,13 @@ pub struct StateStore {
     /// gates in [crate::power] could never be satisfied; it is not persisted
     /// because a restart may honestly forget and re-earn it.
     watches: BTreeMap<String, Watch>,
+    /// Consecutive scans in which a device did not answer (had no reading).
+    ///
+    /// A 2.4G channel alternates between a real level and FF AA while the device
+    /// is in use (measured: 5 answers in 24 s, then 2 misses), so one silent
+    /// pass is not evidence of sleep. Only a run of misses, with no answer for a
+    /// few minutes, flips the row. Cleared on any answer, never persisted.
+    misses: BTreeMap<String, u8>,
     wizard: Wizard,
     log: Vec<LogEntry>,
     pet: PetState,
@@ -199,6 +206,7 @@ impl StateStore {
             notifs: Vec::new(),
             samples: BTreeMap::new(),
             watches: BTreeMap::new(),
+            misses: BTreeMap::new(),
             last_read: 0,
             last_read_ms: 0,
             recovered: None,
@@ -1200,6 +1208,37 @@ impl StateStore {
             )));
         };
         let now_ms = update.now_ms;
+        let was_asleep = self.devices[index].asleep;
+
+        // 0. Presence is decided here, not by one silent pass.
+        //
+        // A 2.4G channel alternates between a real answer and FF AA while the
+        // mouse is sitting on the desk and being used (measured: 5 answers in
+        // 24 s, then 2 misses). Treating one FF AA as "asleep" made the row flap
+        // every poll and only a manual refresh appeared to fix it. A row flips
+        // only after three consecutive misses AND no answer for three minutes;
+        // any answer clears the run and wakes it immediately.
+        let answered = update.measured && update.online;
+        let missed = update.measured && !update.online;
+        if answered {
+            self.misses.insert(id.to_string(), 0);
+        } else if missed {
+            let counter = self.misses.entry(id.to_string()).or_insert(0);
+            *counter = counter.saturating_add(1);
+        }
+        let misses = *self.misses.get(id).unwrap_or(&0);
+        let silent_for = now_ms.saturating_sub(self.devices[index].battery_at);
+        let asleep_now = if update.measured {
+            if answered {
+                false
+            } else if was_asleep {
+                true
+            } else {
+                misses >= 3 && silent_for >= 180_000
+            }
+        } else {
+            was_asleep
+        };
 
         // 1. The sample ring comes first. A reading that changes no field is
         //    still a measurement, and both the trend and the curve are built from
@@ -1292,7 +1331,7 @@ impl StateStore {
         let changed = current.battery != level
             || current.charging != next_charging
             || current.power != next_power
-            || current.asleep != update.asleep
+            || current.asleep != asleep_now
             || current.trust != next_trust
             || (!update.provider.trim().is_empty() && current.provider != update.provider);
         if changed {
@@ -1300,7 +1339,7 @@ impl StateStore {
             device.battery = level;
             device.charging = next_charging;
             device.power = next_power;
-            device.asleep = update.asleep;
+            device.asleep = asleep_now;
             device.trust = next_trust;
             if !update.provider.trim().is_empty() {
                 device.provider = update.provider.to_string();
@@ -1911,29 +1950,37 @@ mod reading_tests {
         assert_eq!(store.history("m1", 14).expect("history").len(), 2);
     }
 
-    /// A pass with no answer must not erase the last real level: the panel greys
-    /// that row out, it does not forget it (hard rule: an unanswered device keeps
-    /// its last reading instead of dropping to an em dash).
+    /// A pass with no answer must not erase the last real level, and one silent
+    /// pass is not evidence of sleep either: a 2.4G channel alternates answers
+    /// and FF AA while the device is in use, so the row only greys out after a
+    /// run of misses with no answer for three minutes.
     #[test]
-    fn silence_keeps_the_last_level_and_only_greys_the_row() {
+    fn silence_keeps_the_last_level_until_a_run_of_misses() {
         let mut store = open_temp();
         store
             .apply_reading("m1", &pass(Some(78), 1_000))
             .expect("first");
-        store
-            .apply_reading(
-                "m1",
-                &ReadingUpdate::new(None, "documented", "test", 61_000)
-                    .with_online(false)
-                    .with_asleep(true)
-                    .with_transport(Transport::Rf {
-                        receiver_present: true,
-                    }),
-            )
-            .expect("silence");
+        let silent = |now| {
+            ReadingUpdate::new(None, "documented", "test", now)
+                .with_online(false)
+                .with_asleep(true)
+                .with_transport(Transport::Rf {
+                    receiver_present: true,
+                })
+        };
+        store.apply_reading("m1", &silent(61_000)).expect("silence 1");
         let device = store.by_id("m1").expect("row");
         assert_eq!(device.battery, Some(78), "the last real level stays");
-        assert!(device.asleep, "but the row is greyed out as unreachable");
+        assert!(!device.asleep, "one FF AA is not sleep");
+        store.apply_reading("m1", &silent(121_000)).expect("silence 2");
+        assert!(!store.by_id("m1").expect("row").asleep, "two misses are not sleep");
+        store.apply_reading("m1", &silent(181_000)).expect("silence 3");
+        assert!(store.by_id("m1").expect("row").asleep, "three misses over three minutes sleep");
+        // Any answer wakes it immediately.
+        store
+            .apply_reading("m1", &pass(Some(78), 182_000))
+            .expect("answer");
+        assert!(!store.by_id("m1").expect("row").asleep, "an answer wakes the row");
     }
 
     /// The legacy bool is a projection of the verdict, never an independent fact.
