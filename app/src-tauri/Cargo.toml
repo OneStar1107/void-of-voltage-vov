@@ -1,6 +1,6 @@
 [package]
 name = "vov"
-version = "0.8.9"
+version = "0.8.10"
 edition = "2021"
 description = "Void Of Voltage - read-only peripheral battery for Windows (M1 data layer)"
 license = "LicenseRef-VOV-Personal-1.0"
@@ -26,6 +26,6 @@ serde_json = "1"
 vov-core = { path = "crates/vov-core" }
 vov-hid = { path = "crates/vov-hid" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Security", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi"] }
 winreg = "0.56"
 tauri-plugin-deskband11lib = "1.6.1"

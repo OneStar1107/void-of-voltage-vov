@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -8,7 +9,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, Monitor, WebviewUrl, WebviewWindow};
 use tauri_plugin_deskband11lib::{
     HostEvent, TaskbarContentHostOptions, TaskbarContentPlacement, TaskbarWindowController,
-    taskbar_window_builder,
+    TaskbarWindowHandle, taskbar_window_builder,
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
@@ -18,6 +19,20 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// Every band window label starts with this; `present` and `teardown` rely on it.
 const BASE_LABEL: &str = "taskbar-";
+
+// The live controllers, so a teardown can stop them and not just close their
+// windows. A controller keeps recreating its window after an Explorer restart,
+// so a closed-but-running controller would come back over the rebuilt band.
+// Controllers belong to the main thread, which is where setup/teardown run.
+thread_local! {
+    static BAND_HANDLES: RefCell<Vec<TaskbarWindowHandle<tauri::Wry>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Every rebuild gives its controller a new label prefix. Tauri keeps the label
+/// of a window that was destroyed registered, so reusing "taskbar-0" made the
+/// second controller fail to build its window and the band never came back (the
+/// side switch, the tray/taskbar switch and the DPI rebuild all rebuild it).
+static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 // The right-hand strip carries up to three plates. 3 x 66 + 2 x 6 + 12 px of
 // band padding is 222; the extra room covers the widest figure and the host's
 // fractional scale so the safety re-measure does not drop the third device.
@@ -364,8 +379,18 @@ pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
     let secondary_count = if dual_screen { secondary_taskbar_count() } else { 0 };
     let mut failures: Vec<String> = Vec::new();
     for index in 0..=secondary_count {
-        let base_label = format!("{BASE_LABEL}{index}");
-        if app.get_webview_window(&base_label).is_some() {
+        let generation = NEXT_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let base_label = format!("{BASE_LABEL}{index}-{generation}");
+        // The plugin numbers every window it creates (`taskbar-0-1`, then
+        // `taskbar-0-2` after a recreation), so the bare base label never names
+        // an existing window. Looking for it by prefix is what keeps a second
+        // setup pass from hosting a second band for the same taskbar.
+        let prefix = format!("{base_label}-");
+        if app
+            .webview_windows()
+            .keys()
+            .any(|label| label == &base_label || label.starts_with(&prefix))
+        {
             continue;
         }
         let side = std::env::var("VOV_TASKBAR_SIDE")
@@ -446,23 +471,37 @@ pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
                 ));
             }
         });
-        if let Err(error) = controller.start() {
-            eprintln!("E_TASKBAR: {base_label_for_window}: {error}");
-            // A half-created host window would make the next attempt skip this
-            // label, so close it and let the retry build a clean one.
-            if let Some(window) = app.get_webview_window(&base_label_for_window) {
-                let _ = window.close();
+        match controller.start() {
+            Ok(handle) => BAND_HANDLES.with_borrow_mut(|handles| handles.push(handle)),
+            Err(error) => {
+                eprintln!("E_TASKBAR: {base_label_for_window}: {error}");
+                // A half-created host window would make the next attempt skip
+                // this label, so destroy it and let the retry build a clean one.
+                // The window is named by the plugin (`<base>-<number>`), not by
+                // the base label.
+                let stale_prefix = format!("{base_label_for_window}-");
+                let stale = app
+                    .webview_windows()
+                    .into_iter()
+                    .find(|(label, _)| label.starts_with(&stale_prefix))
+                    .map(|(_, window)| window);
+                if let Some(window) = stale {
+                    let _ = window.destroy();
+                }
+                failures.push(format!("{base_label_for_window}: {error}"));
             }
-            failures.push(format!("{base_label_for_window}: {error}"));
         }
     }
     // Turning the preference off (or unplugging a display) must remove the
     // extra hosts, not leave them floating over a taskbar that no longer owns
     // them.
     for (label, window) in app.webview_windows() {
-        let Some(index) = label
-            .strip_prefix(BASE_LABEL)
-            .and_then(|rest| rest.parse::<i32>().ok())
+        // `taskbar-<index>-<number>`: the number is the plugin's, so only the
+        // leading index belongs to the band's position in the monitor list.
+        let Some(rest) = label.strip_prefix(BASE_LABEL) else {
+            continue;
+        };
+        let Some(index) = rest.split('-').next().and_then(|value| value.parse::<i32>().ok())
         else {
             continue;
         };
@@ -537,9 +576,17 @@ pub fn teardown(app: &AppHandle) {
         *hover = None;
     }
     crate::tooltip::hide(app);
+    // Stop the controllers before their windows go away: a controller that is
+    // still running recreates its window (Explorer restart, DPI change) and a
+    // second band would then sit over the one rebuilt after this teardown.
+    BAND_HANDLES.with_borrow_mut(|handles| {
+        for handle in handles.drain(..) {
+            handle.stop();
+        }
+    });
     for (label, window) in app.webview_windows() {
         if label.starts_with(BASE_LABEL) {
-            let _ = window.close();
+            let _ = window.destroy();
         }
     }
 }

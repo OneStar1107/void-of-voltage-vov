@@ -1,6 +1,7 @@
 mod app_logo;
 mod autostart;
 mod commands;
+mod elevation;
 mod instance;
 mod menu;
 mod notify;
@@ -29,6 +30,14 @@ use vov_core::StateStore;
 
 pub struct AppState {
     pub store: Mutex<StateStore>,
+}
+
+/// The thread the event loop runs on. Band windows must be built and destroyed
+/// there, so callers that may run on another thread post the work and wait.
+static MAIN_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
+
+pub fn is_main_thread() -> bool {
+    MAIN_THREAD.get() == Some(&std::thread::current().id())
 }
 
 /// One taskbar attach at a time; a second request while the retry loop runs is
@@ -222,17 +231,115 @@ fn apply_cli() {
             // Written into the Run key by autostart.rs: a launch from Windows
             // must never pop a window.
             std::env::set_var("VOV_AUTOSTART", "1");
+        } else if let Some(value) = argument.strip_prefix("--taskbar-side=") {
+            // Verification hook in the VOV_SHOW_MENU family: switch the band to
+            // the other side through the same command the tray menu runs, so the
+            // restart handoff can be checked from a terminal.
+            if value == "left" || value == "right" {
+                std::env::set_var("VOV_TASKBAR_SIDE_TEST", value);
+            }
+        }
+    }
+}
+
+/// PIDs passed by a restart (`--wait-for-pid=<pid>`): the replacement must not
+/// touch WebView2 while the previous copy still owns a WebView2 environment,
+/// because creating a second environment for the same user data folder fails
+/// with ERROR_BUSY (0x800700AA) and Tauri treats that as a fatal setup error.
+fn wait_for_pids() -> Vec<u32> {
+    std::env::args()
+        .filter_map(|argument| argument.strip_prefix("--wait-for-pid=").map(str::to_string))
+        .filter_map(|value| value.parse::<u32>().ok())
+        .collect()
+}
+
+#[cfg(windows)]
+fn wait_for_process(pid: u32, timeout: std::time::Duration) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+    };
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if handle.is_null() {
+        return;
+    }
+    unsafe {
+        let _ = WaitForSingleObject(handle, timeout.as_millis() as u32);
+        let _ = CloseHandle(handle);
+    }
+}
+
+#[cfg(not(windows))]
+fn wait_for_process(_pid: u32, _timeout: std::time::Duration) {}
+
+/// Milliseconds a replacement waits for the previous copy to release the
+/// single-instance name, when it was started with `--restart-wait=<ms>`.
+fn restart_wait() -> u64 {
+    std::env::args()
+        .filter_map(|argument| argument.strip_prefix("--restart-wait=").map(str::to_string))
+        .filter_map(|value| value.parse::<u64>().ok())
+        .next()
+        .unwrap_or(0)
+}
+
+fn de_elevated() -> bool {
+    std::env::args().any(|argument| argument == "--deelevated")
+}
+
+/// Windows will not host the taskbar band from an elevated process, so a copy
+/// started by the installer (or an elevated terminal) hands itself to a
+/// medium-integrity replacement and exits. See `elevation`.
+fn leave_elevation() -> bool {
+    if de_elevated() || !elevation::is_elevated() {
+        return false;
+    }
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(error) => {
+            eprintln!("E_ELEVATION: cannot resolve the executable: {error}");
+            return false;
+        }
+    };
+    let forwarded: Vec<String> = std::env::args().skip(1).collect();
+    match elevation::relaunch_unelevated(&exe, &forwarded) {
+        Ok(pid) => {
+            eprintln!("VOV: started a medium-integrity copy ({pid}); this elevated copy exits");
+            true
+        }
+        Err(error) => {
+            eprintln!("E_ELEVATION: could not leave the elevated context: {error}");
+            false
         }
     }
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let _ = MAIN_THREAD.set(std::thread::current().id());
+    apply_cli();
+    // The elevated context has to be left before the single-instance name is
+    // taken, so the replacement is not rejected as a second copy.
+    if leave_elevation() {
+        return Ok(());
+    }
     // One copy only: a second one would duplicate every surface and the band.
-    if instance::already_running() {
+    // A restart hands the name over: the replacement waits for the old process
+    // to exit instead of losing the race and quitting itself.
+    let wait_ms = restart_wait();
+    if wait_ms > 0 {
+        if !instance::wait_until_available(std::time::Duration::from_millis(wait_ms)) {
+            eprintln!("VOV is already running");
+            return Ok(());
+        }
+    } else if instance::already_running() {
         eprintln!("VOV is already running");
         return Ok(());
     }
-    apply_cli();
+    // The previous copy has to be gone before WebView2 is initialised: two
+    // environments over the same user data folder collide with ERROR_BUSY.
+    let waiting = wait_for_pids();
+    for pid in waiting {
+        wait_for_process(pid, std::time::Duration::from_secs(15));
+    }
     let mut store = StateStore::open_default()?;
     let offset_minutes = chrono::Local::now().offset().local_minus_utc() / 60;
     store.set_utc_offset_minutes(offset_minutes);
@@ -302,7 +409,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         ])
         .setup(|app| {
             use tauri::Manager;
-
             migrate_tray_devices(app.handle());
             let snapshot = {
                 let state = app.state::<AppState>();
@@ -340,6 +446,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // the taskbar band after the event loop is up (WebView2 refuses a
             // concurrent environment creation, so that attach retries).
             apply_surfaces(app.handle(), &snapshot);
+            // Verification hook: run the tray menu's side switch without a click.
+            if let Ok(side) = std::env::var("VOV_TASKBAR_SIDE_TEST") {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                    let target = handle.clone();
+                    let _ = handle.run_on_main_thread(move || {
+                        let _ = commands::vov_taskbar_side(target, side);
+                    });
+                });
+            }
             // The one read timer. 0.6.0 stored refreshMin and never read it, so
             // a level only moved when 立即刷新 was pressed — and the six-state
             // machine never saw its second sample, which is why charging never

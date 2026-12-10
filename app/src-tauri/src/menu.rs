@@ -433,8 +433,8 @@ pub async fn vov_menu_pick(app: AppHandle, action: String) -> Result<MenuReply, 
         }
         other => {
             if let Some(side) = other.strip_prefix("side:") {
-                // Moving the band restarts the app, which takes the menu with it,
-                // so the state is read before the restart is asked for.
+                // The band is rebuilt in place (no process restart); the menu
+                // still closes so the new band is not covered by it.
                 let state = state_of(&app)?;
                 crate::commands::vov_taskbar_side(app.clone(), side.to_string())?;
                 return Ok(MenuReply {

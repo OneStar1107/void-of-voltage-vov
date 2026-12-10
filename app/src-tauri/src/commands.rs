@@ -137,8 +137,13 @@ pub fn vov_tooltip_hide(app: AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
-/// Where the taskbar band sits. Moving it needs Explorer to re-attach the band, so
-/// this restarts the app the same way the tray used to.
+/// Where the taskbar band sits.
+///
+/// The side is part of the hosted window's URL and of its placement, so the band
+/// is torn down and attached again. This used to restart the process: the old
+/// copy still owned the single-instance name and the WebView2 environment, so
+/// the replacement quit while the old copy exited - the app disappeared, which
+/// the owner saw as a crash after clicking the side switch.
 #[tauri::command]
 pub fn vov_taskbar_side(app: AppHandle, side: String) -> CmdResult<()> {
     if side != "left" && side != "right" {
@@ -146,11 +151,45 @@ pub fn vov_taskbar_side(app: AppHandle, side: String) -> CmdResult<()> {
     }
     crate::taskbar::save_side(&side);
     crate::taskbar::save_align(if side == "right" { "right" } else { "left" });
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = std::process::Command::new(exe).spawn();
-    }
-    app.exit(0);
+    let dual = app
+        .state::<crate::AppState>()
+        .store
+        .lock()
+        .map(|store| store.prefs().dual_screen)
+        .unwrap_or(false);
+    rebuild_band(&app, dual)?;
+    // The settings preview and the panel read the side from Rust; give them the
+    // new value without waiting for the next state event.
+    let _ = app.emit("vov://taskbar-side", &side);
     Ok(())
+}
+
+/// Destroy every hosted band and attach them again from the saved side.
+fn rebuild_band(app: &AppHandle, dual: bool) -> CmdResult<()> {
+    let run = move |app: &AppHandle| -> Result<(), String> {
+        crate::taskbar::teardown(app);
+        crate::taskbar::setup(app, dual)?;
+        crate::taskbar::ensure_click_hook(app);
+        Ok(())
+    };
+    if crate::is_main_thread() {
+        return run(app).map_err(|error| format!("E_TASKBAR: {error}"));
+    }
+    // Off the event loop: post the window work and wait for the result, so the
+    // menu reports a real outcome instead of a click that did nothing.
+    let handle = app.clone();
+    let app_for_work = app.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    handle
+        .run_on_main_thread(move || {
+            let _ = tx.send(run(&app_for_work));
+        })
+        .map_err(|_| "E_TASKBAR: the event loop is gone".to_string())?;
+    match rx.recv_timeout(std::time::Duration::from_secs(8)) {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => Err(format!("E_TASKBAR: {error}")),
+        Err(_) => Err("E_TASKBAR: the band rebuild did not finish".to_string()),
+    }
 }
 
 /// Alignment of the chips inside the band. Takes effect on the running band.
