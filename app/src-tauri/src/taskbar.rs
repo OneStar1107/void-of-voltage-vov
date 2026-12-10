@@ -593,19 +593,13 @@ pub fn metrics(window: &WebviewWindow) -> Result<TaskbarMetrics, String> {
         }
         _ => (fallback_width.max(80.0), HEIGHT_LOGICAL),
     };
-    let (follow_system, skin) = prefs_of(window);
-    // "跟随系统明暗": on, the ink follows the Windows taskbar mode (the only
-    // choice that is always legible on a bare bar). Off, each skin uses its own
-    // fixed material, and the band paints its own ground so the ink still has a
-    // surface to sit on.
-    let theme = if follow_system {
-        theme()
-    } else if skin == "porcelain" {
-        "light".to_string()
-    } else {
-        "dark".to_string()
-    };
-    let fixed = !follow_system;
+    // The band paints no ground of its own (the user rule: mark + figure only,
+    // no card, no border), so its ink must follow the bar in both themes. A
+    // fixed skin colour without a plate would disappear on a bar of the same
+    // tone, so the old follow-system-off material is gone; the flag stays false
+    // so the page and any older preview keep one shape.
+    let theme = theme();
+    let fixed = false;
     let side = read_side().unwrap_or_else(|| "left".to_string());
     // The band is laid out in its real window, not the preferred width: the host
     // may have shrunk it because the app list or the notification area moved.
@@ -628,20 +622,6 @@ pub fn metrics(window: &WebviewWindow) -> Result<TaskbarMetrics, String> {
     })
 }
 
-/// The two preferences the band reads: whether it follows the Windows mode and
-/// which skin's material it uses when it does not.
-fn prefs_of(window: &WebviewWindow) -> (bool, String) {
-    use tauri::Manager;
-    let app = window.app_handle();
-    let state = app.state::<crate::AppState>();
-    let Ok(store) = state.store.lock() else {
-        return (true, "void".to_string());
-    };
-    match store.snapshot() {
-        Ok(snapshot) => (snapshot.prefs.follow_system, snapshot.prefs.skin),
-        Err(_) => (true, "void".to_string()),
-    }
-}
 
 /// The empty stretch between the end of the app list and the notification area,
 /// in CSS px. Centre/right alignment moves the chips inside this stretch, so the

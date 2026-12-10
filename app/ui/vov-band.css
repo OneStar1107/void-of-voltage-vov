@@ -1,29 +1,19 @@
 /* ==========================================================================
    VOV · taskbar band styles — one stylesheet for the real band and previews.
 
-   Three skins, three objects. The difference is structural, not a colour swap:
-     VOID      an ink plate: mono figure, a straight gauge cut into the plate,
-               square corners, no light.
-     AURORA    a glass pill: light figure, the level as one continuous arc under
-               it, a soft halo that only exists where there is something to
-               glow against (a dark bar), a pill radius.
-     PORCELAIN a paper label: serif figure, a printed rule under the digits,
-               square corners, no glow — the ink does the work.
+   Three skins, three figures, one rule: the band paints nothing of its own.
+   The difference is structural, not a colour swap:
+     VOID      mono figure, a straight gauge cut under it.
+     AURORA    light figure, the level as one continuous arc under it.
+     PORCELAIN serif figure, a printed rule under the digits.
+   No plate, card, fill or border behind a chip in any skin or theme.
    Shared: .vb markup, the four forms, the six-state mark, the fitting contract,
    the 17% type-outline watermark on chips.
 
-   Type is read at 100% (no zoom, no transform). Contrast, measured against the
-   surface each figure actually sits on (WCAG relative luminance):
-     VOID ink #F2F2F5 on plate #101013 ............. 17.0 : 1
-     VOID low #FF8A96 on plate ..................... 8.4 : 1
-     VOID low on light-bar ring .................... 5.3 : 1
-     AURORA ink on its dark glass .................. 13.5 : 1
-     AURORA ink on its light glass ................. 16.1 : 1
-     AURORA low on dark glass ...................... 5.9 : 1
-     PORCELAIN ink on paper ........................ 17.3 : 1
-     PORCELAIN low on paper ........................ 6.5 : 1
-     paper figure on a dark taskbar ............... 14.6 : 1
-   Marks (gauges, arcs, ticks) stay above 3 : 1; text never below 4.5 : 1.
+   Type is read at 100% (no zoom, no transform). Each theme's ink pair is the
+   one the taskbar itself uses (light ink on a dark bar, dark ink on a light
+   bar), so a figure keeps its contrast wherever the bar goes; the level mark
+   (gauge / arc / rule) stays above 3 : 1 and text never below 4.5 : 1.
    ========================================================================== */
 .vovband {
   --vb-mono: "Cascadia Mono", Consolas, ui-monospace, "Courier New", monospace;
@@ -50,38 +40,16 @@
 .vovband-wrap[data-theme="dark"],
 .vovband-wrap[data-theme="light"] { background: transparent; }
 
-/* Fixed material: "跟随系统明暗" off. The chips stop borrowing the bar's ink
-   and paint their skin's own ground, so the reading stays legible on any
-   taskbar. The theme tokens above still pick the ink (VOID/AURORA dark,
-   PORCELAIN light), which is exactly the contrast pair each material needs. */
-body[data-fixed="1"][data-skin="void"] .vb-chip,
-body[data-fixed="1"][data-skin="void"] .vb-cap {
-  background: #101013;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
-}
-body[data-fixed="1"][data-skin="void"] .vb-chip:hover,
-body[data-fixed="1"][data-skin="void"] .vb-cap:hover { background: #1B1B21; }
-body[data-fixed="1"][data-skin="aurora"] .vb-chip,
-body[data-fixed="1"][data-skin="aurora"] .vb-cap {
-  background: rgba(22, 24, 32, .80);
-  border-radius: 10px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .13);
-}
-body[data-fixed="1"][data-skin="aurora"] .vb-cap { border-radius: 11px; }
-body[data-fixed="1"][data-skin="aurora"] .vb-chip:hover,
-body[data-fixed="1"][data-skin="aurora"] .vb-cap:hover { background: rgba(30, 33, 44, .88); }
-body[data-fixed="1"][data-skin="porcelain"] .vb-chip,
-body[data-fixed="1"][data-skin="porcelain"] .vb-cap {
-  background: #FAFAF8;
-  box-shadow: inset 0 0 0 1px rgba(29, 29, 31, .14);
-}
-body[data-fixed="1"][data-skin="porcelain"] .vb-chip:hover,
-body[data-fixed="1"][data-skin="porcelain"] .vb-cap:hover { background: #F1F0EB; }
+/* No material, ever. The band paints no plate, no card, no border and no hover
+   fill: the mark, the figure and the level mark are ink on whatever the taskbar
+   itself is. (The old "fixed material" plates for follow-system-off were removed
+   on the user's instruction; without a plate a fixed ink colour would vanish on
+   a bar of the same tone, so the band always follows the bar's theme.)
+   ========================================================================== */
 .vovband-wrap .vovband { gap: 4px; }
 
-/* Bar-ground tokens: what a figure drawn straight on the taskbar uses (rings
-   and dials have no plate). Chip surfaces override these where they paint
-   their own ground — see the skin sections. */
+/* Bar-ground tokens: what every figure drawn straight on the taskbar uses.
+   Nothing here is a surface: there is no chip ground in any skin. */
 .vovband[data-theme="dark"] {
   --vb-ink: #F5F5F7;
   --vb-mut: #A3A3AE;
@@ -91,8 +59,6 @@ body[data-fixed="1"][data-skin="porcelain"] .vb-cap:hover { background: #F1F0EB;
   --vb-line: rgba(255, 255, 255, .16);
   --vb-track: rgba(255, 255, 255, .16);
   --vb-glass: rgba(255, 255, 255, .08);
-  --vb-hover: rgba(255, 255, 255, .10);
-  --vb-sunken: rgba(0, 0, 0, .22);
   --vb-lv-low: #FF8A96;
   --vb-lv-mid: #FFC862;
   --vb-lv-high: #9FD8FF;
@@ -106,8 +72,6 @@ body[data-fixed="1"][data-skin="porcelain"] .vb-cap:hover { background: #F1F0EB;
   --vb-line: rgba(29, 29, 31, .16);
   --vb-track: rgba(29, 29, 31, .16);
   --vb-glass: rgba(255, 255, 255, .62);
-  --vb-hover: rgba(29, 29, 31, .07);
-  --vb-sunken: rgba(255, 255, 255, .55);
   --vb-lv-low: #C41E32;
   --vb-lv-mid: #8A5600;
   --vb-lv-high: #1B6FA8;
@@ -130,12 +94,12 @@ body[data-fixed="1"][data-skin="porcelain"] .vb-cap:hover { background: #F1F0EB;
   color: inherit;
   font: inherit;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: filter 140ms ease, color 140ms ease;
   -webkit-user-select: none;
   user-select: none;
 }
-.vovband .vb:hover { background: var(--vb-hover); }
-.vovband .vb:active { background: var(--vb-sunken); }
+.vovband .vb:hover { filter: brightness(1.12); }
+.vovband .vb:active { filter: brightness(.9); }
 .vovband .vb:focus-visible { outline: 1.5px solid currentColor; outline-offset: 1px; }
 .vovband .vb[data-level="low"] { --vb-lv: var(--vb-lv-low); }
 .vovband .vb[data-level="mid"] { --vb-lv: var(--vb-lv-mid); }
@@ -330,10 +294,6 @@ body[data-fixed="1"][data-skin="porcelain"] .vb-cap:hover { background: #F1F0EB;
   background: transparent;
   box-shadow: none;
 }
-.vovband[data-skin="void"] .vb-chip:hover,
-.vovband[data-skin="void"] .vb-cap:hover { background: var(--vb-hover); }
-.vovband[data-skin="void"] .vb-chip:active,
-.vovband[data-skin="void"] .vb-cap:active { background: var(--vb-sunken); }
 .vovband[data-skin="void"] .vb-chip {
   height: 22px;
   min-width: 62px;
@@ -434,8 +394,6 @@ body[data-fixed="1"][data-skin="porcelain"] .vb-cap:hover { background: #F1F0EB;
   background: transparent;
   box-shadow: none;
 }
-.vovband[data-skin="porcelain"] .vb-chip:hover,
-.vovband[data-skin="porcelain"] .vb-cap:hover { background: var(--vb-hover); }
 .vovband[data-skin="porcelain"] .vb-chip {
   height: 22px;
   min-width: 64px;

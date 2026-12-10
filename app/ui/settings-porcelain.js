@@ -783,7 +783,6 @@
     h += cl(lab('lookSkin'), skins, { wide: true, msg: 'skin' });
     h += cl(lab('lookDual'), sw('dualScreen', T('lookDual')) +
       mini(L('本机只有一块显示器，双屏未实机验证。', 'One display on this machine; dual display is untested on hardware.')));
-    h += cl(lab('lookFollow', { hintText: L('未接入：面板按皮肤显示，只有任务栏带与托盘跟随系统明暗。', 'Not wired yet: panels keep their skin; only the band and the tray follow the Windows mode.') }), sw('followSystem', T('lookFollow')));
     h += '</div></section>';
     return h;
   }

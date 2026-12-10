@@ -820,9 +820,8 @@
 
     h += card(L('显示与主题', 'Display & theme'),
       row('dualScreen', t('lookDual'), tgl('dualScreen', t('lookDual')), '') +
-      row('followSystem', t('lookFollow'), tgl('followSystem', t('lookFollow')), '') +
-      note('跟随系统与双屏开关目前只保存偏好，窗口与托盘的绘制还没有读取它们。',
-        'The follow-system and dual-screen switches only save their preference; the window and tray drawing do not read them yet.') +
+      note('双屏开关目前只保存偏好，窗口与托盘的绘制还没有读取它。',
+        'The dual-screen switch only saves its preference; the window and tray drawing do not read it yet.') +
       note('本机只有一块屏，双屏未真机验证。', 'Dual-screen is unproven: this machine has one display.'), '');
     return h;
   }
