@@ -408,6 +408,14 @@ pub fn vov_notify(
     let _guard = surfaces_lock();
     let _ = app.emit("vov://state", &snapshot);
     crate::tray::refresh(&app, &snapshot);
+    // The settings button used to render an in-app toast and nothing else, so
+    // "test notification" never proved the system path. It now goes to the same
+    // Windows toast a scheduled alert uses.
+    crate::notify::show(
+        &notification.title,
+        &notification.body,
+        device_id.as_deref(),
+    );
     Ok(notification)
 }
 

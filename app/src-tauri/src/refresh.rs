@@ -70,6 +70,13 @@ pub fn mark_read() {
 }
 
 fn read_once(app: &AppHandle) {
+    // Full-screen game / presentation: the user asked VOV to stay out of the
+    // way, so this tick reads nothing and the clock is not reset. The loop wakes
+    // again in a few seconds to notice the exit, then reads once and lets the
+    // notification engine deliver everything that was queued meanwhile.
+    if crate::notify::read_is_deferred(app) {
+        return;
+    }
     // A protocol read can wait on a sleeping device; nothing here touches the UI
     // thread, and the store lock is only taken after the scan is done.
     if let Err(error) = crate::probe::refresh_now(app) {
@@ -79,6 +86,11 @@ fn read_once(app: &AppHandle) {
 }
 
 fn wait_for(app: &AppHandle) -> Duration {
+    // Deferred or holding an alert: short wake-ups, no scan until the foreground
+    // stops being a full-screen app.
+    if crate::notify::read_is_deferred(app) || crate::notify::has_pending() {
+        return crate::notify::deferred_wake();
+    }
     let target = Duration::from_secs(interval_secs(app));
     let elapsed = last()
         .lock()

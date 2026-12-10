@@ -3,6 +3,7 @@ mod autostart;
 mod commands;
 mod instance;
 mod menu;
+mod notify;
 mod probe;
 mod metrics;
 mod refresh;
@@ -112,15 +113,19 @@ pub fn apply_surfaces(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) {
     push_tray_devices(app, snapshot);
     if snapshot.prefs.surfaces == "tray" {
         taskbar::teardown(app);
-    } else if !taskbar::present(app) {
-        spawn_taskbar_host(app.clone());
+    } else if !taskbar::present(app)
+        || taskbar::bands_mismatch(app, snapshot.prefs.dual_screen)
+    {
+        // A preference change (dual screen, surfaces) can add or remove hosts;
+        // setup is idempotent and closes the extras itself.
+        spawn_taskbar_host(app.clone(), snapshot.prefs.dual_screen);
     }
 }
 
 /// Attach the taskbar host off the setup path: WebView2 rejects a concurrent
 /// environment creation with ERROR_BUSY (0x800700AA), which is what a release
 /// build hits because it reaches the host creation faster than a debug build.
-fn spawn_taskbar_host(app: tauri::AppHandle) {
+fn spawn_taskbar_host(app: tauri::AppHandle, dual_screen: bool) {
     if ATTACHING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -134,7 +139,7 @@ fn spawn_taskbar_host(app: tauri::AppHandle) {
                     // The low-level mouse hook is serviced by the thread that
                     // installs it, so it has to be this one (the event loop),
                     // not the retry thread.
-                    let result = taskbar::setup(&main);
+                    let result = taskbar::setup(&main, dual_screen);
                     if result.is_ok() {
                         taskbar::ensure_click_hook(&main);
                     }
@@ -182,6 +187,12 @@ fn apply_cli() {
             std::env::set_var("VOV_SHOW_WIDGET", "1");
         } else if let Some(value) = argument.strip_prefix("--pet=") {
             std::env::set_var("VOV_WIDGET_PET", value);
+        } else if let Some(value) = argument.strip_prefix("--notify-test=") {
+            // Verification hook: send one real notification (low / full / test)
+            // without waiting for a level to cross a line.
+            std::env::set_var("VOV_NOTIFY_TEST", value);
+        } else if argument == "--notify-test" {
+            std::env::set_var("VOV_NOTIFY_TEST", "test");
         } else if argument == "--menu" {
             // Verification hook: open the tray menu at the cursor without a
             // right click, so a build can be checked from a terminal.
@@ -279,6 +290,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .map_err(|_| std::io::Error::other("state lock poisoned"))?;
                 store.snapshot()?
             };
+            // Six-hour alert memory survives a restart through the stored
+            // notification log; without this a reopen would re-announce a device
+            // that is still low.
+            crate::notify::seed(&snapshot);
             // The skin is a persisted preference (M4): the panel the user gets
             // is the one they last chose, not a fixed default.
             crate::panel::select_skin(&snapshot.prefs.skin);
@@ -398,6 +413,23 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
             // Verification hook: the skinned tray menu, opened at the cursor.
             menu::env_hook(app.handle());
+
+            // Verification hook: one real Windows notification, so the toast
+            // path can be checked from a terminal instead of waiting for a
+            // battery to drop.
+            if let Ok(kind) = std::env::var("VOV_NOTIFY_TEST") {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                    let kind = match kind.as_str() {
+                        "low" | "full" | "test" => kind,
+                        _ => "test".to_string(),
+                    };
+                    if let Err(error) = crate::notify::send_manual(&handle, &kind, None) {
+                        eprintln!("E_NOTIFY_TEST: {error}");
+                    }
+                });
+            }
 
             // Verification hook: run a pet import without driving the OS dialog.
             // A path written to %APPDATA%\VOV\pet-import.txt is imported once and

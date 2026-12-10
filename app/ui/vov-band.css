@@ -49,6 +49,34 @@
    inherits the bar's blur, its theme changes and its wallpaper tint. */
 .vovband-wrap[data-theme="dark"],
 .vovband-wrap[data-theme="light"] { background: transparent; }
+
+/* Fixed material: "跟随系统明暗" off. The chips stop borrowing the bar's ink
+   and paint their skin's own ground, so the reading stays legible on any
+   taskbar. The theme tokens above still pick the ink (VOID/AURORA dark,
+   PORCELAIN light), which is exactly the contrast pair each material needs. */
+body[data-fixed="1"][data-skin="void"] .vb-chip,
+body[data-fixed="1"][data-skin="void"] .vb-cap {
+  background: #101013;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
+}
+body[data-fixed="1"][data-skin="void"] .vb-chip:hover,
+body[data-fixed="1"][data-skin="void"] .vb-cap:hover { background: #1B1B21; }
+body[data-fixed="1"][data-skin="aurora"] .vb-chip,
+body[data-fixed="1"][data-skin="aurora"] .vb-cap {
+  background: rgba(22, 24, 32, .80);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .13);
+}
+body[data-fixed="1"][data-skin="aurora"] .vb-cap { border-radius: 11px; }
+body[data-fixed="1"][data-skin="aurora"] .vb-chip:hover,
+body[data-fixed="1"][data-skin="aurora"] .vb-cap:hover { background: rgba(30, 33, 44, .88); }
+body[data-fixed="1"][data-skin="porcelain"] .vb-chip,
+body[data-fixed="1"][data-skin="porcelain"] .vb-cap {
+  background: #FAFAF8;
+  box-shadow: inset 0 0 0 1px rgba(29, 29, 31, .14);
+}
+body[data-fixed="1"][data-skin="porcelain"] .vb-chip:hover,
+body[data-fixed="1"][data-skin="porcelain"] .vb-cap:hover { background: #F1F0EB; }
 .vovband-wrap .vovband { gap: 4px; }
 
 /* Bar-ground tokens: what a figure drawn straight on the taskbar uses (rings

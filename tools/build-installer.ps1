@@ -33,11 +33,15 @@ try {
   # makensis with "Unicode true" wants the script as UTF-8 with a BOM.
   [System.IO.File]::WriteAllText((Join-Path $stage 'vov.nsi'), $nsi, (New-Object System.Text.UTF8Encoding($true)))
 
-  $mk = $null
-  if ($env:NSISDIR -and (Test-Path (Join-Path $env:NSISDIR 'makensis.exe'))) { $mk = Join-Path $env:NSISDIR 'makensis.exe' }
-  if (-not $mk) { $cmd = Get-Command makensis.exe -ErrorAction SilentlyContinue; if ($cmd) { $mk = $cmd.Source } }
-  if (-not $mk) { $guess = Join-Path $env:TEMP 'nsis310\nsis-3.10\makensis.exe'; if (Test-Path $guess) { $mk = $guess } }
-  if (-not $mk) { throw 'makensis.exe not found: set NSISDIR or put NSIS 3.10 on PATH' }
+  # One resolver for every machine: env override, PATH, installed NSIS, the
+  # distribution vendored in tools/vendor (0.8.0), then winget. No manual
+  # download into %TEMP%.
+  # Run the resolver in a child process with an explicit policy: a machine set
+  # to AllSigned/RemoteSigned must not be able to fail the build on an unsigned
+  # local script (the same reason this file is usually launched with -File).
+  $fetch = Join-Path $root 'tools/fetch-nsis.ps1'
+  $mk = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $fetch | Select-Object -Last 1)
+  if (-not $mk -or -not (Test-Path $mk)) { throw 'makensis.exe not found (tools/fetch-nsis.ps1 failed)' }
   "makensis: $mk"
 
   Push-Location $stage

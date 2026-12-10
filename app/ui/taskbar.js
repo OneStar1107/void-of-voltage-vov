@@ -24,8 +24,13 @@
     return invoke('vov_taskbar_metrics').then(function (next) {
       metrics = next || null;
       document.body.dataset.theme = metrics && metrics.theme === 'dark' ? 'dark' : 'light';
+      // "Follow system" off: the band paints each skin's own material, so the
+      // ink has a surface of its own instead of sitting on a bar it does not
+      // follow. Rust decides, because it also owns the tray palette.
+      document.body.dataset.fixed = metrics && metrics.fixed ? '1' : '0';
     }).catch(function () {
       document.body.dataset.theme = 'light';
+      document.body.dataset.fixed = '0';
     });
   }
 

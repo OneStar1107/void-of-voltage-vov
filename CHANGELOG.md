@@ -1,5 +1,25 @@
 # 更新记录
 
+## v0.8.0 · 2026-12-10
+
+这一版先修「说了但没做」的东西：构建输入、提醒、三个死偏好、浅色对比度，以及把 NSIS 变成仓库自带。
+
+**修复**
+- 改了界面、安装包里还是旧界面：`build.rs` 原来只有一行 `tauri_build::build()`，没有把 `app/ui`、`app/data`、图标和 `assets/tray/brand-marks.bin` 声明成构建输入，cargo 认为 crate 没变，于是把上一份前端打进包。现在递归写明 `rerun-if-changed`，改界面会真正重编，不再需要手动 touch `build.rs`。
+- 低电量 / 满电提醒从来不会自己触发：`notifyEnabled`、`fullAlert`、`threshold`、`dndEnabled`、`gameDefer` 五个偏好只有存储、没有消费者，设置里的「测试通知」也只是设置窗口里的一个浮层。新增 `notify.rs`：每次读取后按六态判定；同一台设备 6 小时只提醒一次（记住 `%APPDATA%\VOV\notify-state.json`，重启后仍有效）；免打扰只静音弹窗、仍记录；全屏游戏 / 演示时不扫描也不弹，退出后补一次；测试按钮改走真实的 Windows 通知（托盘 `Shell_NotifyIcon`，不需要代码签名或 AUMID）。
+- 浅色任务栏的黄 / 绿等级色对比度不足：旧值 `#B88300` / `#1FA463` 在 `#F3F3F3` 上只有 3.04 / 2.89 : 1。改为深琥珀 `#8A5600`、深蓝 `#1B6FA8`、红 `#C41E32`：对白底 6.16 / 5.39 / 5.87，对 `#F3F3F3` 5.55 / 4.86 / 5.29，与 `vov-band.css` 的浅色 token 对齐。
+- `gameDefer` / `followSystem` / `dualScreen` 三个偏好没有任何消费者：`dualScreen` 现在真的决定是否为每块显示器各挂一条任务栏带（关掉会撤掉副屏那条）；`followSystem` 关掉后每套皮肤改用自带材质（VOID 墨板 / AURORA 暗玻璃 / PORCELAIN 纸签）并固定明暗，不再借任务栏的墨；`gameDefer` 见上。
+- 飞智设备显示「未知」品牌：`brands.json` 增加 `flydigi`（FLD），`probe.rs` 把 `37D7` 映射到它。
+
+**新增**
+- 偏好全量审计：38 个偏好逐项确认消费者。仍有两项只有展示用途、没有行为：`miniBar`（0.1.0 已删除控件，仅剩设置页预览分支）与 `pairedName`（目前只影响设置页示例行，面板/任务栏不显示主机名）。
+- NSIS 不再依赖手工安装：`tools/vendor/nsis-3.13-win64.zip`（2.39 MB，zlib/libpng，随附 `tools/vendor/NSIS-LICENSE.txt`）+ `tools/fetch-nsis.ps1`，找不到 makensis 时自动解压；不再需要 `%TEMP%\nsis310`。
+- 仓库第一次有 CI：`.github/workflows/ci.yml` 在 Windows runner 上跑全工作区测试 → release 构建 → 安装包，并上传产物。
+
+**已知限制**
+- 125% / 175% 缩放、屏幕阅读器、更新下载→替换→自动重开的端到端、AURORA / PORCELAIN 托盘菜单真机截图、PORCELAIN 16 px 托盘图标、托盘旧条目在 Windows 设置里的肉眼确认：这些本轮仍未实测，不声明通过。
+- 更新包仍没有代码签名，Windows 会提示未知发布者。
+
 ## v0.7.0 · 2026-12-10
 
 M7：有了安装包、单实例、真正生效的读取节奏、能自己下载安装的更新，三套皮肤的任务栏电量区与托盘右键菜单也各自成形。

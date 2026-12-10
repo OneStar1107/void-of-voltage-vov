@@ -13,6 +13,7 @@
 //! the one that matches is used, which keeps the mark at 1:1 pixels instead of
 //! letting the shell resample it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -25,8 +26,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_STATE, NIF_TIP, NIIF_NONE, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NIS_HIDDEN, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW,
@@ -60,8 +61,16 @@ pub struct TrayDevice {
     pub skin: String,
 }
 
-struct Command {
-    devices: Vec<TrayDevice>,
+enum Command {
+    Devices(Vec<TrayDevice>),
+    /// A real Windows notification. It borrows an existing device icon when
+    /// there is one, so the toast carries that brand mark; with every device
+    /// icon switched off it falls back to one hidden app icon.
+    Balloon {
+        title: String,
+        body: String,
+        device: Option<String>,
+    },
 }
 
 static SENDER: OnceLock<Sender<Command>> = OnceLock::new();
@@ -90,15 +99,28 @@ pub fn live_uids() -> Vec<u32> {
 pub fn sync(app: &AppHandle, devices: Vec<TrayDevice>) {
     let _ = APP.set(app.clone());
     if let Some(tx) = SENDER.get() {
-        let _ = tx.send(Command { devices });
+        let _ = tx.send(Command::Devices(devices));
         return;
     }
     let (tx, rx) = channel();
     std::thread::spawn(move || unsafe { run(rx) });
     let _ = SENDER.set(tx);
     if let Some(tx) = SENDER.get() {
-        let _ = tx.send(Command { devices });
+        let _ = tx.send(Command::Devices(devices));
     }
+}
+
+/// Show one Windows notification through the same hidden window the device
+/// icons live on. Fire-and-forget: the shell does not report whether the toast
+/// was allowed to show, and the caller has already recorded the notification.
+pub fn balloon(title: &str, body: &str, device: Option<&str>) -> bool {
+    let Some(tx) = SENDER.get() else { return false };
+    tx.send(Command::Balloon {
+        title: title.to_string(),
+        body: body.to_string(),
+        device: device.map(|value| value.to_string()),
+    })
+    .is_ok()
 }
 
 const HOST_CLASS: [u16; 11] = [
@@ -133,7 +155,12 @@ unsafe fn run(rx: std::sync::mpsc::Receiver<Command>) {
     let mut live: Vec<(String, u32)> = Vec::new();
     loop {
         match rx.recv_timeout(Duration::from_millis(120)) {
-            Ok(cmd) => unsafe { apply(hwnd, &cmd.devices, &mut live) },
+            Ok(Command::Devices(devices)) => unsafe { apply(hwnd, &devices, &mut live) },
+            Ok(Command::Balloon {
+                title,
+                body,
+                device,
+            }) => unsafe { show_balloon(hwnd, &live, &title, &body, device.as_deref()) },
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -275,6 +302,105 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
 }
 
 
+/// UID of the hidden fallback notifier. Deliberately outside the device window
+/// (0x5100..=0x51FF) so traypromote's orphan pruning never touches it and a
+/// device id can never hash onto it.
+const BALLOON_UID: u32 = 0x50FE;
+static BALLOON_ADDED: AtomicBool = AtomicBool::new(false);
+
+/// Show a Windows notification on the tray thread.
+///
+/// Windows only shows a balloon/notification for a notifier that exists, so the
+/// toast borrows the icon of the device it is about (the user then sees the same
+/// brand mark the tray shows). When every device icon is switched off there is
+/// no notifier to borrow, and the app registers one hidden icon of its own.
+unsafe fn show_balloon(
+    hwnd: HWND,
+    live: &[(String, u32)],
+    title: &str,
+    body: &str,
+    device: Option<&str>,
+) {
+    let target = device
+        .and_then(|id| {
+            live.iter()
+                .find(|(candidate, _)| candidate == id)
+                .map(|(_, uid)| *uid)
+        })
+        .or_else(|| live.first().map(|(_, uid)| *uid));
+    let uid = match target {
+        Some(uid) => uid,
+        None => {
+            if !BALLOON_ADDED.swap(true, Ordering::SeqCst) {
+                let icon = unsafe { app_icon_hicon() };
+                let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+                data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+                data.hWnd = hwnd;
+                data.uID = BALLOON_UID;
+                data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_STATE;
+                data.uCallbackMessage = CALLBACK_MSG;
+                data.hIcon = icon;
+                // Hidden: the icon is a notifier for toasts, not another slot in
+                // the notification area the user has to manage.
+                data.dwState = NIS_HIDDEN;
+                data.dwStateMask = NIS_HIDDEN;
+                set_tip(&mut data, "Void Of Voltage");
+                let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &data) } != 0;
+                if !ok {
+                    eprintln!("E_TRAYDEV: hidden notifier add failed");
+                }
+                unsafe {
+                    if !icon.is_null() {
+                        DestroyIcon(icon);
+                    }
+                }
+            }
+            BALLOON_UID
+        }
+    };
+
+    let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+    data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+    data.hWnd = hwnd;
+    data.uID = uid;
+    data.uFlags = NIF_INFO;
+    data.dwInfoFlags = NIIF_NONE;
+    write_wide(&mut data.szInfoTitle, title);
+    write_wide(&mut data.szInfo, body);
+    let ok = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) } != 0;
+    if !ok {
+        eprintln!("E_TRAYDEV: notification refused for uid {uid}");
+    }
+}
+
+/// Copy text into one of NOTIFYICONDATAW's fixed UTF-16 buffers, zero-filling
+/// it first so a shorter body cannot inherit a stale tail.
+fn write_wide(buffer: &mut [u16], text: &str) {
+    for unit in buffer.iter_mut() {
+        *unit = 0;
+    }
+    let limit = buffer.len().saturating_sub(1);
+    let mut written = 0usize;
+    for unit in text.encode_utf16() {
+        if written >= limit {
+            break;
+        }
+        buffer[written] = unit;
+        written += 1;
+    }
+}
+
+/// The app mark as an HICON, with the ink of the taskbar it will be drawn on.
+unsafe fn app_icon_hicon() -> windows_sys::Win32::UI::WindowsAndMessaging::HICON {
+    let rgba = crate::app_logo::rgba(crate::traydev::taskbar_is_light());
+    let mut bgra = rgba;
+    // app_logo stores RGBA; the DIB below is BGRA.
+    for pixel in bgra.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    unsafe { make_hicon(ICON_24, bgra) }
+}
+
 /// The hover text of one device icon: "名字 · 82% · 充电中".
 ///
 /// The level is the same number the chip and the panel show, and an unread
@@ -359,9 +485,14 @@ const DARK_TASKBAR: Palette = Palette {
 /// the same shapes keep their contrast instead of washing out.
 const LIGHT_TASKBAR: Palette = Palette {
     ink: [0x1D, 0x1D, 0x1F, 0xFF],
-    low: [0xD9, 0x3A, 0x4A, 0xFF],
-    mid: [0xB8, 0x83, 0x00, 0xFF],
-    high: [0x1F, 0xA4, 0x63, 0xFF],
+    // 0.8.0: the old light level colours (0xD93A4A / 0xB88300 / 0x1FA463) sat
+    // at 4.07 / 3.04 / 2.89 : 1 on a #F3F3F3 taskbar — the yellow and green
+    // were unreadable at 16-24 px. These three clear 4.5 : 1 against a white
+    // bar (5.87 / 6.16 / 5.39) and 5.29 / 5.55 / 4.86 against #F3F3F3, and
+    // match the band's own light tokens in vov-band.css.
+    low: [0xC4, 0x1E, 0x32, 0xFF],
+    mid: [0x8A, 0x56, 0x00, 0xFF],
+    high: [0x1B, 0x6F, 0xA8, 0xFF],
     bolt: [0x1B, 0x6F, 0xA8, 0xFF],
 };
 

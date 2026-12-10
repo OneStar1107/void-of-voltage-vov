@@ -83,9 +83,9 @@ fn brand_for(vidpid: &str, product: &str) -> String {
         "36F9" => "siberia",
         "35F0" => "siberia",
         "373B" => "mchose",
-        // 37D7 (FlyDigi) is deliberately not mapped: brands.json has no flydigi
-        // entry, and inventing one here would fail the device schema. It falls
-        // through to "unknown", which is a legal brand.
+        // 37D7: FlyDigi. The BS2 Pro reports 37D7:1002; 0.8.0 gave it a
+        // brands.json entry so the row stops reading "未知".
+        "37D7" => "flydigi",
         _ => "",
     };
     if !known.is_empty() {
@@ -440,6 +440,13 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
         let transport = transport_of(candidate);
         match known_for(&store, candidate) {
             Some(id) => {
+                // A row created before its brand was known (FlyDigi before
+                // 0.8.0) must adopt the brand now; a refresh otherwise only
+                // touches the reading.
+                let expected = brand_for(&candidate.vidpid, &candidate.product);
+                if let Ok(true) = store.adopt_brand(&id, &expected) {
+                    applied += 1;
+                }
                 // Every candidate goes through apply_reading, including one that
                 // did not answer: "no answer" is a signal (S3) that the power
                 // machine needs, and the level stays `None` so the last real
@@ -559,6 +566,10 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
     drop(store);
     let _ = app.emit("vov://state", &snapshot);
     crate::tray::refresh(app, &snapshot);
+    // The notification engine runs on every read, after the store lock is gone:
+    // this is the consumer notifyEnabled / threshold / fullAlert / dnd /
+    // gameDefer were missing.
+    crate::notify::after_read(app, &snapshot);
     Ok(snapshot)
 }
 

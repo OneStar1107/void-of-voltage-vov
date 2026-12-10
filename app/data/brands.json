@@ -53,6 +53,12 @@
     "abbr": "XIB",
     "color": "#4F7CFF"
   },
+  "flydigi": {
+    "zh": "飞智",
+    "en": "FlyDigi",
+    "abbr": "FLD",
+    "color": "#6C5CE7"
+  },
   "unknown": {
     "zh": "未知",
     "en": "Unknown",

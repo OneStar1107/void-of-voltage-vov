@@ -1,0 +1,50 @@
+name: ci
+
+# 0.8.0 added the repository's first CI. It builds and tests what a release
+# actually ships: every workspace test, the release binary, and the NSIS
+# installer (through the vendored 3.10, so no manual %TEMP% install).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            app/src-tauri/target
+          key: vov-${{ runner.os }}-${{ hashFiles('app/src-tauri/Cargo.lock', 'app/src-tauri/**/Cargo.toml') }}
+          restore-keys: vov-${{ runner.os }}-
+
+      - name: Test (all crates)
+        working-directory: app/src-tauri
+        run: cargo test --workspace
+
+      - name: Release build
+        working-directory: app/src-tauri
+        run: cargo build --release
+
+      - name: Installer
+        shell: pwsh
+        run: ./tools/build-installer.ps1
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: VOV-installer
+          path: dist/VOV*.exe
+          if-no-files-found: error

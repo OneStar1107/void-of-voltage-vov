@@ -847,6 +847,38 @@ impl StateStore {
 
     /// Preview/adaptation writes: battery, charging, asleep, seen, trust, provider.
     /// Never accepts arbitrary JSON and never writes to a device.
+    /// Give an existing row a newly-known brand.
+    ///
+    /// The brand is derived from the endpoint (VID/PID) and is not a user edit,
+    /// so it cannot go through set_device (which intentionally rejects the
+    /// field). Without this, a row created before a brand existed — the FlyDigi
+    /// BS2 Pro before 0.8.0 — keeps saying "unknown" forever because a refresh
+    /// only ever updates the reading.
+    pub fn adopt_brand(&mut self, id: &str, brand: &str) -> Result<bool, VovError> {
+        if !self.data.brands.contains_key(brand) {
+            return Ok(false);
+        }
+        let index = self
+            .devices
+            .iter()
+            .position(|device| device.id == id)
+            .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
+        if self.devices[index].brand == brand {
+            return Ok(false);
+        }
+        let mut next = self.devices[index].clone();
+        next.brand = brand.to_string();
+        validate_devices(
+            std::slice::from_ref(&next),
+            &self.data.brands,
+            &self.data.types,
+        )
+        .map_err(|error| VovError::InvalidData(error.to_string()))?;
+        self.devices[index] = next;
+        self.changed()?;
+        Ok(true)
+    }
+
     pub fn set_device(&mut self, id: &str, patch: &Value) -> Result<(), VovError> {
         let object = patch
             .as_object()

@@ -59,6 +59,9 @@ pub struct TaskbarMetrics {
     pub height: f64,
     /// "light" or "dark", read from Windows personalization.
     pub theme: String,
+    /// True when the user turned "follow system" off: the band paints each
+    /// skin's own material instead of borrowing the taskbar's ink.
+    pub fixed: bool,
     /// Width of the band window itself, in CSS px: the limit the band actually
     /// lays out in, and the width VOVBand.fit() is called with.
     pub band_width: f64,
@@ -340,8 +343,10 @@ extern "system" {
 /// Host one webview window per real taskbar. Deskband11Lib owns the native
 /// child-window hosting, alignment and Explorer-restart recreation; VOV only
 /// supplies the web content and its slot width.
-pub fn setup(app: &AppHandle) -> Result<(), String> {
-    let secondary_count = secondary_taskbar_count();
+pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
+    // "每块显示器都显示": one hosted band per real taskbar. Off means the
+    // primary taskbar only; secondary hosts that already exist are closed below.
+    let secondary_count = if dual_screen { secondary_taskbar_count() } else { 0 };
     let mut failures: Vec<String> = Vec::new();
     for index in 0..=secondary_count {
         let base_label = format!("{BASE_LABEL}{index}");
@@ -436,11 +441,38 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
             failures.push(format!("{base_label_for_window}: {error}"));
         }
     }
+    // Turning the preference off (or unplugging a display) must remove the
+    // extra hosts, not leave them floating over a taskbar that no longer owns
+    // them.
+    for (label, window) in app.webview_windows() {
+        let Some(index) = label
+            .strip_prefix(BASE_LABEL)
+            .and_then(|rest| rest.parse::<i32>().ok())
+        else {
+            continue;
+        };
+        if index > secondary_count {
+            let _ = window.close();
+        }
+    }
     if failures.is_empty() {
         Ok(())
     } else {
         Err(failures.join("; "))
     }
+}
+
+/// Whether the hosted band set differs from what the preferences ask for.
+/// apply_surfaces uses it to attach a second band when "every display" is turned
+/// on, and to tear the extras down when it is turned off.
+pub fn bands_mismatch(app: &AppHandle, dual_screen: bool) -> bool {
+    let wanted = 1 + if dual_screen { secondary_taskbar_count() } else { 0 };
+    let actual = app
+        .webview_windows()
+        .keys()
+        .filter(|label| label.starts_with(BASE_LABEL))
+        .count() as i32;
+    actual != wanted
 }
 
 pub fn save_align(align: &str) {
@@ -561,6 +593,19 @@ pub fn metrics(window: &WebviewWindow) -> Result<TaskbarMetrics, String> {
         }
         _ => (fallback_width.max(80.0), HEIGHT_LOGICAL),
     };
+    let (follow_system, skin) = prefs_of(window);
+    // "跟随系统明暗": on, the ink follows the Windows taskbar mode (the only
+    // choice that is always legible on a bare bar). Off, each skin uses its own
+    // fixed material, and the band paints its own ground so the ink still has a
+    // surface to sit on.
+    let theme = if follow_system {
+        theme()
+    } else if skin == "porcelain" {
+        "light".to_string()
+    } else {
+        "dark".to_string()
+    };
+    let fixed = !follow_system;
     let side = read_side().unwrap_or_else(|| "left".to_string());
     // The band is laid out in its real window, not the preferred width: the host
     // may have shrunk it because the app list or the notification area moved.
@@ -576,10 +621,26 @@ pub fn metrics(window: &WebviewWindow) -> Result<TaskbarMetrics, String> {
     Ok(TaskbarMetrics {
         available,
         height,
-        theme: theme(),
+        theme,
+        fixed,
         band_width,
         side,
     })
+}
+
+/// The two preferences the band reads: whether it follows the Windows mode and
+/// which skin's material it uses when it does not.
+fn prefs_of(window: &WebviewWindow) -> (bool, String) {
+    use tauri::Manager;
+    let app = window.app_handle();
+    let state = app.state::<crate::AppState>();
+    let Ok(store) = state.store.lock() else {
+        return (true, "void".to_string());
+    };
+    match store.snapshot() {
+        Ok(snapshot) => (snapshot.prefs.follow_system, snapshot.prefs.skin),
+        Err(_) => (true, "void".to_string()),
+    }
 }
 
 /// The empty stretch between the end of the app list and the notification area,
