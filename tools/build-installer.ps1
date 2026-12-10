@@ -29,6 +29,7 @@ try {
   Copy-Item "$rel/vov.exe", "$rel/deskband11lib.dll" $stage
   Copy-Item 'README.md', 'CHANGELOG.md', 'RUN.txt', 'LICENSE', 'TRADEMARK.md' $stage
   Copy-Item 'app/src-tauri/icons/icon.ico' $stage
+  Copy-Item 'assets/installer/void-panel.bmp', 'assets/installer/void-banner.bmp', 'assets/installer/void-header.bmp' $stage
   # makensis with "Unicode true" wants the script as UTF-8 with a BOM.
   [System.IO.File]::WriteAllText((Join-Path $stage 'vov.nsi'), $nsi, (New-Object System.Text.UTF8Encoding($true)))
 
