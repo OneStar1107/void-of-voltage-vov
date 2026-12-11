@@ -187,6 +187,16 @@ pub fn parse_status(report: &[u8]) -> Result<Reading, Error> {
         )));
     }
     if report[STATUS_LINK_INDEX] != STATUS_LINK_UP {
+        // The receiver's docked/cabled placeholder: link down, byte 7 = 0. The
+        // headset sits on its charging dock or on a USB cable, which is exactly
+        // when its 2.4G radio is unavailable. That is "on power", not "asleep":
+        // the old code turned this into a silent pass and the wake watchdog
+        // eventually painted the row grey while the headset was charging.
+        if report[STATUS_LEVEL_INDEX] == 0 {
+            return Ok(Reading::on_power(
+                "XIBERIA T7 GT on USB power (dock or cable): link down, receiver placeholder",
+            ));
+        }
         return Err(Error::no_reading(format!(
             "headset not on the link (byte {STATUS_LINK_INDEX} = {:02X}); the charging dock \
              answers from memory and carries no level",
@@ -319,12 +329,21 @@ mod tests {
     }
 
     #[test]
-    fn the_docked_answer_is_refused_not_shown_as_a_level() {
+    fn the_docked_answer_is_on_power_not_asleep() {
         let pasted = parse_hex(STATUS_DOCKED).expect("hex");
         let report = report64(&pasted);
-        let error = parse_status(&report).expect_err("no link");
-        match error {
-            Error::NoReading(detail) => assert!(detail.contains("not on the link"), "detail {detail}"),
+        let reading = parse_status(&report).expect("docked is a reading");
+        assert_eq!(reading.battery, 0);
+        assert_eq!(reading.charging, Some(true));
+        assert!(reading.on_power, "the scan must not invent a level");
+    }
+
+    #[test]
+    fn a_link_down_answer_with_a_level_is_still_refused() {
+        let mut report = report64(&parse_hex(STATUS_DOCKED).expect("hex"));
+        report[STATUS_LEVEL_INDEX] = 55;
+        match parse_status(&report) {
+            Err(Error::NoReading(detail)) => assert!(detail.contains("not on the link"), "detail {detail}"),
             other => panic!("expected NoReading, got {other:?}"),
         }
     }
@@ -466,14 +485,15 @@ mod tests {
     }
 
     #[test]
-    fn the_driver_fails_honestly_while_the_headset_is_docked() {
+    fn the_driver_reports_power_while_the_headset_is_docked() {
         let mut driver = Driver::new(VID_XIBERIA, PID_T7_GT, PAGE_T7_GT, "");
         assert!(matches!(driver.start(), Step::Send(_)));
         match driver.feed(&report64(&parse_hex(STATUS_DOCKED).expect("hex"))) {
-            Step::Fail(Error::NoReading(detail)) => {
-                assert!(detail.contains("not on the link"), "detail {detail}")
+            Step::Done(reading) => {
+                assert!(reading.on_power, "docked is a power verdict, not a level");
+                assert_eq!(reading.charging, Some(true));
             }
-            other => panic!("expected a refusal, got {other:?}"),
+            other => panic!("expected Done, got {other:?}"),
         }
     }
 

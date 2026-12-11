@@ -24,7 +24,7 @@ pub fn collect() -> AppMetrics {
         .unwrap_or(0.0);
     let (mem_mb, cpu_pct) = probe::sample();
     AppMetrics {
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: env!("VOV_RELEASE_VERSION").to_string(),
         exe_mb,
         mem_mb,
         cpu_pct,

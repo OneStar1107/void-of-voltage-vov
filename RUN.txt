@@ -1,4 +1,4 @@
-Void Of Voltage (VOV) 0.9.1 - portable build
+Void Of Voltage (VOV) 0.9.1.1 - portable build
 
 1. Unzip anywhere.
 2. Run vov.exe. No admin rights, no services, no device writes.
@@ -10,7 +10,8 @@ Void Of Voltage (VOV) 0.9.1 - portable build
    (36F9:F008, 55 65 00) and T7 GT (36F9:F009, 55 10 01 00), Logitech HID++
    2.0 (0x1000/0x1001/0x1004), Windows Bluetooth battery. Read-only queries only.
 6. A device that does not answer keeps its last reading and greys out; it never
-   shows 0%.
+   shows 0%. A T7 GT answering with its 2.4G link down (charging dock or USB
+   cable) is reported as charging on USB power, with the last real level.
 7. Read cadence follows Settings > Reading (1/5/15/30 min); the two ASUS Omni
    channels are polled on their own - 500 ms while you are at the keyboard, 2 s
    idle - because their charge bit is the only signal that a cable went in. A

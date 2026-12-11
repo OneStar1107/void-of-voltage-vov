@@ -154,7 +154,10 @@
 
   document.addEventListener('click', function (event) {
     var el = event.target && event.target.closest ? event.target.closest('[data-act]') : null;
-    if (!el) return;
+    // A menu is dismissed by a click on anything that is not one of its rows.
+    // The old handler returned here, so the header, the status line and every
+    // blank margin swallowed the click and the menu stayed up.
+    if (!el) { close(); return; }
     event.preventDefault();
     act(el.getAttribute('data-act'));
   });

@@ -367,7 +367,11 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                 let timeout = if info.pid == xiberia::PID_T7_GT { 350 } else { 220 };
                 return Some(match converse(&mut driver, &info, timeout) {
                     Ok(reading) => QuickReading {
-                        battery: Some(reading.battery as i32),
+                        battery: if reading.on_power {
+                            None
+                        } else {
+                            Some(reading.battery as i32)
+                        },
                         charge: reading.charging,
                         connected: true,
                     },
@@ -553,6 +557,7 @@ pub fn scan() -> Scan {
         match converse(&mut driver, info, timeout) {
             Ok(reading) => {
                 let (name_zh, name_en) = xiberia_names(info.pid, &info.product);
+                let on_power = reading.on_power;
                 devices.push(Candidate {
                     id,
                     vidpid: info.vidpid(),
@@ -567,7 +572,10 @@ pub fn scan() -> Scan {
                     protocol: xiberia::ID.to_string(),
                     kind: "headset".to_string(),
                     conn: "rf".to_string(),
-                    battery: Some(reading.battery as i32),
+                    // A docked/cabled answer proves power, not a percentage:
+                    // keep the last real level and let the power machine show
+                    // charging/full instead of painting the row asleep.
+                    battery: if on_power { None } else { Some(reading.battery as i32) },
                     charge_flag: reading.charging,
                     trust: "verified".to_string(),
                     connected: true,

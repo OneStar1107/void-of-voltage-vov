@@ -12,7 +12,7 @@
 //! same Rust action the old native menu ran, and an action that fails is reported
 //! on the menu's own status line instead of disappearing into stderr.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -32,6 +32,8 @@ const ATTEMPTS: u8 = 3;
 /// sends while the previous foreground window is giving the focus up must not
 /// close a menu that has not been seen yet.
 static SHOWN_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+/// Bumped on every show so a watchdog from an earlier appearance retires itself.
+static MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn now_ms() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -154,10 +156,84 @@ fn present(app: &AppHandle) -> Result<(), String> {
     // The menu owns the keyboard while it is up. skip_taskbar also sets
     // WS_EX_TOOLWINDOW, which is what keeps it out of Alt+Tab even focused.
     let _ = window.set_focus();
+    // Focus alone proved unreliable here: when Windows refuses the foreground
+    // hand-off from the tray icon, the menu never owns focus, so the
+    // Focused(false) handler below never fires and a click on the desktop left
+    // the menu floating. The watchdog closes it on the first press outside the
+    // window no matter who owns the foreground.
+    spawn_outside_watch(app, &window);
     // The page can still be loading on its first open and would miss this; it
     // reads the state when it loads, and this covers an already warm window.
     let _ = window.eval("window.__vovMenuOpen && window.__vovMenuOpen();");
     Ok(())
+}
+
+/// Hide the menu on the first physical mouse press outside its window.
+///
+/// This is deliberately a small poll rather than another global hook: the menu
+/// is open for a few seconds at most, a 30 ms cadence catches every human click,
+/// and it does not depend on focus, message pump ownership or the taskbar band
+/// being alive (the tray menu also works when the band is off).
+fn spawn_outside_watch(app: &AppHandle, window: &WebviewWindow) {
+    let generation = MENU_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    let window = window.clone();
+    std::thread::spawn(move || {
+        // Let the opening right-click finish before watching for buttons.
+        std::thread::sleep(Duration::from_millis(220));
+        let mut was_down = false;
+        for _ in 0..900 {
+            if MENU_GENERATION.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            if !window.is_visible().unwrap_or(false) {
+                return;
+            }
+            let down = mouse_pressed();
+            if down && !was_down {
+                let inside = window
+                    .hwnd()
+                    .ok()
+                    .and_then(|hwnd| cursor_inside(hwnd.0 as isize))
+                    .unwrap_or(true);
+                if !inside {
+                    let target = app.clone();
+                    let _ = app.clone().run_on_main_thread(move || hide(&target));
+                    return;
+                }
+            }
+            was_down = down;
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    });
+}
+
+/// Either mouse button currently held down.
+fn mouse_pressed() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    let left = unsafe { GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000 != 0 };
+    let right = unsafe { GetAsyncKeyState(VK_RBUTTON as i32) as u16 & 0x8000 != 0 };
+    left || right
+}
+
+/// Whether the cursor is inside a window's physical-pixel rectangle.
+fn cursor_inside(hwnd: isize) -> Option<bool> {
+    use windows_sys::Win32::Foundation::{POINT, RECT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+    let mut point = POINT { x: 0, y: 0 };
+    let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    if unsafe { GetCursorPos(&mut point) } == 0 {
+        return None;
+    }
+    if unsafe { GetWindowRect(hwnd as *mut core::ffi::c_void, &mut rect) } == 0 {
+        return None;
+    }
+    Some(
+        point.x >= rect.left
+            && point.x < rect.right
+            && point.y >= rect.top
+            && point.y < rect.bottom,
+    )
 }
 
 fn create(

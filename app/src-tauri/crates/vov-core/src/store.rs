@@ -2229,4 +2229,12 @@ mod reading_tests {
             .expect("gate");
         assert_eq!(store.by_id("m1").expect("row").power, PowerState::Charging);
     }
+
+    /// 0.9.1.1 is not valid Cargo semver, so it is injected from
+    /// package.metadata.release-version. The About page reads this exact value;
+    /// a regression here would show the wrong release number on screen.
+    #[test]
+    fn the_about_version_is_the_release_number() {
+        assert_eq!(env!("VOV_APP_VERSION"), "0.9.1.1");
+    }
 }

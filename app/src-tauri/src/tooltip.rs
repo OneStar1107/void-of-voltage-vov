@@ -243,7 +243,10 @@ pub fn show(
     // DOM write is idempotent and lands after the window is up.
     let text_json = serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_string());
     let state_class = match state {
-        "ok" | "low" | "charging" | "asleep" | "unknown" => state,
+        // "full" is a real device state, not a missing one: leaving it out made
+        // a headset at 100 % paint the neutral grey dot next to "满电", which
+        // reads as "unknown" even though the row knew the answer.
+        "ok" | "low" | "charging" | "full" | "asleep" | "unknown" => state,
         _ => "",
     };
     let _ = window.eval(format!(
@@ -493,7 +496,11 @@ fn place(
     let top = area.position.y as i32;
     let right = left + area.size.width as i32;
     let bottom = top + area.size.height as i32;
-    let gap = (10.0 * scale) as i32;
+    // The label sits just above the chip. 10 logical px left a visible band of
+    // empty wallpaper under the pill at 150 % scaling; 2 px keeps it off the
+    // taskbar edge without that gap (user-marked red line in the 2026-12-11
+    // screenshot).
+    let gap = (2.0 * scale) as i32;
     let x = cursor.x as i32 - size.width as i32 / 2;
     let mut y = cursor.y as i32 - size.height as i32 - gap;
     if y < top {

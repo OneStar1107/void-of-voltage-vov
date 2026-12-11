@@ -17,6 +17,17 @@ use std::path::{Path, PathBuf};
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
 
+    // Release number. Cargo/Tauri require three-part semver, so 0.9.1.1 lives
+    // in package.metadata and is injected here; the About page and the updater
+    // both read this one value.
+    let manifest_text = std::fs::read_to_string(manifest.join("Cargo.toml")).unwrap_or_default();
+    let release = manifest_text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("release-version = \""))
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or("0.0.0");
+    println!("cargo:rustc-env=VOV_RELEASE_VERSION={release}");
+
     // The script itself and the files tauri-build reads directly.
     println!("cargo:rerun-if-changed=build.rs");
     for file in [

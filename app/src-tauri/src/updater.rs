@@ -97,7 +97,9 @@ fn cell() -> &'static Mutex<UpdateStatus> {
 
 /// The running build's version, straight from Cargo (never a hand-typed number).
 pub fn current_version() -> String {
-    env!("CARGO_PKG_VERSION").to_string()
+    // 0.9.1.1 is not valid Cargo/Tauri semver, so it is injected from
+    // package.metadata.release-version (see build.rs).
+    env!("VOV_RELEASE_VERSION").to_string()
 }
 
 pub fn status() -> UpdateStatus {

@@ -30,6 +30,15 @@ pub struct Reading {
     pub charging: Option<bool>,
     /// Short ASCII diagnostic for the log, e.g. "HID++ 2.0 0x1001 level 94".
     pub note: String,
+    /// The answer proves the device is on external power but carries no level.
+    ///
+    /// A charging dock or a USB cable can take a 2.4G headset off its radio:
+    /// the receiver still answers, the link flag is clear and the level byte is
+    /// zero. That is not "asleep" - the hardware is sitting on power - but it is
+    /// also not a percentage, so [battery](Self::battery) must be ignored. The
+    /// scan turns this into "online, charge bit true, no new level" instead of
+    /// inventing a 0%.
+    pub on_power: bool,
 }
 
 impl Reading {
@@ -38,6 +47,7 @@ impl Reading {
         Self {
             battery: battery.min(100),
             charging,
+            on_power: false,
             note: note.into(),
         }
     }
@@ -45,6 +55,16 @@ impl Reading {
     /// A reading from a protocol that carries a level and nothing about power.
     pub fn without_charge(battery: u8, note: impl Into<String>) -> Self {
         Self::new(battery, None, note)
+    }
+
+    /// A docked/cabled answer: the device is on external power, no level exists.
+    pub fn on_power(note: impl Into<String>) -> Self {
+        Self {
+            battery: 0,
+            charging: Some(true),
+            on_power: true,
+            note: note.into(),
+        }
     }
 }
 

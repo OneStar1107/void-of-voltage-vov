@@ -8,6 +8,12 @@ build = "build.rs"
 
 # M1 keeps the domain crate independent of Tauri so the acceptance tests run
 # without compiling the WebView shell. Run `cargo check --workspace` for the shell.
+# Tauri and Cargo only accept three-part semver, so the crate stays 0.9.1
+# while the release the user asked for is 0.9.1.1. Both build scripts read this
+# value, and it is what the About page and the updater compare.
+[package.metadata]
+release-version = "0.9.1.1"
+
 [workspace]
 members = ["crates/vov-core", "crates/vov-hid", "crates/vov-hidprobe"]
 resolver = "2"
@@ -26,6 +32,6 @@ serde_json = "1"
 vov-core = { path = "crates/vov-core" }
 vov-hid = { path = "crates/vov-hid" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Security", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Security", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse"] }
 winreg = "0.56"
 tauri-plugin-deskband11lib = "1.6.1"
