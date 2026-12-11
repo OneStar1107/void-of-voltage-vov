@@ -1,5 +1,14 @@
 # 更新记录
 
+## v0.9.2.3.3 · 2026-12-12
+
+**修复设置与小组件在重新打开/换肤后显示 ERR_INVALID_URL**
+
+- 根因：0.9.2.3 为避开主线程同步 getter，把 `window.url()` 缓存成 `tauri::Url` 再用于 `navigate`。Windows 上 URL 往返会把 `edge://settings-void.html?page=devices` 序列化成 `edge://settings-void.html/?page=devices`（空路径补 `/`），WebView2 按路径解析资产，直接报 ERR_INVALID_URL；小组件的 `edge://widget-void.html/` 同理。重新打开已存在的设置窗口、或在设置里换肤，都会走到这条 navigate。
+- 修复：设置/小组件不再缓存绝对 URL，也不再 `navigate`。只记相对资产 spec（`settings-void.html?page=devices` / `widget-void.html`）；重开同一页只聚焦，换肤/换页时关闭窗口并用 `WebviewUrl::App(spec)` 重建。新增回归测试 `the_settings_spec_is_a_relative_asset`。
+- 同版按用户要求把 AURORA 头部宽度上限再收 3px（96 → 93），观察效果。
+- 验证：0.9.2.3.3 设置从 AURORA 换到 PORCELAIN 后重建为 PORCELAIN 设备页（无错误页）；小组件随换肤重建为 PORCELAIN 多设备卡；`cargo test --workspace` 全过（新增 `the_settings_spec_is_a_relative_asset`）；安装版 About 显示 0.9.2.3.3，93px 头部截图已核对。**未单独复测**：同一页反复点「设置」（代码路径只做聚焦，不再取 URL）；旧缓存 URL 的导航已整体删除。
+
 ## v0.9.2.3.2 · 2026-12-12
 
 **AURORA 头部再收窄，标题收回红线内**

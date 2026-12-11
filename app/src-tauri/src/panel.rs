@@ -252,21 +252,32 @@ struct SettingsWork {
 
 /// The URL the settings window is on, remembered instead of asked.
 ///
-/// `WebviewWindow::url()` is a synchronous COM getter on Windows: on the event
-/// loop it calls `ICoreWebView2::get_Source` inline, and that call waits for the
-/// browser process. Reading it on every skin change (the old path) put a
-/// cross-process wait on the UI thread for no reason. The value is written when
-/// the window is built and whenever this file navigates it; if it is ever
-/// unknown (the window predates this process's bookkeeping), it is read once and
-/// remembered.
-static SETTINGS_URL: Mutex<Option<tauri::Url>> = Mutex::new(None);
+/// The settings page as a relative asset spec, e.g.
+/// `settings-void.html?page=devices`. It is what `WebviewUrl::App` takes when
+/// the window is built.
+///
+/// This used to be a `tauri::Url` read back from `window.url()`. That was a
+/// bug twice over: the getter is a synchronous WebView2 COM call, and a URL
+/// round-trip through `url::Url` turns the app address into
+/// `edge://settings-void.html/?page=devices` (an empty path is serialized as
+/// `/`). Navigating to that form makes WebView2 show ERR_INVALID_URL because
+/// the asset is addressed by host, not path. The window is rebuilt from this
+/// relative spec instead of ever navigating an absolute app URL.
+static SETTINGS_SPEC: Mutex<Option<String>> = Mutex::new(None);
+static SETTINGS_REBUILDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
-fn remember_settings_url(window: &tauri::WebviewWindow) {
-    if let Ok(url) = window.url() {
-        if let Ok(mut slot) = SETTINGS_URL.lock() {
-            *slot = Some(url);
-        }
+fn settings_spec_for(skin: &str, page_id: Option<&str>) -> String {
+    let (page, _, _) = skin_page(skin);
+    match page_id {
+        Some(page_id) => format!("{page}?page={page_id}"),
+        None => page.to_string(),
     }
+}
+
+fn settings_spec(skin: &str) -> String {
+    let page_id = settings_page_id();
+    settings_spec_for(skin, page_id.as_deref())
 }
 
 /// The settings window is reconciled one round at a time.
@@ -359,38 +370,20 @@ fn sync_settings(app: &AppHandle) -> Result<(), String> {
 /// Swap the page of an open settings window, or build it when it is missing.
 /// Must run on the event-loop thread.
 fn reconcile_settings(app: &AppHandle) -> Result<(), String> {
+    if SETTINGS_REBUILDING.load(Ordering::SeqCst) {
+        /* A rebuild is already waiting for the old window to go away. It reads
+           the latest skin/page when it builds; queueing another one here would
+           race the label. */
+        return Ok(());
+    }
     let skin = current_skin();
     let Some(window) = app.get_webview_window(SETTINGS_LABEL) else {
         return create_settings(app);
     };
-    let (page, width, height) = skin_page(skin);
-    let want_query = settings_page_id().map(|page_id| format!("page={page_id}"));
-    let mut target = SETTINGS_URL.lock().ok().and_then(|slot| slot.clone());
-    if target.is_none() {
-        /* Only a window this process did not build can land here. Reading the
-           URL once is still cheaper than doing it on every reconcile. */
-        remember_settings_url(&window);
-        target = SETTINGS_URL.lock().ok().and_then(|slot| slot.clone());
-    }
-    let stale = match target.as_ref() {
-        Some(url) => {
-            !url.path().trim_start_matches('/').ends_with(page)
-                || url.query() != want_query.as_deref()
-        }
-        None => true,
-    };
-    if stale {
-        if let Some(mut next) = target {
-            next.set_path(page);
-            next.set_query(want_query.as_deref());
-            // The size is per skin, so the page gets the room it was designed for
-            // without the window ever being closed and reopened.
-            let _ = window.set_size(tauri::LogicalSize::new(width, height));
-            let _ = window.navigate(next.clone());
-            if let Ok(mut slot) = SETTINGS_URL.lock() {
-                *slot = Some(next);
-            }
-        }
+    let spec = settings_spec(skin);
+    let current = SETTINGS_SPEC.lock().ok().and_then(|slot| slot.clone());
+    if current.as_deref() != Some(spec.as_str()) {
+        return rebuild_settings(app, &window);
     }
     // The title carried the skin in the rebuild path too; keep the taskbar label
     // honest now that the window itself survives the swap.
@@ -400,19 +393,56 @@ fn reconcile_settings(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Replace a window that is showing a different skin/page. Closing and building
+/// from `WebviewUrl::App` is the only safe way to change the asset: navigating
+/// an absolute app URL fails because the app scheme serializes an empty path as
+/// `/` and WebView2 then answers ERR_INVALID_URL. The rebuild is coalesced: a
+/// second request while one is in flight just lets the in-flight build read the
+/// latest skin/page.
+fn rebuild_settings(app: &AppHandle, window: &tauri::WebviewWindow) -> Result<(), String> {
+    if SETTINGS_REBUILDING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    if let Ok(mut slot) = SETTINGS_SPEC.lock() {
+        *slot = None;
+    }
+    let _ = window.close();
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        // `close` is posted to the event loop; creating with the same label
+        // before it lands fails with WebviewLabelAlreadyExists.
+        for _ in 0..40 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            if handle.get_webview_window(SETTINGS_LABEL).is_none() {
+                break;
+            }
+        }
+        let inner = handle.clone();
+        let posted = handle.run_on_main_thread(move || {
+            if inner.get_webview_window(SETTINGS_LABEL).is_none() {
+                if let Err(error) = create_settings(&inner) {
+                    eprintln!("{error}");
+                }
+            }
+            SETTINGS_REBUILDING.store(false, Ordering::SeqCst);
+        });
+        if posted.is_err() {
+            SETTINGS_REBUILDING.store(false, Ordering::SeqCst);
+        }
+    });
+    Ok(())
+}
+
 /// Build and focus the settings window. Must run on the event-loop thread.
 fn create_settings(app: &AppHandle) -> Result<(), String> {
     let skin = current_skin();
-    let (page, width, height) = skin_page(skin);
+    let (_, width, height) = skin_page(skin);
     let title = format!("Void Of Voltage · {skin}");
-    let url = match settings_page_id() {
-        Some(page_id) => format!("{page}?page={page_id}"),
-        None => page.to_string(),
-    };
+    let spec = settings_spec(skin);
     let window = tauri::WebviewWindowBuilder::new(
         app,
         SETTINGS_LABEL,
-        tauri::WebviewUrl::App(url.into()),
+        tauri::WebviewUrl::App(spec.clone().into()),
     )
     .title(title)
     .inner_size(width, height)
@@ -421,7 +451,10 @@ fn create_settings(app: &AppHandle) -> Result<(), String> {
     .build()
     .map_err(|error| format!("E_SETTINGS: {error}"))?;
     let _ = window.center();
-    remember_settings_url(&window);
+    if let Ok(mut slot) = SETTINGS_SPEC.lock() {
+        *slot = Some(spec);
+    }
+    SETTINGS_REBUILDING.store(false, std::sync::atomic::Ordering::SeqCst);
     window
         .set_focus()
         .map_err(|error| format!("E_SETTINGS: {error}"))?;
@@ -445,5 +478,32 @@ pub fn close_settings(app: &AppHandle) {
         if let Some(window) = handle.get_webview_window(SETTINGS_LABEL) {
             let _ = window.close();
         }
+        if let Ok(mut slot) = SETTINGS_SPEC.lock() {
+            *slot = None;
+        }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::settings_spec_for;
+
+    /* Regression: the settings address is a relative asset spec. It used to be
+       a tauri::Url cached from window.url(); navigating that value produced
+       edge://settings-void.html/?page=devices and WebView2 answered
+       ERR_INVALID_URL. Nothing that goes into WebviewUrl::App may be absolute. */
+    #[test]
+    fn the_settings_spec_is_a_relative_asset() {
+        assert_eq!(settings_spec_for("void", None), "settings-void.html");
+        assert_eq!(
+            settings_spec_for("aurora", Some("devices")),
+            "settings-aurora.html?page=devices"
+        );
+        for skin in ["void", "aurora", "porcelain"] {
+            let spec = settings_spec_for(skin, Some("devices"));
+            assert!(!spec.contains("://"), "{spec}");
+            assert!(!spec.starts_with('/'), "{spec}");
+            assert!(spec.ends_with("?page=devices"), "{spec}");
+        }
+    }
 }

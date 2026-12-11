@@ -51,7 +51,15 @@ static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 /// `WebviewWindow::url()`: that getter is a synchronous WebView2 COM call on
 /// Windows, and from an IPC thread it waits for the event loop. Written when the
 /// window is built (on the event loop) and on each skin swap.
-static WIDGET_URL: Mutex<Option<tauri::Url>> = Mutex::new(None);
+/// The widget page as a relative asset spec, e.g. `widget-void.html`.
+///
+/// It is deliberately not a `tauri::Url`: a URL round-trip turns the app
+/// address into `edge://widget-void.html/`, and navigating that form makes
+/// WebView2 answer ERR_INVALID_URL. The window is rebuilt from this spec when
+/// the skin changes instead.
+static WIDGET_SPEC: Mutex<Option<String>> = Mutex::new(None);
+static WIDGET_REBUILDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 static DRAGGING: AtomicBool = AtomicBool::new(false);
 static BUILDING: AtomicBool = AtomicBool::new(false);
 static APPLYING: AtomicBool = AtomicBool::new(false);
@@ -154,34 +162,14 @@ pub fn apply(app: &AppHandle, snapshot: &Snapshot) {
             // page and leave VOID's card on an AURORA desktop; swap the document
             // in place so the card follows the skin immediately.
             let want = page(&snapshot.prefs.skin);
-            let mut current = WIDGET_URL.lock().ok().and_then(|slot| slot.clone());
-            if current.is_none() {
-                /* Only a widget this process did not build lands here. One read
-                   keeps a failed navigate from pinning the old skin forever. */
-                if let Ok(url) = window.url() {
-                    if let Ok(mut slot) = WIDGET_URL.lock() {
-                        *slot = Some(url.clone());
-                    }
-                    current = Some(url);
-                }
-            }
-            let stale = match current.as_ref() {
-                Some(url) => !url.path().trim_start_matches('/').ends_with(want),
-                None => true,
-            };
-            if stale {
-                if let Some(mut target) = current {
-                    target.set_path(want);
-                    target.set_query(None);
-                    /* navigate is posted, not awaited: the document swaps on the
-                       event loop while the geometry below stays the window's own.
-                       Waiting 180 ms here used to run inside the caller's state
-                       lock, which stalled every other IPC call for that long. */
-                    let _ = window.navigate(target.clone());
-                    if let Ok(mut slot) = WIDGET_URL.lock() {
-                        *slot = Some(target);
-                    }
-                }
+            let current = WIDGET_SPEC.lock().ok().and_then(|slot| slot.clone());
+            if current.as_deref() != Some(want) {
+                /* The page is an asset name, not a navigable absolute URL. A
+                   skin change is a rebuild; a session that just opened the
+                   widget has the spec already, so this only fires for a real
+                   skin change. */
+                rebuild(app, snapshot.clone());
+                return;
             }
             sync(app, &window, snapshot)
         }
@@ -258,11 +246,10 @@ fn create(app: &AppHandle, snapshot: &Snapshot) -> Result<(), String> {
     window
         .set_ignore_cursor_events(snapshot.prefs.widget_click_through)
         .map_err(|error| format!("E_WIDGET: click-through: {error}"))?;
-    if let Ok(url) = window.url() {
-        if let Ok(mut slot) = WIDGET_URL.lock() {
-            *slot = Some(url);
-        }
+    if let Ok(mut slot) = WIDGET_SPEC.lock() {
+        *slot = Some(page(&snapshot.prefs.skin).to_string());
     }
+    WIDGET_REBUILDING.store(false, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }
 
@@ -403,9 +390,30 @@ fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.close();
     }
-    if let Ok(mut slot) = WIDGET_URL.lock() {
+    if let Ok(mut slot) = WIDGET_SPEC.lock() {
         *slot = None;
     }
+}
+
+/// Replace the widget window after a skin change. Closing and rebuilding from
+/// `WebviewUrl::App` avoids the absolute-URL navigation that produced
+/// `edge://widget-void.html/` and WebView2's ERR_INVALID_URL.
+fn rebuild(app: &AppHandle, snapshot: Snapshot) {
+    if WIDGET_REBUILDING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    close(app);
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        for _ in 0..40 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            if handle.get_webview_window(LABEL).is_none() {
+                break;
+            }
+        }
+        WIDGET_REBUILDING.store(false, std::sync::atomic::Ordering::SeqCst);
+        build(handle, snapshot);
+    });
 }
 
 /// Turn the widget on or off: persist first, then let the shell reconcile.
