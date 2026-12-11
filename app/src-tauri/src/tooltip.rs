@@ -27,7 +27,7 @@ const HEIGHT: f64 = 40.0;
 /// How often the watchdog re-proves a visible label. Fast enough that a label
 /// left behind by a dropped hook is gone before the owner misses it, slow enough
 /// that a resting pointer costs a handful of screen-point hit tests a second.
-const RECONCILE_TICK: Duration = Duration::from_millis(200);
+const RECONCILE_TICK: Duration = Duration::from_millis(500);
 /// Hard ceiling on one appearance, measured from the moment it was shown and
 /// never extended while the same chip stays hovered.
 const MAX_VISIBLE_MS: u64 = 30_000;

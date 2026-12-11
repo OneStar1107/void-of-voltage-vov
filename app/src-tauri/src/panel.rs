@@ -14,6 +14,26 @@ static LAST_FOCUS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None
 /// Panels whose focus-loss handler is already installed; the handler is added
 /// once per window, not once per show.
 static AUTO_HIDE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+/// Panels whose next close must go through instead of being turned into a hide.
+/// The skin swap retires the panels of the other skins; they are closed (not
+/// destroyed) so WebView2 tears them down on its own turn, exactly like the
+/// settings window, instead of blocking the event loop inside `destroy`.
+static CLOSE_OK: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+pub fn allow_close(label: &str) {
+    let set = CLOSE_OK.get_or_init(|| Mutex::new(HashSet::new()));
+    if let Ok(mut guard) = set.lock() {
+        guard.insert(label.to_string());
+    }
+}
+
+/// Consume the permission: one close, then the window is back to "hide on close".
+pub fn take_close_permission(label: &str) -> bool {
+    CLOSE_OK
+        .get()
+        .and_then(|set| set.lock().ok().map(|mut guard| guard.remove(label)))
+        .unwrap_or(false)
+}
 
 /// Close the panel when it loses focus (click on the desktop, another app, the
 /// settings window or the taskbar). This is the "click anywhere outside closes
@@ -31,6 +51,56 @@ fn ensure_auto_hide(window: &tauri::WebviewWindow) {
             let _ = target.hide();
         }
     });
+}
+
+
+/// Page, label and the box each skin's panel was designed for.
+fn panel_spec(skin: &str) -> (&'static str, &'static str, f64, f64) {
+    match skin {
+        "aurora" => ("panel-aurora", "aurora.html", 396.0, 449.0),
+        "porcelain" => ("panel-porcelain", "porcelain.html", 320.0, 320.0),
+        _ => ("panel", "panel.html", 308.0, 480.0),
+    }
+}
+
+fn forget_auto_hide(label: &str) {
+    if let Some(set) = AUTO_HIDE.get() {
+        if let Ok(mut guard) = set.lock() {
+            guard.remove(label);
+        }
+    }
+}
+
+/// Build one panel window. Must run on the event-loop thread: a WebView2 window
+/// created from an IPC or worker thread comes up blank on Windows.
+pub fn build(app: &AppHandle, skin: &str) -> Result<tauri::WebviewWindow, String> {
+    let (label, page, width, height) = panel_spec(skin);
+    if let Some(existing) = app.get_webview_window(label) {
+        return Ok(existing);
+    }
+    let window = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(page.into()))
+        .title("Void Of Voltage")
+        .inner_size(width, height)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .maximizable(false)
+        .minimizable(false)
+        .closable(false)
+        .visible(false)
+        .build()
+        .map_err(|error| format!("E_PANEL: cannot build {label}: {error}"))?;
+    forget_auto_hide(label);
+    ensure_auto_hide(&window);
+    Ok(window)
+}
+
+/// Build the panel for the selected skin if it does not exist yet.
+pub fn ensure_current(app: &AppHandle) -> Result<(), String> {
+    build(app, current_skin()).map(|_| ())
 }
 
 fn panel_label(skin: &str) -> Option<&'static str> {
@@ -81,8 +151,10 @@ pub fn show_for_at(
     if let Ok(mut last) = LAST_FOCUS.lock() {
         *last = Some(device_id.to_string());
     }
+    // `show_label` emits `vov://panel-focus` once the window is actually up (it
+    // may have to be built first), so the focus event is not sent into a page
+    // that does not exist yet.
     show_label(app, label, true, anchor_x)?;
-    let _ = app.emit("vov://panel-focus", device_id);
     Ok(())
 }
 
@@ -106,10 +178,47 @@ fn show_label(
     anchor_cursor: bool,
     anchor_x: Option<i32>,
 ) -> Result<(), String> {
-    let window = app
-        .get_webview_window(label)
-        .ok_or_else(|| format!("E_PANEL: {label} window is missing"))?;
+    let Some(window) = app.get_webview_window(label) else {
+        // Panels are built on demand: four hidden webviews used to cost a
+        // renderer each before the first click. A click that lands before the
+        // deferred build posts the build and the show together on the event loop.
+        let handle = app.clone();
+        let label = label.to_string();
+        let focus = LAST_FOCUS.lock().ok().and_then(|value| value.clone());
+        return app
+            .run_on_main_thread(move || {
+                let skin = PANELS
+                    .iter()
+                    .find(|(_, window_label)| **window_label == label)
+                    .map(|(skin, _)| *skin)
+                    .unwrap_or("void");
+                match build(&handle, skin) {
+                    Ok(window) => {
+                        let _ = present_window(&handle, &window, anchor_cursor, anchor_x);
+                        if let Some(id) = focus {
+                            let _ = handle.emit("vov://panel-focus", id);
+                        }
+                    }
+                    Err(error) => eprintln!("{error}"),
+                }
+            })
+            .map_err(|error| format!("E_PANEL: cannot post the panel build: {error}"));
+    };
     ensure_auto_hide(&window);
+    present_window(app, &window, anchor_cursor, anchor_x)?;
+    if let Some(id) = LAST_FOCUS.lock().ok().and_then(|value| value.clone()) {
+        let _ = app.emit("vov://panel-focus", id);
+    }
+    Ok(())
+}
+
+fn present_window(
+    app: &AppHandle,
+    window: &tauri::WebviewWindow,
+    anchor_cursor: bool,
+    anchor_x: Option<i32>,
+) -> Result<(), String> {
+    let _ = app;
 
     let visible = window.is_visible().unwrap_or(false);
     if !visible || anchor_cursor {
@@ -224,11 +333,45 @@ pub fn apply_pref_skin(app: &AppHandle, skin: &str) {
         .unwrap_or(0);
     CURRENT.store(index, Ordering::SeqCst);
     let _ = app.emit("vov://skin", PANELS[index].0);
-    hide_all(app);
-    if was_visible {
-        if let Err(error) = show_label(app, label, false, None) {
-            eprintln!("{error}");
+    // One panel renderer at a time: destroy the panels of the skins that are not
+    // selected and build the new one on the event loop. The window is built with
+    // `visible(false)`, then shown only when a panel was already on screen, so a
+    // skin write never flashes an empty frame over the old one.
+    let handle = app.clone();
+    let skin = PANELS[index].0.to_string();
+    let built = app.run_on_main_thread(move || {
+        crate::boot::mark("skin-apply-begin");
+        // Build the new skin first: the old panel is still a live WebView, and
+        // creating a window in the same turn as tearing another one down is what
+        // made WebView2 wedge the event loop during a skin switch.
+        match build(&handle, &skin) {
+            Ok(window) => {
+                crate::boot::mark("skin-apply-built");
+                if was_visible {
+                    let _ = present_window(&handle, &window, false, None);
+                }
+            }
+            Err(error) => eprintln!("{error}"),
         }
+        // Retire the other skins' panels with a normal close. The close is posted
+        // by Tauri and the WebView2 teardown happens on its own turn, so nothing
+        // here waits on it. One panel per skin is enough; a stale one is memory
+        // for a surface that can no longer be shown.
+        for (_, window_label) in PANELS {
+            if window_label == label {
+                continue;
+            }
+            if let Some(window) = handle.get_webview_window(window_label) {
+                forget_auto_hide(window_label);
+                allow_close(window_label);
+                let _ = window.close();
+                crate::boot::mark(&format!("skin-apply-retire:{window_label}"));
+            }
+        }
+        crate::boot::mark("skin-apply-done");
+    });
+    if built.is_err() {
+        eprintln!("E_PANEL: cannot post the skin rebuild");
     }
     if settings_open {
         let _ = open_settings(app);

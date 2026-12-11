@@ -73,10 +73,12 @@
     }).join('');
   }
 
+  /* The brand's real mark on the ink plate, at the 15px the band's capsule
+     uses for this skin; the plate grew to 18px so the mark is never clipped. */
   function capsules(list) {
     return list.map(function (device) {
       return '<div class="pill ' + state(device) + '">' +
-        '<span class="bi">' + esc(W.abbr(device)) + '</span>' +
+        '<span class="bi">' + RP.brandMark(device.brand, 15) + '</span>' +
         '<b>' + pct(device) + '</b>' +
         '<span class="nm">' + esc(W.name(device)) + '</span>' +
         '<span class="pstate">' + lamp(device) + '<span>' + esc(W.stateWord(device)) + '</span></span></div>';

@@ -590,7 +590,7 @@ pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
             // transparent child WebView repainting four times a second and cost
             // ~7% of a core while nothing changed; one second is enough for a
             // band whose own geometry only moves when the taskbar does.
-            layout_refresh_interval: Some(Duration::from_millis(2000)),
+            layout_refresh_interval: Some(Duration::from_millis(6000)),
             allow_fixed_slot_resize: Some(true),
             track_taskbar_buttons: Some(true),
             track_notification_area: Some(true),

@@ -18,27 +18,30 @@
   };
   var ORDER = ['void', 'aurora', 'porcelain'];
 
+  /* One device only: two pills made the second one run under the card's right
+     edge, and a thumbnail that is cut in half is not a faithful miniature of
+     the band. A single pill is the whole 1:1 sample. */
   function sampleDevices() {
-    var real = (global.RP && RP.devices || []).filter(function (d) { return !d.hidden; }).slice(0, 2);
-    if (real.length >= 2) return real;
+    var real = (global.RP && RP.devices || []).filter(function (d) { return !d.hidden; }).slice(0, 1);
+    if (real.length >= 1) return real;
     var synth = [
       { id: 'skin-sample-a', brand: 'rog', type: 'mouse', battery: 86, state: 'ok', stateKey: 'stOk', pinned: true, nameText: '战刃 3' },
       { id: 'skin-sample-b', brand: 'logitech', type: 'keyboard', battery: 94, state: 'ok', stateKey: 'stOk', nameText: 'G PRO X' }
     ];
-    return real.concat(synth).slice(0, 2);
+    return real.concat(synth).slice(0, 1);
   }
 
   function card(id, current) {
     var meta = META[id];
     var on = id === current;
     var band = global.VOVBand.container(sampleDevices(), {
-      skin: id, theme: meta.theme, form: 'chip', max: 2, watermark: true, passive: true
+      skin: id, theme: meta.theme, form: 'chip', max: 1, watermark: true, passive: true
     });
     return '<div class="skincard' + (on ? ' cur' : '') + '" role="button" tabindex="0" data-act="skin" data-v="' + id +
       '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + meta.name + ' · ' + meta.zh + '">' +
       '<span class="sc-surface" data-skin="' + id + '" aria-hidden="true">' +
         '<span class="sc-strip">' + band + '</span>' +
-        '<span class="sc-specimen">Aa 86<u>%</u></span>' +
+        '<span class="sc-specimen">Aa 69<u>%</u></span>' +
       '</span>' +
       '<span class="sc-meta"><b>' + meta.name + '</b>' +
         '<span>' + meta.kind + '</span>' +

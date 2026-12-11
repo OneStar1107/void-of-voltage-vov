@@ -1,5 +1,6 @@
 mod app_logo;
 mod autostart;
+mod boot;
 mod commands;
 mod elevation;
 mod instance;
@@ -181,7 +182,15 @@ fn spawn_taskbar_host(app: tauri::AppHandle, dual_screen: bool) {
     }
     std::thread::spawn(move || {
         for attempt in 0..12u32 {
-            std::thread::sleep(std::time::Duration::from_millis(500 + u64::from(attempt) * 400));
+            // Attach on the first tick. The old 500 ms head start was a guess at
+            // "let WebView2 settle"; the retry loop below already handles the only
+            // real failure (ERROR_BUSY while another environment is being built),
+            // and a band that appears 500 ms late is a band that is not there when
+            // the desktop appears.
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(120 + u64::from(attempt) * 380));
+            }
+            crate::boot::mark(&format!("band-attach-try:{attempt}"));
             let main = app.clone();
             let (tx, rx) = std::sync::mpsc::channel();
             if app
@@ -201,6 +210,7 @@ fn spawn_taskbar_host(app: tauri::AppHandle, dual_screen: bool) {
             }
             match rx.recv_timeout(std::time::Duration::from_secs(15)) {
                 Ok(Ok(())) => {
+                    crate::boot::mark("band-attached");
                     ATTACHING.store(false, Ordering::SeqCst);
                     return;
                 }
@@ -238,6 +248,24 @@ fn apply_cli() {
             std::env::set_var("VOV_T7_TRACE", "1");
         } else if argument == "--read" {
             std::env::set_var("VOV_READ_NOW", "1");
+        } else if let Some(value) = argument.strip_prefix("--skin-test=") {
+            // Regression hook: switch the persisted skin through the exact path a
+            // settings click uses, a moment after boot. Lets a widget/panel/menu
+            // skin race be reproduced without driving the WebView with synthetic
+            // clicks.
+            if value == "void" || value == "aurora" || value == "porcelain" {
+                std::env::set_var("VOV_SKIN_TEST", value);
+            }
+        } else if argument == "--menu-cycle" {
+            // Regression hook: open the menu, switch skin, open it again in the
+            // same process (the stale-page case), then leave it up for a shot.
+            std::env::set_var("VOV_SHOW_MENU", "1");
+            std::env::set_var("VOV_MENU_CYCLE", "1");
+        } else if argument == "--boot-trace" {
+            // Verification hook: write the startup milestones to
+            // %LOCALAPPDATA%\VOV\boot.log so a cold start has numbers, not a
+            // stopwatch held by hand.
+            std::env::set_var("VOV_BOOT_TRACE", "1");
         } else if let Some(value) = argument.strip_prefix("--widget=") {
             std::env::set_var("VOV_SHOW_WIDGET", "1");
             std::env::set_var("VOV_WIDGET_FORM", value);
@@ -393,8 +421,10 @@ pub fn report_once() -> bool {
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    boot::start();
     let _ = MAIN_THREAD.set(std::thread::current().id());
     apply_cli();
+    boot::mark("cli-applied");
     if report_once() {
         return Ok(());
     }
@@ -416,6 +446,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("VOV is already running");
         return Ok(());
     }
+    boot::mark("instance-ok");
+    // Enumerate the hardware while WebView2 is still starting. The scan is pure
+    // Win32 I/O plus a few 200-900 ms protocol waits, so it overlaps the browser
+    // boot instead of running after it; `probe::discover` consumes this result
+    // when it is still fresh.
+    probe::prefetch_start();
     // The previous copy has to be gone before WebView2 is initialised: two
     // environments over the same user data folder collide with ERROR_BUSY.
     let waiting = wait_for_pids();
@@ -423,6 +459,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         wait_for_process(pid, std::time::Duration::from_secs(15));
     }
     let mut store = StateStore::open_default()?;
+    boot::mark("store-open");
     let offset_minutes = chrono::Local::now().offset().local_minus_utc() / 60;
     store.set_utc_offset_minutes(offset_minutes);
     tauri::Builder::default()
@@ -479,6 +516,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_pet_clear,
             commands::vov_widget_open_panel,
             commands::vov_app_metrics,
+            commands::vov_boot_mark,
             commands::vov_tooltip_show,
             commands::vov_tooltip_hide,
             menu::vov_menu_state,
@@ -490,6 +528,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         ])
         .setup(|app| {
             use tauri::Manager;
+            boot::mark("setup-enter");
             migrate_tray_devices(app.handle());
             let snapshot = {
                 let state = app.state::<AppState>();
@@ -516,6 +555,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // deleted the row it had just created.
             traypromote::prune_before_start();
             tray::setup(app.handle(), &snapshot)?;
+            boot::mark("tray-ready");
             // Follow the Windows mode live: the band and the tray icons are
             // painted once and would keep the old ink without this watch.
             theme::start(app.handle().clone());
@@ -527,9 +567,58 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // the taskbar band after the event loop is up (WebView2 refuses a
             // concurrent environment creation, so that attach retries).
             apply_surfaces(app.handle(), &snapshot);
+            boot::mark("surfaces-scheduled");
+            // The panel is built once, for the selected skin only, a moment after
+            // the tray and the band: four hidden webviews used to be created before
+            // setup returned (one renderer each), and the panel is not needed until
+            // someone clicks a chip. Deferring the build lets the band win the first
+            // WebView2 slot, which is the surface the desktop is judged by.
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(450));
+                    let target = handle.clone();
+                    let _ = handle.run_on_main_thread(move || {
+                        boot::mark("panel-prebuild-begin");
+                        if let Err(error) = crate::panel::ensure_current(&target) {
+                            eprintln!("{error}");
+                        }
+                        boot::mark("panel-prebuild-done");
+                    });
+                });
+            }
+            // One trim after the last startup surface is built (panel at 450 ms,
+            // tooltip at 4 s): the pages touched only while those windows were
+            // created go back to the pagefile, and a tray utility that then sits
+            // idle for hours does not need them resident.
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(7000));
+                crate::metrics::trim_working_set();
+                boot::mark("working-set-trimmed");
+            });
             // Last line of defence: a stalled UI thread is what freezes
             // Explorer's taskbar, so it is watched and released from here.
             hangguard::start(app.handle());
+            // Verification hook: switch the persisted skin without a click, on
+            // the same command path the settings cards call.
+            if let Ok(skin) = std::env::var("VOV_SKIN_TEST") {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(2600));
+                    let target = handle.clone();
+                    let _ = handle.run_on_main_thread(move || {
+                        crate::boot::mark("skin-test-begin");
+                        match crate::commands::set_pref_value(
+                            &target,
+                            "skin",
+                            serde_json::json!(skin),
+                        ) {
+                            Ok(_) => crate::boot::mark("skin-test-done"),
+                            Err(error) => eprintln!("E_SKIN_TEST: {error}"),
+                        }
+                    });
+                });
+            }
             // Verification hook: run the tray menu's side switch without a click.
             if let Ok(side) = std::env::var("VOV_TASKBAR_SIDE_TEST") {
                 let handle = app.handle().clone();
@@ -568,8 +657,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 // The first read starts with the app, not 1.2 s later: a cold
                 // launch should show the real level as soon as the protocols
                 // answer, and the tray/band already have a surface to paint into.
+                // No delay at all now: `prefetch_start` began the scan while
+                // WebView2 was booting, and `discover` waits for that one result
+                // instead of scanning a second time.
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(40));
                     if let Err(error) = probe::discover(&handle) {
                         eprintln!("E_DISCOVER: {error}");
                     }
@@ -715,27 +806,50 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             } else if widget_state.widget.visible {
                 // Off the setup path: WebView2 refuses a concurrent environment
-                // creation, and the taskbar host is already racing for it.
+                // creation, and the taskbar host is already racing for it. The
+                // snapshot taken here is not carried into the build — the widget
+                // reads the store when it actually builds, so a skin chosen in
+                // the meantime is the one that appears.
                 let handle = app.handle().clone();
-                let bootstrap = widget_state.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(1200));
-                    crate::widget::apply(&handle, &bootstrap);
+                    crate::widget::apply_current(&handle);
                 });
             }
 
             // M1 ships no product window. Set VOV_SHOW_DEV_WINDOW=1 to inspect
             // the data-layer harness at app/ui/index.html.
             if std::env::var_os("VOV_SHOW_DEV_WINDOW").is_some() {
+                // No product window ships any more: the four startup windows are
+                // gone and this harness page is built only when the hook asks.
+                if app.get_webview_window("main").is_none() {
+                    let _ = tauri::WebviewWindowBuilder::new(
+                        app,
+                        "main",
+                        tauri::WebviewUrl::App("index.html".into()),
+                    )
+                    .title("Void Of Voltage")
+                    .inner_size(960.0, 640.0)
+                    .min_inner_size(720.0, 480.0)
+                    .visible(false)
+                    .build();
+                }
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                 }
             }
+            boot::mark("setup-done");
             Ok(())
         })
         .on_window_event(|window, event| {
             if window.label().starts_with("panel") {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    // A skin swap retires the panels of the other skins and asks
+                    // for this one close to be real. Every other close is the
+                    // X/Esc path and only hides the panel.
+                    if crate::panel::take_close_permission(window.label()) {
+                        return;
+                    }
                     api.prevent_close();
                     let _ = window.hide();
                 }

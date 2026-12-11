@@ -198,16 +198,17 @@ svg { display: block; }
   -webkit-backdrop-filter: blur(24px) saturate(1.5);
   box-shadow: 0 20px 40px -22px rgba(29, 29, 31, .45), 0 0 0 1px rgba(29, 29, 31, .05);
 }
+/* The ink plate: 18px holds the band's 15px AURORA mark with room to spare;
+   the mark is white, so the plate stays the only ground it needs. */
 .pill .bi {
-  width: 15px;
-  height: 15px;
-  flex: 0 0 15px;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   background: var(--ink);
   color: #fff;
-  font: 600 6px/1 var(--sans);
 }
 .pill b { flex: 0 0 auto; font: 300 11px/1 var(--disp); letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pill b i { font: 600 6.5px/1 var(--disp); font-style: normal; color: var(--mut); margin-left: 1px; }
@@ -328,8 +329,9 @@ body.mode-taskbar, body.mode-right, body.mode-icon { cursor: default; }
 body.mode-icon .pet { display: none; }
 
 /* ---------- charging ---------- */
-body.has-charge .wbolt { animation: wbolt 1.6s linear infinite; }
-@keyframes wbolt { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+/* Charging is a steady mark (see the VOID widget): no endless opacity loop on a
+   surface that sits on the desktop all day. */
+body.has-charge .wbolt { color: var(--ok); }
 body.has-charge .r.charging > b, body.has-charge .brow.charging b { color: var(--ok); }
 
 /* ---------- asleep / waiting ink ----------

@@ -67,10 +67,13 @@
     }).join('');
   }
 
+  /* The capsule carries the brand's real mark, not its initials: the band's
+     VOID capsule draws the mark at 13px, so the widget uses the same size on
+     the 18px plate inside its own 22px pill. */
   function capsules(list) {
     return list.map(function (device) {
       return '<div class="pill ' + state(device) + '">' +
-        '<span class="bi">' + esc(W.abbr(device)) + '</span>' +
+        '<span class="bi">' + RP.brandMark(device.brand, 13) + '</span>' +
         '<b>' + value(device) + '</b>' +
         '<span class="nm">' + esc(W.name(device)) + '</span>' +
         '<span class="pstate">' + W.mark(device, 7) + '<span>' + esc(W.stateWord(device)) + '</span></span></div>';

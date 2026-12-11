@@ -218,6 +218,14 @@
   RP.ready.then(function () {
     return loadMetrics().then(function () {
       render();
+      // Startup evidence: one IPC after the first real frame, so a cold start can
+      // be measured from process start to chips on the taskbar. The Rust side
+      // only writes it to disk when the boot trace is on.
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (invoke) invoke('vov_boot_mark', { name: 'band-paint' }).catch(function () {});
+        });
+      });
       // Every snapshot carries prefs.skin, so a skin switch reaches the band
       // through the same event as a reading; the row is redrawn, not reloaded.
       RP.on(render);

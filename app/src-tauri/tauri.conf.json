@@ -8,70 +8,7 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [
-      {
-        "label": "main",
-        "title": "Void Of Voltage",
-        "width": 960,
-        "height": 640,
-        "minWidth": 720,
-        "minHeight": 480,
-        "visible": false,
-        "resizable": true,
-        "skipTaskbar": false
-      },
-      {
-        "label": "panel",
-        "title": "Void Of Voltage",
-        "url": "panel.html",
-        "width": 308,
-        "height": 480,
-        "visible": false,
-        "resizable": false,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "shadow": false,
-        "maximizable": false,
-        "minimizable": false,
-        "closable": false
-      },
-      {
-        "label": "panel-aurora",
-        "title": "Void Of Voltage 路 AURORA",
-        "url": "aurora.html",
-        "width": 396,
-        "height": 449,
-        "visible": false,
-        "resizable": false,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "shadow": false,
-        "maximizable": false,
-        "minimizable": false,
-        "closable": false
-      },
-      {
-        "label": "panel-porcelain",
-        "title": "Void Of Voltage 路 PORCELAIN",
-        "url": "porcelain.html",
-        "width": 320,
-        "height": 320,
-        "visible": false,
-        "resizable": false,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "shadow": false,
-        "maximizable": false,
-        "minimizable": false,
-        "closable": false
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
     }

@@ -149,6 +149,8 @@ fn sleep_interruptible(wait: Duration, generation: u64) -> bool {
         if now >= deadline {
             return true;
         }
-        std::thread::sleep((deadline - now).min(Duration::from_millis(500)));
+        // A coarse wake is enough: only a preference change has to interrupt it,
+        // and a second of latency there is invisible to the user.
+        std::thread::sleep((deadline - now).min(Duration::from_millis(1000)));
     }
 }

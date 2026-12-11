@@ -229,17 +229,17 @@ svg { display: block; }
   background: var(--bg);
   box-shadow: 0 16px 30px -20px #000;
 }
+/* The brand plate: 18px so the real mark (13px, the band's capsule size)
+   sits uncropped inside the 22px pill. Light plate, ink mark. */
 .pill .bi {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   background: #f2f2f5;
   color: #0a0a0c;
-  font: 600 6.5px/1 var(--sans);
-  letter-spacing: .02em;
 }
 .pill b { flex: 0 0 auto; font: 600 11px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pill b i { font: 600 6.5px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
@@ -363,8 +363,12 @@ body.mode-taskbar, body.mode-right, body.mode-icon { cursor: default; }
 body.mode-icon .pet { display: none; }
 
 /* ---------- charging ---------- */
-.wbolt { transition: opacity 200ms ease; }
-body.has-charge .wbolt { animation: wbolt 1.6s linear infinite; }
+/* The charging mark is a bolt, not a loop. 0.9.2.3.7 removed the infinite
+   "breathing" here: an always-visible desktop widget that blinks forever keeps
+   the compositor awake and costs ~1.5% of one core with nothing changing, which
+   is exactly the idle cost this build is removing. The mark still names the
+   state; the widget is a resting surface again. */
+.wbolt { color: #7fd8ff; }
 body.has-charge .r.charging > b, body.has-charge .brow.charging b { color: #cfefff; }
 @keyframes wbolt { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 

@@ -147,8 +147,35 @@ fn anchored(window: &WebviewWindow, snapshot: &Snapshot, width: i32, height: i32
 
 /// Reconcile the window with the snapshot. Safe to call after every state
 /// change: it only builds, resizes, moves or closes when something differs.
-pub fn apply(app: &AppHandle, snapshot: &Snapshot) {
+pub fn apply(app: &AppHandle, _snapshot: &Snapshot) {
+    // The snapshot a caller hands in can be older than the preference it was
+    // built from: the startup path captured one and waited 1.2 s, and a skin
+    // write can land inside that window. Reconciling against the store at the
+    // moment of the call is what makes "the widget shows another skin" stop
+    // happening, because every entry point - startup, skin write, reading -
+    // reads the same current truth instead of its own memory of it.
     let _ = APP.set(app.clone());
+    let Some(snapshot) = latest_snapshot(app) else {
+        return;
+    };
+    apply_snapshot(app, &snapshot);
+}
+
+/// Reconcile against the store as it is right now.
+pub fn apply_current(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+    if let Some(snapshot) = latest_snapshot(app) {
+        apply_snapshot(app, &snapshot);
+    }
+}
+
+fn latest_snapshot(app: &AppHandle) -> Option<Snapshot> {
+    let state = app.state::<AppState>();
+    let store = state.store.lock().ok()?;
+    store.snapshot().ok()
+}
+
+fn apply_snapshot(app: &AppHandle, snapshot: &Snapshot) {
     if !snapshot.widget.visible {
         close(app);
         if let Ok(mut live) = LIVE.lock() {
@@ -168,16 +195,16 @@ pub fn apply(app: &AppHandle, snapshot: &Snapshot) {
                    skin change is a rebuild; a session that just opened the
                    widget has the spec already, so this only fires for a real
                    skin change. */
-                rebuild(app, snapshot.clone());
+                rebuild(app);
                 return;
             }
             sync(app, &window, snapshot)
         }
-        None => build(app.clone(), snapshot.clone()),
+        None => build(app.clone()),
     }
 }
 
-fn build(app: AppHandle, snapshot: Snapshot) {
+fn build(app: AppHandle) {
     if BUILDING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -186,7 +213,13 @@ fn build(app: AppHandle, snapshot: Snapshot) {
         let handle = app.clone();
         if app
             .run_on_main_thread(move || {
-                let result = create(&handle, &snapshot);
+                // Read the preference on the event loop, immediately before the
+                // window is built: a build scheduled a second earlier must not
+                // carry a skin the user has already replaced.
+                let result = match latest_snapshot(&handle) {
+                    Some(snapshot) => create(&handle, &snapshot),
+                    None => Err("E_WIDGET: no state for the widget".to_string()),
+                };
                 if result.is_ok() {
                     if let Some(window) = handle.get_webview_window(LABEL) {
                         let _ = window.show();
@@ -206,6 +239,10 @@ fn build(app: AppHandle, snapshot: Snapshot) {
             Err(_) => eprintln!("E_WIDGET: build timed out"),
         }
         BUILDING.store(false, Ordering::SeqCst);
+        // A skin write that landed while this window was being built is picked
+        // up here, so a widget cannot stay on the previous skin until the next
+        // unrelated state change.
+        apply_current(&app);
     });
 }
 
@@ -398,7 +435,7 @@ fn close(app: &AppHandle) {
 /// Replace the widget window after a skin change. Closing and rebuilding from
 /// `WebviewUrl::App` avoids the absolute-URL navigation that produced
 /// `edge://widget-void.html/` and WebView2's ERR_INVALID_URL.
-fn rebuild(app: &AppHandle, snapshot: Snapshot) {
+fn rebuild(app: &AppHandle) {
     if WIDGET_REBUILDING.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
@@ -412,7 +449,7 @@ fn rebuild(app: &AppHandle, snapshot: Snapshot) {
             }
         }
         WIDGET_REBUILDING.store(false, std::sync::atomic::Ordering::SeqCst);
-        build(handle, snapshot);
+        build(handle);
     });
 }
 

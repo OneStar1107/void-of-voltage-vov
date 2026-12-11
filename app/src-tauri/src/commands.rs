@@ -577,6 +577,19 @@ pub fn vov_app_metrics() -> crate::metrics::AppMetrics {
     crate::metrics::collect()
 }
 
+/// First-paint milestone from a hosted page (the taskbar band calls it after its
+/// first frame). Only the boot trace writes it to disk, so this costs one IPC at
+/// startup and nothing afterwards.
+#[tauri::command]
+pub fn vov_boot_mark(name: String) {
+    let safe: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(48)
+        .collect();
+    crate::boot::mark(&format!("page:{safe}"));
+}
+
 #[tauri::command]
 pub fn vov_panel_show(app: AppHandle, device_id: Option<String>) -> CmdResult<()> {
     match device_id.as_deref() {

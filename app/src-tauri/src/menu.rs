@@ -22,7 +22,27 @@ use vov_core::Snapshot;
 
 use crate::AppState;
 
-const LABEL: &str = "vov-menu";
+const LABEL_BASE: &str = "vov-menu";
+/// The label of the live menu window. A skin change builds a window under the
+/// next generation and destroys the old one afterwards, so the new build never
+/// races a label that is still being torn down; `close`/`destroy` are posted to
+/// the event loop and can land a frame later.
+static MENU_LABEL: Mutex<Option<String>> = Mutex::new(None);
+static MENU_LABEL_GEN: AtomicU64 = AtomicU64::new(1);
+
+fn current_label() -> String {
+    MENU_LABEL
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+        .unwrap_or_else(|| format!("{LABEL_BASE}-1"))
+}
+
+fn set_label(label: &str) {
+    if let Ok(mut slot) = MENU_LABEL.lock() {
+        *slot = Some(label.to_string());
+    }
+}
 /// One window, one hide handler; a rebuilt window clears this first.
 static AUTO_HIDE: AtomicBool = AtomicBool::new(false);
 /// WebView2 answers ERROR_BUSY while the taskbar host is still building its own
@@ -35,10 +55,12 @@ const ATTEMPTS: u8 = 3;
 static SHOWN_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 /// Bumped on every show so a watchdog from an earlier appearance retires itself.
 static MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
-/// URL the menu window is on. Remembered instead of read back every open:
-/// `WebviewWindow::url()` is a synchronous WebView2 COM getter, and the menu
-/// opens on the event loop.
-static MENU_URL: Mutex<Option<tauri::Url>> = Mutex::new(None);
+/// The relative asset spec the menu window was built from, e.g.
+/// `menu-aurora.html`. Remembered instead of read back every open: the getter is
+/// a synchronous WebView2 COM call, and the absolute URL does not round-trip
+/// (WebView2 serialises the asset path as `edge://menu-*.html/`), so a string the
+/// shell itself wrote is the only stable way to tell which skin is on screen.
+static MENU_PAGE: Mutex<Option<String>> = Mutex::new(None);
 
 fn now_ms() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -58,7 +80,7 @@ fn skin_page(skin: &str) -> (&'static str, f64, f64) {
         // Three sizes, each trimmed to the rows it actually draws: the report
         // line no longer reserves a footer row (see each menu CSS), and the
         // menu is a command list, not a panel.
-        "aurora" => ("menu-aurora.html", 292.0, 306.0),
+        "aurora" => ("menu-aurora.html", 292.0, 318.0),
         "porcelain" => ("menu-porcelain.html", 276.0, 336.0),
         _ => ("menu-void.html", 240.0, 218.0),
     }
@@ -79,7 +101,7 @@ fn schedule(app: AppHandle, attempt: u8) {
                 eprintln!("{error}");
                 // Only a window that never came up is worth another round: a
                 // placement error would fail the same way again.
-                if handle.get_webview_window(LABEL).is_none() && attempt < ATTEMPTS {
+                if handle.get_webview_window(&current_label()).is_none() && attempt < ATTEMPTS {
                     retry(handle, attempt + 1);
                 }
             }
@@ -98,7 +120,7 @@ fn retry(app: AppHandle, attempt: u8) {
 }
 
 pub fn hide(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(LABEL) {
+    if let Some(window) = app.get_webview_window(&current_label()) {
         let _ = window.hide();
     }
 }
@@ -116,6 +138,24 @@ pub fn env_hook(app: &AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(2500));
         popup(&handle);
+        // Regression hook for the "menu opens on another skin" bug: open the
+        // menu, switch the skin through the same path a settings write uses,
+        // then open it again in the same process. The second open must rebuild
+        // the document, and boot.log records which page each open used.
+        if std::env::var_os("VOV_MENU_CYCLE").is_some() {
+            std::thread::sleep(Duration::from_millis(1400));
+            let next = match crate::panel::current_skin() {
+                "void" => "aurora",
+                "aurora" => "porcelain",
+                _ => "void",
+            };
+            let target = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                crate::panel::apply_pref_skin(&target, next);
+            });
+            std::thread::sleep(Duration::from_millis(1600));
+            popup(&handle);
+        }
     });
 }
 
@@ -123,42 +163,48 @@ pub fn env_hook(app: &AppHandle) {
 /// event-loop thread: a WebView2 built anywhere else comes up blank on Windows.
 fn present(app: &AppHandle) -> Result<(), String> {
     let (page, width, height) = skin_page(crate::panel::current_skin());
+    crate::boot::mark(&format!("menu-page:{page}"));
     // A window that was just built already points at this page; only a window
     // that survived a skin switch needs the document swapped. Deriving the new
     // address from the current URL at creation time was the bug that made the
     // menu open on WebView2's "cannot reach this page": the URL of a window that
     // has not navigated yet is about:blank, and a path pasted onto that is not
     // an asset URL.
-    let window = match app.get_webview_window(LABEL) {
+    let label = current_label();
+    let window = match app.get_webview_window(&label) {
         Some(window) => {
-            let mut current = MENU_URL.lock().ok().and_then(|slot| slot.clone());
-            if current.is_none() {
-                if let Ok(url) = window.url() {
-                    if let Ok(mut slot) = MENU_URL.lock() {
-                        *slot = Some(url.clone());
-                    }
-                    current = Some(url);
-                }
-            }
-            let stale = match current.as_ref() {
-                Some(url) => !url.path().trim_start_matches('/').ends_with(page),
-                None => true,
-            };
+            // The menu window outlives every appearance (it is only hidden), so
+            // the next open after a skin switch still points at the old skin's
+            // document. Navigating it was the bug behind "the tray menu shows a
+            // different skin": the asset URL does not survive a URL round-trip
+            // (it serialises as `edge://menu-*.html/`), and the old code only
+            // navigated when the scheme started with "http", which it does not on
+            // this WebView2. Rebuild the window from the skin's relative spec
+            // instead - the same rule the settings and widget windows already
+            // follow - and its size comes from the same table, so the box and the
+            // page can never disagree again.
+            let stale = MENU_PAGE
+                .lock()
+                .ok()
+                .map(|slot| slot.as_deref() != Some(page))
+                .unwrap_or(true);
             if stale {
-                if let Some(mut target) = current {
-                    if target.scheme().starts_with("http") {
-                        target.set_path(page);
-                        target.set_query(None);
-                        let _ = window.navigate(target.clone());
-                        if let Ok(mut slot) = MENU_URL.lock() {
-                            *slot = Some(target);
-                        }
-                    }
-                }
+                // Build the new skin under the next label, then retire the old
+                // window. Destroying and immediately rebuilding the same label is
+                // what the settings window had to work around with a wait loop;
+                // a fresh label makes the menu open in the same right-click.
+                let next = format!(
+                    "{LABEL_BASE}-{}",
+                    MENU_LABEL_GEN.fetch_add(1, Ordering::SeqCst) + 1
+                );
+                let fresh = create(app, page, width, height, &next)?;
+                let _ = window.destroy();
+                fresh
+            } else {
+                window
             }
-            window
         }
-        None => create(app, page, width, height)?,
+        None => create(app, page, width, height, &label)?,
     };
     size_to(&window, width, height)?;
     place(&window, width, height)?;
@@ -257,8 +303,9 @@ fn create(
     page: &str,
     width: f64,
     height: f64,
+    label: &str,
 ) -> Result<WebviewWindow, String> {
-    let window = tauri::WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(page.into()))
+    let window = tauri::WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
         .title("Void Of Voltage \u{b7} Menu")
         .inner_size(width, height)
         .decorations(false)
@@ -278,10 +325,9 @@ fn create(
     // The builder's logical size is not honoured as-is for this transparent,
     // non-resizable window, so pin the physical size once it exists.
     size_to(&window, width, height)?;
-    if let Ok(url) = window.url() {
-        if let Ok(mut slot) = MENU_URL.lock() {
-            *slot = Some(url);
-        }
+    set_label(label);
+    if let Ok(mut slot) = MENU_PAGE.lock() {
+        *slot = Some(page.to_string());
     }
     AUTO_HIDE.store(false, Ordering::SeqCst);
     ensure_auto_hide(&window);

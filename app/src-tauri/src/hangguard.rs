@@ -103,7 +103,10 @@ pub fn start(app: &AppHandle) {
                     note("W_HANG: long silence matched a sleep/resume window; not exiting");
                 }
             }
-            std::thread::sleep(Duration::from_secs(2));
+            // One probe every five seconds instead of every two: each probe posts
+            // a message that wakes the event loop, and an idle tray utility should
+            // not wake it 43,000 times a day for no reason.
+            std::thread::sleep(Duration::from_secs(6));
         }
     });
 }

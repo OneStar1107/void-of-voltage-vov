@@ -7,7 +7,8 @@
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::json;
@@ -818,9 +819,74 @@ pub fn kick_transition(app: &AppHandle) {
 ///    which does not answer (asleep/off) keeps its last level and only goes
 ///    asleep — it is never treated as 0%;
 /// 3. record the read, log what moved, and refresh the tray and the UI.
+/// One scan, started while WebView2 is still booting.
+///
+/// The enumeration is Win32 I/O plus protocol waits; none of it needs the event
+/// loop, so it overlaps the browser start instead of following it. `discover`
+/// consumes this result when it is still fresh, which is what lets the band paint
+/// real levels on its first frame after a login launch.
+static PREFETCH: Mutex<Option<(Instant, vov_hid::scan::Scan)>> = Mutex::new(None);
+static PREFETCHING: AtomicBool = AtomicBool::new(false);
+
+pub fn prefetch_start() {
+    if PREFETCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        crate::boot::mark("scan-prefetch-begin");
+        let scan = vov_hid::scan::scan();
+        crate::boot::mark(&format!("scan-prefetch-done:{}dev", scan.devices.len()));
+        if let Ok(mut slot) = PREFETCH.lock() {
+            *slot = Some((Instant::now(), scan));
+        }
+        PREFETCHING.store(false, Ordering::SeqCst);
+    });
+}
+
+fn take_prefetched() -> Option<vov_hid::scan::Scan> {
+    let mut slot = PREFETCH.lock().ok()?;
+    let (at, scan) = slot.take()?;
+    if at.elapsed() > Duration::from_secs(20) {
+        return None;
+    }
+    Some(scan)
+}
+
+/// Wait for the startup scan when it is still running: scanning a second time in
+/// parallel would double the USB traffic and hand the store two racing results.
+fn take_prefetch_waiting(max: Duration) -> Option<vov_hid::scan::Scan> {
+    let deadline = Instant::now() + max;
+    loop {
+        if let Some(scan) = take_prefetched() {
+            return Some(scan);
+        }
+        if !PREFETCHING.load(Ordering::SeqCst) {
+            // The prefetch finished but its result was already taken (or it
+            // failed): one scan of our own is the honest fallback.
+            return take_prefetched();
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
     let started = std::time::Instant::now();
-    let scan = vov_hid::scan::scan();
+    crate::boot::mark("discover-begin");
+    let scan = match take_prefetch_waiting(Duration::from_millis(2500)) {
+        Some(scan) => {
+            crate::boot::mark(&format!("discover-prefetch:{}dev", scan.devices.len()));
+            scan
+        }
+        None => {
+            crate::boot::mark("discover-scan-begin");
+            let scan = vov_hid::scan::scan();
+            crate::boot::mark(&format!("discover-scan-done:{}dev", scan.devices.len()));
+            scan
+        }
+    };
     let state = app.state::<AppState>();
     let mut store = state
         .store

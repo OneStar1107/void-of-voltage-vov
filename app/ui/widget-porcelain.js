@@ -62,10 +62,13 @@
     }).join('');
   }
 
+  /* The printed tick: a paper-white square ruled in ink, with the brand's real
+     mark inside at the 14px the band's .b-caps uses. The initials are gone;
+     type still stays hand-set everywhere around it. */
   function strips(list) {
     return list.map(function (device) {
       return '<div class="strip ' + state(device) + '">' +
-        '<span class="si">' + esc(W.abbr(device)) + '</span>' +
+        '<span class="si">' + RP.brandMark(device.brand, 14) + '</span>' +
         '<b>' + pct(device) + '</b>' +
         '<span class="sn">' + esc(W.name(device)) + '</span>' +
         '<span class="ss">' + W.mark(device, 7) + '<span>' + esc(W.stateWord(device)) + '</span></span></div>';
