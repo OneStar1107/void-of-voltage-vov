@@ -22,15 +22,15 @@
       <span class="tag ghost" id="brandKind">SETTINGS</span>
     </div>
     <div class="topr">
-      <button class="btn" id="minBtn" type="button" data-act="minimize" aria-label="最小化设置" title="最小化设置"><span id="minLabel">最小化</span></button>
-      <button class="btn" id="closeBtn" type="button" data-act="close" aria-label="关闭设置"><span id="closeLabel">关闭</span></button>
+      <button class="btn" id="minBtn" type="button" data-act="minimize" aria-label="最小化设置" title="最小化设置" data-i18n-aria="minimizeSettings" data-i18n-title="minimizeSettings"><span id="minLabel" data-i18n-text="minimize">最小化</span></button>
+      <button class="btn" id="closeBtn" type="button" data-act="close" aria-label="关闭设置" data-i18n-aria="closeSettings"><span id="closeLabel" data-i18n-text="close">关闭</span></button>
     </div>
   </header>
 
   <main class="wrap">
-    <nav class="idxrail" id="idxrail" aria-label="设置页索引 / Section index"></nav>
-    <section class="doc" id="doc" tabindex="-1" aria-label="设置内容 / Settings"></section>
-    <aside class="live" id="live" aria-label="实时预览 / Live preview"></aside>
+    <nav class="idxrail" id="idxrail" aria-label="设置页索引 / Section index" data-i18n-aria="settingsIndex"></nav>
+    <section class="doc" id="doc" tabindex="-1" aria-label="设置内容 / Settings" data-i18n-aria="settingsContent"></section>
+    <aside class="live" id="live" aria-label="实时预览 / Live preview" data-i18n-aria="livePreview"></aside>
   </main>
 
   <!-- The live widget preview is the real widget page in a same-origin iframe.
@@ -46,9 +46,9 @@
 
   <footer class="foot">
     <div class="kb">
-      <span><kbd>Tab</kbd> <span id="kbMove">切换控件</span></span>
-      <span><kbd>Esc</kbd> <span id="kbClose">关闭设置</span></span>
-      <span><kbd>Enter</kbd> <span id="kbCommit">提交改名</span></span>
+      <span><kbd>Tab</kbd> <span id="kbMove" data-i18n-text="kbMove">切换控件</span></span>
+      <span><kbd>Esc</kbd> <span id="kbClose" data-i18n-text="closeSettings">关闭设置</span></span>
+      <span><kbd>Enter</kbd> <span id="kbCommit" data-i18n-text="kbCommit">提交改名</span></span>
     </div>
   </footer>
 

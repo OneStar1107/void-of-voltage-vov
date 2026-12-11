@@ -503,7 +503,7 @@
           var row = Array.prototype.slice.call(list.querySelectorAll('.prow')).filter(function (item) {
             return item.dataset.id === id;
           })[0];
-          if (row) { row.focus(); row.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+          if (row) { row.focus(); row.scrollIntoView({ block: 'center', behavior: RP.reduceMotion() ? 'auto' : 'smooth' }); }
         });
       }).catch(function () {});
     }
@@ -531,7 +531,7 @@
         })[0];
         if (!row) return;
         row.focus();
-        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        row.scrollIntoView({ block: 'center', behavior: RP.reduceMotion() ? 'auto' : 'smooth' });
       });
     });
     RP.panelFilter().then(function (value) {

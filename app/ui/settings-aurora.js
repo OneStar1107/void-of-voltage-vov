@@ -137,12 +137,14 @@
   }
 
   /* ---------- inline messages (honest, never a fake success) ---------- */
-  function say(act, zh, en, kind) {
-    state.msg = { act: act, k: null, vars: null, zh: zh, en: en, kind: kind || '' };
+  /* A failed message names the action that can be retried with `retry`: the
+     button it renders is the next step, so a warning never ends in a dead end. */
+  function say(act, zh, en, kind, retry) {
+    state.msg = { act: act, k: null, vars: null, zh: zh, en: en, kind: kind || '', retry: retry || '' };
     render();
   }
-  function sayKey(act, key, vars, kind) {
-    state.msg = { act: act, k: key, vars: vars || null, zh: '', en: '', kind: kind || '' };
+  function sayKey(act, key, vars, kind, retry) {
+    state.msg = { act: act, k: key, vars: vars || null, zh: '', en: '', kind: kind || '', retry: retry || '' };
     render();
   }
   function failAt(act, zhPrefix, enPrefix, err) {
@@ -153,7 +155,11 @@
   function noteFor(act, fallback) {
     var m = state.msg;
     if (m && m.act === act) {
-      return '<span class="snote' + (m.kind === 'warn' ? ' warn' : '') + '" role="status">' + esc(msgText(m)) + '</span>';
+      var again = m.retry
+        ? '<button type="button" class="msgretry" data-act="msgretry" data-v="' + esc(m.retry) +
+          '">' + esc(L('重试', 'Retry')) + '</button>'
+        : '';
+      return '<span class="snote' + (m.kind === 'warn' ? ' warn' : '') + '" role="status">' + esc(msgText(m)) + again + '</span>';
     }
     return fallback || '';
   }
@@ -1052,13 +1058,25 @@
         ' aria-pressed="' + on + '">' + esc(o[1]) + '</button>';
     }).join('') + '</div>';
   }
+  /* The empty state reports how far the collection is: the curve starts with
+     the second daily record, so "1 / 2 days" is the real distance left. */
+  function statsProgress(d) {
+    var days = d ? Math.max(0, Math.min(2, d.historyDays || 0)) : 0;
+    var pct = Math.round(days / 2 * 100);
+    var label = L('已记录 ' + days + ' / 2 天 · 曲线从第二天开始',
+      days + ' / 2 days recorded · the curve starts on the second day');
+    return '<div class="empty">' + esc(t('statsEmptyHint')) +
+      '<div class="statprog" role="img" aria-label="' + esc(label) + '"><i style="width:' + pct + '%"></i></div>' +
+      '<span class="statprog-t">' + esc(label) + '</span></div>';
+  }
+
   function pageStats() {
     var list = RP.visible();
     var days = state.statsRange;
     var honest = L('曲线只画真正测到的采样，采样不足时留空。',
       'The curve only draws samples that were actually measured; too few samples leave it empty.');
     if (!list.length) {
-      return card(t('statsCurve'), '<div class="empty">' + esc(t('statsEmptyHint')) + '</div>');
+      return card(t('statsCurve'), statsProgress(null));
     }
     var d = statsDev();
     var hist = d ? RP.history(d, days) : [];
@@ -1073,7 +1091,7 @@
     // is not a seven-day curve. Show the honest empty card instead.
     var daily = hist.some(function (point) { return point.day > 0; });
     if (!d || pct === '\u2014' || !hist.length || !daily) {
-      return card(t('statsCurve'), controls + '<div class="empty">' + esc(t('statsEmptyHint')) + '</div>');
+      return card(t('statsCurve'), controls + statsProgress(d));
     }
     var sum = hist.reduce(function (a, b) { return a + (b.value || 0); }, 0);
     var avg = Math.round(sum / hist.length);
@@ -1769,8 +1787,31 @@
           else sayKey('rescan', 'wizScanNone', null, 'warn');
         }).catch(function (error) {
           var reason = t('wizScanFail', { reason: errText(error) });
-          say('rescan', reason, reason, 'warn');
+          say('rescan', reason, reason, 'warn', 'rescan');
         });
+        return;
+      case 'msgretry':
+        /* The button owns no logic of its own: it replays the action that
+           failed, through the same dispatcher a click would use. */
+        if (value === 'rescan') {
+          sayKey('rescan', 'scanRunning', { n: 0 }, '');
+          wizScanOnce().then(function () {
+            var found = (WIZ.scan && WIZ.scan.devices) ? WIZ.scan.devices.length : 0;
+            if (found) sayKey('rescan', 'wizScanFound', { n: found }, 'good');
+            else sayKey('rescan', 'wizScanNone', null, 'warn');
+          }).catch(function (error) {
+            var reason = t('wizScanFail', { reason: errText(error) });
+            say('rescan', reason, reason, 'warn', 'rescan');
+          });
+        } else if (value === 'readNow') {
+          RP.refresh().then(function () {
+            say('readNow', '读数已更新。', 'Reading updated.');
+          }).catch(function (error) {
+            say('readNow',
+              '读取失败（' + errText(error) + '），上次读取时间保持不变。',
+              'Read failed (' + errText(error) + '); the last read time stays as it was.', 'warn', 'readNow');
+          });
+        }
         return;
       case 'wizard':
         openWizard();
@@ -1860,7 +1901,7 @@
         }).catch(function (err) {
           say('readNow',
             '读取失败（' + errText(err) + '），上次读取时间保持不变。',
-            'Read failed (' + errText(err) + '); the last read time stays as it was.', 'warn');
+            'Read failed (' + errText(err) + '); the last read time stays as it was.', 'warn', 'readNow');
         });
         return;
       case 'checkUpdate':

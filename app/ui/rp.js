@@ -25,8 +25,68 @@
     });
   }
 
+  /* Static chrome cannot call t(): the markup is written before any state
+     exists. Those nodes carry a data-i18n-* name instead and are filled here in
+     the active language, so an English window has no Chinese aria-label left
+     over — a screen reader speaks attributes too, and they were the part the
+     eye could not catch. */
+  var CHROME = {
+    settings: ['设置', 'Settings'],
+    refresh: ['立即刷新', 'Refresh now'],
+    close: ['关闭', 'Close'],
+    search: ['搜索设备', 'Search devices'],
+    settingsTitle: ['设置', 'Settings'],
+    settingsIndex: ['设置页索引', 'Section index'],
+    settingsContent: ['设置内容', 'Settings'],
+    livePreview: ['实时预览', 'Live preview'],
+    minimize: ['最小化', 'Minimize'],
+    minimizeSettings: ['最小化设置', 'Minimize settings'],
+    closeSettings: ['关闭设置', 'Close settings'],
+    panel: ['电量面板', 'Battery panel'],
+    receipt: ['电量收据', 'Battery receipt'],
+    contents: ['目录', 'Contents'],
+    menu: ['菜单', 'Menu'],
+    all: ['全部', 'All'],
+    desktop: ['桌面', 'Desktop'],
+    total: ['合计 / 平均', 'Total / avg'],
+    refreshSnapshot: ['刷新快照', 'Refresh snapshot'],
+    closePanel: ['关闭面板', 'Close panel'],
+    kbMove: ['切换控件', 'Move focus'],
+    kbCommit: ['提交改名', 'Commit rename']
+  };
+
+  function chromeText(key) {
+    var pair = CHROME[key];
+    if (!pair) return key;
+    return (snapshot && snapshot.lang === 'en') ? pair[1] : pair[0];
+  }
+
+  function hydrateChrome() {
+    var lang = snapshot && snapshot.lang === 'en' ? 'en' : 'zh';
+    if (document.documentElement.getAttribute('lang') !== lang) {
+      document.documentElement.setAttribute('lang', lang);
+    }
+    function each(selector, setter) {
+      var nodes = document.querySelectorAll(selector);
+      for (var i = 0; i < nodes.length; i++) setter(nodes[i]);
+    }
+    each('[data-i18n-aria]', function (el) {
+      el.setAttribute('aria-label', chromeText(el.getAttribute('data-i18n-aria')));
+    });
+    each('[data-i18n-title]', function (el) {
+      el.setAttribute('title', chromeText(el.getAttribute('data-i18n-title')));
+    });
+    each('[data-i18n-text]', function (el) {
+      el.textContent = chromeText(el.getAttribute('data-i18n-text'));
+    });
+    each('[data-i18n-placeholder]', function (el) {
+      el.setAttribute('placeholder', chromeText(el.getAttribute('data-i18n-placeholder')));
+    });
+  }
+
   function apply(next) {
     if (next) snapshot = next;
+    try { hydrateChrome(); } catch (error) { console.warn('RP chrome failed', error); }
     emit('state');
   }
 
@@ -52,6 +112,45 @@
       event.stopPropagation();
     }, true);
   } catch (error) { /* no document yet: the page handles its own copy */ }
+
+  /* Tab must not walk out of a VOV window.
+     The panel is a dialog and the settings window is the whole app; the only
+     thing past the last control would be the WebView's own chrome, which is
+     invisible and unreachable, so focus would vanish and the next Tab would
+     start from the document again. Wrapping at both ends keeps the keyboard
+     inside the window and makes Shift+Tab deterministic. */
+  var FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  function focusables() {
+    var all = document.querySelectorAll(FOCUSABLE);
+    var out = [];
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.getClientRects().length === 0) continue;
+      var box = el.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) continue;
+      if (el.closest('[aria-hidden="true"]')) continue;
+      out.push(el);
+    }
+    return out;
+  }
+  try {
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+      var list = focusables();
+      if (!list.length) return;
+      var first = list[0];
+      var last = list[list.length - 1];
+      var active = document.activeElement;
+      var inside = active && document.documentElement.contains(active);
+      if (!event.shiftKey && (!inside || active === last)) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && (!inside || active === first)) {
+        event.preventDefault();
+        last.focus();
+      }
+    }, true);
+  } catch (error) { /* no document (widget/band frames share RP) */ }
 
   function map() { return snapshot && snapshot.i18n ? snapshot.i18n : {}; }
 
@@ -252,6 +351,16 @@
 
     /* ---------- lifecycle ---------- */
     init: function () { return RP.ready; },
+    chrome: function (key) { return chromeText(key); },
+
+    /* Reduced motion has two sources: the system setting and VOV's own switch.
+       CSS reads both, but a requestAnimationFrame loop and a smooth scroll are
+       decided in JavaScript, so they need this one answer too. */
+    reduceMotion: function () {
+      var system = !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      var pref = !!(snapshot && snapshot.prefs && snapshot.prefs.reduceMotion);
+      return system || pref;
+    },
     reset: function () { return RP.resetPrefs(); },
     hidePanel: function () { return call('vov_panel_hide'); },
     /* ---------- settings window (M4) ---------- */

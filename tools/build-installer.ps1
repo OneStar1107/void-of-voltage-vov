@@ -27,8 +27,11 @@ try {
   # and then makensis fails on an unterminated string.
   $nsi = [System.IO.File]::ReadAllText((Join-Path $root 'tools/installer/vov.nsi'), [System.Text.Encoding]::UTF8)
   $nsi = [regex]::Replace($nsi, '(!define APPVER )"[^"]*"', ('$1"' + $version + '"'))
-  # VIProductVersion takes exactly four numbers; append .0 only for a 3-part one.
-  $vi = if (($version -split '\.').Count -ge 4) { $version } else { "$version.0" }
+  # VIProductVersion takes exactly four numbers. The public release number may
+  # carry five parts (0.9.4.0.0.1), so keep the first four for the binary
+  # version resource and let APPVER/Add-Remove show the full string.
+  $parts = @($version -split '\.')
+  $vi = if ($parts.Count -ge 4) { ($parts[0..3] -join '.') } else { "$version.0" }
   $nsi = [regex]::Replace($nsi, 'VIProductVersion "[^"]*"', ('VIProductVersion "' + $vi + '"'))
 
   $stage = Join-Path $env:TEMP 'vov-inst'

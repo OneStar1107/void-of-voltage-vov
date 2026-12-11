@@ -45,19 +45,19 @@
 .sc-surface[data-skin="void"] .sc-strip .vovband { gap: 3px; }
 .sc-specimen {
   font-family: var(--disp, "Segoe UI Variable Display", "Segoe UI", sans-serif);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: -.02em;
   color: rgba(255, 255, 255, .38);
   line-height: 1;
 }
-.sc-specimen u { text-decoration: none; font-size: 7px; }
+.sc-specimen u { text-decoration: none; font-size: 8px; }
 .sc-surface[data-skin="aurora"] .sc-specimen { font-weight: 300; color: rgba(29, 29, 31, .34); }
 .sc-surface[data-skin="porcelain"] .sc-specimen { font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif; color: rgba(20, 20, 20, .42); }
 .sc-meta { display: flex; flex-direction: column; gap: 2px; padding: 0 9px 9px; min-width: 0; }
-.sc-meta b { font: 600 10px/1.2 var(--mono, ui-monospace, Consolas, monospace); letter-spacing: .06em; }
-.sc-meta span { font: 500 8px/1.2 var(--mono, ui-monospace, Consolas, monospace); letter-spacing: .12em; color: var(--mut2, #8A8A93); }
-.sc-meta em { font: 400 9px/1.4 var(--sans, system-ui, sans-serif); font-style: normal; color: var(--mut, #9A9AA4); }
-.sc-meta i { font: 500 8.5px/1.2 var(--sans, system-ui, sans-serif); font-style: normal; color: var(--mut2, #8A8A93); letter-spacing: .06em; margin-top: 2px; }
+.sc-meta b { font: 600 11px/1.2 var(--mono, ui-monospace, Consolas, monospace); letter-spacing: .06em; }
+.sc-meta span { font: 500 9px/1.2 var(--mono, ui-monospace, Consolas, monospace); letter-spacing: .12em; color: var(--mut2, #8A8A93); }
+.sc-meta em { font: 400 10px/1.4 var(--sans, system-ui, sans-serif); font-style: normal; color: var(--mut, #9A9AA4); }
+.sc-meta i { font: 500 9.5px/1.2 var(--sans, system-ui, sans-serif); font-style: normal; color: var(--mut2, #8A8A93); letter-spacing: .06em; margin-top: 2px; }
 .skincard.cur .sc-meta i { color: var(--fg, var(--ink, #1D1D1F)); }
 @media (max-width: 720px) {
   .skincards { grid-template-columns: 1fr; }

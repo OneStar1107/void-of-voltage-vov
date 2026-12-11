@@ -680,6 +680,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     std::thread::sleep(std::time::Duration::from_millis(4000));
                     let target = handle.clone();
                     crate::uiop::defer_named(&target, "tooltip-ensure", 0, |app| {
+                        // The job already holds the window gate, so the builder
+                        // must be the locked variant: calling the public
+                        // ensure() here is what kept the label window from ever
+                        // being created (0.9.2.3.8 - 0.9.3.0).
                         if let Err(error) = tooltip::ensure(app) {
                             eprintln!("{error}");
                         }

@@ -1902,6 +1902,9 @@ impl StateStore {
                 self.history_of(&device.id, 14),
             )
             .with_power(device.power, power_key, power_label);
+            // The stats page's empty state is a progress report, not an excuse:
+            // it needs to know how many days are already recorded.
+            view.history_days = self.history.get(&device.id).map(Vec::len).unwrap_or(0);
             // The standard taxonomy is a translation of the row, computed once
             // here so the three skins cannot each invent their own sentence.
             view.standard = standard::classify(&standard::Evidence {

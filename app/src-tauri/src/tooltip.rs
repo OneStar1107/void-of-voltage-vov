@@ -128,13 +128,19 @@ fn same_chip(shown: Option<&str>, id: &str) -> bool {
     shown == Some(id)
 }
 
+/// Build the label window.
+///
+/// Call this only from inside a window job (`uiop::defer_named`), which already
+/// holds the process-wide gate. It must not take the gate itself: the gate is
+/// not re-entrant, so a job that also asked for it would be refused by itself
+/// and the window would never be built. That is exactly how the hover label
+/// disappeared between 0.9.2.3.8 and 0.9.3.0 — every attempt failed with
+/// "another window operation is in flight" while the job holding the gate was
+/// the one asking.
 pub fn ensure(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window(LABEL).is_some() {
         return Ok(());
     }
-    let Some(_permit) = crate::uiop::enter() else {
-        return Err("E_TOOLTIP: another window operation is in flight".to_string());
-    };
     let window = tauri::WebviewWindowBuilder::new(
         app,
         LABEL,

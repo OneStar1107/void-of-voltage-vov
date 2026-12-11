@@ -45,6 +45,10 @@ pub struct DeviceView {
     /// "not enough data" state instead of a curve nobody measured.
     pub history7: Vec<HistoryPoint>,
     pub history14: Vec<HistoryPoint>,
+    /// How many daily records this device has. The stats page draws its curve
+    /// only from the second day on, so this is the number its empty state needs
+    /// to show how far along the collection is instead of a bare "not yet".
+    pub history_days: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -125,6 +129,7 @@ impl DeviceView {
             standard: StandardView::default(),
             history7,
             history14,
+            history_days: 0,
         }
     }
 

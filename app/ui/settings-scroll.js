@@ -36,6 +36,12 @@
      instead: one notch becomes a short glide, and the thumb follows it frame by
      frame. Scroll positions written here are exact, so every frame lands on a
      real value and nothing accumulates. */
+  /* Reduced motion: a wheel notch lands where it was asked to land. The glide
+     is decoration, and decoration is exactly what the preference opts out of. */
+  function still() {
+    return !!(window.RP && RP.reduceMotion && RP.reduceMotion());
+  }
+
   function smoothWheel(host) {
     if (host.__vovwheel) return;
     host.__vovwheel = true;
@@ -68,6 +74,11 @@
       /* At either end there is nothing to smooth: let the event bubble. */
       if (next === from && ((e.deltaY < 0 && from <= 0) || (e.deltaY > 0 && from >= span))) return;
       e.preventDefault();
+      if (still()) {
+        cancel();
+        host.scrollTop = next;
+        return;
+      }
       target = next;
       host.style.scrollBehavior = 'auto';
       if (!raf) raf = requestAnimationFrame(step);

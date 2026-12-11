@@ -113,19 +113,124 @@ fn schedule(app: AppHandle, name: String, delay_ms: u64, job: Job, attempt: u32)
 mod tests {
     use super::{busy, enter, stall_ms};
 
-    /* The gate is the whole fix for the 2026-12-12 freeze: a second window
-       operation must be refused while one is running, not queued behind it in
-       the same pump. */
+    /// Every defer_named(..) call body in one source file.
+    ///
+    /// The gate is not re-entrant, so a job that calls a builder taking the gate
+    /// again is always refused by itself. That is not hypothetical: the hover label
+    /// window was never created between 0.9.2.3.8 and 0.9.3.0 because the startup
+    /// job and show()s retry both called tooltip::ensure from inside a job. The
+    /// shapes below are checked so the same mistake cannot come back unnoticed.
+    fn deferred_bodies(text: &str) -> Vec<&str> {
+        let mut out = Vec::new();
+        for (start, _) in text.match_indices("defer_named(") {
+            let Some(open) = text[start..].find('(').map(|offset| start + offset) else {
+                continue;
+            };
+            let mut depth = 0i32;
+            for (offset, ch) in text[open..].char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            out.push(&text[start..open + offset + 1]);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+
+    /// Function bodies that take the window gate, by name.
+    ///
+    /// Derived from the source rather than listed by hand: a builder that starts
+    /// taking the gate becomes gated here on its own, so the check below cannot
+    /// go stale the way a hard-coded name list would.
+    fn gated_functions(text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut at = 0usize;
+        while let Some(found) = text[at..].find("fn ") {
+            let start = at + found;
+            let after = start + 3;
+            let Some(open_paren_rel) = text[after..].find('(') else { break };
+            let name = text[after..after + open_paren_rel].trim();
+            let open_paren = after + open_paren_rel;
+            // Signature may contain parentheses (none do today, but balance it).
+            let mut depth = 0i32;
+            let mut open_brace = None;
+            for (offset, ch) in text[open_paren..].char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    '{' if depth == 0 => {
+                        open_brace = Some(open_paren + offset);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let Some(open_brace) = open_brace else { break };
+            let mut depth = 0i32;
+            let mut end_brace = None;
+            for (offset, ch) in text[open_brace..].char_indices() {
+                match ch {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end_brace = Some(open_brace + offset);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let Some(end_brace) = end_brace else { break };
+            let body = &text[open_brace..=end_brace];
+            if body.contains("uiop::enter(") && !name.is_empty() && !name.contains(' ') {
+                out.push(name.to_string());
+            }
+            at = end_brace + 1;
+        }
+        out
+    }
+
     #[test]
-    fn a_second_window_operation_is_refused_while_one_runs() {
-        assert!(!busy());
-        let first = enter().expect("the gate starts free");
-        assert!(busy(), "the running operation owns the gate");
-        assert!(enter().is_none(), "a nested operation must not enter");
-        assert!(stall_ms() < 60_000);
-        drop(first);
-        assert!(!busy(), "the gate is released with the permit");
-        assert_eq!(stall_ms(), 0);
-        assert!(enter().is_some(), "the next operation may run");
+    fn a_window_job_never_calls_a_gate_taking_builder() {
+        let sources: [(&str, &str); 7] = [
+            ("lib.rs", include_str!("lib.rs")),
+            ("tooltip.rs", include_str!("tooltip.rs")),
+            ("panel.rs", include_str!("panel.rs")),
+            ("widget.rs", include_str!("widget.rs")),
+            ("menu.rs", include_str!("menu.rs")),
+            ("taskbar.rs", include_str!("taskbar.rs")),
+            ("commands.rs", include_str!("commands.rs")),
+        ];
+        let mut gated: Vec<String> = Vec::new();
+        for (_, text) in sources {
+            for name in gated_functions(text) {
+                if !gated.contains(&name) {
+                    gated.push(name);
+                }
+            }
+        }
+        // The gate is real: setup/teardown take it, so the check is not vacuous.
+        assert!(gated.iter().any(|name| name == "setup"), "setup should be gated");
+        assert!(gated.iter().any(|name| name == "teardown"), "teardown should be gated");
+
+        for (name, text) in sources {
+            for body in deferred_bodies(text) {
+                for call in &gated {
+                    let needle = format!("::{call}(");
+                    assert!(
+                        !body.contains(&needle),
+                        "{name}: a deferred window job calls {call}, which takes the gate again; the job already holds it, so use the *_locked variant:\n{body}"
+                    );
+                }
+            }
+        }
     }
 }

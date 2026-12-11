@@ -126,16 +126,27 @@
     m = m.replace(/^Error:\s*/, '').replace(/\s+/g, ' ').trim();
     return m || L('未知原因', 'unknown reason');
   }
+  /* A failed line carries the action that failed as `retry`, and the slot
+     renders the next step next to the reason. The button replays that action
+     through the same act() dispatcher a click would use. */
+  function msgInner(item) {
+    if (!item) return '';
+    var again = item.retry
+      ? '<button type="button" class="msgretry" data-act="msgretry" data-v="' + esc(item.retry) +
+        '">' + esc(L('重试', 'Retry')) + '</button>'
+      : '';
+    return esc(item.text) + again;
+  }
   function msgSlot(key) {
     var item = MSG[key];
     return '<span class="msg' + (item && item.kind ? ' ' + item.kind : '') + '" data-msg="' + key + '" role="status">' +
-      (item ? esc(item.text) : '') + '</span>';
+      msgInner(item) + '</span>';
   }
-  function setMsg(key, text, kind) {
-    MSG[key] = text ? { text: text, kind: kind || '' } : null;
+  function setMsg(key, text, kind, retry) {
+    MSG[key] = text ? { text: text, kind: kind || '', retry: retry || '' } : null;
     var nodes = document.querySelectorAll('[data-msg="' + key + '"]');
     for (var i = 0; i < nodes.length; i++) {
-      nodes[i].textContent = text || '';
+      nodes[i].innerHTML = msgInner(MSG[key]);
       nodes[i].className = 'msg' + (text && kind ? ' ' + kind : '');
     }
   }
@@ -932,6 +943,17 @@
   }
 
   /* ---------------- 07 stats ---------------- */
+  /* The empty state reports progress: the curve starts with the second daily
+     record, so "1 / 2 days" is the real distance left. */
+  function statsProgress(dev) {
+    var days = dev ? Math.max(0, Math.min(2, dev.historyDays || 0)) : 0;
+    var pct = Math.round(days / 2 * 100);
+    var label = L('已记录 ' + days + ' / 2 天 · 曲线从第二天开始',
+      days + ' / 2 days recorded · the curve starts on the second day');
+    return '<div class="statprog" role="img" aria-label="' + esc(label) + '"><i style="width:' + pct + '%"></i></div>' +
+      '<p class="mini" style="margin-top:6px">' + esc(label) + '</p>';
+  }
+
   function statDev() {
     var id = ui.statsDev, dev = id ? devById(id) : null;
     if (dev && !dev.hidden) return dev;
@@ -980,7 +1002,8 @@
       }
     } else {
       h += '<div class="chart" aria-hidden="true"></div>' +
-        '<p class="mini" style="margin-top:10px">' + esc(T('statsEmpty')) + ' · ' + esc(T('statsEmptyHint')) + '</p>';
+        '<p class="mini" style="margin-top:10px">' + esc(T('statsEmpty')) + ' · ' + esc(T('statsEmptyHint')) + '</p>' +
+        statsProgress(dev);
     }
     h += '<div class="facts">' +
       '<div><em>' + esc(T('avg')) + '</em><b>' + (usable && avg > 0 ? avg + '<small>%</small>' : '\u2014') + '</b></div>' +
@@ -1829,7 +1852,7 @@
       var found = (WIZ.scan && WIZ.scan.devices) ? WIZ.scan.devices.length : 0;
       setMsg('rescan', found ? T('wizScanFound', { n: found }) : T('wizScanNone'), found ? 'ok' : 'bad');
     }, function (error) {
-      setMsg('rescan', T('wizScanFail', { reason: errText(error) }), 'bad');
+      setMsg('rescan', T('wizScanFail', { reason: errText(error) }), 'bad', 'rescan');
     });
   }
   function doWizard() {
@@ -1847,7 +1870,7 @@
     }, function (e) {
       var last = RP.lastRead ? T('readLast', { t: RP.time(RP.lastRead), ms: RP.lastReadMs }) : '\u2014';
       setMsg('readNow', L('本次未读取（保留上次结果：' + last + '）。原因：',
-        'Nothing read this time (last kept: ' + last + '). Reason: ') + errText(e), 'bad');
+        'Nothing read this time (last kept: ' + last + '). Reason: ') + errText(e), 'bad', 'readNow');
     });
   }
   function doReset() {
@@ -2105,6 +2128,10 @@
       case 'forget': if (value) RP.forget(value); break;
       case 'rename': doRenameStart(value); break;
       case 'rescan': doRescan(); break;
+      case 'msgretry':
+        if (value === 'rescan') doRescan();
+        else if (value === 'readNow') doRefresh();
+        break;
       case 'wizard': doWizard(); break;
       case 'wizClose': closeWizard(); break;
       case 'wizNext': wizMove(1); break;

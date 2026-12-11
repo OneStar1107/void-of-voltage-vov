@@ -102,15 +102,22 @@
 
   function lowOf(device) { return stateOf(device) === 'low'; }
 
-  function setMsg(slot, text, kind) {
+  /* `retry` names the action a failed message can be retried with. A failure
+     that only states the reason leaves the owner to work out what to press; the
+     button is the next step itself, not a second way to say "try again". */
+  function setMsg(slot, text, kind, retry) {
     if (!text) { delete ui.msgs[slot]; return; }
-    ui.msgs[slot] = { text: text, kind: kind || '' };
+    ui.msgs[slot] = { text: text, kind: kind || '', retry: retry || '' };
   }
 
   function msgHtml(slot) {
     var entry = ui.msgs[slot];
     if (!entry) return '';
-    return '<span class="mini msg ' + esc(entry.kind) + '">' + esc(entry.text) + '</span>';
+    var button = entry.retry
+      ? '<button type="button" class="msgretry" data-act="msgretry" data-slot="' + esc(slot) +
+        '">' + esc(L('重试', 'Retry')) + '</button>'
+      : '';
+    return '<span class="mini msg ' + esc(entry.kind) + '">' + esc(entry.text) + button + '</span>';
   }
 
   function row(label, control, hint) {
@@ -1295,6 +1302,20 @@
     return best;
   }
 
+  /* The empty state is a progress report. The curve starts when the second
+     daily record exists, so saying "1 of 2 days" is the honest distance left
+     instead of a bare "not enough data" that never changes. */
+  function statsProgress(device) {
+    var days = device ? Math.max(0, Math.min(2, device.historyDays || 0)) : 0;
+    var pct = Math.round(days / 2 * 100);
+    var label = L('已记录 ' + days + ' / 2 天 · 曲线从第二天开始',
+      days + ' / 2 days recorded · the curve starts on the second day');
+    return '<b>' + esc(t('statsEmpty')) + '</b>' +
+      '<span>' + esc(t('statsEmptyHint')) + '</span>' +
+      '<div class="statprog" role="img" aria-label="' + esc(label) + '"><i style="width:' + pct + '%"></i></div>' +
+      '<span class="statprog-t">' + esc(label) + '</span>';
+  }
+
   function renderStats() {
     var list = RP.visible();
     if (!ui.statsDev || !RP.byId(ui.statsDev)) {
@@ -1316,7 +1337,7 @@
 
     var body;
     if (empty) {
-      body = '<div class="statsempty"><b>' + esc(t('statsEmpty')) + '</b><span>' + esc(t('statsEmptyHint')) + '</span></div>';
+      body = '<div class="statsempty">' + statsProgress(device) + '</div>';
     } else {
       var sum = 0;
       series.forEach(function (point) { sum += point.value; });
@@ -1534,7 +1555,7 @@
       setMsg('rescan', found ? t('wizScanFound', { n: found }) : t('wizScanNone'), found ? 'ok' : 'warn');
       render();
     }).catch(function (error) {
-      setMsg('rescan', t('wizScanFail', { reason: errText(error) }), 'err');
+      setMsg('rescan', t('wizScanFail', { reason: errText(error) }), 'err', 'rescan');
       render();
     });
   }
@@ -1546,7 +1567,7 @@
       setMsg('refresh', L('已读取。', 'Read complete.'), '');
       render();
     }).catch(function (error) {
-      setMsg('refresh', errText(error), 'err');
+      setMsg('refresh', errText(error), 'err', 'refresh');
       render();
     });
   }
@@ -1841,6 +1862,10 @@
           setMsg('petImport', L('已移除自定义图片', 'Custom image removed'), 'ok');
           render();
         }).catch(function (error) { toastFail(error); });
+        break;
+      case 'msgretry':
+        if (value === 'rescan') doRescan();
+        else if (value === 'refresh') doRefresh();
         break;
       case 'rescan':
         doRescan();
