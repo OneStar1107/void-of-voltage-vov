@@ -250,6 +250,25 @@ struct SettingsWork {
     pending: bool,
 }
 
+/// The URL the settings window is on, remembered instead of asked.
+///
+/// `WebviewWindow::url()` is a synchronous COM getter on Windows: on the event
+/// loop it calls `ICoreWebView2::get_Source` inline, and that call waits for the
+/// browser process. Reading it on every skin change (the old path) put a
+/// cross-process wait on the UI thread for no reason. The value is written when
+/// the window is built and whenever this file navigates it; if it is ever
+/// unknown (the window predates this process's bookkeeping), it is read once and
+/// remembered.
+static SETTINGS_URL: Mutex<Option<tauri::Url>> = Mutex::new(None);
+
+fn remember_settings_url(window: &tauri::WebviewWindow) {
+    if let Ok(url) = window.url() {
+        if let Ok(mut slot) = SETTINGS_URL.lock() {
+            *slot = Some(url);
+        }
+    }
+}
+
 /// The settings window is reconciled one round at a time.
 ///
 /// Every open used to spawn its own close/poll/build thread, so clicking the skin
@@ -346,15 +365,31 @@ fn reconcile_settings(app: &AppHandle) -> Result<(), String> {
     };
     let (page, width, height) = skin_page(skin);
     let want_query = settings_page_id().map(|page_id| format!("page={page_id}"));
-    if let Ok(mut target) = window.url() {
-        let on_page = target.path().trim_start_matches('/').ends_with(page);
-        if !on_page || target.query() != want_query.as_deref() {
-            target.set_path(page);
-            target.set_query(want_query.as_deref());
+    let mut target = SETTINGS_URL.lock().ok().and_then(|slot| slot.clone());
+    if target.is_none() {
+        /* Only a window this process did not build can land here. Reading the
+           URL once is still cheaper than doing it on every reconcile. */
+        remember_settings_url(&window);
+        target = SETTINGS_URL.lock().ok().and_then(|slot| slot.clone());
+    }
+    let stale = match target.as_ref() {
+        Some(url) => {
+            !url.path().trim_start_matches('/').ends_with(page)
+                || url.query() != want_query.as_deref()
+        }
+        None => true,
+    };
+    if stale {
+        if let Some(mut next) = target {
+            next.set_path(page);
+            next.set_query(want_query.as_deref());
             // The size is per skin, so the page gets the room it was designed for
             // without the window ever being closed and reopened.
             let _ = window.set_size(tauri::LogicalSize::new(width, height));
-            let _ = window.navigate(target);
+            let _ = window.navigate(next.clone());
+            if let Ok(mut slot) = SETTINGS_URL.lock() {
+                *slot = Some(next);
+            }
         }
     }
     // The title carried the skin in the rebuild path too; keep the taskbar label
@@ -386,6 +421,7 @@ fn create_settings(app: &AppHandle) -> Result<(), String> {
     .build()
     .map_err(|error| format!("E_SETTINGS: {error}"))?;
     let _ = window.center();
+    remember_settings_url(&window);
     window
         .set_focus()
         .map_err(|error| format!("E_SETTINGS: {error}"))?;

@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, FindWindowExW, FindWindowW, GetCursorPos, GetMessageW, GetWindowRect,
-    TranslateMessage, MSG,
+    IsHungAppWindow, TranslateMessage, MSG,
 };
 
 /// Every band window label starts with this; `present` and `teardown` rely on it.
@@ -112,11 +112,12 @@ pub struct TaskbarHit {
 
 #[derive(Clone, Copy)]
 struct HitSurface {
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
     scale: f64,
+    /// Raw HWND as an isize: the hit test runs on the hook worker and the
+    /// tooltip watchdog, and asking Tauri for `hwnd()`/`scale_factor()` there
+    /// is a message to the event loop with no timeout. Cached here, the walk
+    /// never waits on the UI thread.
+    hwnd: isize,
 }
 
 static CLICK_APP: OnceLock<AppHandle> = OnceLock::new();
@@ -156,16 +157,13 @@ pub fn set_hits(label: &str, next: Vec<TaskbarHit>) {
     }
 }
 
-pub fn set_surface(label: &str, x: i32, y: i32, w: i32, h: i32, scale: f64) {
+pub fn set_surface(label: &str, scale: f64, hwnd: isize) {
     if let Ok(mut map) = surfaces().lock() {
         map.insert(
             label.to_string(),
             HitSurface {
-                x,
-                y,
-                w,
-                h,
                 scale: scale.max(0.1),
+                hwnd,
             },
         );
     }
@@ -266,15 +264,37 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
 /// silently hovered nothing whenever that event had not arrived yet (which is
 /// exactly what made a click on the taskbar appear to "fix" the hover).
 fn hit_at(x: i32, y: i32) -> Option<(String, String, String, i32, i32)> {
-    let app = CLICK_APP.get()?;
-    let Ok(map) = hits().lock() else { return None };
-    for (label, list) in map.iter() {
-        let Some(window) = app.get_webview_window(label) else { continue };
-        let Ok(handle) = window.hwnd() else { continue };
-        // Tauri hands back the `windows` crate's handle; this file talks to
-        // `windows-sys`, and both are the same raw pointer underneath.
-        let hwnd: HWND = handle.0 as HWND;
-        let scale = window.scale_factor().unwrap_or(1.0).max(0.1);
+    /* Copy the table under the lock and release it before the walk. The old
+       version called `window.hwnd()` / `window.scale_factor()` while holding
+       `HITS`; those are unbounded messages to the event loop, and teardown on
+       the event loop takes `HITS` — the ABBA that froze Explorer and VOV
+       together on 2026-12-11. The rectangle now carries its native handle and
+       scale, written by `set_surface` when the host reports a new box. */
+    let surfaces: Vec<(String, isize, f64)> = {
+        let Ok(map) = surfaces().lock() else { return None };
+        map.iter()
+            .map(|(label, surface)| (label.clone(), surface.hwnd, surface.scale))
+            .collect()
+    };
+    let entries: Vec<(String, Vec<TaskbarHit>, isize, f64)> = {
+        let Ok(map) = hits().lock() else { return None };
+        map.iter()
+            .map(|(label, list)| {
+                let (hwnd, scale) = surfaces
+                    .iter()
+                    .find(|(name, _, _)| name == label)
+                    .map(|(_, hwnd, scale)| (*hwnd, *scale))
+                    .unwrap_or((0, 1.0));
+                (label.clone(), list.clone(), hwnd, scale)
+            })
+            .collect()
+    };
+    for (label, list, hwnd, scale) in entries {
+        if hwnd == 0 {
+            continue;
+        }
+        let hwnd: HWND = hwnd as HWND;
+        let scale = scale.max(0.1);
         let mut local = POINT { x, y };
         if unsafe { ScreenToClient(hwnd, &mut local) } == 0 {
             continue;
@@ -494,9 +514,28 @@ extern "system" {
 /// Host one webview window per real taskbar. Deskband11Lib owns the native
 /// child-window hosting, alignment and Explorer-restart recreation; VOV only
 /// supplies the web content and its slot width.
+/// False while Explorer's taskbar is already hung or missing.
+///
+/// Attaching a band is a cross-process operation (`SetParent` plus the host's
+/// layout messages). Doing it while the taskbar thread is not answering puts a
+/// second unbounded cross-process wait on our UI thread, which is exactly how a
+/// stalled Explorer turned into a stalled VOV. The attach retry loop retries
+/// this later; skipping one round costs a second, a deadlock costs the session.
+fn explorer_taskbar_responding() -> bool {
+    let class: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
+    let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+    if hwnd.is_null() {
+        return false;
+    }
+    unsafe { IsHungAppWindow(hwnd) == 0 }
+}
+
 pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
     // "每块显示器都显示": one hosted band per real taskbar. Off means the
     // primary taskbar only; secondary hosts that already exist are closed below.
+    if !explorer_taskbar_responding() {
+        return Err("E_TASKBAR: Explorer is not responding; not attaching this round".to_string());
+    }
     let secondary_count = if dual_screen { secondary_taskbar_count() } else { 0 };
     let mut failures: Vec<String> = Vec::new();
     for index in 0..=secondary_count {
@@ -572,18 +611,15 @@ pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
         })
         .options(options)
         .on_event(move |window, event| {
-            if let (Ok(position), Ok(size), Ok(scale)) = (
-                window.outer_position(),
-                window.outer_size(),
-                window.scale_factor(),
-            ) {
+            // Only the scale and the native handle are needed: the chip
+            // rectangles arrive from the page. Dropping the outer-position and
+            // outer-size getters removes two event-loop round trips per host
+            // event (and two synchronous COM reads on Windows).
+            if let Ok(scale) = window.scale_factor() {
                 set_surface(
                     window.label(),
-                    position.x,
-                    position.y,
-                    size.width as i32,
-                    size.height as i32,
                     scale,
+                    window.hwnd().map(|handle| handle.0 as isize).unwrap_or(0),
                 );
             }
             if let HostEvent::ContentBoundsChanged { width, .. } = event {

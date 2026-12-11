@@ -13,6 +13,7 @@ mod tooltip;
 mod panel;
 mod pet;
 mod taskbar;
+mod hangguard;
 mod updater;
 mod widget;
 mod brand_marks;
@@ -511,6 +512,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // the taskbar band after the event loop is up (WebView2 refuses a
             // concurrent environment creation, so that attach retries).
             apply_surfaces(app.handle(), &snapshot);
+            // Last line of defence: a stalled UI thread is what freezes
+            // Explorer's taskbar, so it is watched and released from here.
+            hangguard::start(app.handle());
             // Verification hook: run the tray menu's side switch without a click.
             if let Ok(side) = std::env::var("VOV_TASKBAR_SIDE_TEST") {
                 let handle = app.handle().clone();

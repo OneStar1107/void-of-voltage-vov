@@ -345,7 +345,15 @@
   function placeFormTiles() {
     var tiles = paneEl.querySelectorAll('.formtile[data-form]');
     if (!tiles.length) {
-      if (state.formLayer) state.formLayer.style.display = 'none';
+      /* Leaving the widget page tears the six preview frames down instead of
+         parking them hidden: each is a live widget document, and a skin switch
+         navigates this whole window while they would otherwise still be
+         running. One preview frame is enough company for a navigation. */
+      if (state.formLayer) {
+        state.formLayer.style.display = 'none';
+        state.formLayer.innerHTML = '';
+      }
+      state.formFrames = null;
       return;
     }
     var layer = formLayer();
@@ -380,24 +388,39 @@
     }
   }
 
+  /* The header instrument is the real band's own chip/capsule/ring/dial, not a
+     second drawing of it: VOVBand.fit() paints the exact node the taskbar paints,
+     and fitHero() scales that node to the header's 52 px instrument height. The
+     old hand-drawn hero-ring / hero-cap / hero-chip trio was the one place that
+     could disagree with the bar, and all four forms did. */
   function heroInstrument(d) {
-    var p = d ? d.battery : null;
-    var num = p == null ? '\u2014' : RP.fmtPct(d);
-    var unit = p == null ? '' : '<i>%</i>';
-    var color = stColor(d);
     var form = (RP.prefs && RP.prefs.trayForm) || 'chip';
-    var ringStyle = (RP.prefs && RP.prefs.ringStyle) || 'continuous';
-    if (form === 'dial') {
-      return '<div class="hero-ring is-dial">' + ringSvg(52, p, color, 2.2, ringStyle) +
-        '<i class="dn" style="transform:rotate(' + needle(p) + 'deg)"></i><i class="pivot"></i><b>' + esc(num) + unit + '</b></div>';
+    if (!d || !window.VOVBand) {
+      return '<div class="hero-instr" data-form="' + esc(form) + '"><b class="hero-dash">\u2014</b></div>';
     }
-    if (form === 'capsule') {
-      return '<div class="hero-cap">' + (d ? RP.brandMark(d.brand, 18) : '') + '<b>' + esc(num) + unit + '</b></div>';
-    }
-    if (form === 'chip') {
-      return '<div class="hero-chip">' + (d ? RP.brandMark(d.brand, 20) : '') + '<b>' + esc(num) + unit + '</b></div>';
-    }
-    return '<div class="hero-ring">' + ringSvg(52, p, color, 4.4, ringStyle) + '<b>' + esc(num) + unit + '</b></div>';
+    /* width just has to be wide enough for one plate; fit() then draws exactly
+       that plate and no second decision is taken here. A light theme because the
+       header pill is white glass in both Windows modes. */
+    var fit = VOVBand.fit([d], {
+      form: form, skin: 'aurora', width: 220, side: 'left', theme: 'light',
+      open: false, watermark: true, passive: true
+    });
+    return '<div class="hero-instr" data-form="' + esc(form) + '">' +
+      '<span class="hero-scale">' + (fit && fit.count ? fit.html : '') + '</span></div>';
+  }
+
+  /* Scale the freshly painted band node to the header instrument. Measured, not
+     assumed: the four forms have four different heights in vov-band.css, and a
+     hard-coded zoom would make the capsule and the ring disagree again. */
+  function fitHero() {
+    var scale = heroEl.querySelector('.hero-scale');
+    var vb = scale && scale.querySelector('.vb');
+    if (!scale || !vb) return;
+    scale.style.zoom = '1';
+    var box = vb.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    var zoom = Math.min(52 / box.height, 150 / box.width);
+    scale.style.zoom = zoom.toFixed(3);
   }
 
   /* ---------- reusable markup ---------- */
@@ -524,8 +547,12 @@
       '<div class="sacts">' +
       '<button type="button" data-act="pin" data-v="' + esc(d.id) + '" data-f="pin:' + esc(d.id) + '"' + (pinnedOn ? ' class="on"' : '') +
       ' title="' + esc(t('devPinned')) + '" aria-label="' + esc(t('devPinned')) + '" aria-pressed="' + pinnedOn + '">' + I_PIN + '</button>' +
-      '<button type="button" data-act="' + (d.hidden ? 'unhide' : 'hide') + '" data-v="' + esc(d.id) + '" data-f="vis:' + esc(d.id) + '"' +
-      ' title="' + esc(t('devHide')) + '" aria-label="' + esc(t('devHide')) + '">' + (d.hidden ? I_EYE_OFF : I_EYE) + '</button>' +
+      (d.hidden
+        ? '<button type="button" class="unhide" data-act="unhide" data-v="' + esc(d.id) + '" data-f="vis:' + esc(d.id) + '"' +
+          ' title="' + esc(L('恢复显示', 'Show again')) + '" aria-label="' + esc(L('恢复显示', 'Show again')) + '">' +
+          esc(L('显示', 'Show')) + '</button>'
+        : '<button type="button" data-act="hide" data-v="' + esc(d.id) + '" data-f="vis:' + esc(d.id) + '"' +
+          ' title="' + esc(t('devHide')) + '" aria-label="' + esc(t('devHide')) + '">' + I_EYE + '</button>') +
       '<button type="button" data-act="forget" data-v="' + esc(d.id) + '" data-f="del:' + esc(d.id) + '"' + (forgetArmed ? ' class="on"' : '') +
       ' title="' + esc(forgetArmed ? L('再点一次移除', 'Click again to remove') : t('devForget')) + '"' +
       ' aria-label="' + esc(t('devForget')) + '">' + I_TRASH + '</button>' +
@@ -572,8 +599,10 @@
       var tailEn = surfs === 'taskbar'
         ? 'The whole tray is off in Appearance, so the per-device tray switches cannot act right now.'
         : (surfs === 'tray' ? 'The taskbar band is off in Appearance, so the per-device taskbar switches cannot act right now.' : '');
-      h += note('每台设备可单独决定出现在托盘还是任务栏电量区。' + (tailZh ? ' ' + tailZh : ''),
-        'Each device can be shown in the tray, the taskbar band, both or neither.' + (tailEn ? ' ' + tailEn : ''));
+      /* Only the state-dependent sentence is a note: why a per-device switch
+         cannot act right now. The rest ("each device can...") only repeated the
+         three chips on every row. */
+      if (tailZh || tailEn) h += note(tailZh, tailEn, true);
     }
     h += card(t('devOnline', { n: online.length }), online.map(devRow).join('') ||
       '<div class="empty">' + esc(t('noDevicesHint')) + '</div>', '');
@@ -1395,7 +1424,7 @@
     if (state.bandErr) {
       notes.push(L('读不到任务栏宽度，带预览先空着：', 'Cannot read the taskbar width, so the band stays empty: ') + state.bandErr);
     }
-    notes.push(t('wDesktopOnly'));
+
     noteEl.innerHTML = notes.map(function (line) { return '<span>' + esc(line) + '</span>'; }).join('');
   }
 
@@ -1470,6 +1499,7 @@
     headTitle.textContent = t('settingsTitle');
     document.title = 'VOV \u00b7 AURORA \u00b7 ' + t('settingsTitle');
     heroEl.innerHTML = heroInstrument(minDev());
+    window.requestAnimationFrame(fitHero);
 
     var rb = document.getElementById('resetAll');
     if (rb) {

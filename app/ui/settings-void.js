@@ -397,7 +397,7 @@
       '<div class="livehd"><span>DESKTOP \u00b7 LIVE PREVIEW</span><span>1440 \u00d7 900</span></div>' +
       '<div class="desk">' +
         '<div class="grat" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>' +
-        '<div class="wallabel">WALLPAPER \u00b7 ' + esc(t('wallLabel')) + '</div>' +
+        '<div class="wallabel">WALLPAPER</div>' +
         // The widget slot is an anchor, not a drawing: the real widget page is
         // embedded over it by syncWidgetPreview(), so the card is the desktop
         // widget itself (same form, size, filter, pet) and not a second copy.
@@ -635,6 +635,18 @@
      frame while scrolling. */
   function syncWidgetCards() {
     if (!wcards) return;
+    /* Only the widget page has card slots. Leaving it must release the six
+       preview documents too: they are live widget pages, and a skin switch
+       navigates this window while they would otherwise still be running —
+       six extra WebView2 renderers between the UI thread and a navigation. */
+    if (!doc.querySelector('.wforms [data-wcard]')) {
+      Object.keys(wcardNodes).forEach(function (form) {
+        var node = wcardNodes[form];
+        if (node && node.host && node.host.parentNode) node.host.parentNode.removeChild(node.host);
+      });
+      wcardNodes = {};
+      return;
+    }
     var bounds = doc.getBoundingClientRect();
     WFORMS.forEach(function (form) {
       var node = wcardNodes[form];
@@ -1054,17 +1066,14 @@
     return '<section class="sec" id="sec-look">' +
       secHead('02', 'navLook', 'APPEARANCE / F19') +
       grp(L('任务栏', 'Taskbar'),
-        row(t('lookTray'), seg('trayForm', prefs.trayForm, forms),
-          forms.map(function (form) { return form[1]; }).join(' / ')) +
+        row(t('lookTray'), seg('trayForm', prefs.trayForm, forms)) +
         row(t('shownIn'), seg('surfaces', prefs.surfaces,
           [['both', t('surfBoth')], ['taskbar', t('surfTaskbar')], ['tray', t('surfTray')]])) +
         row(t('trayGlyphLabel'), sw('toggle', 'trayGlyph', !!prefs.trayGlyph, t('trayGlyphLabel'))) +
         '<div class="row"><div class="rl"><b>' + esc(t('wPreview')) + '</b></div><div class="rc" style="width:100%">' +
         trayPreview() + '</div></div>') +
       grp(L('面板', 'Panel'),
-        row(t('lookSkin'), skinsHtml()) +
-        '<div class="note">' + esc(L('切换会立即写入偏好，Rust 会用新皮肤重开本窗口——这是预期行为。',
-          'Switching writes the preference at once; Rust reopens this window in the new skin — expected.')) + '</div>') +
+        row(t('lookSkin'), skinsHtml())) +
       grp(L('细节', 'Details'),
         row(t('ringStyle'), seg('ringStyle', prefs.ringStyle,
           [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]])) +
@@ -1134,8 +1143,7 @@
         row(t('wLock'), sw('toggle', 'widgetLocked', !!prefs.widgetLocked, t('wLock'))) +
         row(L('位置', 'Position'),
           '<button type="button" class="btn" data-act="widgetReset">' + esc(L('回到默认位置', 'Reset position')) + '</button>' +
-          msgHtml('widgetPos'),
-          prefs.widgetLocked ? '' : t('wDragHint')) +
+          msgHtml('widgetPos')) +
         row(t('wClick'), sw('toggle', 'widgetClickThrough', !!prefs.widgetClickThrough, t('wClick')),
           inert ? L('锁定与点穿同时开着：组件只显示，点不动。', 'Lock + click-through: the widget is display-only.') : '') +
         row(t('wAnim'), sw('toggle', 'widgetAnim', !!prefs.widgetAnim, t('wAnim')), '') +
@@ -1213,13 +1221,9 @@
       secHead('05', 'navRead', 'READING / F18') +
       grp(L('节奏', 'Cadence'),
         row(t('readInterval'), seg('refreshMin', prefs.refreshMin,
-          [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min']], 'mono'),
-          L('每台设备在这个间隔被真正读一次；充电时自动缩短到 1 分钟。',
-            'Each device is really read on this interval; it drops to one minute while charging.')) +
-        row(t('readBoost'), sw('toggle', 'chargeBoost', !!prefs.chargeBoost, t('readBoost')),
-          L('有设备在充电时按 1 分钟读一次。', 'Read once a minute while a device is charging.')) +
-        row(t('readSleep'), sw('toggle', 'sleepBackoff', !!prefs.sleepBackoff, t('readSleep')),
-          L('全部设备休眠时把间隔拉长一倍，最久 1 小时。', 'Double the interval while every device is asleep, capped at an hour.'))) +
+          [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min']], 'mono')) +
+        row(t('readBoost'), sw('toggle', 'chargeBoost', !!prefs.chargeBoost, t('readBoost'))) +
+        row(t('readSleep'), sw('toggle', 'sleepBackoff', !!prefs.sleepBackoff, t('readSleep')))) +
       grp(L('权限与手动', 'Permission'),
         row(t('readReadOnly'),
           '<div class="ctl-line">' + lockSw(t('readReadOnly'), t('readReadOnlyHint')) +
@@ -1257,12 +1261,8 @@
         row(t('genLang'), seg('lang', RP.lang, [['zh', t('langZh')], ['en', t('langEn')]]))) +
       grp(L('启动', 'Startup'),
         row(t('genAutostart'), sw('toggle', 'autostart', !!prefs.autostart, t('genAutostart'))) +
-        row(t('genStartMin'), sw('toggle', 'startMin', !!prefs.startMin, t('genStartMin')),
-          L('关掉时，手动双击启动会直接弹一次电量面板；开机自启永远静默。',
-            'Off means a manual launch opens the panel once; a Windows launch stays silent.')) +
-        row(t('genSingle'), '<div class="ctl-line">' + lockSw(t('genSingle'), t('genSingleHint')) + '</div>',
-          L('始终开启：第二次启动直接退出，不会出现两套任务栏带。',
-            'Always on: a second launch exits, so there is never a second band.'))) +
+        row(t('genStartMin'), sw('toggle', 'startMin', !!prefs.startMin, t('genStartMin'))) +
+        row(t('genSingle'), '<div class="ctl-line">' + lockSw(t('genSingle'), t('genSingleHint')) + '</div>')) +
       grp(L('更新', 'Updates'),
         row(L('启动时检查更新', 'Check for updates on launch'),
           sw('toggle', 'updateCheckOnLaunch', !!prefs.updateCheckOnLaunch, L('启动时检查更新', 'Check for updates on launch')),

@@ -47,6 +47,11 @@ struct Live {
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+/// URL the widget window is on. Remembered instead of read back through
+/// `WebviewWindow::url()`: that getter is a synchronous WebView2 COM call on
+/// Windows, and from an IPC thread it waits for the event loop. Written when the
+/// window is built (on the event loop) and on each skin swap.
+static WIDGET_URL: Mutex<Option<tauri::Url>> = Mutex::new(None);
 static DRAGGING: AtomicBool = AtomicBool::new(false);
 static BUILDING: AtomicBool = AtomicBool::new(false);
 static APPLYING: AtomicBool = AtomicBool::new(false);
@@ -149,20 +154,33 @@ pub fn apply(app: &AppHandle, snapshot: &Snapshot) {
             // page and leave VOID's card on an AURORA desktop; swap the document
             // in place so the card follows the skin immediately.
             let want = page(&snapshot.prefs.skin);
-            let current = window
-                .url()
-                .ok()
-                .map(|url| url.path().trim_start_matches('/').to_string())
-                .unwrap_or_default();
-            if !current.ends_with(want) {
-                if let Ok(mut target) = window.url() {
+            let mut current = WIDGET_URL.lock().ok().and_then(|slot| slot.clone());
+            if current.is_none() {
+                /* Only a widget this process did not build lands here. One read
+                   keeps a failed navigate from pinning the old skin forever. */
+                if let Ok(url) = window.url() {
+                    if let Ok(mut slot) = WIDGET_URL.lock() {
+                        *slot = Some(url.clone());
+                    }
+                    current = Some(url);
+                }
+            }
+            let stale = match current.as_ref() {
+                Some(url) => !url.path().trim_start_matches('/').ends_with(want),
+                None => true,
+            };
+            if stale {
+                if let Some(mut target) = current {
                     target.set_path(want);
                     target.set_query(None);
-                    // navigate is posted, not awaited: the document swaps on the
-                    // event loop while the geometry below stays the window's own.
-                    // Waiting 180 ms here used to run inside the caller's state
-                    // lock, which stalled every other IPC call for that long.
-                    let _ = window.navigate(target);
+                    /* navigate is posted, not awaited: the document swaps on the
+                       event loop while the geometry below stays the window's own.
+                       Waiting 180 ms here used to run inside the caller's state
+                       lock, which stalled every other IPC call for that long. */
+                    let _ = window.navigate(target.clone());
+                    if let Ok(mut slot) = WIDGET_URL.lock() {
+                        *slot = Some(target);
+                    }
                 }
             }
             sync(app, &window, snapshot)
@@ -240,6 +258,11 @@ fn create(app: &AppHandle, snapshot: &Snapshot) -> Result<(), String> {
     window
         .set_ignore_cursor_events(snapshot.prefs.widget_click_through)
         .map_err(|error| format!("E_WIDGET: click-through: {error}"))?;
+    if let Ok(url) = window.url() {
+        if let Ok(mut slot) = WIDGET_URL.lock() {
+            *slot = Some(url);
+        }
+    }
     Ok(())
 }
 
@@ -379,6 +402,9 @@ fn sync(_app: &AppHandle, window: &WebviewWindow, snapshot: &Snapshot) {
 fn close(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.close();
+    }
+    if let Ok(mut slot) = WIDGET_URL.lock() {
+        *slot = None;
     }
 }
 

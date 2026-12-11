@@ -607,6 +607,18 @@
      synchronously with the scroll so they never trail the paper by a frame. */
   function syncWidgetCards() {
     if (!wcards) return;
+    /* Only the widget page has card slots. Leaving it must release the six
+       preview documents too: they are live widget pages, and a skin switch
+       navigates this window while they would otherwise still be running —
+       six extra WebView2 renderers between the UI thread and a navigation. */
+    if (!doc.querySelector('.wforms [data-wcard]')) {
+      Object.keys(wcardNodes).forEach(function (form) {
+        var node = wcardNodes[form];
+        if (node && node.host && node.host.parentNode) node.host.parentNode.removeChild(node.host);
+      });
+      wcardNodes = {};
+      return;
+    }
     var scroller = document.getElementById('docScroll');
     var bounds = scroller ? scroller.getBoundingClientRect() : null;
     WFORMS.forEach(function (form) {
@@ -752,9 +764,7 @@
       '<span class="tb-ic" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7h6l2 2h10v10H3z"/></svg></span>' +
       '<div class="tb-band">' + items + '</div>' +
       '<span class="tb-clock" aria-label="' + esc(clock) + '"><span data-clock>' + esc(RP.time()) + '</span><b>' + esc(clock.split(' \u00b7 ')[1] || '') + '</b></span>' +
-      '</div></div><div class="figfoot"><span>' + esc(L('实时预览：与真实任务栏同一份渲染，底色跟随 Windows 明暗。',
-        'Live preview: the same renderer as the real band; the surface follows the Windows mode.')) +
-      '</span><em>' + esc(T('devicesN', { n: RP.visible().length })) + '</em></div></figure>';
+      '</div></div></figure>';
   }
   function formLabel(id) {
     for (var i = 0; i < FORMS.length; i++) if (FORMS[i][0] === id) return T(FORMS[i][1]);
@@ -800,7 +810,6 @@
     }).join('') + '</div>';
     var inert = get('widgetLocked') && get('widgetClickThrough');
     var h = chapter('03', 'navWidget', 'WIDGETS');
-    h += '<p class="lead">' + esc(T('wDesktopOnly')) + '</p>';
     h += '<div class="cx">';
     h += cl(lab('wShow'),
       '<span class="ckwrap"><button type="button" class="ck' + (RP.widgetVisible ? ' on' : '') + '" role="switch" aria-checked="' +
@@ -895,8 +904,7 @@
     h += cl(lab('genAutostart'), sw('autostart', T('genAutostart')), {});
     // Factory value is true, so the switch reads the preference with its
     // default instead of showing an absent key as "off".
-    h += cl('<span>' + esc(L('启动时检查更新', 'Check for updates on launch')) + '</span>' +
-      '<i>' + esc(L('每次打开 VOV 会在后台静默检查一次。', 'Each VOV launch checks once in the background.')) + '</i>',
+    h += cl('<span>' + esc(L('启动时检查更新', 'Check for updates on launch')) + '</span>',
       sw('updateCheckOnLaunch', L('启动时检查更新', 'Check for updates on launch'), true));
     h += cl(lab('genStartMin'), sw('startMin', T('genStartMin')));
     h += cl(lab('genSingle'), lockSw(T('genSingle')));
@@ -933,8 +941,6 @@
       avg = Math.round(sum / hist.length);
     }
     var h = chapter('07', 'navStats', 'HISTORY');
-    h += '<p class="lead">' + esc(L('曲线只用真正测到的样本：不足两次读数就留空，不画一条没人测过的线。',
-      'The curve buckets only samples that were really measured: fewer than two readings leaves it empty instead of drawing a line nobody measured.')) + '</p>';
     h += '<div class="cx">';
     h += cl(lab('statsRange'), seg('statsDays', days, [[7, T('days7')], [14, T('days14')]], T('statsRange')));
     h += cl(lab('statsCurve'),

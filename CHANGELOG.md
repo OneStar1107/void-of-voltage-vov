@@ -1,5 +1,18 @@
 # 更新记录
 
+## v0.9.2.3 · 2026-12-12
+
+**AURORA 头部形态与任务栏统一；隐藏设备可恢复；清掉设置页说明性小字；修掉会让任务栏和 VOV 一起卡死的主线程死锁**
+
+- AURORA 设置窗口头部的形态不再是第二套手绘：改为用真实任务栏同一份 `VOVBand` 渲染，四种形态（图标+数字 / 胶囊条 / 数字环 / 刻度表盘）与任务栏、外观页标本、实时预览一致；按 52px 仪器高度等比缩放，量出来再缩，不写死数值。
+- AURORA「我的设备」的隐藏行加回明确的「显示」按钮（与 VOID / PORCELAIN 一致），不再只有一个交叉眼睛图标；title / aria 改为「恢复显示 / Show again」。
+- 三套皮肤设置页删除说明性、重复的小字（VOID 8 处、AURORA 3 处、PORCELAIN 4 处），例如「只显示在桌面层，不盖窗口、不进 Alt+Tab」「每台设备可单独决定出现在托盘还是任务栏电量区」「实时预览：与真实任务栏同一份渲染」。警告、破坏性确认、上限、空态引导、未实现功能的诚实说明、aria/title 全部保留。
+- **任务栏卡死的根因**：`hit_at` 在持有命中表 `HITS` 锁时调用 `window.hwnd()` / `window.scale_factor()`。这两个是投递给事件循环、`rx.recv()` 无超时的 getter；主线程的 `taskbar::teardown()` 又要拿 `HITS`。于是 hook worker 持锁等主线程、主线程等锁，形成 ABBA。主线程永久不返回，Explorer 对 band 子窗口的同步消息也永远不返回（WER：explorer `AppHangXProcB1`，P6=vov.exe；52 秒后 vov `AppHangB1`）。现在命中矩形在 `set_surface` 时缓存 HWND 与缩放，`hit_at` 锁内只拷贝，出锁后才做 `ScreenToClient`，全程不碰任何窗口 getter。
+- 事件循环上不再有同步 WebView2 getter：设置页、托盘菜单、桌面小组件改为记住自己当前的 URL，不再每次读 `window.url()`（Windows 上是 `ICoreWebView2::get_Source` 跨进程 COM，无超时）。
+- 离开小组件页时销毁 6 个预览 iframe（三套皮肤），换皮肤导航时不再带着 6 个活文档一起拆；band 宿主事件少读两个 getter。
+- 新增 UI 线程看门狗：主线程约 16 秒不应答就写 `%LOCALAPPDATA%\VOV\hang.log` 并退出进程，让 Explorer 立刻解除等待（等价于用户手动结束 vov.exe，但不用再等任务栏卡几分钟）；Explorer 自身未响应时不再尝试挂 band，交给现有的重试轮。
+- 验证：`cargo test --workspace` 37 + 187 + 37 + 9 = 270 全过；四个设置脚本 `node --check` 全过。0.9.2.3 release 设 AURORA 后逐形态截图（图标+数字 / 胶囊条 / 数字环 / 刻度表盘），窗口头部与右侧实时预览条、真实任务栏同一形态；UIA 调用 AURORA 隐藏行的「恢复显示」后 state.json 里 Xbox 的 `hidden` 由 true 变 false，再恢复原状态；任务栏上的刻度表盘三枚芯片正常绘制。**未验证**：卡死场景没有可复现触发条件，无法证明死锁不再发生（只证明环已从源码移除、看门狗可编译并计时 45 秒后启用）；改过命中表后没有做真实鼠标悬停/点击复测（UIA 能读到芯片按钮，带区绘制正常）。
+
 ## v0.9.2.2 · 2026-12-12
 
 **深浅两套主题逐面复核：浅色任务栏上的胶囊、描边与悬停标签**

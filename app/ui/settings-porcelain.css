@@ -189,10 +189,6 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 .figcap{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding-bottom:8px;
   font:600 8.5px/1.4 var(--sans);letter-spacing:.18em;text-transform:uppercase;color:var(--mut2)}
 .figcap b{font-weight:600;color:var(--ink)}
-.figfoot{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding-top:9px;
-  font:400 10px/1.6 var(--sans);color:var(--mut)}
-.figfoot span{flex:1 1 auto;min-width:0}
-.figfoot em{flex:0 0 auto;font-style:normal;color:var(--mut2);white-space:nowrap;margin-left:14px}
 .plate{position:relative;height:58px;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:#fff}
 .tb{position:relative;height:100%;display:flex;align-items:center;gap:8px;padding:0 11px;background:#fff}
 .tb-start{display:grid;grid-template-columns:repeat(2,3px);gap:2px;padding:0 2px;color:var(--ink);flex:0 0 auto}

@@ -12,6 +12,7 @@
 //! same Rust action the old native menu ran, and an action that fails is reported
 //! on the menu's own status line instead of disappearing into stderr.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -34,6 +35,10 @@ const ATTEMPTS: u8 = 3;
 static SHOWN_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 /// Bumped on every show so a watchdog from an earlier appearance retires itself.
 static MENU_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// URL the menu window is on. Remembered instead of read back every open:
+/// `WebviewWindow::url()` is a synchronous WebView2 COM getter, and the menu
+/// opens on the event loop.
+static MENU_URL: Mutex<Option<tauri::Url>> = Mutex::new(None);
 
 fn now_ms() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -126,17 +131,28 @@ fn present(app: &AppHandle) -> Result<(), String> {
     // an asset URL.
     let window = match app.get_webview_window(LABEL) {
         Some(window) => {
-            let loaded = window
-                .url()
-                .ok()
-                .map(|url| url.path().trim_start_matches('/').to_string())
-                .unwrap_or_default();
-            if !loaded.ends_with(page) {
-                if let Ok(mut target) = window.url() {
+            let mut current = MENU_URL.lock().ok().and_then(|slot| slot.clone());
+            if current.is_none() {
+                if let Ok(url) = window.url() {
+                    if let Ok(mut slot) = MENU_URL.lock() {
+                        *slot = Some(url.clone());
+                    }
+                    current = Some(url);
+                }
+            }
+            let stale = match current.as_ref() {
+                Some(url) => !url.path().trim_start_matches('/').ends_with(page),
+                None => true,
+            };
+            if stale {
+                if let Some(mut target) = current {
                     if target.scheme().starts_with("http") {
                         target.set_path(page);
                         target.set_query(None);
-                        let _ = window.navigate(target);
+                        let _ = window.navigate(target.clone());
+                        if let Ok(mut slot) = MENU_URL.lock() {
+                            *slot = Some(target);
+                        }
                     }
                 }
             }
@@ -262,6 +278,11 @@ fn create(
     // The builder's logical size is not honoured as-is for this transparent,
     // non-resizable window, so pin the physical size once it exists.
     size_to(&window, width, height)?;
+    if let Ok(url) = window.url() {
+        if let Ok(mut slot) = MENU_URL.lock() {
+            *slot = Some(url);
+        }
+    }
     AUTO_HIDE.store(false, Ordering::SeqCst);
     ensure_auto_hide(&window);
     Ok(window)
