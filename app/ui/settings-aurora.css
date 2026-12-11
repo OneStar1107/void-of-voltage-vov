@@ -634,6 +634,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 }
 .sizebox b { align-self: end; font: 500 10.5px/1 var(--sans); color: var(--mut); }
 .sizebox.on b { color: var(--ink); }
+.sizenote { margin-top: 8px; }
 
 .dmstate {
   display: flex;
@@ -747,6 +748,11 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   border-radius: 0;
   background: transparent;
 }
+/* The batch sits where the real band puts it: the tray menu's 内容对齐 is the
+   same preference the hosted band reads (TaskbarMetrics.align). */
+.bandbar[data-align="left"] .vovband-wrap { justify-content: flex-start; }
+.bandbar[data-align="center"] .vovband-wrap { justify-content: center; }
+.bandbar[data-align="right"] .vovband-wrap { justify-content: flex-end; }
 /* The plates are fixed-width instruments: never let the row's flex box squeeze
    them into slivers. The specimen is fitted to the measured room instead. */
 .vovband-wrap .vovband, .vovband-wrap .vb { flex: 0 0 auto; }

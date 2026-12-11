@@ -88,7 +88,15 @@
   })();
   function form() { return FORM_OVERRIDE || prefs().widgetForm || 'multi'; }
   function formPinned() { return !!FORM_OVERRIDE; }
-  function mode() { return prefs().displayMode || 'card'; }
+  /* ?mode= pins the placement for one frame. The settings' six form tiles need
+     the card form even while the desktop widget is in icon mode, or all six
+     tiles would draw the same badge and the chooser would stop choosing. The
+     live preview does not pass it, so it still shows the real placement. */
+  var MODE_OVERRIDE = (function () {
+    var m = /[?&]mode=(card|taskbar|right|icon)(&|$)/.exec(location.search);
+    return m ? m[1] : '';
+  })();
+  function mode() { return MODE_OVERRIDE || prefs().displayMode || 'card'; }
   function isIcon() { return mode() === 'icon'; }
   function factor() { return FACTOR[prefs().widgetSize] || 1; }
   function featured() { return prefs().widgetFilter === 'featured'; }
@@ -435,6 +443,7 @@
     BASE: BASE,
     SIZES: FACTOR,
     pad: INSET,
+    iconBox: ICON_BOX,
     factor: factor,
     form: form,
     formPinned: formPinned,

@@ -56,6 +56,7 @@
        promising a slot the real band would never draw. */
     bandWidth: 0,
     bandSide: 'left',
+    bandAlign: 'left',
     bandErr: '',
     pvBuilt: false,
     widgetSig: '',
@@ -123,8 +124,16 @@
      first visible row stands in; an empty table keeps the em dash. */
   function heroDev() {
     var list = RP.visible();
+    /* The instrument is a band chip drawn by VOVBand.fit(), which drops a device
+       whose taskbar switch is off. Picking such a device rendered the "no
+       devices" chip in the header: the one place where the header and the band
+       would disagree. Prefer the first online row that the band can draw, then
+       the first visible row that it can draw. */
     for (var i = 0; i < list.length; i += 1) {
-      if (RP.stateOf(list[i]) !== 'asleep') return list[i];
+      if (RP.stateOf(list[i]) !== 'asleep' && list[i].chipShow !== false) return list[i];
+    }
+    for (var j = 0; j < list.length; j += 1) {
+      if (list[j].chipShow !== false) return list[j];
     }
     return list[0] || null;
   }
@@ -254,7 +263,17 @@
      The multi form then takes the first 4 of THIS list on both sides. */
   function widgetList() {
     var prefs = RP.prefs || {};
-    return prefs.widgetFilter === 'featured' ? RP.pinned() : RP.visible();
+    /* The same three filters the widget page applies (widget-common scoped():
+       a level to draw, the widget's own per-device switch, then featured). The
+       count under the filter control used RP.visible() alone, so it could say
+       "5 / 5" while the widget drew 3 - a preview that disagreed with the
+       window it previews. */
+    var list = RP.visible().filter(function (d) {
+      return d && d.battery != null && d.widgetShow !== false;
+    });
+    return prefs.widgetFilter === 'featured'
+      ? list.filter(function (d) { return d.pinned; })
+      : list;
   }
 
   /* One picture of the band, for the real bar and for both previews:
@@ -353,7 +372,11 @@
       f.setAttribute('aria-hidden', 'true');
       f.setAttribute('title', wformLabel(fm));
       f.addEventListener('load', function () { placeFormTiles(); });
-      f.setAttribute('src', 'widget-aurora.html?embed=1&form=' + fm);
+      /* The six tiles choose a FORM; in icon display mode the real page would
+         draw the icon badge in all six and the chooser would stop choosing.
+         ?mode=card pins the tile page to the card (the live preview keeps the
+         real mode), so the tiles keep meaning what they say. */
+      f.setAttribute('src', 'widget-aurora.html?embed=1&form=' + fm + '&mode=card');
       slot.appendChild(f);
       layer.appendChild(slot);
       map[fm] = f;
@@ -850,7 +873,7 @@
     var paneW = (paneEl && paneEl.clientWidth) || 720;
     /* First paint estimate only; fitBandSpecimens() re-fits to the strip's real
        width once the row is laid out. */
-    var band = bandSpecimen(prefs.trayForm, Math.max(120, paneW - 150), 'right');
+    var band = bandSpecimen(prefs.trayForm, Math.max(120, paneW - 150), state.bandSide);
     var demo = minDev();
     var demoP = demo && demo.battery != null ? demo.battery : 62;
     // The style preview must show the arcs themselves even when the sample
@@ -868,7 +891,7 @@
     h += card(t('lookTray'),
       row('trayForm', '', '<div class="ctlleft">' + seg('trayForm', 'seg', prefs.trayForm, forms) + '</div>', '', true) +
       '<div class="bandcap">' + esc(t('taskbar')) + '</div>' +
-      '<div class="bandbar" data-theme="' + bandTheme + '">' +
+      '<div class="bandbar" data-theme="' + bandTheme + '" data-align="' + (state.bandAlign || 'left') + '">' +
       '<span class="tbwin" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
       '<span class="vovband-wrap" data-theme="' + bandTheme + '">' + band + '</span>' +
       '<span class="clock" data-clock aria-hidden="true">' + esc(RP.time(Date.now())) + '</span>' +
@@ -950,6 +973,7 @@
   function sizeReadout() {
     var prefs = RP.prefs || {};
     var g = sizeGeom();
+    if (g && g.icon) return L('图标模式', 'Icon mode') + ' · ' + g.w + 'px';
     return sizeLabel(prefs.widgetSize) + (g ? ' · ' + g.w + 'px' : '');
   }
   /* Redraw the size card from the live geometry (the frame's own W table).
@@ -978,7 +1002,9 @@
 
   function pageWidget() {
     var prefs = RP.prefs || {};
-    var shownN = widgetList().length;
+    /* Four slots is the shape every form draws; the count must be what is
+       actually drawn, not what the filter would allow. */
+    var shownN = Math.min(4, widgetList().length);
     /* Only the hit target and the label are markup here: the drawing is the real
        widget page, positioned over .fmini by placeFormTiles(). */
     var tiles = FORM_LIST.map(function (fm) {
@@ -997,7 +1023,13 @@
     h += card(t('wForm'), row('widgetForm', '', '<div class="formgrid">' + tiles + '</div>', '', true), '');
     /* No specimen of its own: the size changes the widget drawn in the preview
        column, and a second drawing here was a second opinion about both. */
-    h += card(t('wSize'), row('widgetSize', '', '<div class="sizerow">' + sizes + '</div>', '', true),
+    h += card(t('wSize'), row('widgetSize', '', '<div class="sizerow">' + sizes + '</div>', '', true) +
+      (prefs.displayMode === 'icon'
+        ? '<div class="mini sizenote">' +
+          esc(L('图标模式固定 80px；尺寸在卡片、任务栏、右缘模式下生效。',
+            'Icon mode is a fixed 80 px badge; size applies in card, taskbar and right-edge modes.')) +
+          '</div>'
+        : ''),
       sizeReadout(), 'sizeHint');
     h += card(t('widgetFilter'),
       row('widgetFilter', '', '<div class="ctlleft">' + seg('widgetFilter', 'seg', prefs.widgetFilter,
@@ -1433,6 +1465,24 @@
   function sizeGeom(which) {
     var tbl = widgetTable();
     if (!tbl) return null;
+    var frame = state.widgetFrame;
+    var W = frame && frame.contentWindow && frame.contentWindow.W;
+    /* Icon placement is one fixed badge: the window is 64 + 16, and the size
+       preference is not applied (widget.rs content_size). The preview used to
+       size the frame from the form instead, so an icon widget appeared as a
+       64 px badge floating in a 220 px frame. */
+    if (W && typeof W.isIcon === 'function' && W.isIcon()) {
+      var ib = W.iconBox || 64;
+      return {
+        w: ib + WIDGET_MARGIN * 2,
+        h: ib + WIDGET_MARGIN * 2,
+        frameW: ib + tbl.pad * 2,
+        frameH: ib + tbl.pad * 2,
+        base: [ib, ib],
+        k: 1,
+        icon: true
+      };
+    }
     var prefs = RP.prefs || {};
     var form = tbl.base[prefs.widgetForm] ? prefs.widgetForm : 'multi';
     var base = tbl.base[form] || tbl.base.multi;
@@ -1553,6 +1603,9 @@
     strip.setAttribute('data-bandtheme', state.bandTheme || 'dark');
     var fit = bandFit(prefs.trayForm);
     slot.innerHTML = fit ? fit.html : '';
+    /* The miniature taskbar places the batch where the real band places it. */
+    slot.style.justifyContent = state.bandAlign === 'left' ? 'flex-start'
+      : (state.bandAlign === 'center' ? 'center' : 'flex-end');
     if (fit) {
       var strip_item = slot.firstElementChild;
       var content = fit.count * fit.slot + Math.max(0, fit.count - 1) * fit.gap;
@@ -1611,7 +1664,7 @@
       var room = wrap.clientWidth;
       if (!(room > 60)) return;
       var form = (RP.prefs && RP.prefs.trayForm) || 'chip';
-      var html = bandSpecimen(form, room, 'right');
+      var html = bandSpecimen(form, room, state.bandSide);
       if (html && wrap.innerHTML !== html) wrap.innerHTML = html;
     });
   }
@@ -2815,12 +2868,25 @@
       var width = Number(metrics.bandWidth);
       if (isFinite(width) && width > 0 && width !== state.bandWidth) { state.bandWidth = width; changed = true; }
       if (metrics.side && metrics.side !== state.bandSide) { state.bandSide = metrics.side; changed = true; }
+      if (metrics.align && metrics.align !== state.bandAlign) { state.bandAlign = metrics.align; changed = true; }
       if (state.bandErr) { state.bandErr = ''; changed = true; }
       if (changed) render();
     }).catch(function (err) {
       state.bandErr = errText(err);
       render();
     });
+    /* The tray menu can move the batch inside the band while this page is open;
+       the strip follows through the same event the band listens to, instead of
+       waiting for the next visit. */
+    if (window.__TAURI__ && window.__TAURI__.event) {
+      window.__TAURI__.event.listen('vov://taskbar-align', function (event) {
+        var next = event && event.payload;
+        if (next !== 'left' && next !== 'center' && next !== 'right') return;
+        if (state.bandAlign === next) return;
+        state.bandAlign = next;
+        render();
+      });
+    }
     window.setInterval(function () {
       /* Both clocks: the miniature taskbar in the preview and the band specimen
          on the appearance page. A stale clock in a preview of a live surface is

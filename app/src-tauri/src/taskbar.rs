@@ -93,6 +93,10 @@ pub struct TaskbarMetrics {
     pub band_width: f64,
     /// "left" or "right": which side of the taskbar the band sits on.
     pub side: String,
+    /// "left" | "center" | "right": where the chips sit inside the band window.
+    /// A preview that always right-aligned would disagree the moment the owner
+    /// moved the chips with the tray menu's alignment.
+    pub align: String,
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -876,6 +880,7 @@ pub fn metrics(window: &WebviewWindow) -> Result<TaskbarMetrics, String> {
         fixed,
         band_width,
         side,
+        align: read_align().unwrap_or_else(|| "left".to_string()),
     })
 }
 
