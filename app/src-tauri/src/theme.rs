@@ -54,7 +54,7 @@ const GUID_DEVINTERFACE_HID: windows_sys::core::GUID =
 /// through sees a half-attached device. 120 ms is the shortest window that still
 /// collapses those into one read; the old 400 ms was paid by every plug, and it
 /// is part of why a cable used to take about five seconds to show up.
-const EVENT_DEBOUNCE_MS: u64 = 120;
+const EVENT_DEBOUNCE_MS: u64 = 40;
 
 /// A peripheral that was just plugged is *present* before it can *answer*: its
 /// endpoint appears in the tree, then the first query misses while it boots. An
@@ -63,13 +63,13 @@ const EVENT_DEBOUNCE_MS: u64 = 120;
 /// and the later rungs cover a device that needed a second to start answering.
 /// The old ladder began at three seconds, so a plug that answered immediately
 /// still waited three seconds plus the scan before the row changed.
-const ARRIVAL_FOLLOW_UP_MS: [u64; 6] = [0, 250, 700, 1_500, 3_500, 7_000];
+const ARRIVAL_FOLLOW_UP_MS: [u64; 5] = [0, 150, 400, 900, 1_800];
 
 /// One arrival may start at most this many follow-up reads (BatteryHub's
 /// kMaxEventWakesPerStep). A device that keeps re-enumerating itself must not
 /// turn the watcher into a scan loop. A ladder of six rungs inside seven seconds
 /// is still one burst per plug, not a poll.
-const EVENT_REFRESH_CAP: u32 = 6;
+const EVENT_REFRESH_CAP: u32 = 5;
 
 const CLASS: [u16; 14] = [
     b'V' as u16,
@@ -306,6 +306,11 @@ fn spawn_device_worker(app: AppHandle) {
             while let Ok(event) = receiver.try_recv() {
                 arrival |= event == DeviceEvent::Arrived;
             }
+            // A full scan takes hundreds of milliseconds and may miss the first
+            // answer while the endpoint is still coming up. The targeted probe
+            // starts immediately and retries a few times, so the T7 GT changes
+            // state on the first packet instead of on the scan ladder.
+            crate::probe::kick_transition(&app);
             read_now(&app);
             if !arrival {
                 continue;

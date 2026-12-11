@@ -2235,6 +2235,6 @@ mod reading_tests {
     /// a regression here would show the wrong release number on screen.
     #[test]
     fn the_about_version_is_the_release_number() {
-        assert_eq!(env!("VOV_APP_VERSION"), "0.9.1.2");
+        assert_eq!(env!("VOV_APP_VERSION"), "0.9.1.3");
     }
 }

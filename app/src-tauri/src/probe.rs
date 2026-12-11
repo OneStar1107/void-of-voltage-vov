@@ -5,7 +5,7 @@
 //! the rows the table already owns. The *wizard* is the only path that adds a row,
 //! because adding a device is a user decision, not a side effect.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -487,6 +487,11 @@ pub fn watch_wake(app: AppHandle) {
             let now = vov_core::rules::now_millis() as u64;
             let mut charging: Vec<WatchedRow> = Vec::new();
             let mut sleepers: Vec<WatchedRow> = Vec::new();
+            // A row that is on power is the one that can lose the cable at any
+            // moment; when one exists the fast pass drops to 250 ms instead of
+            // waiting for the idle cadence. That is the unplug half of "the
+            // vendor app notices instantly".
+            let mut has_on_power = false;
             {
                 let state = app.state::<AppState>();
                 let Ok(store) = state.store.lock() else { break };
@@ -494,6 +499,7 @@ pub fn watch_wake(app: AppHandle) {
                 for view in &snapshot.devices {
                     let on_power = matches!(view.state.as_str(), "charging" | "fullOnPower");
                     if on_power {
+                        has_on_power = true;
                         grace.insert(view.device.id.clone(), now);
                     }
                     let recent = grace
@@ -590,7 +596,9 @@ pub fn watch_wake(app: AppHandle) {
             }
             // The fastest active cadence wins: a charging row has to follow a
             // cable, a sleeping row has to follow the owner's hand.
-            let charge_wait = if crate::taskbar::recent_input(INPUT_MS as i64) {
+            let charge_wait = if has_on_power {
+                250
+            } else if crate::taskbar::recent_input(INPUT_MS as i64) {
                 CHARGE_POLL_FAST_MS
             } else {
                 CHARGE_POLL_SLOW_MS
@@ -608,6 +616,89 @@ pub fn watch_wake(app: AppHandle) {
             std::thread::sleep(Duration::from_millis(wait));
         }
         WATCHING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Probe the T7 GT the moment the device tree changes.
+///
+/// A full scan takes hundreds of milliseconds and the arrival ladder can spend
+/// several seconds before the first usable answer; the T7 GT only needs one
+/// 64-byte question, and its link-down reply arrives in 1-2 ms. This thread asks
+/// the row directly at 0/80/160/320/640/1200/2000 ms and applies the first real
+/// answer, so plugging or unplugging the cable is reflected on the next frame
+/// instead of on the next scan.
+static TRANSITION_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+pub fn kick_transition(app: &AppHandle) {
+    let generation = TRANSITION_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let offsets = [0u64, 80, 160, 320, 640, 1_200, 2_000];
+        let mut elapsed = 0u64;
+        for offset in offsets {
+            if TRANSITION_GENERATION.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            if offset > elapsed {
+                std::thread::sleep(Duration::from_millis(offset - elapsed));
+            }
+            elapsed = offset;
+            let rows: Vec<WatchedRow> = {
+                let state = app.state::<AppState>();
+                let Ok(store) = state.store.lock() else { return };
+                let Ok(snapshot) = store.snapshot() else { continue };
+                snapshot
+                    .devices
+                    .iter()
+                    .filter(|view| {
+                        view.device.id.contains("36f9")
+                            || view.device.provider.contains("XIBERIA")
+                    })
+                    .map(|view| WatchedRow {
+                        id: view.device.id.clone(),
+                        provider: view.device.provider.clone(),
+                        trust: view.device.trust.clone(),
+                        transport: vov_core::Transport::from_conn(&view.device.conn, true),
+                    })
+                    .collect()
+            };
+            let mut changed_any = false;
+            for row in rows {
+                let Some(reading) = vov_hid::scan::probe_id(&row.id) else { continue };
+                if !reading.connected {
+                    continue;
+                }
+                let at = vov_core::rules::now_millis() as u64;
+                let update =
+                    vov_core::ReadingUpdate::new(reading.battery, &row.trust, &row.provider, at)
+                        .with_online(true)
+                        .with_charge_flag(reading.charge)
+                        .with_asleep(false)
+                        .with_transport(row.transport);
+                let state = app.state::<AppState>();
+                let changed = state
+                    .store
+                    .lock()
+                    .ok()
+                    .and_then(|mut store| store.apply_reading(&row.id, &update).ok())
+                    .map(|applied| applied.changed)
+                    .unwrap_or(false);
+                if changed {
+                    changed_any = true;
+                }
+            }
+            if changed_any {
+                let snapshot = {
+                    let state = app.state::<AppState>();
+                    state.store.lock().ok().and_then(|store| store.snapshot().ok())
+                };
+                if let Some(snapshot) = snapshot {
+                    let _ = app.emit("vov://state", &snapshot);
+                    crate::tray::refresh(&app, &snapshot);
+                    crate::notify::after_read(&app, &snapshot);
+                }
+            }
+        }
     });
 }
 
