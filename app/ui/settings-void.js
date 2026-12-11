@@ -216,19 +216,14 @@
   /* Exactly the list taskbar.js hands to VOVBand.fit: snapshot order, minus the
      devices the user switched off for the taskbar. */
   function bandDevices() {
-    return RP.visible().filter(function (device) { return device.chipShow !== false; });
+    return RP.bandScope();
   }
 
-  /* The widget's own scope (widget-common.js W.scoped): every visible device
-     with a last known level (a sleeping one included, because its last level is
-     still drawn), narrowed to pinned devices by the featured filter. Mirrored,
-     not re-sorted. */
+  /* The widget's own scope: RP.widgetSlots is the list the desktop widget paints
+     (level, per-device widget switch, featured), so this page cannot count a
+     device the window would not draw. */
   function widgetDevices() {
-    var list = RP.visible().filter(function (device) { return device.battery != null; });
-    if (RP.getPref('widgetFilter') === 'featured') {
-      list = list.filter(function (device) { return device.pinned; });
-    }
-    return list;
+    return RP.widgetSlots();
   }
 
 
@@ -390,23 +385,11 @@
         VOVPets.svg(petId, 'void', 30) + '</div>';
     }
 
-    var minibar = '';
-    if (RP.getPref('miniBar') && RP.visible().length) {
-      minibar = '<div class="minibar" role="img" aria-label="' + esc(t('miniBar')) + '">' +
-        RP.visible().map(function (item) {
-          var value = item.battery == null ? 0 : Math.max(2, Math.min(100, item.battery));
-          return '<i class="' + (lowOf(item) ? 'low' : '') + '" style="--h:' + value + '%" title="' +
-            esc(RP.nameOf(item) + ' \u00b7 ' + pctOf(item) + (isUnknown(item) ? '' : '%')) + '"></i>';
-        }).join('') + '</div>';
-    }
-
     var footLeft = narrow
       ? ('TRAY ' + form.toUpperCase() + ' \u00b7 ' + (RP.getPref('widgetForm') || 'multi').toUpperCase())
       : ('TRAY \u00b7 ' + form.toUpperCase() + '  WIDGET \u00b7 ' + (RP.getPref('widgetForm') || 'multi').toUpperCase() +
         ' \u00b7 ' + (RP.getPref('widgetSize') || 'm').toUpperCase());
-    var footRight = narrow
-      ? (RP.visible().length + ' DEV')
-      : (RP.visible().length + ' DEV' + (RP.getPref('miniBar') ? ' + MINI' : ''));
+    var footRight = RP.visible().length + ' DEV';
 
     return '<div class="liveinner">' +
       '<div class="livehd"><span>DESKTOP \u00b7 LIVE PREVIEW</span><span>1440 \u00d7 900</span></div>' +
@@ -417,7 +400,7 @@
         // embedded over it by syncWidgetPreview(), so the card is the desktop
         // widget itself (same form, size, filter, pet) and not a second copy.
         '<div class="widgets"><div class="widget" data-wslot aria-hidden="true"></div></div>' +
-        minibar + pet +
+        pet +
         '<div class="taskbar" data-bandtheme="' + bandTheme + '">' +
           '<span class="tbstart" aria-hidden="true"><span class="tbwin"><i></i><i></i><i></i><i></i></span></span>' +
           '<span class="tbsearch" aria-hidden="true">\u2315</span>' +

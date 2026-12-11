@@ -664,7 +664,11 @@ pub fn vov_panel_hide(app: AppHandle) -> CmdResult<()> {
 
 #[tauri::command]
 pub fn vov_panel_filter() -> bool {
-    crate::tray::filter_pinned()
+    /* One answer to "should this panel start on the pinned tab": the tray's own
+       switch, or the shell's verification hook (--panel-filter=pinned), so a
+       filtered empty state can be reproduced from a terminal. */
+    std::env::var("VOV_PANEL_FILTER").map(|value| value == "pinned").unwrap_or(false)
+        || crate::tray::filter_pinned()
 }
 #[tauri::command]
 pub fn vov_taskbar_hits(window: WebviewWindow, hits: Vec<crate::taskbar::TaskbarHit>) {

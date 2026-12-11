@@ -83,7 +83,11 @@ fn build_now(app: &AppHandle, skin: &str) -> Result<tauri::WebviewWindow, String
     if let Some(existing) = app.get_webview_window(label) {
         return Ok(existing);
     }
-    let window = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(page.into()))
+    let page_url = match std::env::var("VOV_PANEL_FILTER").ok().as_deref() {
+        Some("pinned") => format!("{page}?filter=pinned"),
+        _ => page.to_string(),
+    };
+    let window = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(page_url.into()))
         .title("Void Of Voltage")
         .inner_size(width, height)
         .resizable(false)
@@ -184,7 +188,10 @@ pub fn show_skin(app: &AppHandle, skin: &str) -> Result<(), String> {
         .unwrap_or(0);
     CURRENT.store(index, Ordering::SeqCst);
     clear_focus();
-    let _ = app.emit("vov://skin", PANELS[index].0);
+    /* No vov://skin broadcast here: this hook shows one skin's panel for a
+       screenshot, it does not choose the app's skin. Broadcasting it made the
+       tray menu and the taskbar follow a panel the preference never agreed
+       with. */
     hide_all(app);
     show_label(app, label, false, None)
 }

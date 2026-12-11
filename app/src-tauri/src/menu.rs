@@ -140,14 +140,22 @@ pub fn env_hook(app: &AppHandle) {
         // the document, and boot.log records which page each open used.
         if std::env::var_os("VOV_MENU_CYCLE").is_some() {
             std::thread::sleep(Duration::from_millis(1400));
-            let next = match crate::panel::current_skin() {
+            /* Switch through the preference write, not through apply_pref_skin:
+               the menu, the widget and the taskbar read the persisted skin, so a
+               hook that only moved the panel's runtime selection would no longer
+               exercise the path that matters. */
+            let current = crate::panel::current_skin();
+            let next = match current {
                 "void" => "aurora",
                 "aurora" => "porcelain",
                 _ => "void",
             };
             let target = handle.clone();
             let _ = handle.run_on_main_thread(move || {
-                crate::panel::apply_pref_skin(&target, next);
+                match crate::commands::set_pref_value(&target, "skin", serde_json::json!(next)) {
+                    Ok(_) => crate::boot::mark("menu-cycle-skin"),
+                    Err(error) => eprintln!("E_MENU_CYCLE: {error}"),
+                }
             });
             std::thread::sleep(Duration::from_millis(1600));
             popup(&handle);
@@ -157,8 +165,27 @@ pub fn env_hook(app: &AppHandle) {
 
 /// Bring the window up for the current skin, near the cursor. Runs on the
 /// event-loop thread: a WebView2 built anywhere else comes up blank on Windows.
+/// The skin the user chose, read from the store.
+///
+/// Every other surface takes its document from the persisted preference: the
+/// widget, the taskbar page and the settings window. The panel also keeps a
+/// runtime selection (panel::current_skin) because a build can fail and the
+/// panel test hook can point it at another skin, so a menu that read *that*
+/// selection could show one skin while the widget on the same desktop showed
+/// another. One preference, one answer.
+fn pref_skin(app: &AppHandle) -> String {
+    let state = app.state::<AppState>();
+    let skin = state
+        .store
+        .lock()
+        .ok()
+        .and_then(|store| store.snapshot().ok())
+        .map(|snapshot| snapshot.prefs.skin);
+    skin.unwrap_or_else(|| crate::panel::current_skin().to_string())
+}
+
 fn present(app: &AppHandle) -> Result<(), String> {
-    let (page, width, height) = skin_page(crate::panel::current_skin());
+    let (page, width, height) = skin_page(&pref_skin(app));
     crate::boot::mark(&format!("menu-page:{page}"));
     // A window that was just built already points at this page; only a window
     // that survived a skin switch needs the document swapped. Deriving the new
@@ -485,7 +512,7 @@ fn state_of(app: &AppHandle) -> Result<MenuState, String> {
         .map_err(|error| format!("E_SNAPSHOT: {error}"))?;
     drop(store);
     Ok(MenuState {
-        skin: crate::panel::current_skin().to_string(),
+        skin: pref_skin(app),
         lang: snapshot.lang.clone(),
         // The Run key is the truth for "starts with Windows", the same source the
         // native menu used, so the check mark cannot drift from reality.

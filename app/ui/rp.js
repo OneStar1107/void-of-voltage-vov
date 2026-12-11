@@ -201,6 +201,29 @@
     pinned: function () { return RP.devices.filter(function (d) { return d.pinned && !d.hidden; }); },
     loose: function () { return RP.devices.filter(function (d) { return !d.pinned && !d.hidden; }); },
     visible: function () { return RP.devices.filter(function (d) { return !d.hidden; }); },
+    /* ---------- surface scopes ----------
+       One definition per surface list, because every surface has to draw the
+       same devices in the same order: the taskbar band, the desktop widget, the
+       settings previews and the panel itself. They used to filter on their own,
+       and the widget's per-device switch was honoured by one settings skin and
+       not the other two - a count could promise a device the widget would not
+       draw. Anything that lists devices asks here. */
+    bandScope: function (list) {
+      return (list || RP.visible()).filter(function (d) { return d && d.chipShow !== false; });
+    },
+    /* The widget's own whitelist plus the featured filter; the four-slot cap is
+       the form's shape, so callers slice with slots() below. The level test is
+       here because a device with no level has nothing honest to draw. */
+    widgetScope: function (list) {
+      var out = (list || RP.visible()).filter(function (d) {
+        return d && !d.hidden && d.battery != null && d.widgetShow !== false;
+      });
+      return RP.prefs.widgetFilter === 'featured' ? out.filter(function (d) { return d.pinned; }) : out;
+    },
+    /* The list the widget actually paints: every form draws up to four slots. */
+    widgetSlots: function (list, cap) {
+      return RP.widgetScope(list).slice(0, cap == null ? 4 : cap);
+    },
     remaining: function (device) { return device && device.remaining ? device.remaining : null; },
     remainText: function (device) { return device && device.remainText ? device.remainText : ''; },
     fmtPct: function (device) {

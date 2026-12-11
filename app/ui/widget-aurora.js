@@ -97,7 +97,7 @@
         '<span class="bname">' + esc(W.name(device)) + '</span>' +
         '<div class="cell"><i class="' + state(device) + '" style="width:' + fill + '%"></i></div>' +
         '<b>' + pct(device) + '</b>' +
-        '<span class="bst">' + esc(W.stateWord(device)) + '</span></div>';
+        '<span class="bst"><span>' + esc(W.stateWord(device)) + '</span></span></div>';
     }).join('');
   }
 

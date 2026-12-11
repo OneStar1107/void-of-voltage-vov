@@ -113,11 +113,11 @@
        the settings; it is a separate switch from the taskbar's pinned, so a
        device can sit on the desktop without being pinned for the band. The four
        slots are the shape every form draws, so the slice lives here once. */
-    var list = RP.devices.filter(function (d) {
-      return !d.hidden && d.battery != null && d.widgetShow !== false;
-    });
-    if (featured()) list = list.filter(function (d) { return d.pinned; });
-    return list.slice(0, 4);
+    /* The scope lives in RP.widgetSlots so the settings preview and its device
+       count cannot filter differently from the window they preview. rp.js is
+       loaded before this file on every widget page, so the helper is always
+       there. */
+    return RP.widgetSlots(null, 4);
   }
   function primary() {
     var list = scoped();

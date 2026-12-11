@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+/* VOV · linkage check
+ *
+ * The three skins are three documents drawing one state. Every regression the
+ * owner has reported since 0.9 was a link that only one side knew about: a skin
+ * that did not load a shared script, a settings page that counted devices with
+ * its own filter, a tooltip state with no colour, a preference nothing reads.
+ * This script is the gate for that class of defect: it reads the shipped files
+ * and fails when one surface stops agreeing with the others.
+ *
+ * Run: node tools/linkage-check.mjs        (exit 0 = every link holds)
+ *
+ * Rules it enforces
+ *   1. i18n: zh and en carry the same keys, and every literal key a page asks
+ *      for exists (a missing key throws at paint time).
+ *   2. Every page that draws device state subscribes to vov://state, directly or
+ *      through the shared shell (widget-common's boot).
+ *   3. One definition per surface list: only rp.js may decide chipShow /
+ *      widgetShow; the pages ask RP.bandScope() / RP.widgetScope(). The panel
+ *      keeps listing every device on purpose (it is the ledger and the only
+ *      place a device switched off everywhere is still reachable), so it must
+ *      not filter either.
+ *   4. Skin parity: the three settings documents load the same shared scripts,
+ *      the three widget documents load the same shared scripts, the three menus
+ *      offer the same actions, the three widgets draw the same forms, and the
+ *      three panels answer the same events.
+ *   5. Preferences: every key a settings page writes exists in
+ *      prefs.default.json, and every key in it is read somewhere. A key with no
+ *      reader is a switch that does nothing.
+ *   6. Status colours: every state the shell emits has a rule in tooltip.html.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/* VOV_LINK_ROOT lets the self-test run the same checks against a scratch copy. */
+const ROOT = process.env.VOV_LINK_ROOT
+  ? path.resolve(process.env.VOV_LINK_ROOT)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const UI = path.join(ROOT, 'app', 'ui');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const readUI = (name) => fs.readFileSync(path.join(UI, name), 'utf8');
+const has = (text, needle) => text.indexOf(needle) !== -1;
+/* Comments explain the rule ("only rp.js may test chipShow"); they are not code. */
+const code = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+const uniq = (list) => [...new Set(list)];
+const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+const results = [];
+function check(id, ok, details) {
+  results.push({ id, ok: !!ok, details: details || [] });
+}
+
+const prefsDoc = JSON.parse(read('app/data/prefs.default.json'));
+const prefKeys = Object.keys(prefsDoc.defaults);
+const i18n = JSON.parse(read('app/data/i18n.json'));
+const zh = Object.keys(i18n.zh);
+const en = Object.keys(i18n.en);
+
+const uiFiles = fs.readdirSync(UI);
+/* A missing page would make readUI throw half way through the run; report it as
+   the first failing check instead, so the exit code still means "not linked". */
+const REQUIRED = [
+  'rp.js', 'vov-band.js', 'widget-common.js', 'panel.js', 'aurora.js', 'porcelain.js',
+  'settings-void.js', 'settings-aurora.js', 'settings-porcelain.js',
+  'widget-void.js', 'widget-aurora.js', 'widget-porcelain.js',
+  'panel.html', 'aurora.html', 'porcelain.html', 'tooltip.html',
+  'settings-void.html', 'settings-aurora.html', 'settings-porcelain.html',
+  'widget-void.html', 'widget-aurora.html', 'widget-porcelain.html',
+  'menu-void.html', 'menu-aurora.html', 'menu-porcelain.html'
+];
+const absent = REQUIRED.filter((name) => !uiFiles.includes(name));
+if (absent.length) {
+  console.log('FAIL  files-present\n      missing: ' + absent.join(', '));
+  process.exit(1);
+}
+const js = (name) => readUI(name);
+const JS = uiFiles.filter((f) => f.endsWith('.js'));
+const SETTINGS = ['settings-void.js', 'settings-aurora.js', 'settings-porcelain.js'];
+const WIDGETS = ['widget-void.js', 'widget-aurora.js', 'widget-porcelain.js'];
+const PANELS = ['panel.js', 'aurora.js', 'porcelain.js'];
+const MENUS_HTML = ['menu-void.html', 'menu-aurora.html', 'menu-porcelain.html'];
+
+/* 1. i18n ---------------------------------------------------------------- */
+check('i18n-key-parity', same([...zh].sort(), [...en].sort()),
+  [ 'zh ' + zh.length + ' / en ' + en.length ]);
+const i18nMissing = [];
+for (const f of JS) {
+  const text = js(f);
+  const rx = /\b(?:RP\.t|t|T)\(\s*['"]([A-Za-z][A-Za-z0-9]*)['"]/g;
+  let m;
+  while ((m = rx.exec(text))) {
+    if (!i18n.zh[m[1]] || !i18n.en[m[1]]) i18nMissing.push(f + ':' + m[1]);
+  }
+}
+check('i18n-used-keys-exist', i18nMissing.length === 0, i18nMissing.slice(0, 12));
+
+/* 2. state subscription -------------------------------------------------- */
+const subscribed = {
+  'panel.js': /RP\.on\(/,
+  'aurora.js': /RP\.on\(/,
+  'porcelain.js': /RP\.on\(/,
+  'settings-void.js': /RP\.(on|subscribe)\(/,
+  'settings-aurora.js': /RP\.(on|subscribe)\(/,
+  'settings-porcelain.js': /RP\.(on|subscribe)\(/,
+  'taskbar.js': /RP\.on\(/,
+  'widget-void.js': /W\.boot\(/,
+  'widget-aurora.js': /W\.boot\(/,
+  'widget-porcelain.js': /W\.boot\(/
+};
+const noSub = Object.keys(subscribed).filter((f) => !subscribed[f].test(js(f)));
+check('every-surface-hears-state', noSub.length === 0, noSub);
+
+/* 3. one scope definition ------------------------------------------------ */
+/* The settings pages own the switches, so they are the one place allowed to read
+   the flags; every surface that LISTS devices must ask RP instead. */
+const scopeFiles = [...PANELS, 'taskbar.js', 'widget-common.js', 'vov-band.js'];
+const scopeLeaks = [];
+for (const f of scopeFiles) {
+  const text = code(js(f));
+  /* A property read is the normal form, so this has to match '.chipShow' too;
+     a plain word boundary would miss exactly the hand-rolled filter it hunts. */
+  if (/\bchipShow\b/.test(text) || /\bwidgetShow\b/.test(text)) scopeLeaks.push(f);
+}
+const rpText = js('rp.js');
+check('scope-defined-once', scopeLeaks.length === 0 && has(rpText, 'bandScope: function') && has(rpText, 'widgetScope: function'),
+  scopeLeaks.length ? scopeLeaks.map((f) => f + ' still tests chipShow/widgetShow') : [ 'rp.js owns both scopes' ]);
+/* The panel is the ledger: it must keep the full visible list. */
+const panelFilters = PANELS.filter((f) => /RP\.visible\(\)\.filter\([^)]*(chipShow|widgetShow)/.test(js(f)));
+check('panel-keeps-the-ledger', panelFilters.length === 0, panelFilters);
+
+/* 4. skin parity --------------------------------------------------------- */
+const SHARED_SETTINGS = ['brand-marks.js', 'type-marks.js', 'rp.js', 'audit.js', 'vov-pets.js', 'vov-band.js', 'vov-skin-cards.js'];
+const settingsHtml = ['settings-void.html', 'settings-aurora.html', 'settings-porcelain.html'];
+const missingSettingsScripts = [];
+for (const f of settingsHtml) {
+  const text = readUI(f);
+  for (const need of SHARED_SETTINGS) if (!text.includes(need)) missingSettingsScripts.push(f + ' missing ' + need);
+}
+check('settings-load-one-bundle', missingSettingsScripts.length === 0, missingSettingsScripts);
+
+const SHARED_WIDGET = ['rp.js', 'brand-marks.js', 'vov-pets.js', 'widget-common.js'];
+const missingWidgetScripts = [];
+for (const skin of ['void', 'aurora', 'porcelain']) {
+  const text = readUI('widget-' + skin + '.html');
+  for (const need of SHARED_WIDGET) if (!text.includes(need)) missingWidgetScripts.push('widget-' + skin + '.html missing ' + need);
+  if (!text.includes('widget-' + skin + '.css')) missingWidgetScripts.push('widget-' + skin + '.html wrong stylesheet');
+}
+check('widgets-load-one-bundle', missingWidgetScripts.length === 0, missingWidgetScripts);
+
+const menuActs = MENUS_HTML.map((f) => uniq([...readUI(f).matchAll(/data-act="([^"]+)"/g)].map((m) => m[1])).sort());
+check('menus-offer-the-same-actions', menuActs.every((acts) => same(acts, menuActs[0])),
+  menuActs.map((acts, i) => MENUS_HTML[i] + ': ' + acts.join(',')));
+
+const widgetForms = WIDGETS.map((f) => uniq([...js(f).matchAll(/form\s*===\s*'([a-z]+)'/g)].map((m) => m[1])).sort());
+check('widgets-draw-the-same-forms', widgetForms.every((forms) => same(forms, widgetForms[0])),
+  widgetForms.map((forms, i) => WIDGETS[i] + ': ' + forms.join(',')));
+
+const panelEvents = ['onPanelShown', 'onPanelFilter', 'panelFilter', 'panelFocusTarget', 'onPanelFocus', 'hidePanel', 'showSettings'];
+const panelMissing = [];
+for (const f of PANELS) {
+  const text = js(f);
+  for (const need of panelEvents) if (!text.includes(need)) panelMissing.push(f + ' missing ' + need);
+}
+check('panels-answer-the-same-events', panelMissing.length === 0, panelMissing);
+
+/* Each skin names its sections differently (PAGES / inline array / SECTIONS), but
+   every one of them keys the nav with the same i18n names: compare those. */
+const sectionIds = SETTINGS.map((f) => uniq([...js(f).matchAll(/'(nav(?:Devices|Look|Widget|Alert|Read|General|Stats|About))'/g)]
+  .map((m) => m[1])).join(','));
+check('settings-have-the-same-sections', sectionIds.every((ids) => ids === sectionIds[0]),
+  sectionIds.map((ids, i) => SETTINGS[i] + ': ' + ids));
+
+/* 5. preferences --------------------------------------------------------- */
+const writtenKeys = new Set();
+for (const f of SETTINGS) {
+  const text = js(f);
+  const rx = /\b(?:setPref|written)\(\s*'([A-Za-z][A-Za-z0-9]*)'/g;
+  let m;
+  while ((m = rx.exec(text))) writtenKeys.add(m[1]);
+}
+const unknownWritten = [...writtenKeys].filter((k) => !prefKeys.includes(k));
+check('settings-write-known-prefs', unknownWritten.length === 0, unknownWritten);
+
+/* A key nothing reads is a switch that does nothing. Retired keys are listed
+   here with the reason, so a new key cannot join them silently. */
+const RETIRED = {
+  miniBar: 'retired in 0.1.0: the mini bar is gone, the key stays in the data contract',
+  followSystem: 'never built: the taskbar band and the tray always follow the Windows mode'
+};
+const pythonCore = fs.existsSync(path.join(ROOT, 'app', 'src-tauri', 'crates', 'vov-core', 'src'))
+  ? fs.readdirSync(path.join(ROOT, 'app', 'src-tauri', 'crates', 'vov-core', 'src')).filter((f) => f.endsWith('.rs'))
+  : [];
+const shellRs = fs.readdirSync(path.join(ROOT, 'app', 'src-tauri', 'src')).filter((f) => f.endsWith('.rs'));
+/* prefs.rs is the definition, not a reader: a key that only appears there (and
+   in the JSON) is a switch nothing acts on. */
+const rustSources = [
+  ...pythonCore.filter((f) => f !== 'prefs.rs').map((f) => fs.readFileSync(path.join(ROOT, 'app', 'src-tauri', 'crates', 'vov-core', 'src', f), 'utf8')),
+  ...shellRs.map((f) => fs.readFileSync(path.join(ROOT, 'app', 'src-tauri', 'src', f), 'utf8'))
+];
+const rustText = rustSources.join('\n');
+const allUiText = JS.map(js).join('\n');
+const camel = (snake) => snake.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+const unread = [];
+for (const key of prefKeys) {
+  if (RETIRED[key]) continue;
+  const snake = key.replace(/([A-Z])/g, '_$1').toLowerCase();
+  const inUi = allUiText.includes("'" + key + "'") || allUiText.includes('.' + key);
+  const inRust = new RegExp('\\b' + snake + '\\b').test(rustText);
+  if (!inUi && !inRust) unread.push(key + ' (' + camel(snake) + ')');
+}
+check('every-pref-is-read', unread.length === 0, unread);
+
+/* 6. status colours ------------------------------------------------------ */
+const states = ['ok', 'low', 'charging', 'full', 'asleep', 'unknown', 'connecting'];
+const tooltip = readUI('tooltip.html');
+const missingStates = states.filter((s) => !new RegExp('\\.d\\.' + s + '\\b').test(tooltip));
+check('tooltip-paints-every-state', missingStates.length === 0, missingStates);
+
+/* report ----------------------------------------------------------------- */
+let failed = 0;
+for (const r of results) {
+  const mark = r.ok ? 'PASS' : 'FAIL';
+  if (!r.ok) failed += 1;
+  console.log(mark.padEnd(5) + r.id + (r.details && r.details.length ? '\n      ' + r.details.join('\n      ') : ''));
+}
+console.log('\n' + results.length + ' checks, ' + (results.length - failed) + ' passed, ' + failed + ' failed');
+process.exit(failed ? 1 : 0);

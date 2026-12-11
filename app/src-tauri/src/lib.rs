@@ -236,6 +236,14 @@ fn apply_cli() {
         if argument == "--menu" {
             std::env::set_var("VOV_SHOW_MENU", "1");
         }
+        if let Some(value) = argument.strip_prefix("--panel-filter=") {
+            // Verification hook: build the panel with a filter already applied, so
+            // a filtered empty state can be checked from a terminal instead of a
+            // click at a guessed coordinate.
+            if value == "pinned" || value == "all" {
+                std::env::set_var("VOV_PANEL_FILTER", value);
+            }
+        }
         if let Some(value) = argument.strip_prefix("--panel=") {
             std::env::set_var("VOV_SHOW_PANEL", value);
         } else if argument == "--panel" {

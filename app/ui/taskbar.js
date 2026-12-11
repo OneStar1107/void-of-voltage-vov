@@ -99,9 +99,7 @@
     // not in the band even though it is still visible everywhere else. The order
     // is the snapshot order, i.e. the order the user dragged in the panel —
     // pinning decides the slot cap and the panel's tab, not the band order.
-    var list = RP.visible().filter(function (device) {
-      return device.chipShow !== false;
-    });
+    var list = RP.bandScope();
     var width = bandWidth();
     var fitOpts = {
       form: form, skin: skin, width: width, side: querySide, theme: theme, open: true, watermark: true

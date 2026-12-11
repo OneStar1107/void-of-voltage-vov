@@ -10,7 +10,8 @@
   var refresh = document.getElementById('refresh');
   var close = document.getElementById('close');
 
-  var filterPinned = false;
+  /* ?filter=pinned is the shell's verification hook (--panel-filter=pinned). */
+  var filterPinned = /[?&]filter=pinned(&|$)/.test(location.search);
   var query = '';
   var focusId = null;
 
@@ -352,14 +353,28 @@
     var prevTop = list.scrollTop;
     list.textContent = '';
     if (!devices.length) {
+      var pinnedOnly = !query && filterPinned;
       var empty = document.createElement('div');
       empty.className = 'pempty';
       var b = document.createElement('b');
-      b.textContent = query ? t('searchEmpty') : t('noDevices');
+      b.textContent = query ? t('searchEmpty') : (pinnedOnly ? t('noPinned') : t('noDevices'));
       var span = document.createElement('span');
-      span.textContent = query ? '' : t('noDevicesHint');
+      span.textContent = query ? '' : (pinnedOnly ? t('noPinnedHint') : t('noDevicesHint'));
       empty.appendChild(b);
       empty.appendChild(span);
+      if (pinnedOnly) {
+        var all = document.createElement('button');
+        all.type = 'button';
+        all.className = 'pempty-act';
+        all.textContent = t('showAll');
+        all.addEventListener('click', function (event) {
+          event.stopPropagation();
+          filterPinned = false;
+          focusId = null;
+          render();
+        });
+        empty.appendChild(all);
+      }
       list.appendChild(empty);
     } else {
       devices.forEach(function (device) { list.appendChild(card(device)); });
@@ -438,11 +453,31 @@
     render();
   }
 
+  /* A click on a taskbar chip names one device: open on that card, in the "all"
+     list, with the keyboard on it. VOID's panel already did this; this skin
+     opened at the top instead, so the same click answered differently depending
+     on the skin. */
+  function focusDevice(id) {
+    if (!id) return;
+    focusId = id;
+    filterPinned = false;
+    query = '';
+    search.value = '';
+    render();
+    requestAnimationFrame(function () {
+      var node = list.querySelector('[data-id="' + id + '"]');
+      if (!node) return;
+      node.focus();
+      node.scrollIntoView({ block: 'center', behavior: RP.reduceMotion() ? 'auto' : 'smooth' });
+    });
+  }
+
   RP.ready.then(function () {
     RP.on(onState);
     RP.onPanelShown(function () {
       query = '';
       search.value = '';
+      if (filterPinned && !RP.pinned().length && RP.visible().length) filterPinned = false;
       render();
     });
     RP.onPanelFilter(function (value) {
@@ -450,10 +485,15 @@
       focusId = null;
       render();
     });
+    RP.onPanelFocus(focusDevice);
     RP.panelFilter().then(function (value) {
       filterPinned = !!value;
       render();
-    }).catch(function () { render(); });
+      /* The panel may have been built by this very click, in which case the
+         broadcast that names the device was sent before this page could hear
+         it. Ask Rust for the target instead of relying on the event. */
+      return RP.panelFocusTarget();
+    }).then(focusDevice).catch(function () { render(); });
   }).catch(function (error) {
     count.textContent = String(error && error.message ? error.message : error);
   });

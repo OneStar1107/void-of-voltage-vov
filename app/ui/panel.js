@@ -12,7 +12,9 @@
   var backdrop = document.getElementById('backdrop');
   var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-filter]'));
 
-  var filter = 'all';
+  /* ?filter=pinned is the shell's verification hook (--panel-filter=pinned);
+     without it the panel opens on the full list. */
+  var filter = /[?&]filter=pinned(&|$)/.test(location.search) ? 'pinned' : 'all';
   var query = '';
   var focusId = null;
 
@@ -394,14 +396,30 @@
     var prevTop = list.scrollTop;
     list.textContent = '';
     if (!devices.length) {
+      /* Three different empties, three different sentences. The pinned tab is a
+         filter over the same table, so with nothing pinned it used to print the
+         "no hardware found" copy - which read as "VOV sees no devices" while the
+         header said 3. Say what is missing and give the way back. */
+      var pinnedOnly = !query && filter === 'pinned';
       var empty = document.createElement('div');
       empty.className = 'pempty';
       var b = document.createElement('b');
-      b.textContent = query ? t('searchEmpty') : t('noDevices');
+      b.textContent = query ? t('searchEmpty') : (pinnedOnly ? t('noPinned') : t('noDevices'));
       var span = document.createElement('span');
-      span.textContent = query ? '' : t('noDevicesHint');
+      span.textContent = query ? '' : (pinnedOnly ? t('noPinnedHint') : t('noDevicesHint'));
       empty.appendChild(b);
       empty.appendChild(span);
+      if (pinnedOnly) {
+        var all = document.createElement('button');
+        all.type = 'button';
+        all.className = 'pempty-act';
+        all.textContent = t('showAll');
+        all.addEventListener('click', function (event) {
+          event.stopPropagation();
+          setFilter('all');
+        });
+        empty.appendChild(all);
+      }
       list.appendChild(empty);
     } else {
       devices.forEach(function (device) { list.appendChild(rowFor(device)); });
@@ -510,6 +528,10 @@
     RP.onPanelShown(function () {
       query = '';
       search.value = '';
+      /* Never open into an empty filtered list when there is something to show:
+         the pinned tab only has content once a device is pinned, and a panel that
+         opens blank on a desk with three devices reads as "it found nothing". */
+      if (filter === 'pinned' && !RP.pinned().length && RP.visible().length) filter = 'all';
       render();
       applyFocusTarget();
     });

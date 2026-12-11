@@ -774,22 +774,6 @@ kbd {
 }
 .widgets { position: absolute; inset: 0 0 78px 0; pointer-events: none; }
 .widget { position: absolute; left: 10px; top: 10px; pointer-events: auto; }
-.minibar {
-  position: absolute;
-  right: 12px;
-  bottom: 56px;
-  z-index: 6;
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 8px;
-  padding: 0 6px;
-  background: rgba(18, 18, 21, .78);
-  border: 1px solid var(--line);
-  border-radius: 2px;
-}
-.minibar i { width: 4px; height: var(--h, 60%); min-height: 2px; background: rgba(242, 242, 245, .75); border-radius: 1px; transition: height .3s; }
-.minibar i.low { background: var(--red); }
 .pet { position: absolute; right: 14px; bottom: 84px; z-index: 5; color: var(--fg); opacity: .9; }
 .pet svg { display: block; }
 

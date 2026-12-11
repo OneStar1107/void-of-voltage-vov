@@ -255,25 +255,16 @@
   }
 
   /* THE widget device list, read by the settings page AND by the embedded live
-     preview, so neither can invent its own order. Identical to
-     widget-common.js scoped(), which is what the desktop window draws:
+     preview, so neither can invent its own order or its own filter. It is
+     RP.widgetScope(), the same helper widget-common.js scoped() uses for the
+     desktop window:
        source  RP.devices = the Rust device table in the order the panel was
                dragged into. Nothing here re-sorts.
-       filter  hidden devices are out; "featured" keeps the pinned ones.
+       filter  hidden out, no level out, the per-device widget switch, then
+               "featured" keeps the pinned ones.
      The multi form then takes the first 4 of THIS list on both sides. */
   function widgetList() {
-    var prefs = RP.prefs || {};
-    /* The same three filters the widget page applies (widget-common scoped():
-       a level to draw, the widget's own per-device switch, then featured). The
-       count under the filter control used RP.visible() alone, so it could say
-       "5 / 5" while the widget drew 3 - a preview that disagreed with the
-       window it previews. */
-    var list = RP.visible().filter(function (d) {
-      return d && d.battery != null && d.widgetShow !== false;
-    });
-    return prefs.widgetFilter === 'featured'
-      ? list.filter(function (d) { return d.pinned; })
-      : list;
+    return RP.widgetScope();
   }
 
   /* One picture of the band, for the real bar and for both previews:
@@ -1631,7 +1622,6 @@
         t({ card: 'dispCard', taskbar: 'dispTaskbar', right: 'dispRight', icon: 'dispIcon' }[prefs.displayMode] || 'dispCard')],
       [t('widgetFilter'), prefs.widgetFilter === 'featured' ? t('filterFeatured') : t('filterAll')],
       [t('ringStyle'), prefs.ringStyle === 'segmented' ? t('ringSegmented') : t('ringContinuous')],
-      [t('miniBar'), prefs.miniBar ? t('on') : t('off')],
       [t('petWidget'), pet ? (RP.lang === 'en' ? pet.en : pet.zh) : t('petNone')]
     ];
     meta.innerHTML = rows.map(function (r) {

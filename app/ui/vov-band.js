@@ -513,9 +513,9 @@
      product bans. Sleeping devices count against the same slot budget as live
      ones: the row is measured once, from the list this returns. */
   function visibleList(devices) {
-    return (devices || []).filter(function (device) {
-      return device && device.chipShow !== false && rawPct(device) != null;
-    });
+    /* The taskbar switch is defined once, in RP.bandScope(); this module only
+       adds the band's own requirement that there be a level to print. */
+    return RP.bandScope(devices).filter(function (device) { return rawPct(device) != null; });
   }
 
   /* Items only, no width fitting: draws the first opts.max devices. Kept for a

@@ -83,15 +83,14 @@
 
   /* Exactly the list taskbar.js hands to VOVBand.fit. */
   function bandDevices() {
-    return RP.visible().filter(function (dev) { return dev.chipShow !== false; });
+    return RP.bandScope();
   }
 
-  /* The widget's own scope (W.scoped): every visible device with a last known
-     level (a sleeping one included), narrowed by the featured filter. */
+  /* The widget's own scope: RP.widgetSlots is the list the desktop widget paints
+     (level, per-device widget switch, featured), so the preview cannot promise a
+     device the window would not draw. */
   function widgetDevices() {
-    var list = RP.visible().filter(function (dev) { return dev.battery != null; });
-    if (get('widgetFilter') === 'featured') list = list.filter(function (dev) { return dev.pinned; });
-    return list;
+    return RP.widgetSlots();
   }
 
   function bandThemeOf() { return ui.bandMetrics && ui.bandMetrics.theme === 'light' ? 'light' : 'dark'; }

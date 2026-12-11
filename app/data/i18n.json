@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 307,
+  "keyCount": 310,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -25,6 +25,9 @@
     "searchEmpty": "没有匹配的设备",
     "noDevices": "还没有设备",
     "noDevicesHint": "插上 2.4G 接收器或打开蓝牙外设，3 秒内会出现在这里。",
+    "noPinned": "还没有固定的设备",
+    "noPinnedHint": "在「全部」里点一下设备，它就会被固定到这里。",
+    "showAll": "看全部设备",
     "allAsleep": "全部休眠",
     "allAsleepHint": "它们会保留最后一次读数；动一下鼠标就会唤醒。",
     "lastRead": "读数时间",
@@ -334,6 +337,9 @@
     "searchEmpty": "No matching device",
     "noDevices": "No devices yet",
     "noDevicesHint": "Plug in a 2.4G receiver or power on a Bluetooth device — it shows up within 3 seconds.",
+    "noPinned": "Nothing pinned yet",
+    "noPinnedHint": "Tap a device under All and it will be pinned here.",
+    "showAll": "Show all devices",
     "allAsleep": "All asleep",
     "allAsleepHint": "Last readings are kept; wiggle a device to wake it.",
     "lastRead": "Last read",
@@ -711,6 +717,18 @@
     "noDevicesHint": {
       "zh": "插上 2.4G 接收器或打开蓝牙外设，3 秒内会出现在这里。",
       "en": "Plug in a 2.4G receiver or power on a Bluetooth device — it shows up within 3 seconds."
+    },
+    "noPinned": {
+      "zh": "还没有固定的设备",
+      "en": "Nothing pinned yet"
+    },
+    "noPinnedHint": {
+      "zh": "在「全部」里点一下设备，它就会被固定到这里。",
+      "en": "Tap a device under All and it will be pinned here."
+    },
+    "showAll": {
+      "zh": "看全部设备",
+      "en": "Show all devices"
     },
     "allAsleep": {
       "zh": "全部休眠",

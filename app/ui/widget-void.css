@@ -282,9 +282,18 @@ svg { display: block; }
 .brow .cell i.low { background: var(--red); }
 .brow .cell i.asleep { background: var(--mut); }
 .brow .cell i.unk, .brow .cell i.connecting { width: 0 !important; }
-.brow b { flex: 0 0 34px; justify-content: flex-end; display: inline-flex; align-items: baseline; font: 600 11px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The reading columns are sized to what they print (100% is 21px, the longest
+   Chinese state word with its lamp 28.5), not to a round 34/46: the slack those
+   columns used to carry went into the middle and shortened every device name.
+   English words are longer, so the state column widens only for that language
+   (the page sets <html lang> on every snapshot). */
+.brow b { flex: 0 0 27px; justify-content: flex-end; display: inline-flex; align-items: baseline; font: 600 11px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .brow b i { font: 600 6.5px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
-.brow .bst { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; flex: 0 0 46px; color: var(--mut2); font: 500 6.5px/1 var(--sans); }
+/* The state column is a fixed 46px so the battery and the figure start at one
+   x on every row; its ink is right-aligned inside that column, so the gap from
+   the last glyph to the card edge is the same 9px the name has on the left. */
+.brow .bst { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; overflow: hidden; flex: 0 0 36px; color: var(--mut2); font: 500 6.5px/1 var(--sans); }
+html[lang="en"] .brow .bst { flex-basis: 46px; }
 .brow .bst > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brow .bst svg { flex: 0 0 auto; }
 .brow.low b, .brow.low b i { color: var(--red); }

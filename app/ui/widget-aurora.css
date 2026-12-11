@@ -327,9 +327,18 @@ body.w-ring .units:not(.n1) .uab { display: none; }
 /* Fixed right-hand columns: the battery and the figure start at the same x on
    every row, whatever the name or the state is (the owner asked for one column,
    not one per row). The name takes the rest and ellipsises. */
-.brow b { flex: 0 0 34px; justify-content: flex-end; display: inline-flex; align-items: baseline; font: 300 12px/1 var(--disp); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+/* Sized to the ink (100% is 23px here, the longest Chinese state word 21), so
+   the slack stays in the name column instead of opening a hole before the state
+   word. English is wider, so that language gets the room it needs. */
+.brow b { flex: 0 0 27px; justify-content: flex-end; display: inline-flex; align-items: baseline; font: 300 12px/1 var(--disp); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .brow b i { font: 600 7px/1 var(--disp); font-style: normal; color: var(--mut); margin-left: 1px; }
-.brow .bst { flex: 0 0 46px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 7px/1.2 var(--sans); color: var(--mut2); }
+/* Fixed 46px column, ink right-aligned inside it: the battery and the figure
+   keep one x on every row, and the last glyph sits the same 9px from the card
+   edge that the name sits from the left one. The span carries the ellipsis so
+   a long word trims at its own end, not off the column's left edge. */
+.brow .bst { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; flex: 0 0 30px; min-width: 0; overflow: hidden; font: 500 7px/1.2 var(--sans); color: var(--mut2); }
+html[lang="en"] .brow .bst { flex-basis: 41px; }
+.brow .bst > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brow.low b, .brow.low b i, .brow.low .bst { color: var(--bad); }
 .brow.asleep b, .brow.asleep b i { color: #6b6b74; }
 .brow.asleep .bst { color: var(--mut); }
