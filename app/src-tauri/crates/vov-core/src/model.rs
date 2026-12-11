@@ -156,6 +156,12 @@ pub struct Device {
     pub rise_at: u64,
     #[serde(default)]
     pub asleep: bool,
+    /// A recent answer is followed by silence: the link is being re-established.
+    /// Ephemeral (cleared when the app restarts), because it describes *now*, not
+    /// a fact worth persisting — a stale true would paint a device as waiting for
+    /// a link nobody is trying to build.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub connecting: bool,
     #[serde(default)]
     pub pinned: bool,
     pub trust: String,
@@ -271,6 +277,10 @@ pub enum DeviceState {
     Charging,
     Full,
     Asleep,
+    /// The device answered recently and has now stopped answering: the link is
+    /// being re-established. It is a *waiting* state, not a reading, so the UI
+    /// must not keep painting the last percentage as if it were current.
+    Connecting,
     Unknown,
 }
 
@@ -283,6 +293,7 @@ impl DeviceState {
             DeviceState::Charging => "charging",
             DeviceState::Full => "full",
             DeviceState::Asleep => "asleep",
+            DeviceState::Connecting => "connecting",
             DeviceState::Unknown => "unknown",
         }
     }
@@ -294,6 +305,7 @@ impl DeviceState {
             DeviceState::Charging => "stCharging",
             DeviceState::Full => "stFull",
             DeviceState::Asleep => "stAsleep",
+            DeviceState::Connecting => "stConnecting",
             DeviceState::Unknown => "stUnknown",
         }
     }

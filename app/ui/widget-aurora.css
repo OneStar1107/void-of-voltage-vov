@@ -3,6 +3,7 @@
   --ink: #1d1d1f;
   --mut: #86868b;
   --mut2: #a6a6ad;
+  --link: #4c6b7e;
   --line: #e8e8ed;
   --line2: #dcdce3;
   --ok: #34c759;
@@ -314,6 +315,10 @@ body.has-charge .tile.charging b { color: var(--ok); }
    while the device sleeps; the header lamp has had the same state since the
    state class was introduced. */
 .wval.asleep, .wsq.asleep, .wdigits.asleep { color: var(--mut2); }
+.wval.connecting, .wsq.connecting, .wdigits.connecting, .tile.connecting b,
+.pill b.connecting, .battrow b.connecting, .iconbadge.connecting b { color: var(--link); }
+.wwait { color: var(--link); }
+.hdr.connecting .dot { background: var(--link); }
 .pill b.asleep { color: var(--mut2); }
 .iconbadge.asleep b, .iconbadge.asleep b i { color: var(--mut2); }
 

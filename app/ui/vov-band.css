@@ -62,6 +62,9 @@
   --vb-lv-low: #FF8A96;
   --vb-lv-mid: #FFC862;
   --vb-lv-high: #9FD8FF;
+  /* The link tone: neither the level scale nor the charging bolt. 7.9:1 on the
+     dark taskbar (--vb-link vs #15161A), so the waiting dots are not a whisper. */
+  --vb-link: #A8C0D0;
 }
 .vovband[data-theme="light"] {
   --vb-ink: #1D1D1F;
@@ -75,6 +78,8 @@
   --vb-lv-low: #C41E32;
   --vb-lv-mid: #8A5600;
   --vb-lv-high: #1B6FA8;
+  /* 5.2:1 on the light taskbar (#FFFFFF), and distinct from the light bolt. */
+  --vb-link: #4C6B7E;
 }
 
 /* ---------------- shared item ---------------- */
@@ -459,6 +464,67 @@
 .vovband[data-skin="porcelain"] .vb-dial .vb-num { font-size: 7.8px; }
 .vovband[data-skin="porcelain"] .vb-needle { width: 1px; height: 7.4px; margin-left: -.5px; border-radius: 0; }
 
+/* ============================ connecting ============================
+   Between the last answer and the sleep rule the chip must not keep painting a
+   number that stopped being a measurement. The figure becomes three dots, the
+   gauge a travelling dash, and the ink is the link tone. Motion runs only while
+   a device is actually in this state (a bounded window, 15 s), so the band is
+   still frame-still at rest; reduce-motion turns the dots into a held mark. */
+.vovband .vb.connecting .vb-num { color: var(--vb-link); }
+.vovband .vb.connecting .vb-mark { opacity: .82; }
+.vovband .vb.connecting .vb-gauge,
+.vovband .vb.connecting .vb-rule,
+.vovband .vb.connecting .vb-arcs,
+.vovband .vb.connecting .vb-rings,
+.vovband .vb.connecting .vb-dials,
+.vovband .vb.connecting .vb-needle { opacity: 1; }
+
+.vovband .vb-wait { display: inline-flex; align-items: center; justify-content: center; gap: 2.5px; min-width: 22px; }
+/* 4.5 px on a 22 px plate: an ellipsis you can read from a meter away, without
+   the word "connecting" (which no 62 px chip can hold in three languages). */
+.vovband .vb-wait i { width: 4.5px; height: 4.5px; border-radius: 50%; background: currentColor; opacity: .24; animation: vbWait 1.25s ease-in-out infinite; }
+.vovband .vb-ring .vb-wait, .vovband .vb-dial .vb-wait { gap: 1.5px; min-width: 13px; }
+.vovband .vb-ring .vb-wait i, .vovband .vb-dial .vb-wait i { width: 2.6px; height: 2.6px; }
+.vovband .vb-wait i:nth-child(2) { animation-delay: .16s; }
+.vovband .vb-wait i:nth-child(3) { animation-delay: .32s; }
+.vovband[data-skin="void"] .vb-wait i { border-radius: 0; }
+.vovband[data-skin="porcelain"] .vb-wait i { width: 2.5px; height: 2.5px; border-radius: 0; }
+@keyframes vbWait {
+  0%, 62%, 100% { opacity: .22; }
+  18% { opacity: 1; }
+}
+
+/* The gauge and the capsule fill: a dashed rule that travels instead of a fill
+   that claims a level. */
+.vovband .vb-gauge.vb-wait i,
+.vovband .vb-fill.vb-wait { width: 100% !important; background: repeating-linear-gradient(90deg, var(--vb-link) 0 5px, transparent 5px 9px); background-size: 9px 100%; opacity: .85; animation: vbDash .9s linear infinite; }
+.vovband[data-skin="porcelain"] .vb-gauge.vb-wait i,
+.vovband[data-skin="porcelain"] .vb-fill.vb-wait { height: 1px; }
+@keyframes vbDash { to { background-position: 9px 0; } }
+
+/* AURORA's continuous arc becomes the same travelling dash on the stroke. */
+.vovband .vb-arcs.vb-wait .vb-arc-wait { stroke: var(--vb-link); stroke-dasharray: 12 8; animation: vbStroke 1.1s linear infinite; }
+@keyframes vbStroke { to { stroke-dashoffset: -20; } }
+
+/* Ring and dial: a short arc orbits the muted scale. */
+.vovband .vb-arc-wait { stroke: var(--vb-link); }
+.vovband .vb-wait-spin { transform-box: view-box; transform-origin: 12px 12px; animation: vbSpin 1.7s linear infinite; }
+.vovband .vb-dials .vb-wait-spin { transform-origin: 13px 13px; }
+.vovband[data-skin="void"] .vb-wait-spin { animation-timing-function: steps(24, end); }
+@keyframes vbSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
 @media (prefers-reduced-motion: reduce) {
   .vovband .vb { transition: none; }
+  .vovband .vb-wait i { animation: none; opacity: .78; }
+  .vovband .vb-gauge.vb-wait i,
+  .vovband .vb-fill.vb-wait { animation: none; opacity: .5; }
+  .vovband .vb-arcs.vb-wait .vb-arc-wait { animation: none; opacity: .7; }
+  .vovband .vb-wait-spin { animation: none; }
 }
+/* The app's own switch, not the OS one (the band page sets .reduce). */
+.reduce .vovband .vb-wait i { animation: none; opacity: .78; }
+.reduce .vovband .vb-gauge.vb-wait i,
+.reduce .vovband .vb-fill.vb-wait { animation: none; opacity: .5; }
+.reduce .vovband .vb-arcs.vb-wait .vb-arc-wait { animation: none; opacity: .7; }
+.reduce .vovband .vb-wait-spin { animation: none; }
+

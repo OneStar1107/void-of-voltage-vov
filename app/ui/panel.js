@@ -63,6 +63,9 @@
      "no claim", never as a negative. */
   function powerOf(device) { return (device && device.power) || 'unknown'; }
 
+  function waitDots() {
+    return '<span class="pwait" aria-hidden="true"><i></i><i></i><i></i></span>';
+  }
   function chargeMark(device) {
     var power = powerOf(device);
     if (power === 'charging') return '<span class="pch on" aria-hidden="true">' + boltSvg() + '</span>';
@@ -99,12 +102,15 @@
     button.className = 'prow' +
       (device.state === 'low' ? ' low' : '') +
       (device.state === 'asleep' ? ' asleep' : '') +
+      (device.state === 'connecting' ? ' connecting' : '') +
       (device.state === 'unknown' ? ' unk' : '');
     button.dataset.id = device.id;
     button.setAttribute('role', 'listitem');
     button.setAttribute('aria-pressed', device.pinned ? 'true' : 'false');
     button.dataset.power = powerOf(device);
-    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + pct + (pct === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
+    button.setAttribute('aria-label', device.state === 'connecting'
+      ? RP.nameOf(device) + ' · ' + t(device.stateKey) + (pct === '\u2014' ? '' : ' · ' + t('lastPct', { n: pct }))
+      : RP.nameOf(device) + ' · ' + pct + (pct === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
     button.tabIndex = 0;
 
     if (device.pinned) {
@@ -126,16 +132,36 @@
     var name = document.createElement('b');
     name.textContent = RP.nameOf(device);
     pn.appendChild(name);
+    if (device.state === 'connecting') {
+      // The row keeps its identity and says what is happening; the standard code
+      // rides along so the taxonomy is visible where the details live.
+      var note = document.createElement('small');
+      note.className = 'pwait-note';
+      note.appendChild(document.createTextNode(t(device.stateKey)));
+      if (device.standard && device.standard.code) {
+        var code = document.createElement('span');
+        code.className = 'pcode';
+        code.textContent = device.standard.code;
+        note.appendChild(code);
+      }
+      pn.appendChild(note);
+    }
     button.appendChild(pn);
 
     var pv = document.createElement('span');
     pv.className = 'pv';
-    pv.insertAdjacentHTML('beforeend', chargeMark(device));
-    pv.appendChild(document.createTextNode(pct));
-    if (pct !== '\u2014') {
-      var unit = document.createElement('i');
-      unit.textContent = '%';
-      pv.appendChild(unit);
+    if (device.state === 'connecting') {
+      // No current number to draw: the last reading lives in the label and the
+      // tooltip, never in the figure a glance would trust.
+      pv.insertAdjacentHTML('beforeend', waitDots());
+    } else {
+      pv.insertAdjacentHTML('beforeend', chargeMark(device));
+      pv.appendChild(document.createTextNode(pct));
+      if (pct !== '\u2014') {
+        var unit = document.createElement('i');
+        unit.textContent = '%';
+        pv.appendChild(unit);
+      }
     }
     button.appendChild(pv);
 

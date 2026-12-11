@@ -65,7 +65,13 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
                 id: view.device.id.clone(),
                 name: view.name_text.clone(),
                 state: view.state_label.clone(),
-                pct: view.device.battery.map(|value| value as f64),
+                // A waiting device has no current level: the tray tooltip must
+                // not print the stale one next to the state word.
+                pct: if view.state == "connecting" {
+                    None
+                } else {
+                    view.device.battery.map(|value| value as f64)
+                },
                 charging: view.state == "charging",
                 brand: view.brand_abbr.clone(),
                 kind: view.device.device_type.clone(),
@@ -219,6 +225,8 @@ fn apply_cli() {
             std::env::set_var("VOV_SETTINGS_PAGE", value);
         } else if argument == "--settings" {
             std::env::set_var("VOV_SHOW_SETTINGS", "1");
+        } else if argument == "--t7-trace" {
+            std::env::set_var("VOV_T7_TRACE", "1");
         } else if argument == "--read" {
             std::env::set_var("VOV_READ_NOW", "1");
         } else if let Some(value) = argument.strip_prefix("--widget=") {
@@ -334,9 +342,46 @@ fn leave_elevation() -> bool {
     }
 }
 
+/// `--report`: print the current device table with the standard codes and exit,
+/// before the single-instance check and before WebView2. A verification hook in
+/// the `--read` family: it lets a terminal prove what VOV now classifies without
+/// screenshotting the band.
+pub fn report_once() -> bool {
+    if !std::env::args().any(|argument| argument == "--report") {
+        return false;
+    }
+    match vov_core::StateStore::open_default().and_then(|store| store.snapshot()) {
+        Ok(snapshot) => {
+            for view in &snapshot.devices {
+                let note = if view.standard.note.is_empty() {
+                    String::new()
+                } else {
+                    format!("\t{}", view.standard.note)
+                };
+                println!(
+                    "{}\t{}\t{}\t{}\t{}\t{}\t{}{}",
+                    view.name_text,
+                    view.device.conn,
+                    view.state,
+                    view.device.power.as_str(),
+                    view.standard.code,
+                    view.standard.label,
+                    view.standard.detail,
+                    note
+                );
+            }
+        }
+        Err(error) => eprintln!("E_REPORT: {error}"),
+    }
+    true
+}
+
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = MAIN_THREAD.set(std::thread::current().id());
     apply_cli();
+    if report_once() {
+        return Ok(());
+    }
     // The elevated context has to be left before the single-instance name is
     // taken, so the replacement is not rejected as a second copy.
     if leave_elevation() {
@@ -506,6 +551,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 // answer, and the tray/band already have a surface to paint into.
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(40));
+                    if let Err(error) = probe::discover(&handle) {
+                        eprintln!("E_DISCOVER: {error}");
+                    }
+                    // One follow-up pass: a Bluetooth device that was already
+                    // connected before VOV started can still be missing from the
+                    // first enumeration (measured 2026-12-11: the FlyDigi BS2 Pro
+                    // appears about two seconds in, while the Xbox is already
+                    // listed). Without this the row only showed up on the next
+                    // five-minute read, so the band was missing a device the user
+                    // was holding. A full pass costs a few hundred milliseconds.
+                    std::thread::sleep(std::time::Duration::from_millis(2_500));
                     if let Err(error) = probe::discover(&handle) {
                         eprintln!("E_DISCOVER: {error}");
                     }

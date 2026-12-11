@@ -4,6 +4,7 @@
   --fg: #f2f2f5;
   --mut: #8a8a93;
   --mut2: #6a6a72;
+  --link: #a8c0d0;
   --line: rgba(255, 255, 255, .10);
   --line2: rgba(255, 255, 255, .16);
   --red: #ff002c;
@@ -234,6 +235,10 @@ body.w-digits .card { padding: 6px 9px 7px; }
    the muted ink while the device is asleep; the pet already sits in its dormant
    pose from the same verdict. */
 .wval.asleep, .wsq.asleep, .wdigits.asleep { color: var(--mut); }
+/* waiting: the figure is three dots, not a stale level */
+.wval.connecting, .wsq.connecting, .wdigits.connecting, .r.connecting > b,
+.pill b.connecting, .wbatt b.connecting, .iconbadge.connecting b { color: var(--link); }
+.wwait { color: var(--link); }
 .pill b.asleep, .wbatt b.asleep { color: var(--mut); }
 .cell i.asleep { background: var(--mut); }
 .iconbadge.asleep b, .iconbadge.asleep b i { color: var(--mut); }

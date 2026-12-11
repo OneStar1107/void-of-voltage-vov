@@ -71,10 +71,25 @@
   function stateText(device) {
     try { return RP.t(RP.stateKey(device)); } catch (error) { return ''; }
   }
+  /* The waiting state: VOV has seen this device answer and then fall silent, so
+     the last percentage is a memory, not a reading. Every surface replaces the
+     digits with the same three-dot signal rather than painting a stale number. */
+  function connecting(device) {
+    try { return RP.stateOf(device) === 'connecting'; } catch (error) { return false; }
+  }
+  function waitDots() {
+    return '<span class="vb-num vb-wait" aria-hidden="true"><i></i><i></i><i></i></span>';
+  }
+  function lastText(device) {
+    var value = RP.fmtPct(device);
+    if (value === '\u2014') return '';
+    try { return RP.t('lastPct', { n: value }); } catch (error) { return ''; }
+  }
   /* compact = the gauge forms (ring, dial). A 24px ring already draws the scale
      around the figure, so the unit glyph would only crowd the ticks; the number
      stays the panel's number and the unit is in the tooltip and the aria label. */
   function numHtml(device, compact) {
+    if (connecting(device)) return waitDots();
     var value = RP.fmtPct(device);
     if (value === '\u2014') return '<span class="vb-num">\u2014</span>';
     return '<span class="vb-num">' + value + (compact ? '' : '<u>%</u>') + '</span>';
@@ -93,6 +108,12 @@
     return '';
   }
   function titleFor(device) {
+    if (connecting(device)) {
+      // No current percentage: say what is happening and, if there is one, what
+      // the last real reading was. An em dash would read as "no reading ever".
+      var wait = [RP.nameOf(device), stateText(device), lastText(device)];
+      return wait.filter(Boolean).join(' \u00b7 ');
+    }
     var parts = [RP.nameOf(device), pctText(device), stateText(device)];
     var remaining = RP.remainText(device);
     if (remaining) parts.push(remaining);
@@ -102,6 +123,7 @@
     var state = RP.stateOf(device);
     var level = levelOf(device);
     var cls = 'vb vb-' + form + (state === 'low' ? ' low' : '') + (state === 'asleep' ? ' asleep' : '') +
+      (state === 'connecting' ? ' connecting' : '') +
       (state === 'unknown' ? ' unk' : '') + (extra ? ' ' + extra : '');
     return ' type="button" class="' + cls + '"' + (level ? ' data-level="' + level + '"' : '') +
       ' data-id="' + esc(device.id) + '" style="--vb-frac:' + fracOf(device).toFixed(4) + '"' +
@@ -134,6 +156,11 @@
      skins show the same reading with the same scale. */
 
   function gauge(device) {
+    if (connecting(device)) {
+      // No fill to draw: the plate cuts a travelling dashed rule instead, which
+      // reads as "a signal being acquired" rather than as a level.
+      return '<span class="vb-gauge vb-wait" aria-hidden="true"><i></i></span>';
+    }
     var dash = (fracOf(device) * 100).toFixed(1);
     return '<span class="vb-gauge" aria-hidden="true"><i style="width:' + dash + '%"></i></span>';
   }
@@ -149,6 +176,13 @@
      keeps the hairline 1px while the box stretches. */
   var ARC_PATH = 'M2 5.7C24 1.2 76 1.2 98 5.7';
   function arcSvg(device) {
+    if (connecting(device)) {
+      return '<svg class="vb-arcs vb-wait" viewBox="0 0 100 7" preserveAspectRatio="none" aria-hidden="true" focusable="false">' +
+        '<path class="vb-arc-track" d="' + ARC_PATH + '" pathLength="100" fill="none" stroke-width="1"' +
+        ' vector-effect="non-scaling-stroke"/>' +
+        '<path class="vb-arc-wait" d="' + ARC_PATH + '" pathLength="100" fill="none" stroke-width="1"' +
+        ' vector-effect="non-scaling-stroke"/></svg>';
+    }
     var dash = (fracOf(device) * 100).toFixed(1);
     return '<svg class="vb-arcs" viewBox="0 0 100 7" preserveAspectRatio="none" aria-hidden="true" focusable="false">' +
       '<path class="vb-arc-track" d="' + ARC_PATH + '" pathLength="100" fill="none" stroke-width="1"' +
@@ -178,7 +212,7 @@
   /* Capsule: a shallow track instead of a deep chip. Same three surfaces — ink
      plate, glass pill, paper strip — and the same level ink in the fill. */
   function capsule(device, skin, opts) {
-    var bar = '<span class="vb-fill" aria-hidden="true"></span>';
+    var bar = '<span class="vb-fill' + (connecting(device) ? ' vb-wait' : '') + '" aria-hidden="true"></span>';
     return '<button' + attrs(device, 'cap') + '>' + bar +
       '<span class="vb-mark">' + RP.brandMark(device.brand, skin === 'aurora' ? 13 : 12) + '</span>' +
       numHtml(device) + stateMark(device) +
@@ -237,7 +271,24 @@
       '" stroke-linecap="' + (cap || 'round') + '" stroke-dasharray="' + len.toFixed(2) + ' ' + circ.toFixed(2) +
       '" transform="rotate(-90 12 12)"/>';
   }
+  /* The waiting ring: a short arc orbits a muted scale. It is the same signal as
+     the chip's three dots (a link being acquired) in each skin's own line weight:
+     VOID square-cut, AURORA round with its halo habit, PORCELAIN hairline. */
+  function waitRingSvg(skin) {
+    var radius = skin === 'aurora' ? 9.1 : skin === 'porcelain' ? 8.4 : 9.6;
+    var width = skin === 'aurora' ? 1.6 : skin === 'porcelain' ? 1.1 : 1.3;
+    var out = '<svg class="vb-rings vb-wait" viewBox="0 0 24 24" aria-hidden="true" focusable="false">';
+    if (skin === 'porcelain') {
+      out += '<circle class="vb-arc-outline" cx="12" cy="12" r="11.1" fill="none" stroke-width=".55"/>';
+    }
+    out += '<circle class="vb-arc-track" cx="12" cy="12" r="' + radius + '" fill="none" stroke-width="' + width + '"/>';
+    out += '<g class="vb-wait-spin"><circle class="vb-arc-wait" cx="12" cy="12" r="' + radius +
+      '" fill="none" stroke-width="' + (width + 0.7).toFixed(2) + '" stroke-linecap="' +
+      (skin === 'void' ? 'butt' : 'round') + '" stroke-dasharray="6 12"/></g>';
+    return out + '</svg>';
+  }
   function ringSvg(device, skin) {
+    if (connecting(device)) return waitRingSvg(skin);
     var frac = fracOf(device);
     var segmented = pref('ringStyle') === 'segmented';
     var out = '<svg class="vb-rings" viewBox="0 0 24 24" aria-hidden="true" focusable="false">';
@@ -271,7 +322,32 @@
      A 240-degree scale with a pointer. VOID keeps a bare scale and a square
      pointer, AURORA adds the continuous trail a glass instrument would hold,
      PORCELAIN a hairline register circle outside the ticks. */
+  function waitDialSvg(skin) {
+    var count = 12;
+    var start = 150;
+    var sweep = 240;
+    var center = 13;
+    var out = '<svg class="vb-dials vb-wait" viewBox="0 0 26 26" aria-hidden="true" focusable="false">';
+    if (skin === 'porcelain') {
+      out += '<circle class="vb-arc-outline" cx="13" cy="13" r="12.1" fill="none" stroke-width=".5"/>';
+    }
+    for (var i = 0; i < count; i += 1) {
+      var angle = (start + sweep * i / count) * Math.PI / 180;
+      var major = (i % 3 === 0) || (i === count - 1);
+      var inner = major ? 8.4 : 9.6;
+      var outer = skin === 'porcelain' ? 11.4 : 11.2;
+      out += '<line class="vb-tick" x1="' + (center + inner * Math.cos(angle)).toFixed(2) +
+        '" y1="' + (center + inner * Math.sin(angle)).toFixed(2) + '" x2="' +
+        (center + outer * Math.cos(angle)).toFixed(2) + '" y2="' +
+        (center + outer * Math.sin(angle)).toFixed(2) + '"/>';
+    }
+    out += '<g class="vb-wait-spin"><circle class="vb-arc-wait" cx="13" cy="13" r="7.2" fill="none" ' +
+      'stroke-width="1.5" stroke-linecap="' + (skin === 'void' ? 'butt' : 'round') +
+      '" stroke-dasharray="7 12"/></g>';
+    return out + '</svg>';
+  }
   function dialSvg(device, skin) {
+    if (connecting(device)) return waitDialSvg(skin);
     /* Start at 150 degrees and sweep clockwise to 390 (= 30): the scale opens
        at the bottom, which is where the figure sits, instead of opening on the
        left the way the old -120..120 sweep did. */
@@ -315,7 +391,7 @@
     /* CSS rotate(0) points up; the scale starts at 150 degrees from 3 o'clock,
        which is rotate(240) for a pointer. */
     var angle = 240 + 240 * frac;
-    var needle = rawPct(device) == null ? '' :
+    var needle = (rawPct(device) == null || connecting(device)) ? '' :
       '<span class="vb-needle" style="transform:rotate(' + angle.toFixed(1) + 'deg)"></span>';
     return '<button' + attrs(device, 'dial') + '>' + dialSvg(device, skin) + needle + numHtml(device, true) + '</button>';
   }

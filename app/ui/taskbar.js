@@ -89,6 +89,7 @@
     var form = queryForm || RP.getPref('trayForm');
     if (VOVBand.forms.indexOf(form) === -1) form = 'chip';
     var theme = document.body.dataset.theme === 'dark' ? 'dark' : 'light';
+    document.body.classList.toggle('reduce', !!RP.getPref('reduceMotion'));
     document.body.dataset.form = form;
     document.body.dataset.skin = skin;
     document.body.dataset.side = querySide;
@@ -120,10 +121,23 @@
     }
     band.setAttribute('aria-label', t('taskbar') + ' \u00b7 ' + t('devicesN').replace('{n}', String(list.length)));
     reportHits();
+    // Trace-only: proves whether a slow T7 row is the backend or this paint.
+    var t7 = list.filter(function (device) {
+      return (device.id || '').indexOf('36f9') >= 0;
+    })[0];
+    if (t7) trace('ui t7 state=' + RP.stateOf(t7) + ' pct=' + RP.fmtPct(t7));
   }
 
   function tipText(device) {
     if (!device) return '';
+    if (RP.stateOf(device) === 'connecting') {
+      // No current percentage: the label says what is happening, then what the
+      // last real reading was, so the number cannot be mistaken for a live one.
+      var last = RP.fmtPct(device);
+      var parts = [RP.nameOf(device), t(RP.stateKey(device))];
+      if (last !== '\u2014') parts.push(RP.t('lastPct', { n: last }));
+      return parts.join(' \u00b7 ');
+    }
     var pct = RP.fmtPct(device);
     return RP.nameOf(device) + ' \u00b7 ' + pct + (pct === '\u2014' ? '' : '%') +
       ' \u00b7 ' + t(RP.stateKey(device));

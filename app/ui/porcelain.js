@@ -54,6 +54,9 @@
     return d.getFullYear() + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.' + ('0' + d.getDate()).slice(-2);
   }
   function pctCell(device) {
+    if (device.state === 'connecting') {
+      return '<span class="pw" aria-hidden="true"><i></i><i></i><i></i></span>';
+    }
     var value = RP.fmtPct(device);
     return value === '\u2014' ? '\u2014' : value + '<u>%</u>';
   }
@@ -64,6 +67,7 @@
   function powerOf(device) { return (device && device.power) || 'unknown'; }
 
   function chargeMark(device) {
+    if (device.state === 'connecting') return '';
     var power = powerOf(device);
     if (power === 'charging') {
       return '<span class="mk-bolt on" aria-hidden="true"><svg viewBox="5.2 2 13 20" fill="currentColor" aria-hidden="true"><path d="M13.6 2 5.2 13.4h5.1L8.9 22l8.6-11.4h-5.2L13.6 2Z"/></svg></span>';
@@ -95,12 +99,15 @@
     button.className = 'r-row' +
       (device.state === 'low' ? ' low' : '') +
       (device.state === 'asleep' ? ' asleep' : '') +
+      (device.state === 'connecting' ? ' link' : '') +
       (device.pinned ? ' pin' : '');
     button.dataset.id = device.id;
     button.tabIndex = 0;
     button.setAttribute('aria-pressed', device.pinned ? 'true' : 'false');
     button.dataset.power = powerOf(device);
-    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + RP.fmtPct(device) + (RP.fmtPct(device) === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
+    button.setAttribute('aria-label', device.state === 'connecting'
+      ? RP.nameOf(device) + ' · ' + t(device.stateKey) + (RP.fmtPct(device) === '\u2014' ? '' : ' · ' + t('lastPct', { n: RP.fmtPct(device) }))
+      : RP.nameOf(device) + ' · ' + RP.fmtPct(device) + (RP.fmtPct(device) === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
     button.innerHTML =
       '<span class="rk"><i></i></span>' +
       '<span class="rm"><span class="rn"><b>' + RP.escape(RP.nameOf(device)) + '</b><i class="ld"></i>' +

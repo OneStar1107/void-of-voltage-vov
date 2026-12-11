@@ -8,6 +8,7 @@ use crate::model::{
     PowerState, Remaining, WidgetState, Wizard,
 };
 use crate::prefs::Prefs;
+use crate::standard::StandardView;
 
 /// A device plus every derived value the UI is allowed to render. The UI never
 /// recomputes state, percent text, remaining time, labels or host text.
@@ -36,6 +37,9 @@ pub struct DeviceView {
     pub power: String,
     pub power_key: String,
     pub power_label: String,
+    /// The standard-taxonomy translation: the primary code, its label, and the
+    /// full breakdown (connection + power + runtime). The UI never rebuilds it.
+    pub standard: StandardView,
     /// Measured 7- and 14-point series so RP.history(d, days) stays synchronous.
     /// Empty until the device has really been read twice; the UI shows its
     /// "not enough data" state instead of a curve nobody measured.
@@ -118,6 +122,7 @@ impl DeviceView {
             power: device.power.as_str().to_string(),
             power_key: device.power.power_key().to_string(),
             power_label: String::new(),
+            standard: StandardView::default(),
             history7,
             history14,
         }

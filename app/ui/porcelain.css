@@ -4,6 +4,7 @@
   --ink: #141414;
   --mut: #7a7a78;
   --mut2: #8a8a85;
+  --link: #4c6b7e;
   --line: #e6e6e2;
   --line2: #d5d5cf;
   --red: #e4442f;
@@ -107,6 +108,14 @@ input { font: inherit; color: inherit; }
 .rn .rv u { text-decoration: none; font-size: 8px; color: var(--mut2); }
 .r-row.low .rv, .r-row.low .rv u { color: var(--red); }
 .r-row.asleep { opacity: .55; }
+/* Waiting is printed as three dots and the word lives in the label: a paper
+   receipt still has to look like a receipt, not a spinner. */
+.r-row.link .rv { color: var(--link); }
+.r-row .pw { display: inline-flex; align-items: center; gap: 2px; }
+.r-row .pw i { width: 3px; height: 3px; border-radius: 50%; background: var(--link); opacity: .24; animation: pwwait 1.25s ease-in-out infinite; }
+.r-row .pw i:nth-child(2) { animation-delay: .16s; }
+.r-row .pw i:nth-child(3) { animation-delay: .32s; }
+@keyframes pwwait { 0%, 62%, 100% { opacity: .22; } 18% { opacity: 1; } }
 .mk-bolt, .mk-full { display: inline-flex; align-items: center; justify-content: center; width: 1em; height: 1em; flex: 0 0 auto; margin-left: 2px; vertical-align: -.12em; overflow: visible; font-size: 9px; line-height: 1; letter-spacing: 0; color: var(--ink); }
 .mk-bolt svg, .mk-full svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .r-row.low .rv .mk-bolt { color: var(--red); }
@@ -151,6 +160,7 @@ input { font: inherit; color: inherit; }
 .menu button:hover { background: #f4f3ef; }
 
 @media (prefers-reduced-motion: reduce) {
+  .r-row .pw i { animation: none; opacity: .78; }
   .receipt { animation: none; }
   .mk-bolt.on::after { animation: none !important; opacity: 0; }
 }

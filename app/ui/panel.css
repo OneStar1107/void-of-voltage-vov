@@ -7,6 +7,9 @@
   --fg: #f2f2f5;
   --mut: #8a8a93;
   --mut2: #6a6a72;
+  /* The link tone: neither the level scale nor the charging bolt. 7.9:1 on the
+     panel surface, so the waiting dots read at a glance. */
+  --link: #a8c0d0;
   --red: #ff002c;
   --ok: #f2f2f5;
   --blue: #6e8bff;
@@ -235,6 +238,16 @@ input { font: inherit; color: inherit; }
 .prow.low .pv, .prow.low .pv i { color: var(--red); }
 .prow.asleep { opacity: .55; }
 .prow.unk .pv, .prow.unk .pv i { color: var(--mut2); }
+/* The waiting row keeps full opacity (it is not asleep) and replaces the figure
+   with three dots, so the stale percentage is never the thing a glance reads. */
+.prow.connecting .pv { color: var(--link); }
+.prow .pwait { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
+.prow .pwait i { width: 3px; height: 3px; border-radius: 50%; background: var(--link); opacity: .24; animation: pwait 1.25s ease-in-out infinite; }
+.prow .pwait i:nth-child(2) { animation-delay: .16s; }
+.prow .pwait i:nth-child(3) { animation-delay: .32s; }
+@keyframes pwait { 0%, 62%, 100% { opacity: .22; } 18% { opacity: 1; } }
+.prow .pwait-note { display: flex; align-items: center; gap: 5px; margin-top: 2px; font: 500 10px/1.2 var(--sans); color: var(--mut); white-space: nowrap; }
+.prow .pwait-note .pcode { font: 600 9px/1 var(--mono); letter-spacing: .05em; color: var(--mut2); }
 
 .pfoot {
   display: flex;
@@ -261,7 +274,9 @@ input { font: inherit; color: inherit; }
   .panel { animation: none; }
   .prow:hover::before { animation: none; transform: scaleY(1); }
   .prow .pch.on::after { animation: none; opacity: 0; }
+  .prow .pwait i { animation: none; opacity: .78; }
 }
+.rm .prow .pwait i { animation: none; opacity: .78; }
 
 /* M4 prefs: density and reduced motion are settings, not stylesheet forks. */
 .dense .prow { padding: 5px 11px; }

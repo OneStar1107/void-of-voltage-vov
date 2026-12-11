@@ -35,6 +35,10 @@
     mchose:     { zh: '迈从',       en: 'MCHOSE',     abbr: 'MCH', color: '#9B8CFF' },
     sony:       { zh: '索尼',       en: 'Sony',       abbr: 'SNY', color: '#7C8CFF' },
     siberia:    { zh: '西伯利亚',   en: 'XIBERIA',    abbr: 'XIB', color: '#4F7CFF' },
+    /* 37D7: FlyDigi. brand_for() has returned this key since 0.8.0, but the
+       table never held it, so every FlyDigi row failed validation on insert and
+       silently stayed out of the device list. */
+    flydigi:    { zh: '飞智',       en: 'FlyDigi',    abbr: 'FLY', color: '#FF6A00' },
     unknown:    { zh: '未知',       en: 'Unknown',    abbr: '?',   color: '#8A8A93' }
   };
 
@@ -223,6 +227,9 @@
        not (docs/charging-detection.md §6.2 red line). Same key, honest copy. */
     stFull:             { zh: '满电', en: 'Full' },
     stAsleep:           { zh: '已休眠', en: 'Asleep' },
+    /* The link answered a moment ago and is being rebuilt. The waiting state, so
+       the label never carries a percentage of its own. */
+    stConnecting:       { zh: '正在连接', en: 'Connecting' },
     stUnknown:          { zh: '读不到', en: 'Unavailable' },
     stDisconnected:     { zh: '未连接', en: 'Not connected' },
 
@@ -243,6 +250,7 @@
     toFull:             { zh: '约 {m} 分钟充满', en: 'Full in ~{m} min' },
     chargingPct:        { zh: '充电中 {n}%', en: 'Charging {n}%' },
     fullPct:            { zh: '满电 {n}%', en: 'Full {n}%' },
+    lastPct:            { zh: '上次 {n}%', en: 'last {n}%' },
     drained:            { zh: '按最近 7 天放电曲线折算', en: 'Estimated from the last 7 days' },
 
     /* trust */

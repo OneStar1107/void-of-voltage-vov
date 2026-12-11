@@ -18,6 +18,7 @@ use crate::model::{
 use crate::power::{self, Signals, Transport, Watch};
 use crate::prefs::Prefs;
 use crate::samples::{self, Samples, Trend};
+use crate::standard;
 use crate::rules::{
     self, fmt_pct, format_hhmm, in_dnd, minutes_of_day, now_millis, remain_text, remaining,
     state_of, LOG_CAP, MAX_TASKBAR_SLOTS, NOTIFICATION_CAP, UNKNOWN_PERCENT,
@@ -224,6 +225,19 @@ const FAST_MISSES: u8 = 4;
 /// shortest window that cannot be a doze.
 const SLOW_MISSES: u8 = 3;
 const SLOW_SILENT_MS: u64 = 45_000;
+
+/// Consecutive misses before the UI may say "connecting". One FF AA is normal
+/// on a 2.4G channel; two in a row (about 4.8 s at the 2.4 s watch cadence) is a
+/// link that is no longer there.
+const CONNECT_MISSES: u8 = 2;
+/// The device must have been silent for this long before it counts: a fast probe
+/// that simply missed once is not a broken link yet.
+const CONNECT_MIN_SILENT_MS: u64 = 3_500;
+/// Give up waiting after this much silence and let the sleep rule take over.
+/// Measured on this machine: the T7 GT needs about nine seconds to rebuild its
+/// 2.4G link after leaving the dock, so fifteen seconds is the whole transition
+/// with room to spare, and a device that was switched off still falls to asleep.
+const CONNECT_MAX_MS: u64 = 15_000;
 
 pub struct StateStore {
     data: DataBundle,
@@ -456,7 +470,7 @@ impl StateStore {
 
         // When state.json already owns a device list it is authoritative. Re-adding
         // missing seed devices here would resurrect a device the user forgot.
-        let devices = match &state.devices {
+        let mut devices = match &state.devices {
             Some(value) => {
                 serde_json::from_value::<Vec<Device>>(value.clone()).map_err(|error| {
                     VovError::StateInvalid {
@@ -478,6 +492,12 @@ impl StateStore {
                 reason: error.to_string(),
             }
         })?;
+        // `connecting` describes the link at this instant, not a fact to resume:
+        // a state file written mid-transition must not make a restarted app claim
+        // a link is still being built.
+        for device in &mut devices {
+            device.connecting = false;
+        }
 
         let wizard = match &state.wizard {
             Some(value) => {
@@ -1325,7 +1345,38 @@ impl StateStore {
         // stopped. The old rule demanded three misses *and* three minutes on both
         // cadences, which is why a peripheral whose vendor sleep timer was set to
         // one minute could sit on "online" for another two.
-        let asleep_now = if update.measured {
+        // "Connecting" is the window between a real answer and the sleep rule:
+        // the device was here seconds ago and is now silent, which is what a 2.4G
+        // headset does while it rebuilds its link (measured on this machine: four
+        // misses over nine seconds between leaving the dock and the receiver's
+        // docked answer). It is deliberately NOT "asleep": a sleeping device has
+        // not answered for a long time, a connecting one was just talking.
+        let last_answer = self
+            .watches
+            .get(id)
+            .map(|watch| watch.last_answer_ms())
+            .unwrap_or(0);
+        let silent_since_answer = now_ms.saturating_sub(last_answer);
+        let was_connecting = self.devices[index].connecting;
+        let connecting_now = update.measured
+            && !update.online
+            && last_answer > 0
+            && misses >= CONNECT_MISSES
+            && silent_since_answer >= CONNECT_MIN_SILENT_MS
+            && silent_since_answer <= CONNECT_MAX_MS
+            && self.devices[index].battery.is_some();
+
+        let asleep_now = if connecting_now {
+            // The link is being re-established; the sleep rule's evidence is the
+            // same silence, so it must not win the same second the UI starts
+            // saying "connecting".
+            false
+        } else if was_connecting && update.measured && !update.online {
+            // The waiting window expired on a miss. Never fall back to the stale
+            // number the waiting state existed to hide: the row is asleep until
+            // it answers again.
+            true
+        } else if update.measured {
             if answered {
                 false
             } else if was_asleep {
@@ -1431,6 +1482,7 @@ impl StateStore {
             || current.charging != next_charging
             || current.power != next_power
             || current.asleep != asleep_now
+            || current.connecting != connecting_now
             || current.trust != next_trust
             || (!update.provider.trim().is_empty() && current.provider != update.provider);
         if changed {
@@ -1439,6 +1491,7 @@ impl StateStore {
             device.charging = next_charging;
             device.power = next_power;
             device.asleep = asleep_now;
+            device.connecting = connecting_now;
             device.trust = next_trust;
             if !update.provider.trim().is_empty() {
                 device.provider = update.provider.to_string();
@@ -1466,10 +1519,11 @@ impl StateStore {
             .iter()
             .position(|device| device.id == id)
             .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
-        if self.devices[index].asleep == asleep {
+        if self.devices[index].asleep == asleep && !self.devices[index].connecting {
             return Ok(false);
         }
         self.devices[index].asleep = asleep;
+        self.devices[index].connecting = false;
         self.changed()?;
         Ok(true)
     }
@@ -1666,27 +1720,53 @@ impl StateStore {
             // knowing which one a state maps to.
             let power_key = device.power.power_key();
             let power_label = self.data.i18n.t(lang, power_key, &[])?;
-            devices.push(
-                DeviceView::new(
-                    device,
-                    state,
-                    state_label,
-                    fmt_pct(device),
-                    remaining(device),
-                    remain_text(&self.data.i18n, lang, device)?,
-                    device.name.get(lang).to_string(),
-                    brand
-                        .map(|item| item.get(lang).to_string())
-                        .unwrap_or_default(),
-                    brand.map(|item| item.abbr.clone()).unwrap_or_default(),
-                    brand.map(|item| item.color.clone()).unwrap_or_default(),
-                    type_label,
-                    host_text,
-                    self.history_of(&device.id, 7),
-                    self.history_of(&device.id, 14),
-                )
-                .with_power(device.power, power_key, power_label),
-            );
+            let mut view = DeviceView::new(
+                device,
+                state,
+                state_label,
+                fmt_pct(device),
+                remaining(device),
+                remain_text(&self.data.i18n, lang, device)?,
+                device.name.get(lang).to_string(),
+                brand
+                    .map(|item| item.get(lang).to_string())
+                    .unwrap_or_default(),
+                brand.map(|item| item.abbr.clone()).unwrap_or_default(),
+                brand.map(|item| item.color.clone()).unwrap_or_default(),
+                type_label,
+                host_text,
+                self.history_of(&device.id, 7),
+                self.history_of(&device.id, 14),
+            )
+            .with_power(device.power, power_key, power_label);
+            // The standard taxonomy is a translation of the row, computed once
+            // here so the three skins cannot each invent their own sentence.
+            view.standard = standard::classify(&standard::Evidence {
+                connected: !device.asleep && device.power != PowerState::Offline,
+                connecting: device.connecting,
+                asleep: device.asleep,
+                // XIBERIA is the one reader whose charge verdict is the receiver
+                // link flag itself: link-down is "on the dock or the cable".
+                link_down: device.provider.eq_ignore_ascii_case("xiberia")
+                    && matches!(
+                        device.power,
+                        PowerState::Charging | PowerState::FullOnPower
+                    ),
+                battery: device
+                    .battery
+                    .map(|value| value.clamp(0, 100) as u8),
+                charge: match device.power {
+                    PowerState::Charging => Some(true),
+                    PowerState::PoweredIdle => Some(false),
+                    _ => None,
+                },
+                power: device.power,
+                transport: Transport::from_conn(&device.conn, true),
+                provider: device.provider.as_str(),
+                low_threshold: self.prefs.threshold().clamp(0, 100) as u8,
+            })
+            .view(lang);
+            devices.push(view);
         }
 
         let app = AppInfo {
@@ -1872,6 +1952,7 @@ mod reorder_tests {
             battery_at: 0,
             rise_at: 0,
             asleep: false,
+            connecting: false,
             pinned: false,
             trust: "verified".to_string(),
             drain: 1.0,
@@ -1994,6 +2075,7 @@ mod reading_tests {
             battery_at: 0,
             rise_at: 0,
             asleep: true,
+            connecting: false,
             pinned: false,
             trust: "documented".to_string(),
             drain: 1.0,
@@ -2230,11 +2312,145 @@ mod reading_tests {
         assert_eq!(store.by_id("m1").expect("row").power, PowerState::Charging);
     }
 
+    /// The 9-second gap measured on this machine (t7-trace.log, 2026-12-11
+    /// 22:03:32): the headset stops answering before the receiver's docked
+    /// answer arrives. The row must say "connecting", not keep the last 100%.
+    #[test]
+    fn a_recent_answer_then_silence_says_connecting() {
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(80), 1_000))
+            .expect("answer");
+        let miss = |now: u64| {
+            ReadingUpdate::new(None, "documented", "test", now)
+                .with_online(false)
+                .with_transport(Transport::Rf {
+                    receiver_present: true,
+                })
+        };
+        store.apply_reading("m1", &miss(4_000)).expect("miss 1");
+        assert!(
+            !store.by_id("m1").expect("row").connecting,
+            "one miss is the normal FF AA of a 2.4G channel"
+        );
+        store.apply_reading("m1", &miss(7_000)).expect("miss 2");
+        let device = store.by_id("m1").expect("row");
+        assert!(device.connecting, "two misses over 3.5 s is a link being rebuilt");
+        assert!(!device.asleep, "waiting is not sleep");
+        assert_eq!(device.battery, Some(80), "the last level is kept, not shown");
+        assert_eq!(
+            rules::state_of(device, 20),
+            DeviceState::Connecting,
+            "the waiting state must win over the stale reading"
+        );
+    }
+
+    #[test]
+    fn an_answer_ends_the_wait_immediately() {
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(80), 1_000))
+            .expect("answer");
+        let silent = |now: u64| {
+            ReadingUpdate::new(None, "documented", "test", now)
+                .with_online(false)
+                .with_transport(Transport::Rf {
+                    receiver_present: true,
+                })
+        };
+        store.apply_reading("m1", &silent(4_000)).expect("miss 1");
+        store.apply_reading("m1", &silent(7_000)).expect("miss 2");
+        assert!(store.by_id("m1").expect("row").connecting);
+        store
+            .apply_reading("m1", &pass(Some(79), 8_000))
+            .expect("answer");
+        let device = store.by_id("m1").expect("row");
+        assert!(!device.connecting);
+        assert_eq!(device.battery, Some(79));
+        assert_eq!(rules::state_of(device, 20), DeviceState::Ok);
+    }
+
+    /// The waiting window is bounded: a device that never comes back must end in
+    /// sleep, never by quietly returning to the stale number it was hiding.
+    #[test]
+    fn the_waiting_window_ends_in_sleep_not_a_stale_number() {
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(80), 1_000))
+            .expect("answer");
+        let silent = |now: u64| {
+            ReadingUpdate::new(None, "documented", "test", now)
+                .with_online(false)
+                .with_transport(Transport::Rf {
+                    receiver_present: true,
+                })
+        };
+        for now in [4_000u64, 7_000, 10_000, 13_000, 16_000] {
+            store.apply_reading("m1", &silent(now)).expect("miss");
+        }
+        assert!(
+            store.by_id("m1").expect("row").connecting,
+            "at 15 s of silence the wait is still legal"
+        );
+        store.apply_reading("m1", &silent(17_000)).expect("miss");
+        let device = store.by_id("m1").expect("row");
+        assert!(!device.connecting, "the wait is over");
+        assert!(device.asleep, "and the row is asleep, not full again");
+        assert_eq!(rules::state_of(device, 20), DeviceState::Asleep);
+    }
+
+    #[test]
+    fn a_device_that_never_answered_never_waits() {
+        let mut store = open_temp();
+        store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(None, "documented", "test", 3_000)
+                    .with_online(false)
+                    .with_transport(Transport::Rf {
+                        receiver_present: true,
+                    }),
+            )
+            .expect("miss");
+        assert!(
+            !store.by_id("m1").expect("row").connecting,
+            "there is no link to rebuild if it never answered"
+        );
+    }
+
+    /// The waiting state must survive the whole view pipeline, not only the row
+    /// flag: the three skins read state/stateLabel and the panel reads
+    /// standard.code, so this asserts the payload they actually receive.
+    #[test]
+    fn the_snapshot_renders_connecting_with_the_standard_code() {
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(100), 1_000))
+            .expect("answer");
+        let silent = |now: u64| {
+            ReadingUpdate::new(None, "documented", "test", now)
+                .with_online(false)
+                .with_transport(Transport::Rf {
+                    receiver_present: true,
+                })
+        };
+        store.apply_reading("m1", &silent(4_000)).expect("miss 1");
+        store.apply_reading("m1", &silent(7_000)).expect("miss 2");
+        let snapshot = store.snapshot().expect("snapshot");
+        let view = &snapshot.devices[0];
+        assert_eq!(view.state, "connecting");
+        assert_eq!(view.state_label, "\u{6b63}\u{5728}\u{8fde}\u{63a5}");
+        assert_eq!(view.standard.code, "204");
+        assert_eq!(view.standard.label, "\u{91cd}\u{8fde}\u{4e2d}");
+        assert_eq!(view.standard.detail, "204 重连中");
+        assert_eq!(view.pct, "100", "the old level is still carried for the label");
+    }
+
     /// 0.9.1.1 is not valid Cargo semver, so it is injected from
     /// package.metadata.release-version. The About page reads this exact value;
     /// a regression here would show the wrong release number on screen.
     #[test]
     fn the_about_version_is_the_release_number() {
-        assert_eq!(env!("VOV_APP_VERSION"), "0.9.1.4");
+        assert_eq!(env!("VOV_APP_VERSION"), "0.9.2.0");
     }
 }

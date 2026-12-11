@@ -9,9 +9,16 @@ pub const LOG_CAP: usize = 200;
 pub const NOTIFICATION_CAP: usize = 8;
 pub const UNKNOWN_PERCENT: &str = "\u{2014}";
 
-/// PRD 7.1: unknown -> asleep -> charging -> full -> low -> ok.
-/// A device that is asleep but has no reading is Unknown, not Asleep.
+/// PRD 7.1: unknown -> connecting -> asleep -> charging -> full -> low -> ok.
+///
+/// `Connecting` comes first because it is the only state that says "do not
+/// trust the number you are about to draw": the device stopped answering a
+/// moment ago and the link is being rebuilt. A device that is asleep but has no
+/// reading is Unknown, not Asleep.
 pub fn state_of(device: &Device, low_threshold: i32) -> DeviceState {
+    if device.connecting {
+        return DeviceState::Connecting;
+    }
     let Some(battery) = device.battery else {
         return DeviceState::Unknown;
     };

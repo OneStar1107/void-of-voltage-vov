@@ -72,6 +72,7 @@
   function powerOf(device) { return (device && device.power) || 'unknown'; }
 
   function mark(device) {
+    if (device.state === 'connecting') return '';
     var power = powerOf(device);
     if (power === 'charging') return '<span class="au-mk bolt" aria-hidden="true">' + boltSvg() + '</span>';
     if (power === 'fullOnPower') return '<span class="au-mk chk" aria-hidden="true">' + checkSvg() + '</span>';
@@ -105,6 +106,7 @@
     if (device.pinned) cls.push('on');
     if (power === 'charging' || power === 'fullOnPower') cls.push('chg');
     if (s === 'asleep') cls.push('sleep');
+    if (s === 'connecting') cls.push('link');
     if (s === 'unknown') cls.push('unk');
     if (s === 'low') cls.push('low');
     var value = pct(device);
@@ -116,11 +118,15 @@
     button.tabIndex = 0;
     button.setAttribute('aria-pressed', device.pinned ? 'true' : 'false');
     button.dataset.power = power;
-    button.setAttribute('aria-label', RP.nameOf(device) + ' · ' + value + (value === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
+    button.setAttribute('aria-label', s === 'connecting'
+      ? RP.nameOf(device) + ' · ' + t(device.stateKey) + (value === '\u2014' ? '' : ' · ' + t('lastPct', { n: value }))
+      : RP.nameOf(device) + ' · ' + value + (value === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
     button.innerHTML =
       (device.pinned ? starSvg(false) : '<span class="pinplus" aria-hidden="true">' + plusSvg() + '</span>') +
       '<span class="dcicon">' + typeIcon(device) + '</span>' +
-      '<span class="dcpct">' + value + (value === '\u2014' ? '' : '<i>%</i>') + '</span>' +
+      '<span class="dcpct">' + (s === 'connecting'
+        ? '<span class="au-wait" aria-hidden="true"><i></i><i></i><i></i></span>'
+        : value + (value === '\u2014' ? '' : '<i>%</i>')) + '</span>' +
       '<span class="au-line"><span class="dcname">' + RP.escape(RP.nameOf(device)) + '</span>' + mark(device) + '</span>';
     button.addEventListener('focus', function () { focusId = device.id; });
     button.addEventListener('click', function (event) {

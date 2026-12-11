@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 307,
+  "keyCount": 309,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -38,6 +38,7 @@
     "stCharging": "充电中",
     "stFull": "满电",
     "stAsleep": "已休眠",
+    "stConnecting": "正在连接",
     "stUnknown": "读不到",
     "stDisconnected": "未连接",
     "pwCharging": "已通电 · 正在充电",
@@ -51,6 +52,7 @@
     "toFull": "约 {m} 分钟充满",
     "chargingPct": "充电中 {n}%",
     "fullPct": "满电 {n}%",
+    "lastPct": "上次 {n}%",
     "drained": "按最近 7 天放电曲线折算",
     "trustVerified": "真机验证",
     "trustDocumented": "文档依据",
@@ -347,6 +349,7 @@
     "stCharging": "Charging",
     "stFull": "Full",
     "stAsleep": "Asleep",
+    "stConnecting": "Connecting",
     "stUnknown": "Unavailable",
     "stDisconnected": "Not connected",
     "pwCharging": "On power · charging",
@@ -360,6 +363,7 @@
     "toFull": "Full in ~{m} min",
     "chargingPct": "Charging {n}%",
     "fullPct": "Full {n}%",
+    "lastPct": "last {n}%",
     "drained": "Estimated from the last 7 days",
     "trustVerified": "Verified",
     "trustDocumented": "Documented",
@@ -764,6 +768,10 @@
       "zh": "已休眠",
       "en": "Asleep"
     },
+    "stConnecting": {
+      "zh": "正在连接",
+      "en": "Connecting"
+    },
     "stUnknown": {
       "zh": "读不到",
       "en": "Unavailable"
@@ -815,6 +823,10 @@
     "fullPct": {
       "zh": "满电 {n}%",
       "en": "Full {n}%"
+    },
+    "lastPct": {
+      "zh": "上次 {n}%",
+      "en": "last {n}%"
     },
     "drained": {
       "zh": "按最近 7 天放电曲线折算",

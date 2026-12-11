@@ -5,6 +5,7 @@
 //! the rows the table already owns. The *wizard* is the only path that adds a row,
 //! because adding a device is a user decision, not a side effect.
 
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -18,6 +19,26 @@ use vov_core::{Device, LocalizedText, Snapshot, StateStore};
 use crate::AppState;
 
 type CmdResult<T> = Result<T, String>;
+
+/// Timestamped T7 trace, enabled by --t7-trace.
+///
+/// The plug/unplug numbers (5 s / 10 s) cannot be attributed without knowing
+/// whether the receiver only started returning link-down ten seconds after the
+/// cable went in, or VOV only asked ten seconds later. One line per state change
+/// plus one per wait change answers that from the user's own plug.
+pub(crate) fn t7_trace(line: &str) {
+    if std::env::var_os("VOV_T7_TRACE").is_none() {
+        return;
+    }
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return };
+    let path = std::path::PathBuf::from(local).join("VOV").join("t7-trace.log");
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+    let stamp = chrono::Local::now().format("%H:%M:%S%.3f");
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "{stamp} {line}");
+    }
+}
+
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -332,6 +353,7 @@ pub async fn vov_wizard_finish(
                 charging: false,
                 power: vov_core::PowerState::Unknown,
                 asleep: !candidate.connected,
+                connecting: false,
                 pinned: false,
                 trust,
                 drain: 2.6,
@@ -483,6 +505,7 @@ pub fn watch_wake(app: AppHandle) {
         // the periodic scan uses, just delivered while it matters.
         let mut misses: std::collections::BTreeMap<String, u8> =
             std::collections::BTreeMap::new();
+        let mut last_wait = 0u64;
         loop {
             let now = vov_core::rules::now_millis() as u64;
             let mut charging: Vec<WatchedRow> = Vec::new();
@@ -551,6 +574,12 @@ pub fn watch_wake(app: AppHandle) {
                 .chain(t7_idle.iter())
             {
                 let Some(reading) = vov_hid::scan::probe_id(&row.id) else { continue };
+                if row.id.contains("36f9") {
+                    t7_trace(&format!(
+                        "probe id={} connected={} battery={:?} charge={:?}",
+                        row.id, reading.connected, reading.battery, reading.charge
+                    ));
+                }
                 // No answer is the periodic read's evidence for most rows, but an
                 // ASUS row is polled here exactly because its FF AA / standby
                 // answer is the device's own sleep statement. Waiting for the
@@ -571,6 +600,32 @@ pub fn watch_wake(app: AppHandle) {
                                 changed_any = true;
                             }
                         }
+                    } else {
+                        // A device that answered a moment ago and is silent now
+                        // is reconnecting, not asleep. Feeding the miss is what
+                        // lets the store age the row and the UI say "connecting";
+                        // without it the 2.4G headset kept painting its last
+                        // "100%" for the whole nine-second gap measured in
+                        // %LOCALAPPDATA%/VOV/t7-trace.log (2026-12-11 22:03:32).
+                        let at = vov_core::rules::now_millis() as u64;
+                        let update =
+                            vov_core::ReadingUpdate::new(None, &row.trust, &row.provider, at)
+                                .with_online(false)
+                                .with_transport(row.transport);
+                        let state = app.state::<AppState>();
+                        let changed = state
+                            .store
+                            .lock()
+                            .ok()
+                            .and_then(|mut store| store.apply_reading(&row.id, &update).ok())
+                            .map(|applied| applied.changed)
+                            .unwrap_or(false);
+                        if row.id.contains("36f9") {
+                            t7_trace(&format!("miss applied id={} changed={changed}", row.id));
+                        }
+                        if changed {
+                            changed_any = true;
+                        }
                     }
                     continue;
                 }
@@ -590,6 +645,9 @@ pub fn watch_wake(app: AppHandle) {
                     .and_then(|mut store| store.apply_reading(&row.id, &update).ok())
                     .map(|applied| applied.changed)
                     .unwrap_or(false);
+                if row.id.contains("36f9") {
+                    t7_trace(&format!("applied id={} changed={changed}", row.id));
+                }
                 if changed {
                     changed_any = true;
                 }
@@ -640,6 +698,15 @@ pub fn watch_wake(app: AppHandle) {
             if !t7_idle.is_empty() {
                 wait = wait.min(t7_wait);
             }
+            if wait != last_wait {
+                t7_trace(&format!(
+                    "wait={wait} charging={} sleepers={} t7_idle={}",
+                    charging.len(),
+                    sleepers.len(),
+                    t7_idle.len()
+                ));
+                last_wait = wait;
+            }
             std::thread::sleep(Duration::from_millis(wait));
         }
         WATCHING.store(false, Ordering::SeqCst);
@@ -658,6 +725,7 @@ static TRANSITION_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub fn kick_transition(app: &AppHandle) {
     let generation = TRANSITION_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    t7_trace(&format!("kick start gen={generation}"));
     let app = app.clone();
     std::thread::spawn(move || {
         let offsets = [0u64, 80, 160, 320, 640, 1_200, 2_000];
@@ -692,6 +760,10 @@ pub fn kick_transition(app: &AppHandle) {
             let mut changed_any = false;
             for row in rows {
                 let Some(reading) = vov_hid::scan::probe_id(&row.id) else { continue };
+                t7_trace(&format!(
+                    "kick offset={offset} connected={} battery={:?} charge={:?}",
+                    reading.connected, reading.battery, reading.charge
+                ));
                 if !reading.connected {
                     continue;
                 }
@@ -710,6 +782,9 @@ pub fn kick_transition(app: &AppHandle) {
                     .and_then(|mut store| store.apply_reading(&row.id, &update).ok())
                     .map(|applied| applied.changed)
                     .unwrap_or(false);
+                if row.id.contains("36f9") {
+                    t7_trace(&format!("applied id={} changed={changed}", row.id));
+                }
                 if changed {
                     changed_any = true;
                 }
@@ -831,6 +906,7 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     charging: false,
                     power: vov_core::PowerState::Unknown,
                     asleep: !candidate.connected,
+                    connecting: false,
                     pinned: false,
                     trust: candidate.trust.clone(),
                     drain: 2.6,
@@ -961,4 +1037,41 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
 /// this name; it is the same discover pass, so both buttons behave identically.
 pub fn refresh_now(app: &AppHandle) -> CmdResult<Snapshot> {
     discover(app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every brand brand_for() can return must exist in brands.json.
+    ///
+    /// Regression guard for 2026-12-11: 37D7 mapped to "flydigi", the table had
+    /// no such key, and every FlyDigi BS2 Pro insert failed validation with
+    /// "unknown brand" — the scan saw five endpoints, added four, and the fifth
+    /// only ever showed up as "1 次写入失败" in the read log.
+    #[test]
+    fn every_brand_the_probe_returns_exists_in_the_data() {
+        let data = vov_core::DataBundle::embedded().expect("embedded data");
+        let vids = [
+            "0B05:1ACE",
+            "046D:C094",
+            "1532:007E",
+            "1038:1234",
+            "057E:2009",
+            "045E:0B13",
+            "054C:0CE6",
+            "36F9:F009",
+            "35F0:0001",
+            "373B:0001",
+            "37D7:1002",
+            "0000:0000",
+        ];
+        for vidpid in vids {
+            let brand = brand_for(vidpid, "test");
+            assert!(
+                data.brands.contains_key(&brand),
+                "brand_for({vidpid}) = {brand}, which brands.json does not contain"
+            );
+        }
+    }
 }

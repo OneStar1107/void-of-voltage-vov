@@ -30,9 +30,14 @@ body { display: flex; align-items: center; justify-content: center; }
 .tip .d.low { background: #FF5A6E; }
 .tip .d.charging { background: #7FD8FF; }
 .tip .d.asleep, .tip .d.unknown { background: #8A8A93; }
+/* Connecting is a live wait, not a reading: the link tone plus a slow pulse. */
+.tip .d.connecting { background: #A8C0D0; animation: linkPulse 1.25s ease-in-out infinite; }
+@keyframes linkPulse { 0%, 100% { opacity: .35; } 45% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tip .d.connecting { animation: none; opacity: .9; } }
 #text { overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-color-scheme: light) {
   .tip { background: #FFFFFF; color: #1D1D1F; border-color: rgba(29, 29, 31, .14); box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .35); }
+  .tip .d.connecting { background: #4C6B7E; }
 }
   </style>
 </head>

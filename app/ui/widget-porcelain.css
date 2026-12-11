@@ -3,6 +3,7 @@
   --ink: #141414;
   --mut: #7a7a78;
   --mut2: #8a8a85;
+  --link: #4c6b7e;
   --line: #e6e6e2;
   --line2: #d5d5cf;
   --red: #e4442f;
@@ -202,6 +203,9 @@ svg { display: block; }
    The single-device forms carry no state mark, so the printed figure goes quiet
    while the device sleeps. */
 .wval.asleep, .wsq.asleep, .wdigits.asleep { color: var(--mut); }
+.wval.connecting, .wsq.connecting, .wdigits.connecting, .r.connecting > b,
+.caprow b.connecting, .battrow b.connecting, .iconbadge.connecting b { color: var(--link); }
+.wwait { color: var(--link); }
 .caprow b.asleep, .battrow b.asleep { color: var(--mut); }
 .iconbadge.asleep b, .iconbadge.asleep b i { color: var(--mut); }
 .wdsub { margin-top: auto; font: 400 8px/1.2 var(--sans); color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

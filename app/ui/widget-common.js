@@ -104,10 +104,17 @@
     for (var i = 0; i < list.length; i += 1) if (list[i].pinned) return list[i];
     return list[0] || null;
   }
-  function pct(d) { return d ? RP.fmtPct(d) : '\u2014'; }
+  /* The waiting state: the last level is a memory, so the widget prints three
+     dots (a fixed glyph, because this surface is a still instrument) and every
+     consumer below suppresses the stale number, the ring fill and the mark. */
+  function waiting(d) { return !!d && d.state === 'connecting'; }
+  function pct(d) {
+    if (waiting(d)) return '\u00b7\u00b7\u00b7';
+    return d ? RP.fmtPct(d) : '\u2014';
+  }
   function num(d) { return d && d.battery != null ? d.battery : null; }
   function low(d) { return !!d && d.state === 'low'; }
-  function unknown(d) { return !d || d.battery == null || d.state === 'unknown'; }
+  function unknown(d) { return !d || d.battery == null || d.state === 'unknown' || waiting(d); }
   /* Every charge claim below reads the Rust verdict on device.power, never the
      legacy boolean and never a reading of its own. Only "charging" is charging;
      "fullOnPower" is full (a device at 100% on power may be float-charging,
@@ -125,6 +132,7 @@
   function typeText(d) { return d && d.typeLabel ? d.typeLabel : ''; }
   function remain(d) { return d && d.remainText ? d.remainText : ''; }
   function fill(d) {
+    if (waiting(d)) return 0;
     var v = num(d);
     return v == null ? 0 : Math.max(0, Math.min(100, v));
   }
@@ -133,6 +141,7 @@
      already decided low/unknown/asleep/charging. */
   function stateClass(d) {
     if (!d) return ' unk';
+    if (waiting(d)) return ' connecting';
     if (unknown(d)) return ' unk';
     if (low(d)) return ' low';
     if (charging(d)) return ' charging';
@@ -165,10 +174,22 @@
       '<circle cx="6" cy="6" r="3.1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
   }
 
+  /* Three ink dots: the still form of the taskbar's waiting signal. */
+  function waitMark(px) {
+    var size = px || 10;
+    var step = size * 0.28;
+    var out = '<svg class="wwait" width="' + size + '" height="' + size + '" viewBox="0 0 12 12" aria-hidden="true" focusable="false">';
+    for (var i = 0; i < 3; i += 1) {
+      out += '<circle cx="' + (6 - step + i * step).toFixed(2) + '" cy="6" r="1.15" fill="currentColor"/>';
+    }
+    return out + '</svg>';
+  }
+
   /* One mark per row: bolt while charging, check while full, a dark lamp while
-     asleep, nothing else. The order follows stateClass, so a row and its mark
+     asleep, a dot trio while waiting, nothing else. The order follows stateClass, so a row and its mark
      cannot disagree about which claim wins. */
   function mark(d, px) {
+    if (waiting(d)) return waitMark(px);
     if (charging(d)) return bolt(px);
     if (full(d)) return check(px);
     if (asleep(d)) return lamp(px);
@@ -402,6 +423,7 @@
     charging: charging,
     full: full,
     asleep: asleep,
+    waiting: waiting,
     stateText: stateText,
     stateClass: stateClass,
     name: name,
