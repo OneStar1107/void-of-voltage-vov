@@ -180,8 +180,18 @@ pub fn vov_taskbar_side(app: AppHandle, side: String) -> CmdResult<()> {
 fn rebuild_band(app: &AppHandle, dual: bool) -> CmdResult<()> {
     let run = move |app: &AppHandle| -> Result<(), String> {
         crate::taskbar::teardown(app);
-        crate::taskbar::setup(app, dual)?;
-        crate::taskbar::ensure_click_hook(app);
+        /* Attach the replacement on a later turn. Destroying the old host and
+           creating the new one in the same event-loop turn is the destroy-then-
+           create order that wedges WebView2, and the band is the surface the app
+           is judged by. The side/align preference is already saved, so the new
+           host reads the same values the command just wrote. */
+        crate::uiop::defer_named(app, "band-setup", 300, move |app| {
+            // setup_locked, not setup: the job already holds the window gate.
+            if let Err(error) = crate::taskbar::setup_locked(app, dual) {
+                eprintln!("E_TASKBAR: {error}");
+            }
+            crate::taskbar::ensure_click_hook(app);
+        });
         Ok(())
     };
     if crate::is_main_thread() {

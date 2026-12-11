@@ -531,6 +531,17 @@ fn explorer_taskbar_responding() -> bool {
 }
 
 pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
+    if !crate::is_main_thread() {
+        return Err("E_TASKBAR: setup must run on the event loop".to_string());
+    }
+    match crate::uiop::enter() {
+        Some(_permit) => setup_locked(app, dual_screen),
+        None => Err("E_TASKBAR: another window operation is in flight".to_string()),
+    }
+}
+
+/// The body of setup. Runs on the event loop, inside a window-gate job.
+pub(crate) fn setup_locked(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
     // "每块显示器都显示": one hosted band per real taskbar. Off means the
     // primary taskbar only; secondary hosts that already exist are closed below.
     if !explorer_taskbar_responding() {
@@ -666,7 +677,9 @@ pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
             let _ = window.close();
         }
     }
+    crate::boot::mark_t("band-setup-turn");
     if failures.is_empty() {
+        crate::boot::mark_t("band-setup-done");
         Ok(())
     } else {
         Err(failures.join("; "))
@@ -729,6 +742,21 @@ pub fn present(app: &AppHandle) -> bool {
 /// Close every taskbar band window. Explorer drops the host with them; the next
 /// attach rebuilds it, which is what the "tray only" preference needs.
 pub fn teardown(app: &AppHandle) {
+    if !crate::is_main_thread() {
+        // destroy() from an IPC thread only posts the teardown; taking the gate
+        // there would prove nothing. Post the whole job to the loop instead.
+        crate::uiop::defer_named(app, "taskbar-teardown", 0, |app| teardown_locked(app));
+        return;
+    }
+    match crate::uiop::enter() {
+        Some(_permit) => teardown_locked(app),
+        None => crate::uiop::defer_named(app, "taskbar-teardown", 150, |app| teardown_locked(app)),
+    }
+}
+
+/// The body of teardown. Runs on the event loop, inside a window-gate job.
+pub(crate) fn teardown_locked(app: &AppHandle) {
+    crate::boot::mark_t("band-teardown");
     if let Ok(mut hover) = HOVER.lock() {
         *hover = None;
     }

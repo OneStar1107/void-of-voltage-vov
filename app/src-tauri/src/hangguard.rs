@@ -86,6 +86,18 @@ pub fn start(app: &AppHandle) {
         // scan can all take seconds. A stall during boot is not this guard's job.
         std::thread::sleep(Duration::from_secs(45));
         loop {
+            /* A window operation that has been running for this long is the
+               hang, not a slow build: on 2026-12-12 the loop sat inside one
+               WebView2 creation while its nested message pump kept answering the
+               ping below, so the ping alone would never have caught it. */
+            let stalled = crate::uiop::stall_ms();
+            if stalled > 20_000 {
+                note(&format!(
+                    "E_UIOP_STALL: a window operation has been running for {stalled} ms; exiting so the desktop is released ({})",
+                    diagnostic(&app)
+                ));
+                std::process::exit(70);
+            }
             let started = Instant::now();
             if !ping(&app, Duration::from_secs(5)) {
                 // One slow frame is not a hang: give the loop a second, longer

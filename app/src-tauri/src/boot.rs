@@ -16,6 +16,10 @@ use std::time::Instant;
 
 static ORIGIN: OnceLock<Instant> = OnceLock::new();
 static MARKS: Mutex<Vec<(u128, String)>> = Mutex::new(Vec::new());
+/// Serializes the append itself. Without it the event loop, the read timer and
+/// the window jobs interleaved half lines into boot.log, which made a timeline
+/// read as if a task had taken nine minutes.
+static LOG_WRITE: Mutex<()> = Mutex::new(());
 
 fn trace_on() -> bool {
     std::env::var_os("VOV_BOOT_TRACE").is_some()
@@ -58,6 +62,7 @@ pub fn mark(name: &str) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
+    let Ok(_guard) = LOG_WRITE.lock() else { return };
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -65,6 +70,19 @@ pub fn mark(name: &str) {
     {
         let _ = writeln!(file, "{ms}\t{name}");
     }
+}
+
+/// Record a milestone together with the thread that took it.
+///
+/// [mark] alone cannot answer the one question a window-lifecycle stall asks:
+/// which thread is stuck and which thread is running something else meanwhile.
+pub fn mark_t(name: &str) {
+    let tid = format!("{:?}", std::thread::current().id());
+    let tid = tid
+        .strip_prefix("ThreadId(")
+        .and_then(|value| value.strip_suffix(')'))
+        .unwrap_or("?");
+    mark(&format!("{name} @t{tid}"));
 }
 
 /// Every mark taken so far, in order. Used by `--report` style checks.

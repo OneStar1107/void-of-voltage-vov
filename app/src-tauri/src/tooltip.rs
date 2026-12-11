@@ -132,6 +132,9 @@ pub fn ensure(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window(LABEL).is_some() {
         return Ok(());
     }
+    let Some(_permit) = crate::uiop::enter() else {
+        return Err("E_TOOLTIP: another window operation is in flight".to_string());
+    };
     let window = tauri::WebviewWindowBuilder::new(
         app,
         LABEL,
@@ -173,9 +176,10 @@ pub fn show(
     // what produces WebView2's ERROR_BUSY; the window is created on the event
     // loop after startup and this early hover simply waits for the next one.
     if app.get_webview_window(LABEL).is_none() {
-        let app = app.clone();
-        let _ = app.clone().run_on_main_thread(move || {
-            let _ = ensure(&app);
+        crate::uiop::defer_named(app, "tooltip-ensure", 0, |app| {
+            if let Err(error) = ensure(app) {
+                eprintln!("{error}");
+            }
         });
         return Ok(());
     }

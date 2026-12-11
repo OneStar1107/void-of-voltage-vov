@@ -1,6 +1,6 @@
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
@@ -10,6 +10,9 @@ const PANELS: [(&str, &str); 3] = [
     ("porcelain", "panel-porcelain"),
 ];
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
+/// Whether a panel window is on screen, tracked by show/hide instead of asked
+/// (see panel_visible).
+static PANEL_VISIBLE: AtomicBool = AtomicBool::new(false);
 static LAST_FOCUS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 /// Panels whose focus-loss handler is already installed; the handler is added
 /// once per window, not once per show.
@@ -71,9 +74,11 @@ fn forget_auto_hide(label: &str) {
     }
 }
 
-/// Build one panel window. Must run on the event-loop thread: a WebView2 window
-/// created from an IPC or worker thread comes up blank on Windows.
-pub fn build(app: &AppHandle, skin: &str) -> Result<tauri::WebviewWindow, String> {
+/// Build one panel window. Must run on the event-loop thread and inside a
+/// window-gate job (crate::uiop): a WebView2 window created anywhere else comes
+/// up blank, and one created while another window operation is in flight is how
+/// the event loop wedged on 2026-12-12.
+fn build_now(app: &AppHandle, skin: &str) -> Result<tauri::WebviewWindow, String> {
     let (label, page, width, height) = panel_spec(skin);
     if let Some(existing) = app.get_webview_window(label) {
         return Ok(existing);
@@ -99,8 +104,17 @@ pub fn build(app: &AppHandle, skin: &str) -> Result<tauri::WebviewWindow, String
 }
 
 /// Build the panel for the selected skin if it does not exist yet.
+///
+/// Posted rather than built in place: the caller may be the startup path, a tray
+/// handler or an IPC command, and every one of them has to take the window gate.
 pub fn ensure_current(app: &AppHandle) -> Result<(), String> {
-    build(app, current_skin()).map(|_| ())
+    let skin = current_skin();
+    crate::uiop::defer_named(app, "panel-ensure", 0, move |app| {
+        if let Err(error) = build_now(app, skin) {
+            eprintln!("{error}");
+        }
+    });
+    Ok(())
 }
 
 fn panel_label(skin: &str) -> Option<&'static str> {
@@ -122,11 +136,14 @@ pub fn current_skin() -> &'static str {
     PANELS[current_index()].0
 }
 
-fn visible_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-    PANELS
-        .iter()
-        .filter_map(|(_, label)| app.get_webview_window(label))
-        .find(|window| window.is_visible().unwrap_or(false))
+/// Whether a panel is on screen.
+///
+/// Tracked instead of asked: WebviewWindow::is_visible is a synchronous round
+/// trip to the event loop, and a skin write must never wait on the loop it is
+/// about to post work to. Asking the windows from an IPC thread is also what
+/// made a stuck loop block every command that followed.
+fn panel_visible() -> bool {
+    PANEL_VISIBLE.load(Ordering::SeqCst)
 }
 
 
@@ -180,29 +197,28 @@ fn show_label(
 ) -> Result<(), String> {
     let Some(window) = app.get_webview_window(label) else {
         // Panels are built on demand: four hidden webviews used to cost a
-        // renderer each before the first click. A click that lands before the
-        // deferred build posts the build and the show together on the event loop.
-        let handle = app.clone();
-        let label = label.to_string();
+        // renderer each before the first click. The build and the show are
+        // posted together, through the window gate, so a click that lands while
+        // another window is being built cannot nest a second creation.
+        let name = label.to_string();
         let focus = LAST_FOCUS.lock().ok().and_then(|value| value.clone());
-        return app
-            .run_on_main_thread(move || {
-                let skin = PANELS
-                    .iter()
-                    .find(|(_, window_label)| **window_label == label)
-                    .map(|(skin, _)| *skin)
-                    .unwrap_or("void");
-                match build(&handle, skin) {
-                    Ok(window) => {
-                        let _ = present_window(&handle, &window, anchor_cursor, anchor_x);
-                        if let Some(id) = focus {
-                            let _ = handle.emit("vov://panel-focus", id);
-                        }
+        crate::uiop::defer_named(app, "panel-build-show", 0, move |app| {
+            let skin = PANELS
+                .iter()
+                .find(|(_, window_label)| **window_label == name)
+                .map(|(skin, _)| *skin)
+                .unwrap_or("void");
+            match build_now(app, skin) {
+                Ok(window) => {
+                    let _ = present_window(app, &window, anchor_cursor, anchor_x);
+                    if let Some(id) = focus.clone() {
+                        let _ = app.emit("vov://panel-focus", id);
                     }
-                    Err(error) => eprintln!("{error}"),
                 }
-            })
-            .map_err(|error| format!("E_PANEL: cannot post the panel build: {error}"));
+                Err(error) => eprintln!("{error}"),
+            }
+        });
+        return Ok(());
     };
     ensure_auto_hide(&window);
     present_window(app, &window, anchor_cursor, anchor_x)?;
@@ -271,11 +287,13 @@ fn present_window(
     window
         .set_focus()
         .map_err(|error| format!("E_PANEL: cannot focus panel: {error}"))?;
+    PANEL_VISIBLE.store(true, Ordering::SeqCst);
     let _ = window.emit("vov://panel-shown", ());
     Ok(())
 }
 
 pub fn hide_all(app: &AppHandle) {
+    PANEL_VISIBLE.store(false, Ordering::SeqCst);
     for (_, label) in PANELS {
         if let Some(window) = app.get_webview_window(label) {
             let _ = window.hide();
@@ -289,7 +307,7 @@ pub fn hide(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn toggle(app: &AppHandle) {
-    if visible_window(app).is_some() {
+    if panel_visible() {
         hide_all(app);
     } else if let Err(error) = show(app) {
         eprintln!("{error}");
@@ -324,7 +342,7 @@ pub fn apply_pref_skin(app: &AppHandle, skin: &str) {
     if current_skin() == skin || panel_label(skin).is_none() {
         return;
     }
-    let was_visible = visible_window(app).is_some();
+    let was_visible = panel_visible();
     let settings_open = app.get_webview_window(SETTINGS_LABEL).is_some();
     let Some(label) = panel_label(skin) else { return };
     let index = PANELS
@@ -333,48 +351,53 @@ pub fn apply_pref_skin(app: &AppHandle, skin: &str) {
         .unwrap_or(0);
     CURRENT.store(index, Ordering::SeqCst);
     let _ = app.emit("vov://skin", PANELS[index].0);
-    // One panel renderer at a time: destroy the panels of the skins that are not
-    // selected and build the new one on the event loop. The window is built with
-    // `visible(false)`, then shown only when a panel was already on screen, so a
-    // skin write never flashes an empty frame over the old one.
-    let handle = app.clone();
-    let skin = PANELS[index].0.to_string();
-    let built = app.run_on_main_thread(move || {
-        crate::boot::mark("skin-apply-begin");
-        // Build the new skin first: the old panel is still a live WebView, and
-        // creating a window in the same turn as tearing another one down is what
-        // made WebView2 wedge the event loop during a skin switch.
-        match build(&handle, &skin) {
+
+    /* Three separate turns, because WebView2 cannot survive two window
+       operations in one: build the new panel, then retire the old ones, then let
+       the settings window follow. Doing the build and the retire in one turn is
+       what the 0.9.2.3 comment above used to allow; closing the settings window
+       during that same turn is what wedged the UI thread on 2026-12-12. */
+    let next_skin = PANELS[index].0;
+    crate::uiop::defer_named(app, "panel-skin-build", 0, move |app| {
+        crate::boot::mark_t("skin-apply-begin");
+        let built = build_now(app, next_skin);
+        crate::boot::mark_t("skin-apply-built");
+        match built {
             Ok(window) => {
-                crate::boot::mark("skin-apply-built");
+                // Hide the other skins' panels now (a hide is not a teardown) so
+                // two panels are never on screen together, then show this one.
+                hide_all(app);
                 if was_visible {
-                    let _ = present_window(&handle, &window, false, None);
+                    let _ = present_window(app, &window, false, None);
                 }
             }
             Err(error) => eprintln!("{error}"),
         }
-        // Retire the other skins' panels with a normal close. The close is posted
-        // by Tauri and the WebView2 teardown happens on its own turn, so nothing
-        // here waits on it. One panel per skin is enough; a stale one is memory
-        // for a surface that can no longer be shown.
-        for (_, window_label) in PANELS {
-            if window_label == label {
-                continue;
+        crate::uiop::defer_named(app, "panel-skin-retire", 300, move |app| {
+            /* Read the selection when the job runs, not when it was posted: a
+               second skin write while this one waited must not retire the panel
+               that write has just built. */
+            let keep = PANELS[current_index()].1;
+            for (_, window_label) in PANELS {
+                if window_label == keep {
+                    continue;
+                }
+                if let Some(window) = app.get_webview_window(window_label) {
+                    forget_auto_hide(window_label);
+                    allow_close(window_label);
+                    let _ = window.close();
+                    crate::boot::mark_t(&format!("skin-apply-retire:{window_label}"));
+                }
             }
-            if let Some(window) = handle.get_webview_window(window_label) {
-                forget_auto_hide(window_label);
-                allow_close(window_label);
-                let _ = window.close();
-                crate::boot::mark(&format!("skin-apply-retire:{window_label}"));
-            }
-        }
-        crate::boot::mark("skin-apply-done");
+            crate::boot::mark_t("skin-apply-done");
+        });
     });
-    if built.is_err() {
-        eprintln!("E_PANEL: cannot post the skin rebuild");
-    }
     if settings_open {
-        let _ = open_settings(app);
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(320));
+            let _ = open_settings(&handle);
+        });
     }
 }
 
@@ -386,11 +409,6 @@ fn skin_page(skin: &str) -> (&'static str, f64, f64) {
         "porcelain" => ("settings-porcelain.html", 980.0, 760.0),
         _ => ("settings-void.html", 1120.0, 780.0),
     }
-}
-
-struct SettingsWork {
-    running: bool,
-    pending: bool,
 }
 
 /// The URL the settings window is on, remembered instead of asked.
@@ -423,24 +441,11 @@ fn settings_spec(skin: &str) -> String {
     settings_spec_for(skin, page_id.as_deref())
 }
 
-/// The settings window is reconciled one round at a time.
-///
-/// Every open used to spawn its own close/poll/build thread, so clicking the skin
-/// a few times queued that many WebView2 builds on the event loop: the main
-/// thread sat inside them for hundreds of milliseconds each, which is what made
-/// the pointer stop and the window flash. A request that arrives while a round is
-/// running now only marks the round dirty, and the round repeats once with
-/// whatever the state is by then - one extra pass at most, never a queue.
-static SETTINGS_WORK: Mutex<SettingsWork> = Mutex::new(SettingsWork {
-    running: false,
-    pending: false,
-});
-
-fn settings_work() -> MutexGuard<'static, SettingsWork> {
-    SETTINGS_WORK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
+/// One reconcile waiting at a time. A request that arrives while one is queued
+/// is folded into it: the job reads the current skin when it finally runs, so a
+/// burst of skin writes produces one window rebuild, not a queue of them.
+static SETTINGS_REQ: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Verification deep link (same family as VOV_SHOW_SETTINGS): open the window on
 /// one page so a screenshot can check that page without scripting clicks.
@@ -458,61 +463,23 @@ fn settings_page_id() -> Option<String> {
 /// runs on the event-loop thread, because a WebView2 created from an IPC or
 /// worker thread comes up blank on Windows.
 pub fn open_settings(app: &AppHandle) -> Result<(), String> {
-    let start = {
-        let mut work = settings_work();
-        if work.running {
-            work.pending = true;
-            false
-        } else {
-            work.running = true;
-            true
-        }
-    };
-    if !start {
+    if SETTINGS_REQ.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
-    let app = app.clone();
-    std::thread::spawn(move || loop {
-        if let Err(error) = sync_settings(&app) {
+    crate::boot::mark_t("settings-open-request");
+    crate::uiop::defer_named(app, "settings-reconcile", 0, move |app| {
+        if let Err(error) = reconcile_settings(app) {
             eprintln!("{error}");
         }
-        let again = {
-            let mut work = settings_work();
-            if work.pending {
-                work.pending = false;
-                true
-            } else {
-                work.running = false;
-                false
-            }
-        };
-        if !again {
-            return;
-        }
+        SETTINGS_REQ.store(false, Ordering::SeqCst);
     });
     Ok(())
-}
-
-/// One round of the settings window, posted to the event loop and awaited. The
-/// worker never touches a window itself: the loop owns every window operation
-/// here, which keeps the creation thread and the swap thread the same one.
-fn sync_settings(app: &AppHandle) -> Result<(), String> {
-    let handle = app.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.run_on_main_thread(move || {
-        let result = reconcile_settings(&handle);
-        let _ = tx.send(result);
-    })
-    .map_err(|error| format!("E_SETTINGS: cannot reach the event loop: {error}"))?;
-    match rx.recv_timeout(std::time::Duration::from_secs(20)) {
-        Ok(result) => result,
-        Err(_) => Err("E_SETTINGS: the event loop did not answer".to_string()),
-    }
 }
 
 /// Swap the page of an open settings window, or build it when it is missing.
 /// Must run on the event-loop thread.
 fn reconcile_settings(app: &AppHandle) -> Result<(), String> {
+    crate::boot::mark_t("settings-reconcile");
     if SETTINGS_REBUILDING.load(Ordering::SeqCst) {
         /* A rebuild is already waiting for the old window to go away. It reads
            the latest skin/page when it builds; queueing another one here would
@@ -546,32 +513,34 @@ fn rebuild_settings(app: &AppHandle, window: &tauri::WebviewWindow) -> Result<()
     if SETTINGS_REBUILDING.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
+    crate::boot::mark_t("settings-rebuild-begin");
     if let Ok(mut slot) = SETTINGS_SPEC.lock() {
         *slot = None;
     }
     let _ = window.close();
+    crate::boot::mark_t("settings-close-posted");
     let handle = app.clone();
     std::thread::spawn(move || {
-        // `close` is posted to the event loop; creating with the same label
-        // before it lands fails with WebviewLabelAlreadyExists.
-        for _ in 0..40 {
+        // The window object outlives the close request until the loop has torn
+        // the WebView2 down; creating the replacement before that is the pattern
+        // that wedged the loop. The wait is a poll on the window, and the create
+        // itself goes through the window gate, so it can never land inside
+        // another window operation either.
+        for _ in 0..80 {
             std::thread::sleep(std::time::Duration::from_millis(50));
             if handle.get_webview_window(SETTINGS_LABEL).is_none() {
                 break;
             }
         }
-        let inner = handle.clone();
-        let posted = handle.run_on_main_thread(move || {
-            if inner.get_webview_window(SETTINGS_LABEL).is_none() {
-                if let Err(error) = create_settings(&inner) {
+        crate::uiop::defer_named(&handle, "settings-create", 200, move |app| {
+            crate::boot::mark_t("settings-create");
+            if app.get_webview_window(SETTINGS_LABEL).is_none() {
+                if let Err(error) = create_settings(app) {
                     eprintln!("{error}");
                 }
             }
             SETTINGS_REBUILDING.store(false, Ordering::SeqCst);
         });
-        if posted.is_err() {
-            SETTINGS_REBUILDING.store(false, Ordering::SeqCst);
-        }
     });
     Ok(())
 }
@@ -593,6 +562,7 @@ fn create_settings(app: &AppHandle) -> Result<(), String> {
     .resizable(false)
     .build()
     .map_err(|error| format!("E_SETTINGS: {error}"))?;
+    crate::boot::mark_t("settings-built");
     let _ = window.center();
     if let Ok(mut slot) = SETTINGS_SPEC.lock() {
         *slot = Some(spec);
@@ -616,9 +586,8 @@ pub fn close_settings(app: &AppHandle) {
     if app.get_webview_window(SETTINGS_LABEL).is_none() {
         return;
     }
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if let Some(window) = handle.get_webview_window(SETTINGS_LABEL) {
+    crate::uiop::defer_named(app, "settings-close", 0, move |app| {
+        if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
             let _ = window.close();
         }
         if let Ok(mut slot) = SETTINGS_SPEC.lock() {

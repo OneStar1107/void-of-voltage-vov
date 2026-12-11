@@ -94,22 +94,18 @@ pub fn popup(app: &AppHandle) {
 }
 
 fn schedule(app: AppHandle, attempt: u8) {
-    let handle = app.clone();
-    if app
-        .run_on_main_thread(move || {
-            if let Err(error) = present(&handle) {
-                eprintln!("{error}");
-                // Only a window that never came up is worth another round: a
-                // placement error would fail the same way again.
-                if handle.get_webview_window(&current_label()).is_none() && attempt < ATTEMPTS {
-                    retry(handle, attempt + 1);
-                }
+    /* Through the window gate: the popup builds (and on a skin change replaces)
+       a WebView2 window, so it must not run inside another window operation. */
+    crate::uiop::defer_named(&app, "menu-present", 0, move |app| {
+        if let Err(error) = present(app) {
+            eprintln!("{error}");
+            // Only a window that never came up is worth another round: a
+            // placement error would fail the same way again.
+            if app.get_webview_window(&current_label()).is_none() && attempt < ATTEMPTS {
+                retry(app.clone(), attempt + 1);
             }
-        })
-        .is_err()
-    {
-        eprintln!("E_MENU: the event loop is gone");
-    }
+        }
+    });
 }
 
 fn retry(app: AppHandle, attempt: u8) {

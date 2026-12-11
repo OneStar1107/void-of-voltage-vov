@@ -15,6 +15,7 @@ mod panel;
 mod pet;
 mod taskbar;
 mod hangguard;
+mod uiop;
 mod updater;
 mod widget;
 mod brand_marks;
@@ -255,6 +256,17 @@ fn apply_cli() {
             // clicks.
             if value == "void" || value == "aurora" || value == "porcelain" {
                 std::env::set_var("VOV_SKIN_TEST", value);
+            }
+        } else if let Some(value) = argument.strip_prefix("--skin-click=") {
+            // Regression hook: switch the skin from a worker thread, which is the
+            // thread an IPC command runs on. --skin-test runs the same write on
+            // the event loop, so it cannot reproduce an ordering that depends on
+            // the command arriving from the IPC thread.
+            if value
+                .split(',')
+                .all(|skin| skin == "void" || skin == "aurora" || skin == "porcelain")
+            {
+                std::env::set_var("VOV_SKIN_CLICK", value);
             }
         } else if argument == "--menu-cycle" {
             // Regression hook: open the menu, switch skin, open it again in the
@@ -619,6 +631,27 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     });
                 });
             }
+            // Verification hook: the settings card's write, from the thread an
+            // IPC command runs on (see --skin-click).
+            if let Ok(skins) = std::env::var("VOV_SKIN_CLICK") {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    // A comma list switches several times in one process, which
+                    // is the shape of the owner's report: the first switch must
+                    // not be the only one that works.
+                    for (index, skin) in skins.split(',').map(str::to_string).enumerate() {
+                        // 600 ms apart after the first: faster than one full skin
+                        // swap, so the jobs for two switches overlap on purpose.
+                        let wait = if index == 0 { 2800 } else { 600 };
+                        std::thread::sleep(std::time::Duration::from_millis(wait));
+                        crate::boot::mark_t(&format!("skin-click-begin:{skin}"));
+                        match crate::commands::set_pref_value(&handle, "skin", serde_json::json!(skin)) {
+                            Ok(snapshot) => crate::boot::mark_t(&format!("skin-click-done:{}", snapshot.prefs.skin)),
+                            Err(error) => eprintln!("E_SKIN_CLICK: {error}"),
+                        }
+                    }
+                });
+            }
             // Verification hook: run the tray menu's side switch without a click.
             if let Ok(side) = std::env::var("VOV_TASKBAR_SIDE_TEST") {
                 let handle = app.handle().clone();
@@ -643,8 +676,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(4000));
                     let target = handle.clone();
-                    let _ = handle.run_on_main_thread(move || {
-                        let _ = tooltip::ensure(&target);
+                    crate::uiop::defer_named(&target, "tooltip-ensure", 0, |app| {
+                        if let Err(error) = tooltip::ensure(app) {
+                            eprintln!("{error}");
+                        }
                     });
                 });
             }

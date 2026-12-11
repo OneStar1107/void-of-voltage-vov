@@ -62,6 +62,8 @@ static WIDGET_REBUILDING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 static DRAGGING: AtomicBool = AtomicBool::new(false);
 static BUILDING: AtomicBool = AtomicBool::new(false);
+/// One reconcile waiting at a time: a burst of state writes folds into one pass.
+static WIDGET_QUEUED: AtomicBool = AtomicBool::new(false);
 static APPLYING: AtomicBool = AtomicBool::new(false);
 /// True between a swallowed grip press and its release. A grip drag runs on the
 /// hook's own button state, because the card is transparent to the mouse and
@@ -148,25 +150,32 @@ fn anchored(window: &WebviewWindow, snapshot: &Snapshot, width: i32, height: i32
 /// Reconcile the window with the snapshot. Safe to call after every state
 /// change: it only builds, resizes, moves or closes when something differs.
 pub fn apply(app: &AppHandle, _snapshot: &Snapshot) {
-    // The snapshot a caller hands in can be older than the preference it was
-    // built from: the startup path captured one and waited 1.2 s, and a skin
-    // write can land inside that window. Reconciling against the store at the
-    // moment of the call is what makes "the widget shows another skin" stop
-    // happening, because every entry point - startup, skin write, reading -
-    // reads the same current truth instead of its own memory of it.
-    let _ = APP.set(app.clone());
-    let Some(snapshot) = latest_snapshot(app) else {
-        return;
-    };
-    apply_snapshot(app, &snapshot);
+    request(app);
 }
 
 /// Reconcile against the store as it is right now.
 pub fn apply_current(app: &AppHandle) {
+    request(app);
+}
+
+/// Ask for one reconcile, on the event loop, behind the window gate.
+///
+/// The reconcile moves, resizes, builds and closes a window, so it cannot run on
+/// an IPC thread (every window getter there is a synchronous round trip to the
+/// loop) and it cannot run inside another window operation (that is the 2026-12-12
+/// freeze). It reads the store itself when it runs, so the snapshot a caller
+/// holds is deliberately ignored: the newest preference wins.
+fn request(app: &AppHandle) {
     let _ = APP.set(app.clone());
-    if let Some(snapshot) = latest_snapshot(app) {
-        apply_snapshot(app, &snapshot);
+    if WIDGET_QUEUED.swap(true, Ordering::SeqCst) {
+        return;
     }
+    crate::uiop::defer_named(app, "widget-apply", 0, move |app| {
+        WIDGET_QUEUED.store(false, Ordering::SeqCst);
+        if let Some(snapshot) = latest_snapshot(app) {
+            reconcile(app, &snapshot);
+        }
+    });
 }
 
 fn latest_snapshot(app: &AppHandle) -> Option<Snapshot> {
@@ -175,7 +184,8 @@ fn latest_snapshot(app: &AppHandle) -> Option<Snapshot> {
     store.snapshot().ok()
 }
 
-fn apply_snapshot(app: &AppHandle, snapshot: &Snapshot) {
+/// Runs on the event loop, holding the window gate.
+fn reconcile(app: &AppHandle, snapshot: &Snapshot) {
     if !snapshot.widget.visible {
         close(app);
         if let Ok(mut live) = LIVE.lock() {
@@ -208,41 +218,28 @@ fn build(app: AppHandle) {
     if BUILDING.swap(true, Ordering::SeqCst) {
         return;
     }
-    std::thread::spawn(move || {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let handle = app.clone();
-        if app
-            .run_on_main_thread(move || {
-                // Read the preference on the event loop, immediately before the
-                // window is built: a build scheduled a second earlier must not
-                // carry a skin the user has already replaced.
-                let result = match latest_snapshot(&handle) {
-                    Some(snapshot) => create(&handle, &snapshot),
-                    None => Err("E_WIDGET: no state for the widget".to_string()),
-                };
-                if result.is_ok() {
-                    if let Some(window) = handle.get_webview_window(LABEL) {
-                        let _ = window.show();
-                        let _ = handle.emit("vov://widget-shown", ());
-                    }
+    crate::uiop::defer_named(&app, "widget-build", 0, move |app| {
+        // Read the preference on the event loop, immediately before the window
+        // is built: a build scheduled a second earlier must not carry a skin the
+        // user has already replaced.
+        let result = match latest_snapshot(app) {
+            Some(snapshot) => create(app, &snapshot),
+            None => Err("E_WIDGET: no state for the widget".to_string()),
+        };
+        match result {
+            Ok(()) => {
+                if let Some(window) = app.get_webview_window(LABEL) {
+                    let _ = window.show();
+                    let _ = app.emit("vov://widget-shown", ());
                 }
-                let _ = tx.send(result);
-            })
-            .is_err()
-        {
-            BUILDING.store(false, Ordering::SeqCst);
-            return;
-        }
-        match rx.recv_timeout(Duration::from_secs(15)) {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => eprintln!("{error}"),
-            Err(_) => eprintln!("E_WIDGET: build timed out"),
+            }
+            Err(error) => eprintln!("{error}"),
         }
         BUILDING.store(false, Ordering::SeqCst);
         // A skin write that landed while this window was being built is picked
-        // up here, so a widget cannot stay on the previous skin until the next
-        // unrelated state change.
-        apply_current(&app);
+        // up on a later turn, so a widget cannot stay on the previous skin until
+        // the next unrelated state change.
+        crate::uiop::defer_named(app, "widget-recheck", 120, |app| apply_current(app));
     });
 }
 
@@ -376,7 +373,7 @@ fn remember(x: i32, y: i32, width: i32, _height: i32, scale: f64, snapshot: &Sna
     }
 }
 
-fn sync(_app: &AppHandle, window: &WebviewWindow, snapshot: &Snapshot) {
+fn sync(app: &AppHandle, window: &WebviewWindow, snapshot: &Snapshot) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let (want_w, want_h) = logical_size(snapshot);
     let current = window.inner_size().unwrap_or_default();
@@ -386,19 +383,27 @@ fn sync(_app: &AppHandle, window: &WebviewWindow, snapshot: &Snapshot) {
         || (current.height as i64 - want_h_px as i64).abs() > 1;
     if size_changed {
         let _ = window.set_size(tauri::LogicalSize::new(want_w, want_h));
-        // set_size is asynchronous; placing with the old width would leave the
-        // badge off its corner, so wait for the shell to report the new size.
-        for _ in 0..12 {
-            if let Ok(size) = window.outer_size() {
-                if (size.width as i64 - want_w_px as i64).abs() <= 1
-                    && (size.height as i64 - want_h_px as i64).abs() <= 1
-                {
-                    break;
-                }
+        /* set_size is asynchronous and this runs on the event loop, where a
+           sleep would stall every other message. The placement is a follow-up
+           job instead: the shell has the new width by then, and an idle app is
+           never parked inside a sleep loop. */
+        let next = snapshot.clone();
+        crate::uiop::defer_named(app, "widget-place", 180, move |app| {
+            if let Some(window) = app.get_webview_window(LABEL) {
+                place_window(&window, &next);
             }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        });
+        return;
     }
+    place_window(window, snapshot);
+}
+
+/// Put the card where the preference says, and remember the result.
+fn place_window(window: &WebviewWindow, snapshot: &Snapshot) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let (want_w, want_h) = logical_size(snapshot);
+    let want_w_px = (want_w * scale).round() as u32;
+    let want_h_px = (want_h * scale).round() as u32;
     APPLYING.store(true, Ordering::SeqCst);
     let size = window
         .outer_size()
@@ -442,14 +447,20 @@ fn rebuild(app: &AppHandle) {
     close(app);
     let handle = app.clone();
     std::thread::spawn(move || {
-        for _ in 0..40 {
+        // The replacement is built only after the old window object is gone, and
+        // the build itself takes the window gate: creating a WebView2 inside the
+        // teardown of another one is what wedges the loop (same class of bug as
+        // the settings window).
+        for _ in 0..80 {
             std::thread::sleep(std::time::Duration::from_millis(50));
             if handle.get_webview_window(LABEL).is_none() {
                 break;
             }
         }
-        WIDGET_REBUILDING.store(false, std::sync::atomic::Ordering::SeqCst);
-        build(handle);
+        crate::uiop::defer_named(&handle, "widget-rebuild", 180, move |app| {
+            WIDGET_REBUILDING.store(false, std::sync::atomic::Ordering::SeqCst);
+            build(app.clone());
+        });
     });
 }
 
