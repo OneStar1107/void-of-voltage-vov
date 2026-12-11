@@ -122,6 +122,14 @@
       '</div>';
   }
 
+  /* A row whose control needs the whole column (the widget-form picker). */
+  function rowSpan(label, control) {
+    return '<div class="row span">' +
+      '<div class="rl"><b>' + esc(label) + '</b></div>' +
+      '<div class="rc"><div class="fill">' + control + '</div></div>' +
+      '</div>';
+  }
+
   function grp(title, rows) {
     return '<div class="grp">' + (title ? '<div class="gh">' + esc(title) + '</div>' : '') + rows + '</div>';
   }
@@ -1136,7 +1144,7 @@
           (RP.widgetVisible ? 'true' : 'false') + '" aria-label="' + esc(t('wShow')) + '"><i aria-hidden="true"></i></button>' +
           msgHtml('widget'))) +
       grp(L('形态', 'Form'),
-        row(t('wForm'), '<div style="width:100%">' + widgetFormsHtml() + '</div>') +
+        rowSpan(t('wForm'), widgetFormsHtml()) +
         row(t('wSize'), seg('widgetSize', prefs.widgetSize,
           [['s', t('sizeS')], ['m', t('sizeM')], ['l', t('sizeL')]]))) +
       grp(L('行为', 'Behaviour'),

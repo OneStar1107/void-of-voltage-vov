@@ -10,8 +10,8 @@
   --line: rgba(255, 255, 255, .09);
   --line2: rgba(255, 255, 255, .14);
   --fg: #f2f2f5;
-  --mut: #8a8a93;
-  --mut2: #6a6a72;
+  --mut: #a0a0a9;
+  --mut2: #86868f;
   --red: #ff002c;
   --ok: #f2f2f5;
   --blue: #6e8bff;
@@ -169,7 +169,11 @@ kbd {
   cursor: pointer;
   font: 600 9px/1 var(--mono);
   letter-spacing: .06em;
-  padding: 3px 6px;
+  /* 24px tall minimum: a 33x16 chip is below every desktop hit-target guide
+     (Windows 24-32, Apple 44 pt with padding) and it was the smallest thing
+     on the page besides the 9px chip icons. */
+  min-height: 24px;
+  padding: 7px 8px;
 }
 .surf.on {
   border-color: var(--fg2);
@@ -262,6 +266,12 @@ kbd {
   color: var(--mut2);
   padding-bottom: 2px;
 }
+/* A picker (the six widget forms) needs the whole column: at 1120 the value
+   track is only 416px, which squeezed six cards into 57px each and left the rest
+   of the row empty. The label goes above and the grid spans the column. */
+.row.span { grid-template-columns: minmax(0, 1fr); }
+.row.span .rl { margin-bottom: 8px; }
+.rc > .fill { flex: 1 1 100%; width: 100%; min-width: 0; }
 .row {
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr);
@@ -295,20 +305,20 @@ kbd {
 
 /* switch */
 .sw {
-  width: 38px;
-  height: 20px;
+  width: 40px;
+  height: 24px;
   border: 1px solid var(--line2);
-  border-radius: 2px;
+  border-radius: 3px;
   position: relative;
   background: var(--card);
-  flex: 0 0 38px;
+  flex: 0 0 40px;
 }
 .sw i {
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
   background: var(--mut);
   transition: left var(--t), background var(--t);
   display: block;

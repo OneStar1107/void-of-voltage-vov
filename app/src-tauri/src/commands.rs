@@ -584,6 +584,29 @@ pub fn vov_settings_page(window: tauri::WebviewWindow, page: String, origin: Str
     crate::panel::note_settings_page(window.label(), &page, &origin);
 }
 
+/// Layout audit sink (dev harness, see app/ui/audit.js).
+///
+/// The page only runs its audit when opened with ?audit=1, and only the CLI
+/// test hook does that. Each report is one JSON line in ui-audit.log, so a
+/// sweep over the three skins can be diffed and re-read later.
+#[tauri::command]
+pub fn vov_ui_audit(data: String) {
+    use std::io::Write as _;
+    static AUDIT_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Some(dir) = std::env::var_os("LOCALAPPDATA").map(|base| std::path::PathBuf::from(base).join("VOV")) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    let _guard = AUDIT_WRITE.lock();
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("ui-audit.log"))
+    {
+        let _ = writeln!(file, "{data}");
+    }
+}
+
 /// First paint of the settings page. Only recorded under --boot-trace; it is
 /// how a skin switch is measured end to end.
 #[tauri::command]

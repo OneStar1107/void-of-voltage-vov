@@ -1340,10 +1340,27 @@
       frame.setAttribute('tabindex', '-1');
       frame.setAttribute('aria-hidden', 'true');
       frame.setAttribute('title', L('桌面小组件预览', 'Desktop widget preview'));
+      /* The widget document defines its geometry table (W.BASE) during its own
+         boot, which can land after this load event. Reading it once turned a
+         one-frame race into a permanent "preview failed" line on the page, so
+         it is re-read on a short backoff before reporting a failure. */
       frame.addEventListener('load', function () {
-        state.widgetErr = sizeWidgetFrame() ? ''
-          : L('小组件预览载入失败：帧里没拿到形态表', 'Widget preview failed to load: no geometry in the frame');
-        syncPreview();
+        var tries = 0;
+        (function attempt() {
+          if (sizeWidgetFrame()) {
+            state.widgetErr = '';
+            syncPreview();
+            return;
+          }
+          tries += 1;
+          if (tries < 14) {
+            window.setTimeout(attempt, 60);
+            return;
+          }
+          state.widgetErr = L('小组件预览载入失败：帧里没拿到形态表',
+            'Widget preview failed to load: no geometry in the frame');
+          syncPreview();
+        })();
       });
       state.widgetFrame = frame;
     }

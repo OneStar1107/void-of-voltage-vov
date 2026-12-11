@@ -7,7 +7,7 @@
    pages need.
    ========================================================================== */
 :root{
-  --paper:#FAFAF8; --card:#FFFFFF; --ink:#141414; --mut:#7A7A78; --mut2:#8A8A85;
+  --paper:#FAFAF8; --card:#FFFFFF; --ink:#141414; --mut:#5E5E5B; --mut2:#6C6C67;
   --line:#E6E6E2; --line2:#D5D5CF; --red:#E4442F; --accent:#141414;
   --r:6px;
   --serif:Georgia,"Songti SC","Times New Roman","SimSun",serif;
@@ -102,8 +102,11 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 .cl-r.wide{display:block}
 
 /* ---------- controls ---------- */
-.ck{width:15px;height:15px;border:1px solid var(--line2);border-radius:2px;display:grid;place-items:center;background:#fff;flex:0 0 15px;
+.ck{position:relative;width:15px;height:15px;border:1px solid var(--line2);border-radius:2px;display:grid;place-items:center;background:#fff;flex:0 0 15px;
   font:600 9px/1 var(--sans);color:#fff;transition:background var(--t),border-color var(--t)}
+/* 15px is the printed mark, not the target: the button keeps its pixel size and
+   gains a 24px hit box so a mouse does not have to land on 15 pixels. */
+.ck::after{content:"";position:absolute;inset:-5px}
 .ck:hover{border-color:var(--ink)}
 .ck.on{background:var(--ink);border-color:var(--ink)}
 .ck[disabled],.ck[aria-disabled="true"]{opacity:.5;cursor:default}

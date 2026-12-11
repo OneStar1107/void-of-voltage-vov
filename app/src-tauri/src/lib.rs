@@ -520,6 +520,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_settings_hide,
             commands::vov_settings_page,
             commands::vov_settings_ready,
+            commands::vov_ui_audit,
             commands::vov_settings_minimize,
             commands::vov_widget_show,
             commands::vov_widget_hide,

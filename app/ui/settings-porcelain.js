@@ -591,7 +591,16 @@
     frame.addEventListener('load', function () {
       dressFrameOf(frame);
       node.box = null;
-      syncWidgetCards();
+      /* The widget document publishes its geometry table during its own boot,
+         which can finish after this load event. Reading it once left the card
+         blank forever, so it is re-tried on a short backoff. */
+      var tries = 0;
+      (function attempt() {
+        syncWidgetCards();
+        if (node.box) return;
+        tries += 1;
+        if (tries < 16) window.setTimeout(attempt, 60);
+      })();
     });
     // ?form= pins one form for this frame; widget-common.js W.form() prefers it.
     frame.src = WIDGET_PAGE + '&form=' + form;
@@ -611,7 +620,10 @@
        preview documents too: they are live widget pages, and a skin switch
        navigates this window while they would otherwise still be running —
        six extra WebView2 renderers between the UI thread and a navigation. */
-    if (!doc.querySelector('.wforms [data-wcard]')) {
+    /* PORCELAIN's slots are .wsamples, not .wforms: this guard used to look for
+       VOID's class, so it removed the six hosts on every pass and the paper's
+       specimens stayed blank forever. Ask for the slot attribute itself. */
+    if (!doc.querySelector('[data-wcard]')) {
       Object.keys(wcardNodes).forEach(function (form) {
         var node = wcardNodes[form];
         if (node && node.host && node.host.parentNode) node.host.parentNode.removeChild(node.host);
@@ -1132,7 +1144,14 @@
     ui.cur = best;
     RP.settingsPage(best);
     var links = document.querySelectorAll('.margin a');
-    for (var k = 0; k < links.length; k++) links[k].classList.toggle('on', links[k].getAttribute('data-sec') === best);
+    for (var k = 0; k < links.length; k++) {
+      var isOn = links[k].getAttribute('data-sec') === best;
+      links[k].classList.toggle('on', isOn);
+      /* The margin shows the section by colour only; screen readers need the
+         state on the element (the other two skins already do this). */
+      if (isOn) links[k].setAttribute('aria-current', 'true');
+      else links[k].removeAttribute('aria-current');
+    }
   }
   function onScroll() {
     if (currentFrame) return;
