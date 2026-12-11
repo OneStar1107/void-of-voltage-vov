@@ -390,9 +390,8 @@
       : ('TRAY \u00b7 ' + form.toUpperCase() + '  WIDGET \u00b7 ' + (RP.getPref('widgetForm') || 'multi').toUpperCase() +
         ' \u00b7 ' + (RP.getPref('widgetSize') || 'm').toUpperCase());
     var footRight = narrow
-      ? ((RP.getPref('panelOpacity') || 92) + '% \u00b7 ' + RP.visible().length + ' DEV')
-      : ((RP.getPref('panelOpacity') || 92) + '% \u00b7 ' + (RP.getPref('density') || 'normal').toUpperCase() +
-        ' \u00b7 ' + RP.visible().length + ' DEV' + (RP.getPref('miniBar') ? ' + MINI' : ''));
+      ? (RP.visible().length + ' DEV')
+      : (RP.visible().length + ' DEV' + (RP.getPref('miniBar') ? ' + MINI' : ''));
 
     return '<div class="liveinner">' +
       '<div class="livehd"><span>DESKTOP \u00b7 LIVE PREVIEW</span><span>1440 \u00d7 900</span></div>' +
@@ -711,33 +710,56 @@
     if (series.length < 2) return '<span class="dspark" aria-hidden="true"></span>';
     var width = 48;
     var height = 17;
+    function yOf(level) {
+      var value = Math.max(0, Math.min(100, level));
+      return height - (value / 100) * (height - 2) - 1;
+    }
     var points = series.map(function (point, index) {
       var x = index * (width - 0.4) / (series.length - 1);
-      var value = Math.max(0, Math.min(100, point.value));
-      var y = height - (value / 100) * (height - 2) - 1;
-      return x.toFixed(1) + ',' + y.toFixed(1);
+      return x.toFixed(1) + ',' + yOf(point.value).toFixed(1);
     }).join(' ');
+    /* The band is the day's real range. Rust keeps the lowest and highest level
+       measured inside each bucket, so a charge cycle reads as a peak instead of
+       one flat number; a bucket with no spread contributes a zero-height edge. */
+    var bandTop = series.map(function (point, index) {
+      var x = index * (width - 0.4) / (series.length - 1);
+      return x.toFixed(1) + ',' + yOf(point.max == null ? point.value : point.max).toFixed(1);
+    });
+    var bandBottom = series.map(function (point, index) {
+      var x = index * (width - 0.4) / (series.length - 1);
+      return x.toFixed(1) + ',' + yOf(point.min == null ? point.value : point.min).toFixed(1);
+    }).reverse();
+    var hasBand = series.some(function (point) {
+      var low = point.min == null ? point.value : point.min;
+      var high = point.max == null ? point.value : point.max;
+      return high > low;
+    });
     var lastPoint = series[series.length - 1];
-    var lastValue = Math.max(0, Math.min(100, lastPoint.value));
-    var lastY = (height - (lastValue / 100) * (height - 2) - 1).toFixed(1);
+    var lastY = yOf(lastPoint.value).toFixed(1);
     return '<span class="dspark" aria-hidden="true"><svg width="' + width + '" height="' + height +
-      '" viewBox="0 0 ' + width + ' ' + height + '"><path d="M' + points + '"/>' +
+      '" viewBox="0 0 ' + width + ' ' + height + '">' +
+      (hasBand ? '<path class="band" d="M' + bandTop.concat(bandBottom).join(' L') + 'Z"/>' : '') +
+      '<path d="M' + points + '"/>' +
       '<circle class="dot" cx="' + (width - 0.4) + '" cy="' + lastY + '" r="1.4"/></svg></span>';
   }
 
-  /* Which readout surface a device is allowed on. Both default to on; the write
+  /* Which readout surface a device is allowed on. All three default to on; the write
      goes through Rust (`vov_set_device_surface`) and the snapshot that comes
      back is the only truth, so a rejected write simply repaints the old value. */
-  function surfaceBtn(device, surface, label) {
-    var on = surface === 'tray' ? device.trayShow !== false : device.chipShow !== false;
+  function surfaceBtn(device, surface, label, aria) {
+    var on = surface === 'tray' ? device.trayShow !== false
+      : surface === 'chip' ? device.chipShow !== false
+      : device.widgetShow !== false;
+    var name = aria || label;
     return '<button type="button" class="surf' + (on ? ' on' : '') + '" data-act="devSurf" data-v="' +
       esc(device.id + ':' + surface) + '" aria-pressed="' + (on ? 'true' : 'false') +
-      '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + esc(label) + '</button>';
+      '" title="' + esc(label) + '" aria-label="' + esc(name) + '">' + esc(label) + '</button>';
   }
 
   function deviceSurfaces(device) {
     return '<div class="dsurf">' + surfaceBtn(device, 'tray', L('托盘', 'Tray')) +
-      surfaceBtn(device, 'chip', L('任务栏', 'Taskbar')) + '</div>';
+      surfaceBtn(device, 'chip', L('任务栏', 'Taskbar')) +
+      surfaceBtn(device, 'widget', t('surfWidget'), t('devWidget')) + '</div>';
   }
 
   function deviceRow(device, hiddenMode) {
@@ -1042,13 +1064,7 @@
       grp(L('面板', 'Panel'),
         row(t('lookSkin'), skinsHtml()) +
         '<div class="note">' + esc(L('切换会立即写入偏好，Rust 会用新皮肤重开本窗口——这是预期行为。',
-          'Switching writes the preference at once; Rust reopens this window in the new skin — expected.')) + '</div>' +
-        row(t('lookOpacity'),
-          '<input class="slider" type="range" min="60" max="100" step="1" value="' + esc(prefs.panelOpacity || 92) +
-          '" data-act="opacity" aria-label="' + esc(t('lookOpacity')) + '">' +
-          '<span class="mini" data-val="opacity">' + esc(prefs.panelOpacity || 92) + '%</span>' + msgHtml('opacity')) +
-        row(t('lookDensity'), seg('density', prefs.density,
-          [['normal', t('densityNormal')], ['dense', t('densityDense')]]))) +
+          'Switching writes the preference at once; Rust reopens this window in the new skin — expected.')) + '</div>') +
       grp(L('细节', 'Details'),
         row(t('ringStyle'), seg('ringStyle', prefs.ringStyle,
           [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]])) +
@@ -1283,7 +1299,12 @@
       ui.statsDev = device ? device.id : null;
     }
     var series = device ? (RP.history(device, ui.statsRange) || []) : [];
-    var empty = !device || isUnknown(device) || !series.length;
+    // Day records carry an age; a fallback folded from the hour ring is all
+    // day 0. A seven-day page must not print one afternoon as seven days, so
+    // a series with no day age at all is the "not enough history" state here
+    // (the device row's sparkline may still draw that hour, because it is real).
+    var daily = series.some(function (point) { return point.day > 0; });
+    var empty = !device || isUnknown(device) || !series.length || !daily;
 
     var body;
     if (empty) {
@@ -1302,6 +1323,11 @@
         '<div class="chart-x" aria-hidden="true">' + series.map(function (point, index) {
           return '<span>' + (index === series.length - 1 ? 'TODAY' : 'D-' + (series.length - 1 - index)) + '</span>';
         }).join('') + '</div>' +
+        // A window that is not fully covered says so: the early days of a device
+        // are a shorter series, not a seven-day curve with invented points.
+        (series.length < ui.statsRange
+          ? '<p class="note">' + esc(t('statsEmptyHint')) + '</p>'
+          : '') +
         '<div class="stat-grid four">' +
         '<div class="fact"><em>' + esc(t('statsCurve')) + '</em><b>' + avg + '%</b></div>' +
         '<div class="fact"><em>' + esc(t('statsDrain')) + '</em><b>' +
@@ -1405,7 +1431,6 @@
     var row = active.getAttribute('data-devrow');
     if (row) return '[data-devrow="' + row.replace(/"/g, '\\"') + '"]';
     var act = active.getAttribute('data-act');
-    if (act === 'opacity') return '[data-act="opacity"]';
     if (!act) return null;
     var value = active.getAttribute('data-v');
     if (value == null) return '[data-act="' + act + '"]';
@@ -1415,7 +1440,6 @@
   function render() {
     var lang = RP.lang || 'zh';
     document.documentElement.lang = lang;
-    document.body.setAttribute('data-density', RP.getPref('density') || 'normal');
     document.body.classList.toggle('reduce', !!RP.getPref('reduceMotion'));
 
     brandName.textContent = t('appName');
@@ -1680,9 +1704,6 @@
       case 'trayForm':
         written('trayForm', value);
         break;
-      case 'density':
-        written('density', value);
-        break;
       case 'surfaces':
         written('surfaces', value);
         break;
@@ -1725,8 +1746,10 @@
         var parts = String(value).split(':');
         var target = RP.byId(parts[0]);
         var surface = parts[1];
-        if (!target || (surface !== 'tray' && surface !== 'chip')) break;
-        var currently = surface === 'tray' ? target.trayShow !== false : target.chipShow !== false;
+        if (!target || (surface !== 'tray' && surface !== 'chip' && surface !== 'widget')) break;
+        var currently = surface === 'tray' ? target.trayShow !== false
+          : surface === 'chip' ? target.chipShow !== false
+          : target.widgetShow !== false;
         RP.setDeviceSurface(parts[0], surface, !currently).catch(function (error) { toastFail(error); });
         break;
       }
@@ -2474,12 +2497,6 @@
     var target = event.target;
     if (!target || !target.getAttribute) return;
     var act = target.getAttribute('data-act');
-    if (act === 'opacity') {
-      var opacity = parseInt(target.value, 10);
-      if (!(opacity >= 60 && opacity <= 100)) return;
-      written('panelOpacity', opacity);
-      return;
-    }
     if (act === 'wizHours') {
       wizCommitHours(target);
       return;
@@ -2505,11 +2522,6 @@
   document.addEventListener('input', function (event) {
     var target = event.target;
     if (!target || !target.getAttribute) return;
-    if (target.getAttribute('data-act') === 'opacity') {
-      var out = doc.querySelector('[data-val="opacity"]');
-      if (out) out.textContent = target.value + '%';
-      return;
-    }
     if (target.getAttribute('data-act') === 'wizHours') {
       wizSetHours(target);
       return;

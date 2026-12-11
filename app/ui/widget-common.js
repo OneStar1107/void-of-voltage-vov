@@ -9,14 +9,16 @@
 
   /* Geometry contract: the same table exists in src/widget.rs. The window is
      sized to base * factor + 16px of transparent padding; the stage is laid out
-     at base px and magnified with CSS zoom, so text stays crisp at every size. */
+     at base px and magnified with CSS zoom, so text stays crisp at every size.
+     Every form now draws up to four slots at once, so each box is sized for the
+     fullest case and a quieter one simply centres inside it. */
   var BASE = {
-    multi: [220, 96],
-    ring: [120, 128],
-    squircle: [96, 104],
-    capsule: [200, 52],
-    battery: [120, 56],
-    digits: [140, 64]
+    multi: [220, 120],
+    ring: [152, 158],
+    squircle: [136, 148],
+    capsule: [208, 112],
+    battery: [184, 118],
+    digits: [190, 110]
   };
   var FACTOR = { s: 0.8, m: 1, l: 1.25 };
   var ICON_BOX = 64;
@@ -94,10 +96,15 @@
     /* A sleeping device keeps its slot: the vendor app put it to sleep, not the
        user, and the last level it reported is still the last thing anyone knew.
        Only a device with no level at all stays out — there is nothing honest to
-       draw for it. The three-device cap the forms enforce is unchanged. */
-    var list = RP.devices.filter(function (d) { return !d.hidden && d.battery != null; });
+       draw for it. widgetShow is the widget's own whitelist, set per device in
+       the settings; it is a separate switch from the taskbar's pinned, so a
+       device can sit on the desktop without being pinned for the band. The four
+       slots are the shape every form draws, so the slice lives here once. */
+    var list = RP.devices.filter(function (d) {
+      return !d.hidden && d.battery != null && d.widgetShow !== false;
+    });
     if (featured()) list = list.filter(function (d) { return d.pinned; });
-    return list;
+    return list.slice(0, 4);
   }
   function primary() {
     var list = scoped();
@@ -126,6 +133,15 @@
   function stateText(d) {
     if (!d) return '';
     return d.powerLabel || d.stateLabel || '';
+  }
+  /* The short status word a four-slot unit prints under its figure. It reads the
+     same state key the panel reads, never a verdict of the widget's own, and the
+     waiting state keeps its verb instead of falling back to a dash. A page
+     without i18n answers the dash, not invented text. */
+  function stateWord(d) {
+    if (!d) return '\u2014';
+    var key = waiting(d) ? 'stConnecting' : (d.stateKey || 'stUnknown');
+    try { return RP.t(key); } catch (error) { return '\u2014'; }
   }
   function name(d) { return d ? RP.nameOf(d) : ''; }
   function abbr(d) { return d && d.brandAbbr ? d.brandAbbr : ''; }
@@ -425,6 +441,7 @@
     asleep: asleep,
     waiting: waiting,
     stateText: stateText,
+    stateWord: stateWord,
     stateClass: stateClass,
     name: name,
     abbr: abbr,
@@ -433,6 +450,7 @@
     bolt: bolt,
     check: check,
     lamp: lamp,
+    waitMark: waitMark,
     mark: mark,
     ringSegments: ringSegments,
     petSvg: petSvg,

@@ -116,9 +116,6 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 .badge.red{border-color:rgba(228,68,47,.5);color:var(--red)}
 .badge.ink{border-color:var(--ink);color:var(--ink)}
 .mini{font:400 9.5px/1.6 var(--sans);color:var(--mut2);letter-spacing:.02em}
-.slider{-webkit-appearance:none;appearance:none;width:190px;max-width:100%;height:1px;background:var(--line2);outline:none;cursor:pointer}
-.slider::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:16px;background:var(--ink);border-radius:1px;cursor:pointer}
-.sliderval{font-family:var(--serif);font-size:14px;line-height:1;color:var(--ink);min-width:30px}
 .tin{-webkit-appearance:none;appearance:none;background:none;border:0;border-bottom:1px solid var(--line2);border-radius:0;padding:2px 2px 2px 4px;
   font:400 11px/1.4 var(--sans);color:var(--ink);outline:none;text-align:left;width:64px}
 .tin::-webkit-calendar-picker-indicator{width:9px;height:9px;opacity:.45;cursor:pointer}
@@ -134,14 +131,15 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 /* ---------- ledger (devices) ---------- */
 .l-grp{display:flex;justify-content:space-between;gap:12px;padding:14px 0 6px;font:600 8px/1.4 var(--sans);letter-spacing:.2em;color:var(--mut2);text-transform:uppercase;border-bottom:1px solid var(--line)}
 /* The ledger's column head: one printed line of labels for the whole table, so
-   托盘 / 任务栏 are said once instead of on every row. Same grid as .l-row. */
-.l-hd{display:grid;grid-template-columns:26px minmax(0,1fr) 74px 96px 38px 38px 44px;gap:12px;align-items:end;
+   托盘 / 任务栏 / 小组件 are said once instead of on every row. Same grid as
+   .l-row. */
+.l-hd{display:grid;grid-template-columns:26px minmax(0,1fr) 74px 96px 38px 38px 38px 44px;gap:12px;align-items:end;
   padding:10px 0 5px;border-bottom:1px solid var(--line2);
   font:600 8.5px/1.2 var(--sans);letter-spacing:.04em;color:var(--mut2);white-space:nowrap}
 .l-hd span:nth-child(3),.l-hd span:nth-child(4){text-align:right}
-.l-hd span:nth-child(5),.l-hd span:nth-child(6){text-align:center}
+.l-hd span:nth-child(5),.l-hd span:nth-child(6),.l-hd span:nth-child(7){text-align:center}
 .l-sf{display:flex;justify-content:center;min-width:0}
-.l-row{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr) 74px 96px 38px 38px 44px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);transition:background var(--t);cursor:grab}
+.l-row{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr) 74px 96px 38px 38px 38px 44px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);transition:background var(--t);cursor:grab}
 .l-row:hover{background:#F4F3EF}
 /* Row order: the whole row is the handle, the line between rows is the answer.
    The rule is drawn on the row edge, so nothing inside the row moves. */
@@ -346,7 +344,7 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
   .wrap{grid-template-columns:158px minmax(0,1fr);gap:28px;padding:0 20px}
   .cl{grid-template-columns:164px minmax(0,1fr);gap:14px}
   h1.title{font-size:38px}
-  .l-row,.l-hd{grid-template-columns:26px minmax(0,1fr) 66px 82px 38px 38px 44px;gap:9px}
+  .l-row,.l-hd{grid-template-columns:26px minmax(0,1fr) 66px 82px 38px 38px 38px 44px;gap:9px}
 }
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}

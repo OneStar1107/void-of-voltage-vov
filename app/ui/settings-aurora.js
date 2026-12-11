@@ -465,10 +465,10 @@
   }
 
   /* ---------- page 1: devices ----------
-     Two per-device surface flags live in the device table (chipShow / trayShow,
-     true when the key is absent). Every surface reads them from the same
-     snapshot, so a switch here is never flipped locally: the write goes to Rust
-     and the row redraws when vov://state comes back with what actually happened. */
+     Three per-device surface flags live in the device table (chipShow / trayShow
+     / widgetShow, true when the key is absent). Every surface reads them from the
+     same snapshot, so a switch here is never flipped locally: the write goes to
+     Rust and the row redraws when vov://state comes back with what happened. */
   function surfBtn(d, surface, on, label, aria) {
     return '<button type="button" class="srf' + (on ? ' on' : '') + '" data-act="surface" data-v="' + esc(d.id) + '"' +
       ' data-surface="' + surface + '" data-f="surf:' + esc(d.id) + ':' + surface + '"' +
@@ -477,9 +477,11 @@
   function surfCell(d) {
     var tray = d.trayShow !== false;
     var chip = d.chipShow !== false;
+    var widget = d.widgetShow !== false;
     return '<div class="sdevsurf" role="group" aria-label="' + esc(L('显示位置', 'Where it shows')) + '">' +
       surfBtn(d, 'tray', tray, L('托盘', 'Tray'), L('在托盘显示', 'Show in the tray')) +
       surfBtn(d, 'chip', chip, L('任务栏', 'Taskbar'), L('在任务栏电量区显示', 'Show in the taskbar band')) +
+      surfBtn(d, 'widget', widget, t('surfWidget'), t('devWidget')) +
       '</div>';
   }
   function setSurface(id, surface, on) {
@@ -559,7 +561,7 @@
     var hidden = orderedDevices(RP.devices.filter(function (d) { return d.hidden; }));
     var h = noteFor('order', '');
     /* The hint only appears beside real rows: an empty list keeps its own empty
-       state, and two switches with no device to act on would be a lie. */
+       state, and three switches with no device to act on would be a lie. */
     if (vis.length || hidden.length) {
       /* One line covers the two chips; when the whole tray or the whole band is
          off in Appearance, the same line also says those chips cannot act. */
@@ -807,20 +809,11 @@
       '<span class="ringdemo" aria-hidden="true">' + ringSvg(46, demoP, demoColor, 4.2, prefs.ringStyle) +
       '</span></div></div></div>' + noteFor('ringStyle', ''), '');
 
-    var op = Number(prefs.panelOpacity);
-    if (isNaN(op)) op = 92;
-    var pv = Math.round((op - 60) / 40 * 100);
     /* No accent picker in this card any more: AURORA is glacier blue and nothing
        else, so --accent is fixed in this page's :root (and in aurora.css) and
        there is no second colour to choose. The card ends on the tray glyph -
        no empty row where the dots were. */
     h += card(t('lookPanel'),
-      row('panelOpacity', t('lookOpacity'),
-        '<input class="slider" type="range" min="60" max="100" step="1" value="' + op + '" style="--p:' + pv + '%"' +
-        ' data-act="opacity" data-f="slider:panelOpacity" aria-label="' + esc(t('lookOpacity')) + '">' +
-        '<span class="sliderval">' + op + '%</span>', '') +
-      row('density', t('lookDensity'), seg('density', 'seg', prefs.density,
-        [['normal', t('densityNormal')], ['dense', t('densityDense')]]), '') +
       row('pairedName', t('pairedName'), tgl('pairedName', t('pairedName')),
         prefs.pairedName && RP.visible()[0] && RP.visible()[0].hostText ? RP.visible()[0].hostText : '') +
       row('surfaces', L('任务栏与托盘', 'Taskbar & tray'),
@@ -917,7 +910,7 @@
         '') +
       row('fullAlert', t('alertFull'), tgl('fullAlert', t('alertFull')), '') +
       row('chargeAlert', L('开始充电时提醒', 'Notify when charging starts'),
-        tglDef('chargeAlert', L('开始充电时提醒', 'Notify when charging starts'), true), '') +
+        tglDef('chargeAlert', L('开始充电时提醒', 'Notify when charging starts'), true), ''), '');
 
     h += card(t('alertDnd'),
       row('dndEnabled', t('alertDnd'), tgl('dndEnabled', t('alertDnd')), '') +
@@ -1040,7 +1033,10 @@
         segLocal('statsDev', d ? d.id : '', list.slice(0, 5).map(function (x) {
           return [x.id, RP.brandOf(x).abbr];
         }), true), '');
-    if (!d || pct === '\u2014' || !hist.length) {
+    // A day series carries an age; the hour ring's fallback is all day 0, which
+    // is not a seven-day curve. Show the honest empty card instead.
+    var daily = hist.some(function (point) { return point.day > 0; });
+    if (!d || pct === '\u2014' || !hist.length || !daily) {
       return card(t('statsCurve'), controls + '<div class="empty">' + esc(t('statsEmptyHint')) + '</div>');
     }
     var sum = hist.reduce(function (a, b) { return a + (b.value || 0); }, 0);
@@ -1380,8 +1376,6 @@
     var rows = [
       [t('taskbar'), formLabel(prefs.trayForm)],
       [t('navWidget'), wformLabel(prefs.widgetForm) + ' \u00b7 ' + sizeLabel(prefs.widgetSize)],
-      [t('lookOpacity'), prefs.panelOpacity + '%'],
-      [t('lookDensity'), prefs.density === 'dense' ? t('densityDense') : t('densityNormal')],
       [L('任务栏与托盘', 'Taskbar & tray'),
         t({ both: 'surfBoth', taskbar: 'surfTaskbar', tray: 'surfTray' }[prefs.surfaces] || 'surfBoth')],
       [t('lookDual'), prefs.dualScreen ? t('on') : t('off')],
@@ -1795,11 +1789,14 @@
       case 'surface': {
         var dev = RP.byId(value);
         var surface = el && el.getAttribute ? el.getAttribute('data-surface') : '';
-        if (!dev || (surface !== 'tray' && surface !== 'chip')) return;
+        if (!dev || (surface !== 'tray' && surface !== 'chip' && surface !== 'widget')) return;
         /* The new value is the opposite of what the snapshot says now, and the
            snapshot is written by Rust, so a rejected write cannot leave the
            switch showing something that did not happen. */
-        setSurface(value, surface, surface === 'tray' ? dev.trayShow === false : dev.chipShow === false);
+        var shown = surface === 'tray' ? dev.trayShow !== false
+          : surface === 'chip' ? dev.chipShow !== false
+          : dev.widgetShow !== false;
+        setSurface(value, surface, !shown);
         return;
       }
       case 'readNow':
@@ -2491,12 +2488,6 @@
     var el = event.target;
     if (!el || !el.getAttribute) return;
     var name = el.getAttribute('data-act');
-    if (name === 'opacity') {
-      var v = Math.round(Number(el.value));
-      if (!(v >= 60 && v <= 100)) v = 92;
-      write('panelOpacity', v, 'panelOpacity');
-      return;
-    }
     if (name === 'wizHours') {
       wizCommitHours(el);
       return;
@@ -2520,13 +2511,6 @@
   document.addEventListener('input', function (event) {
     var el = event.target;
     if (!el || !el.getAttribute) return;
-    if (el.getAttribute('data-act') === 'opacity') {
-      var out = el.parentNode ? el.parentNode.querySelector('.sliderval') : null;
-      var v = Math.round(Number(el.value));
-      if (out) out.textContent = v + '%';
-      el.style.setProperty('--p', Math.round((v - 60) / 40 * 100) + '%');
-      return;
-    }
     if (el.getAttribute('data-act') === 'renameInput') {
       state.renameDraft = el.value;
       return;

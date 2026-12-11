@@ -322,17 +322,12 @@
     });
   }
 
-  // M4: appearance prefs are read on every snapshot, not baked into CSS.
+  // M4: reduced motion is a setting, read on every snapshot, not baked into CSS.
   function applyLook() {
     var prefs = RP.prefs || {};
-    var opacity = parseInt(prefs.panelOpacity, 10);
-    if (isNaN(opacity)) opacity = 92;
-    opacity = Math.max(60, Math.min(100, opacity)) / 100;
-    document.documentElement.style.setProperty('--panel-op', String(opacity));
     // AURORA has one accent only: the ice blue fixed in aurora.css (--accent).
     // The panelAccent cuts are gone, so nothing overrides it here any more.
     document.documentElement.classList.toggle('rm', !!prefs.reduceMotion);
-    document.body.classList.toggle('dense', prefs.density === 'dense');
   }
 
   function render() {

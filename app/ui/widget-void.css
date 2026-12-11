@@ -56,20 +56,77 @@ svg { display: block; }
    "at the top" is not the same claim as "taking current". */
 .wcheck { display: inline-block; margin-right: 2px; color: var(--mut); vertical-align: -1px; }
 .wsleep { display: inline-block; margin-right: 2px; color: var(--mut); vertical-align: -1px; }
+.wwait { color: var(--link); }
 
-/* ---------- multi ---------- */
-.rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin-top: 9px; }
-.r { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
-.r > span {
-  flex: 1;
+/* ---------- four slots ----------
+   Every form draws the same set: up to four devices, one unit each. The count
+   class only decides how many columns the grid uses, so a one-device widget is a
+   centred figure instead of a tile beside an empty cell; a short list never
+   paints a placeholder slot. */
+.units {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  align-content: center;
+  justify-items: center;
+}
+.units.n1 { grid-template-columns: minmax(0, 1fr); }
+.units.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.u { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; }
+.umeta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  margin-top: 2px;
+  max-width: 100%;
+  min-width: 0;
+}
+.uab { flex: 0 0 auto; font: 500 6.5px/1 var(--mono); letter-spacing: .08em; color: var(--mut2); }
+.ust {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 500 10px/1.3 var(--sans);
+  font: 500 6.5px/1 var(--sans);
+  color: var(--mut);
+  letter-spacing: .01em;
+}
+.umeta .wbolt, .umeta .wcheck, .umeta .wsleep, .umeta .wwait { margin-right: 0; flex: 0 0 auto; }
+.u.low .ust { color: var(--red); }
+.u.charging .ust { color: #cfefff; }
+.u.connecting .ust { color: var(--link); }
+.u.asleep .ust, .u.unk .ust { color: var(--mut2); }
+
+/* ---------- multi ---------- */
+.rows { display: grid; gap: 2px; align-content: center; flex: 1 1 auto; min-height: 0; margin-top: 6px; }
+.r { display: flex; align-items: center; gap: 4px; min-width: 0; height: 17px; }
+.r .rb { flex: 0 0 18px; font: 500 6.5px/1 var(--mono); letter-spacing: .06em; color: var(--mut2); }
+.r .rn {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 10px/1.2 var(--sans);
   color: var(--mut);
 }
+.r .rs {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 52px;
+  color: var(--mut2);
+  font: 500 6.5px/1 var(--sans);
+}
+.r .rs > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r .rs svg { flex: 0 0 auto; }
 .r > b {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   font: 600 13px/1 var(--disp);
@@ -78,11 +135,13 @@ svg { display: block; }
   white-space: nowrap;
 }
 .r > b i { font: 600 7px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
-.r.low > b, .r.low > b i { color: var(--red); }
+.r.low > b, .r.low > b i, .r.low .rs { color: var(--red); }
 .r.unk > b, .r.unk > b i { color: var(--mut2); }
 /* A sleeping device keeps its row and its last level: the lamp in the value slot
    and the muted figure say the number is a memory, not a measurement. */
-.r.asleep > b, .r.asleep > b i { color: var(--mut); }
+.r.asleep > b, .r.asleep > b i, .r.asleep .rs { color: var(--mut); }
+.r.connecting .rs, .r.connecting > b { color: var(--link); }
+.r.charging .rs { color: #cfefff; }
 .foot {
   margin-top: auto;
   display: flex;
@@ -101,147 +160,149 @@ svg { display: block; }
 }
 
 /* ---------- ring ---------- */
-.card.center { align-items: center; text-align: center; }
-.ringwrap { position: relative; width: 70px; height: 70px; margin: 6px auto 0; }
-.wring {
-  position: absolute;
-  inset: 0;
+.uring {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
   border-radius: 50%;
   display: grid;
   place-items: center;
   background: conic-gradient(#f2f2f5 0 var(--deg, 0deg), rgba(255, 255, 255, .10) var(--deg, 0deg) 360deg);
   transition: background 320ms ease;
 }
-.wring.low { background: conic-gradient(var(--red) 0 var(--deg, 0deg), rgba(255, 255, 255, .10) var(--deg, 0deg) 360deg); }
-.wring.unk { background: rgba(255, 255, 255, .08); }
-.wring i { width: 58px; height: 58px; border-radius: 50%; background: var(--bg); display: block; }
-.wring.seg { background: none; }
-.wring.seg svg { width: 70px; height: 70px; }
-.wval {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: 600 22px/1 var(--disp);
-  letter-spacing: -.03em;
+.uring.low { background: conic-gradient(var(--red) 0 var(--deg, 0deg), rgba(255, 255, 255, .10) var(--deg, 0deg) 360deg); }
+.uring.unk, .uring.connecting { background: rgba(255, 255, 255, .10); }
+.uring.seg { background: none; }
+.uring .uhole { position: absolute; inset: 4px; display: block; border-radius: 50%; background: var(--bg); }
+.uring .usvg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.upct {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  font: 600 11px/1 var(--disp);
+  letter-spacing: -.02em;
   font-variant-numeric: tabular-nums;
 }
-.wval i { font: 600 8px/1 var(--disp); font-style: normal; color: var(--mut2); margin-top: 3px; }
-.wval.low { color: var(--red); }
-.wval.unk { color: var(--mut2); }
-.wname {
-  margin-top: 8px;
-  font: 500 9px/1.3 var(--sans);
-  color: var(--mut);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.upct i { font: 600 6.5px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
+.upct.low { color: var(--red); }
+.upct.unk { color: var(--mut2); }
+.upct.connecting { color: var(--link); font-size: 9px; }
+.units.n1 .uring { width: 62px; height: 62px; }
+.units.n1 .upct { font-size: 16px; }
+.units.n1 .umeta { margin-top: 4px; }
+.units.n1 .uab, .units.n1 .ust { font-size: 7.5px; }
 
 /* ---------- squircle ---------- */
-.card.row { flex-direction: row; align-items: center; gap: 10px; }
-.wsq {
-  width: 54px;
-  height: 54px;
-  flex: 0 0 54px;
+.usq {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
   border: 1px solid var(--line2);
-  border-radius: 12px;
+  border-radius: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  font: 600 17px/1 var(--disp);
+  font: 600 13px/1 var(--disp);
   letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
   background: rgba(255, 255, 255, .02);
 }
-.wsq i { font: 600 8px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
-.wsq.low { color: var(--red); }
-.wsq.unk { color: var(--mut2); }
-.wtx { min-width: 0; }
-.wtx b { display: block; font: 600 11px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wtx span { display: block; margin-top: 3px; font: 500 8px/1.4 var(--mono); color: var(--mut2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usq i { font: 600 6.5px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
+.usq.low { color: var(--red); border-color: rgba(255, 0, 44, .45); }
+.usq.unk, .usq.connecting { color: var(--mut2); }
+.usq.connecting { color: var(--link); }
+.units.n1 .usq { width: 54px; height: 54px; font-size: 17px; }
 
 /* ---------- capsule ---------- */
+.caps { display: grid; gap: 3px; align-content: center; width: 100%; height: 100%; min-height: 0; }
 .pill {
-  width: 100%;
-  height: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px 0 6px;
+  gap: 6px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 8px;
   border: 1px solid var(--line2);
   border-radius: 999px;
   background: var(--bg);
   box-shadow: 0 16px 30px -20px #000;
 }
 .pill .bi {
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   background: #f2f2f5;
   color: #0a0a0c;
-  font: 600 8px/1 var(--sans);
+  font: 600 6.5px/1 var(--sans);
   letter-spacing: .02em;
 }
-.pill b { font: 600 16px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pill b i { font: 600 8px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
-.pill b.low { color: var(--red); }
+.pill b { flex: 0 0 auto; font: 600 11px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill b i { font: 600 6.5px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
+.pill.low b { color: var(--red); }
 .pill .nm {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 500 10px/1.3 var(--sans);
+  font: 500 8px/1.2 var(--sans);
   color: var(--mut);
 }
+.pill .pstate { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; min-width: 0; color: var(--mut2); font: 500 6.5px/1 var(--sans); }
+.pill .pstate > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 44px; }
+.pill .pstate svg { flex: 0 0 auto; }
+.pill.asleep .pstate, .pill.unk .pstate { color: var(--mut2); }
+.pill.charging .pstate { color: #cfefff; }
+.pill.connecting .pstate, .pill.connecting b { color: var(--link); }
+.pill.asleep b { color: var(--mut); }
 
 /* ---------- battery ---------- */
-.wbatt { display: flex; align-items: center; gap: 9px; margin-top: 4px; padding-right: 24px; }
-.cell { width: 56px; height: 18px; border: 1px solid var(--line2); border-radius: 3px; padding: 2px; position: relative; }
-.cell:after { content: ""; position: absolute; right: -3px; top: 5px; width: 2px; height: 6px; background: var(--line2); }
-.cell i { display: block; height: 100%; background: #f2f2f5; transition: width 320ms ease; }
-.cell i.low { background: var(--red); }
-.cell i.unk { width: 0 !important; }
-.wbatt b { font: 600 18px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.wbatt b i { font: 600 8px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
-.wbatt b.low { color: var(--red); }
-.battname { margin-top: auto; font: 500 8px/1.2 var(--mono); color: var(--mut2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-body.w-digits .card { padding: 6px 9px 7px; }
+.brows { display: grid; gap: 2px; align-content: center; flex: 1 1 auto; min-height: 0; margin-top: 6px; }
+.brow { display: flex; align-items: center; gap: 5px; min-width: 0; height: 19px; }
+.bab { flex: 0 0 18px; font: 500 6.5px/1 var(--mono); letter-spacing: .06em; color: var(--mut2); }
+.brow .cell { width: 36px; height: 11px; flex: 0 0 36px; border: 1px solid var(--line2); border-radius: 2px; padding: 1px; position: relative; }
+.brow .cell:after { content: ""; position: absolute; right: -3px; top: 3px; width: 1px; height: 4px; background: var(--line2); }
+.brow .cell i { display: block; height: 100%; background: #f2f2f5; transition: width 320ms ease; }
+.brow .cell i.low { background: var(--red); }
+.brow .cell i.asleep { background: var(--mut); }
+.brow .cell i.unk, .brow .cell i.connecting { width: 0 !important; }
+.brow b { display: inline-flex; align-items: baseline; font: 600 11px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.brow b i { font: 600 6.5px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
+.brow .bst { display: inline-flex; align-items: center; gap: 2px; min-width: 0; color: var(--mut2); font: 500 6.5px/1 var(--sans); }
+.brow .bst > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brow .bst svg { flex: 0 0 auto; }
+.brow.low b, .brow.low b i { color: var(--red); }
+.brow.asleep b, .brow.asleep b i { color: var(--mut); }
+.brow.connecting b, .brow.connecting .bst { color: var(--link); }
+.brow.charging .bst { color: #cfefff; }
 
 /* ---------- digits ---------- */
-.wdigits {
+.udig {
   display: flex;
   align-items: baseline;
-  gap: 2px;
-  margin-top: 0;
-  font: 300 25px/1 var(--disp);
+  gap: 1px;
+  font: 300 21px/1 var(--disp);
   letter-spacing: -.05em;
   font-variant-numeric: tabular-nums;
 }
-.wdigits i { font: 600 12px/1 var(--disp); font-style: normal; color: var(--mut2); }
-.wdigits.low { color: var(--red); }
-.wdigits.unk { color: var(--mut2); }
-.wdname { margin-top: auto; font: 500 8.5px/1.2 var(--sans); color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.udig i { font: 600 9px/1 var(--disp); font-style: normal; color: var(--mut2); }
+.udig.low { color: var(--red); }
+.udig.unk { color: var(--mut2); }
+.udig.connecting { color: var(--link); }
+.units.n1 .udig { font-size: 30px; }
 
-/* ---------- asleep ----------
-   The single-device forms have no state-mark slot, so the whole figure goes to
-   the muted ink while the device is asleep; the pet already sits in its dormant
-   pose from the same verdict. */
-.wval.asleep, .wsq.asleep, .wdigits.asleep { color: var(--mut); }
-/* waiting: the figure is three dots, not a stale level */
-.wval.connecting, .wsq.connecting, .wdigits.connecting, .r.connecting > b,
-.pill b.connecting, .wbatt b.connecting, .iconbadge.connecting b { color: var(--link); }
-.wwait { color: var(--link); }
-.pill b.asleep, .wbatt b.asleep { color: var(--mut); }
+/* ---------- asleep / waiting ink ----------
+   The four-slot forms carry the state word, so the figure only has to go quiet;
+   the word and the glyph already name the state. */
+.upct.asleep, .usq.asleep, .udig.asleep { color: var(--mut); }
 .cell i.asleep { background: var(--mut); }
 .iconbadge.asleep b, .iconbadge.asleep b i { color: var(--mut); }
+.iconbadge.connecting b { color: var(--link); }
 
 /* ---------- empty ---------- */
 .empty { margin: auto 0; font: 500 9px/1.6 var(--mono); color: var(--mut2); text-align: left; }
@@ -267,12 +328,13 @@ body.w-digits .card { padding: 6px 9px 7px; }
 .mood-charging .pet { transform: translateY(-1px); filter: drop-shadow(0 0 3px rgba(127, 216, 255, .6)); }
 .mood-full .pet { transform: scale(1.03); transform-origin: bottom; }
 .mood-none .pet { display: none; }
-body.w-multi .pet, body.w-squircle .pet { right: 6px; bottom: 5px; }
 body.w-capsule .pet { right: 10px; bottom: 12px; }
-body.w-ring .pet { right: 3px; bottom: 2px; }
-body.w-digits .pet { right: 6px; bottom: 4px; }
-body.w-battery .pet { right: 5px; bottom: 4px; }
-body.w-multi .foot, body.w-battery .battfoot, body.w-digits .wdname, body.w-capsule .nm { padding-right: 24px; }
+/* The pet owns the bottom-right corner. Grid forms give it a floor strip and
+   list forms give it a gutter, so the character never sits on a reading. */
+body.has-pet .units { padding-bottom: 26px; }
+body.has-pet .rows, body.has-pet .brows { padding-right: 26px; }
+body.has-pet .caps { padding-right: 34px; }
+body.has-pet.w-multi .foot { padding-right: 30px; }
 
 /* ---------- icon placement ---------- */
 .iconbadge {
@@ -303,7 +365,7 @@ body.mode-icon .pet { display: none; }
 /* ---------- charging ---------- */
 .wbolt { transition: opacity 200ms ease; }
 body.has-charge .wbolt { animation: wbolt 1.6s linear infinite; }
-body.has-charge .r.charging > b, body.has-charge .wbatt b.charging { color: #cfefff; }
+body.has-charge .r.charging > b, body.has-charge .brow.charging b { color: #cfefff; }
 @keyframes wbolt { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
 /* ---------- grip ---------- */

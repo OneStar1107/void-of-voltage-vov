@@ -1,11 +1,12 @@
 /* VOV · desktop widget, PORCELAIN skin (M5).
-   A paper receipt: leader dots, serif figures, a torn bottom edge. */
+   A paper receipt: leader dots, serif figures, a torn bottom edge. Every form
+   prints the same up-to-four entries, one line or one stamp each. */
 (function () {
   'use strict';
 
   var stage = document.getElementById('stage');
-  var RING_R = 33;
-  var RING_C = 2 * Math.PI * RING_R;
+  var SMALL_R = 17.5;
+  var SMALL_C = 2 * Math.PI * SMALL_R;
 
   function t(key) {
     try { return RP.t(key); } catch (error) { return key; }
@@ -14,62 +15,89 @@
   function pct(device) {
     return esc(W.pct(device)) + (W.unknown(device) ? '' : '<i>%</i>');
   }
-  function header(device, label, index) {
-    return '<div class="hdr"><span>' + esc(label) + '</span><b>' + esc(index) + '</b></div>';
+  function state(device) { return W.stateClass(device).trim(); }
+  function countClass(list) { return 'n' + Math.max(1, Math.min(4, list.length)); }
+  function header(left, right) {
+    return '<div class="hdr"><span>' + esc(left) + '</span><b>' + esc(right) + '</b></div>';
   }
-  function ringSvg(device) {
-    var value = W.unknown(device) ? 0 : W.fill(device);
-    var dash = (value / 100) * RING_C;
+  /* The receipt's own micro line: brand initials in tracked caps, the state
+     glyph, then the printed state word. */
+  function meta(device) {
+    return '<div class="umeta"><span class="uab">' + esc(W.abbr(device)) + '</span>' +
+      W.mark(device, 7) + '<span class="ust">' + esc(W.stateWord(device)) + '</span></div>';
+  }
+
+  function smallRing(device) {
+    var fill = W.unknown(device) ? 0 : W.fill(device);
     var color = W.low(device) ? '#e4442f' : '#141414';
     var segmented = W.prefs().ringStyle === 'segmented';
-    var track = segmented ? '' : '<circle cx="39" cy="39" r="' + RING_R + '" fill="none" stroke="#e6e6e2" stroke-width="1"/>';
+    var dash = (fill / 100) * SMALL_C;
     var body = segmented
-      /* Three ink arcs on their own light rule, 8 degrees apart. */
-      ? W.ringSegments(value, { r: RING_R, cx: 39, cy: 39, width: 2.5, color: color, track: '#e6e6e2' })
-      : '<circle cx="39" cy="39" r="' + RING_R + '" fill="none" stroke="' + color + '" stroke-width="2.5" ' +
-        'stroke-dasharray="' + dash.toFixed(1) + ' ' + (RING_C - dash).toFixed(1) + '" transform="rotate(-90 39 39)"/>';
-    return '<svg viewBox="0 0 78 78" aria-hidden="true" focusable="false">' + track + body + '</svg>';
+      ? W.ringSegments(fill, { r: SMALL_R, cx: 20, cy: 20, width: 1.6, color: color, track: '#e6e6e2' })
+      : '<circle cx="20" cy="20" r="' + SMALL_R + '" fill="none" stroke="#e6e6e2" stroke-width="1"/>' +
+        '<circle cx="20" cy="20" r="' + SMALL_R + '" fill="none" stroke="' + color + '" stroke-width="1.6" ' +
+        'stroke-dasharray="' + dash.toFixed(1) + ' ' + (SMALL_C - dash).toFixed(1) + '" transform="rotate(-90 20 20)"/>';
+    return '<div class="uring"><svg viewBox="0 0 40 40" aria-hidden="true" focusable="false">' + body + '</svg>' +
+      '<span class="upct ' + state(device) + '">' + pct(device) + '</span></div>';
+  }
+
+  function units(list, shape) {
+    var body = list.map(function (device) {
+      var figure = shape === 'ring' ? smallRing(device)
+        : '<div class="' + (shape === 'squircle' ? 'usq' : 'udig') + ' ' + state(device) + '">' +
+          pct(device) + '</div>';
+      return '<div class="u ' + state(device) + '">' + figure + meta(device) + '</div>';
+    }).join('');
+    return '<div class="units ' + countClass(list) + '">' + body + '</div>';
+  }
+
+  function rows(list) {
+    return list.map(function (device, index) {
+      return '<div class="r ' + state(device) + '">' +
+        '<span class="ri">' + esc(String(index + 1).padStart(2, '0')) + '</span>' +
+        '<span class="rn">' + esc(W.name(device)) + '</span>' +
+        '<span class="rs">' + W.mark(device, 7) + '<span>' + esc(W.stateWord(device)) + '</span></span>' +
+        '<i class="ld" aria-hidden="true"></i>' +
+        '<b>' + pct(device) + '</b></div>';
+    }).join('');
+  }
+
+  function strips(list) {
+    return list.map(function (device) {
+      return '<div class="strip ' + state(device) + '">' +
+        '<span class="si">' + esc(W.abbr(device)) + '</span>' +
+        '<b>' + pct(device) + '</b>' +
+        '<span class="sn">' + esc(W.name(device)) + '</span>' +
+        '<span class="ss">' + W.mark(device, 7) + '<span>' + esc(W.stateWord(device)) + '</span></span></div>';
+    }).join('');
+  }
+
+  function cells(list) {
+    return list.map(function (device) {
+      var fill = W.unknown(device) ? 0 : W.fill(device);
+      return '<div class="brow ' + state(device) + '">' +
+        '<span class="bab">' + esc(W.abbr(device)) + '</span>' +
+        '<div class="cell"><i class="' + state(device) + '" style="width:' + fill + '%"></i></div>' +
+        '<b>' + pct(device) + '</b>' +
+        '<span class="bst">' + esc(W.stateWord(device)) + '</span></div>';
+    }).join('');
   }
 
   function markup(list, device) {
     var form = W.form();
-    var cls = W.stateClass(device).trim();
+    var count = Math.min(4, list.length);
 
-    if (form === 'ring') {
-      return '<div class="card center"><div class="ringwrap"><div class="wring">' + ringSvg(device) + '</div>' +
-        '<div class="wval ' + cls + '">' + pct(device) + '</div></div>' +
-        '<div class="wname">' + esc(W.name(device)) + '</div></div>';
-    }
-    if (form === 'squircle') {
-      return '<div class="card center" style="justify-content:center;gap:8px">' +
-        '<div class="wsq ' + cls + '">' + pct(device) + '</div>' +
-        '<div class="wname" style="margin-top:0">' + esc(W.name(device)) + '</div></div>';
-    }
-    if (form === 'capsule') {
-      return '<div class="caprow"><b class="' + cls + '">' + pct(device) + '</b>' +
-        '<span>' + esc(W.name(device)) + '</span></div>';
-    }
+    if (form === 'ring') return '<div class="card center">' + units(list, 'ring') + '</div>';
+    if (form === 'squircle') return '<div class="card center">' + units(list, 'squircle') + '</div>';
+    if (form === 'digits') return '<div class="card">' + units(list, 'digits') + '</div>';
+    if (form === 'capsule') return '<div class="strips ' + countClass(list) + '">' + strips(list) + '</div>';
     if (form === 'battery') {
-      var fill = W.unknown(device) ? 0 : W.fill(device);
-      return '<div class="card" style="padding:6px 10px 8px">' +
-        '<div class="battrow"><div class="cell"><i class="' + cls + '" style="width:' + fill + '%"></i></div>' +
-        '<b class="' + cls + '">' + pct(device) + '</b></div>' +
-        '<div class="bsub">' + esc(W.name(device)) + '</div></div>';
+      return '<div class="card">' + header(t('wBattery'), count + ' DEV') +
+        '<div class="brows ' + countClass(list) + '">' + cells(list) + '</div></div>';
     }
-    if (form === 'digits') {
-      return '<div class="card" style="padding:8px 10px 9px">' +
-        '<div class="wdigits ' + cls + '">' + pct(device) + '</div>' +
-        '<div class="wdsub">' + esc(W.name(device)) + '</div></div>';
-    }
-    var limit = 3;
-    var rows = list.slice(0, limit).map(function (item, index) {
-      return '<div class="r ' + W.stateClass(item).trim() + '"><span>' + esc(String(index + 1).padStart(2, '0') + ' ' + W.name(item)) + '</span>' +
-        '<i class="ld" aria-hidden="true"></i>' +
-        '<b>' + W.mark(item, 8) + esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b></div>';
-    }).join('');
-    return '<div class="card">' + header(device, t('wMulti'), list.length + ' DEV') +
-      '<div class="rows">' + rows + '</div>' +
-      '<div class="wdsub" style="margin-top:auto">' + esc(W.remain(device) || RP.t('updatedAt', { t: RP.time(RP.lastRead) })) + '</div></div>';
+    return '<div class="card">' + header(t('wMulti'), count + ' DEV') +
+      '<div class="rows ' + countClass(list) + '">' + rows(list) + '</div>' +
+      '<div class="wdsub">' + esc(W.remain(device) || RP.t('updatedAt', { t: RP.time(RP.lastRead) })) + '</div></div>';
   }
 
   function iconMarkup(device) {
@@ -87,7 +115,7 @@
     if (custom) return '<span class="pet custom" aria-hidden="true"><img class="petimg" src="' + custom + '" alt=""></span>';
     var id = W.prefs().pet;
     if (!id || id === 'none') return '';
-    var size = W.form() === 'capsule' ? 18 : (W.form() === 'ring' ? 20 : 22);
+    var size = W.form() === 'capsule' ? 18 : 22;
     return '<span class="pet" aria-hidden="true">' + W.petSvg(id, size, 'porcelain') + '</span>';
   }
 

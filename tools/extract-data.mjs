@@ -81,10 +81,8 @@ const PREF_OPTIONS = {
   displayMode: ['card', 'taskbar', 'right', 'icon'],
   surfaces: ['both', 'taskbar', 'tray'],
   pet: ['none', 'slime', 'ghost', 'cat', 'robot'],
-  density: ['normal', 'dense'],
   refreshMin: [1, 5, 15, 30],
   threshold: [15, 20, 30],
-  panelOpacity: 'number 60-100',
   dndFrom: 'HH:MM', dndTo: 'HH:MM'
 };
 write('prefs.default.json', { defaults: prefs, options: PREF_OPTIONS });

@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VOV · menu</title>
+  <script>/* No Chromium context menu anywhere in the app: VOV draws its own. */
+    document.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); }, true);</script>
   <link rel="stylesheet" href="menu-void.css">
 </head>
 <body>

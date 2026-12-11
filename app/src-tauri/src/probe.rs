@@ -367,6 +367,7 @@ pub async fn vov_wizard_finish(
                 host: String::new(),
                 chip_show: true,
                 tray_show: true,
+                widget_show: true,
             };
             store
                 .upsert_device(device)
@@ -921,6 +922,7 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     host: String::new(),
                     chip_show: true,
                     tray_show: true,
+                    widget_show: true,
                 };
                 let id = candidate.id.clone();
                 touched.insert(id.clone());

@@ -302,19 +302,14 @@
     });
   }
 
-  // M4: appearance prefs are read on every snapshot, not baked into CSS.
+  // M4: accent and reduced motion are settings, read on every snapshot, not CSS.
   function applyLook() {
     var prefs = RP.prefs || {};
-    var opacity = parseInt(prefs.panelOpacity, 10);
-    if (isNaN(opacity)) opacity = 92;
-    opacity = Math.max(60, Math.min(100, opacity)) / 100;
-    document.documentElement.style.setProperty('--panel-op', String(opacity));
     // Three accent cuts, same palette as the PORCELAIN prototype (PRD §6.5 外观).
     var accents = ['#141414', '#e4442f', '#3b5ba5'];
     var accent = accents[parseInt(prefs.panelAccent, 10)];
     document.documentElement.style.setProperty('--accent', accent || accents[0]);
     document.documentElement.classList.toggle('rm', !!prefs.reduceMotion);
-    document.body.classList.toggle('dense', prefs.density === 'dense');
   }
 
   function render() {

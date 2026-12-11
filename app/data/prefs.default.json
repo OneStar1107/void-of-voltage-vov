@@ -19,8 +19,6 @@
     "pairedName": true,
     "dualScreen": false,
     "followSystem": true,
-    "density": "normal",
-    "panelOpacity": 92,
     "refreshMin": 5,
     "chargeBoost": true,
     "sleepBackoff": true,
@@ -95,10 +93,6 @@
       "cat",
       "robot"
     ],
-    "density": [
-      "normal",
-      "dense"
-    ],
     "refreshMin": [
       1,
       5,
@@ -110,7 +104,6 @@
       20,
       30
     ],
-    "panelOpacity": "number 60-100",
     "dndFrom": "HH:MM",
     "dndTo": "HH:MM"
   }

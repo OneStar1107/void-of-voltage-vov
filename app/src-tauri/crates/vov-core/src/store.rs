@@ -57,6 +57,48 @@ pub struct StateFile {
         skip_serializing_if = "Option::is_none"
     )]
     pub widget: Option<Value>,
+    /// Per-device daily level history (see [DayPoint]). Its own key so a state
+    /// file written before it existed simply loads with no curve.
+    #[serde(
+        rename = "rp.history.v1",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub history: Option<Value>,
+}
+
+/// One calendar day of measured levels for one device.
+///
+/// Why this exists: the sample ring is memory-only and covers roughly an hour,
+/// so a "14-day" curve folded from it was the same afternoon cut into fourteen
+/// slices — a flat line that called itself statistics. A day record is written
+/// from the reading itself, so the curve behind the sparkline reports what the
+/// device actually did over days: the low it fell to, the high it was charged
+/// back to, and where it ended.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayPoint {
+    /// Local day index: days since 1970-01-01 in the user's own offset.
+    pub day: i64,
+    pub min: i32,
+    pub max: i32,
+    pub last: i32,
+}
+
+/// How many days one device keeps. Seven-day and fourteen-day views both fit,
+/// and the file stays small (30 small integers per device).
+pub const HISTORY_DAYS: usize = 30;
+/// The oldest a day record may be before it is written to disk.
+///
+/// An idle refresh must not turn into a disk write every 30 s (the same reason
+/// the ring is not persisted), but the day record has to survive a restart, so
+/// it is flushed at most this often once it has changed.
+pub const HISTORY_SAVE_MS: u64 = 300_000;
+
+/// The local calendar day a timestamp falls in.
+pub fn local_day_index(timestamp_ms: u64, utc_offset_minutes: i32) -> i64 {
+    let local = timestamp_ms as i64 + i64::from(utc_offset_minutes) * 60_000;
+    local.div_euclid(86_400_000)
 }
 
 
@@ -268,6 +310,14 @@ pub struct StateStore {
     /// peripheral's own doze between two distant samples. Memory only, like
     /// [Self::misses].
     pass_ms: BTreeMap<String, u64>,
+    /// One entry per device: its day records, oldest first (see [DayPoint]).
+    history: BTreeMap<String, Vec<DayPoint>>,
+    /// A day record changed since the last save, so a periodic flush will keep
+    /// it. Without this flag the next pass would see an unchanged record (it was
+    /// already updated in memory) and the day would never reach disk.
+    history_dirty: bool,
+    /// When the day records were last written, for the flush rate limit.
+    history_saved_at: u64,
     /// Consecutive scans in which a device did not answer (had no reading).
     ///
     /// A 2.4G channel alternates between a real level and FF AA while the device
@@ -305,6 +355,9 @@ impl StateStore {
             widget: WidgetState::default(),
             notifs: Vec::new(),
             samples: BTreeMap::new(),
+            history: BTreeMap::new(),
+            history_dirty: false,
+            history_saved_at: 0,
             watches: BTreeMap::new(),
             misses: BTreeMap::new(),
             pass_ms: BTreeMap::new(),
@@ -457,6 +510,9 @@ impl StateStore {
         self.pet = PetState::default();
         self.widget = WidgetState::default();
         self.notifs.clear();
+        self.history.clear();
+        self.history_dirty = false;
+        self.history_saved_at = 0;
         self.last_read = 0;
         self.last_read_ms = 0;
     }
@@ -562,12 +618,25 @@ impl StateStore {
             None => WidgetState::default(),
         };
 
+        let history = match &state.history {
+            Some(value) => serde_json::from_value::<BTreeMap<String, Vec<DayPoint>>>(
+                value.clone(),
+            )
+            .map_err(|error| VovError::StateInvalid {
+                path: self.state_path.clone(),
+                reason: format!("history: {error}"),
+            })?,
+            None => BTreeMap::new(),
+        };
+
         self.prefs = prefs;
         self.devices = devices;
         self.wizard = wizard;
         self.log = log;
         self.pet = pet;
         self.widget = widget;
+        self.history = history;
+        self.history_dirty = false;
         Ok(())
     }
 
@@ -598,6 +667,14 @@ impl StateStore {
                 serde_json::to_value(&self.widget)
                     .map_err(|error| VovError::Serialize(error.to_string()))?,
             ),
+            history: if self.history.is_empty() {
+                None
+            } else {
+                Some(
+                    serde_json::to_value(&self.history)
+                        .map_err(|error| VovError::Serialize(error.to_string()))?,
+                )
+            },
         })
     }
 
@@ -644,6 +721,8 @@ impl StateStore {
                     let _ = fs::remove_file(&backup);
                 }
                 self.revisions += 1;
+                self.history_dirty = false;
+                self.history_saved_at = now_millis().max(0) as u64;
                 Ok(())
             }
             Err(source) => {
@@ -716,10 +795,81 @@ impl StateStore {
     }
 
     fn history_of(&self, id: &str, points: usize) -> Vec<HistoryPoint> {
+        let points = if points == 0 { 14 } else { points };
+        // Day records first: they cover weeks, and each point carries the range
+        // the device actually moved through that day. One recorded day is not a
+        // curve yet, so a fresh install falls back to the hour-wide ring and the
+        // UI can still show "not enough history" instead of a straight line.
+        if let Some(days) = self.history.get(id) {
+            if days.len() >= 2 {
+                let mut sorted = days.clone();
+                sorted.sort_by_key(|point| point.day);
+                let newest = sorted.last().map(|point| point.day).unwrap_or(0);
+                let start = sorted.len().saturating_sub(points);
+                return sorted[start..]
+                    .iter()
+                    .map(|point| HistoryPoint {
+                        day: newest - point.day,
+                        value: point.last,
+                        min: point.min,
+                        max: point.max,
+                    })
+                    .collect();
+            }
+        }
         match self.samples.get(id) {
             Some(ring) => rules::history(ring.as_slice(), points),
             None => Vec::new(),
         }
+    }
+
+    /// Fold one measured level into its local day. Returns true when the record
+    /// actually moved, which is what arms the next flush.
+    fn record_day(&mut self, id: &str, now_ms: u64, level: i32) -> bool {
+        let day = local_day_index(now_ms, self.utc_offset_minutes);
+        let level = level.clamp(0, 100);
+        let list = self.history.entry(id.to_string()).or_default();
+        if let Some(last) = list.last_mut() {
+            if last.day == day {
+                let mut moved = last.last != level;
+                if level < last.min {
+                    last.min = level;
+                    moved = true;
+                }
+                if level > last.max {
+                    last.max = level;
+                    moved = true;
+                }
+                last.last = level;
+                return moved;
+            }
+            if day < last.day {
+                // The clock moved backwards (a manual change or a DST edge):
+                // fold into the newest row instead of writing an out-of-order day.
+                let mut moved = last.last != level;
+                if level < last.min {
+                    last.min = level;
+                    moved = true;
+                }
+                if level > last.max {
+                    last.max = level;
+                    moved = true;
+                }
+                last.last = level;
+                return moved;
+            }
+        }
+        list.push(DayPoint {
+            day,
+            min: level,
+            max: level,
+            last: level,
+        });
+        if list.len() > HISTORY_DAYS {
+            let cut = list.len() - HISTORY_DAYS;
+            list.drain(0..cut);
+        }
+        true
     }
 
     pub fn t(&self, lang: Lang, key: &str, vars: &[(&str, &str)]) -> Result<String, VovError> {
@@ -871,9 +1021,10 @@ impl StateStore {
         match surface {
             "chip" => self.devices[index].chip_show = on,
             "tray" => self.devices[index].tray_show = on,
+            "widget" => self.devices[index].widget_show = on,
             other => {
                 return Err(VovError::InvalidData(format!(
-                    "surface must be chip | tray, got {other}"
+                    "surface must be chip | tray | widget, got {other}"
                 )))
             }
         }
@@ -1400,6 +1551,18 @@ impl StateStore {
                     .entry(id.to_string())
                     .or_default()
                     .push(now_ms, level as u8);
+                // The day record is the only part of the curve that survives a
+                // restart; the ring above is the last hour, this is the month.
+                if self.record_day(id, now_ms, level) {
+                    self.history_dirty = true;
+                }
+                // Flush the day record at most once per window, so a device that
+                // answers every 30 s does not write the state file each pass.
+                if self.history_dirty
+                    && now_ms.saturating_sub(self.history_saved_at) >= HISTORY_SAVE_MS
+                {
+                    self.save()?;
+                }
             }
         }
 
@@ -1963,6 +2126,7 @@ mod reorder_tests {
             host: String::new(),
             chip_show: true,
             tray_show: true,
+            widget_show: true,
         }
     }
 
@@ -2086,6 +2250,7 @@ mod reading_tests {
             host: String::new(),
             chip_show: true,
             tray_show: true,
+            widget_show: true,
         }
     }
 
@@ -2452,5 +2617,125 @@ mod reading_tests {
     #[test]
     fn the_about_version_is_the_release_number() {
         assert_eq!(env!("VOV_APP_VERSION"), "0.9.2.0");
+    }
+}
+
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    const DAY: u64 = 86_400_000;
+
+    fn open_temp() -> (StateStore, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "vov-history-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let path = dir.join("state.json");
+        let mut store =
+            StateStore::open_with_data(path.clone(), DataBundle::embedded().expect("embedded data"))
+                .expect("open store");
+        store.upsert_device(row("m1")).expect("upsert row");
+        (store, path)
+    }
+
+    fn row(id: &str) -> Device {
+        Device {
+            id: id.to_string(),
+            name: LocalizedText {
+                zh: id.to_string(),
+                en: id.to_string(),
+            },
+            brand: "rog".to_string(),
+            device_type: "mouse".to_string(),
+            conn: "rf".to_string(),
+            bt: "2.4G".to_string(),
+            battery: Some(88),
+            charging: false,
+            power: PowerState::Unknown,
+            battery_at: 0,
+            rise_at: 0,
+            asleep: false,
+            connecting: false,
+            pinned: false,
+            trust: "verified".to_string(),
+            drain: 1.0,
+            provider: "test".to_string(),
+            vidpid: "0B05:1ACE".to_string(),
+            seen: 0,
+            hidden: false,
+            host: String::new(),
+            chip_show: true,
+            tray_show: true,
+            widget_show: true,
+        }
+    }
+
+    fn pass(level: i32, now_ms: u64) -> ReadingUpdate<'static> {
+        ReadingUpdate::new(Some(level), "verified", "test", now_ms).with_online(true)
+    }
+
+    #[test]
+    fn the_curve_spans_days_and_keeps_each_days_range() {
+        let (mut store, _path) = open_temp();
+        store.apply_reading("m1", &pass(90, 1_000)).expect("d0 a");
+        store.apply_reading("m1", &pass(80, 61_000)).expect("d0 b");
+        store.apply_reading("m1", &pass(95, DAY + 1_000)).expect("d1");
+        store.apply_reading("m1", &pass(60, 2 * DAY + 1_000)).expect("d2");
+
+        let series = store.history("m1", 14).expect("history");
+        assert_eq!(series.len(), 3, "one point per recorded day");
+        // Oldest first, like the ring-based fallback: the sparkline draws left to
+        // right, so index 0 must be the oldest day.
+        assert_eq!(series[0].day, 2);
+        assert_eq!(series[2].day, 0);
+        assert_eq!(series[0].value, 80);
+        assert_eq!(series[0].min, 80);
+        assert_eq!(series[0].max, 90);
+        assert_eq!(series[1].value, 95);
+        assert_eq!(series[2].value, 60);
+    }
+
+    #[test]
+    fn day_records_survive_a_restart() {
+        let (mut store, path) = open_temp();
+        store.apply_reading("m1", &pass(90, 1_000)).expect("d0");
+        store.apply_reading("m1", &pass(85, DAY + 1_000)).expect("d1");
+        store.save().expect("save");
+
+        let reopened = StateStore::open_with_data(path, DataBundle::embedded().expect("data"))
+            .expect("reopen");
+        let series = reopened.history("m1", 14).expect("history");
+        assert_eq!(series.len(), 2, "the day records are what survives a restart");
+        assert_eq!(series[1].value, 85, "newest day is last");
+        assert_eq!(series[0].value, 90);
+    }
+
+    #[test]
+    fn one_recorded_day_falls_back_to_the_measured_hour() {
+        let (mut store, _path) = open_temp();
+        store.apply_reading("m1", &pass(90, 1_000)).expect("a");
+        store.apply_reading("m1", &pass(88, 31_000)).expect("b");
+        let series = store.history("m1", 7).expect("history");
+        assert!(!series.is_empty(), "two measured samples are a curve");
+        assert!(series.iter().all(|point| point.day == 0));
+        assert_eq!(series.last().map(|point| point.value), Some(88));
+    }
+
+    #[test]
+    fn the_widget_allow_list_is_its_own_switch() {
+        let (mut store, _path) = open_temp();
+        assert!(store.by_id("m1").map(|d| d.widget_show).unwrap_or(false));
+        store.set_surface("m1", "widget", false).expect("off");
+        assert!(!store.by_id("m1").map(|d| d.widget_show).unwrap_or(true));
+        assert!(store.by_id("m1").map(|d| d.chip_show).unwrap_or(false));
+        store.set_surface("m1", "widget", true).expect("on");
+        assert!(store.by_id("m1").map(|d| d.widget_show).unwrap_or(false));
+        assert!(store.set_surface("m1", "screen", true).is_err());
     }
 }

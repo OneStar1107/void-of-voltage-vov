@@ -32,8 +32,6 @@ pub struct Prefs {
     pub paired_name: bool,
     pub dual_screen: bool,
     pub follow_system: bool,
-    pub density: String,
-    pub panel_opacity: i64,
     pub refresh_min: i64,
     pub charge_boost: bool,
     pub sleep_backoff: bool,
@@ -149,16 +147,6 @@ impl Prefs {
             }
         }
 
-        if !(60..=100).contains(
-            &object
-                .get("panelOpacity")
-                .and_then(Value::as_i64)
-                .unwrap_or(92),
-        ) {
-            if let Some(fallback) = default_value.get("panelOpacity") {
-                object.insert("panelOpacity".to_string(), fallback.clone());
-            }
-        }
         for key in ["dndFrom", "dndTo"] {
             let valid = object
                 .get(key)
@@ -260,15 +248,6 @@ impl Prefs {
             }
         }
         match key {
-            "panelOpacity" => {
-                let opacity = value.as_i64().unwrap_or(-1);
-                if !(60..=100).contains(&opacity) {
-                    return Err(VovError::InvalidPref {
-                        key: key.to_string(),
-                        reason: "panelOpacity must be 60-100".into(),
-                    });
-                }
-            }
             "dndFrom" | "dndTo" => {
                 if value.as_str().and_then(parse_hhmm).is_none() {
                     return Err(VovError::InvalidPref {

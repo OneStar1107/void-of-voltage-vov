@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VOV · tooltip</title>
+  <script>/* No Chromium context menu anywhere in the app: VOV draws its own. */
+    document.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); }, true);</script>
   <style>
 /* VOV · taskbar/tray hover tooltip. A separate transparent window so the
    taskbar band (clipped to the taskbar) can still show a label above it. */

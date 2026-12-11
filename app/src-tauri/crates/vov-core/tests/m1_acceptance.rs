@@ -84,6 +84,7 @@ fn sample_device(battery: Option<i32>, charging: bool, asleep: bool) -> Device {
         host: String::new(),
         chip_show: true,
         tray_show: true,
+        widget_show: true,
     }
 }
 
@@ -360,7 +361,10 @@ fn pref_setter_rejects_invalid_and_locked_values() {
     assert!(store.set_pref("readOnly", &json!(false)).is_err());
     assert!(store.set_pref("telemetry", &json!(true)).is_err());
     assert!(store.set_pref("noSuchPref", &json!(1)).is_err());
-    assert!(store.set_pref("panelOpacity", &json!(120)).is_err());
+    // A preference that no longer exists is not a preference: the setter says
+    // so instead of storing a value nothing reads.
+    assert!(store.set_pref("panelOpacity", &json!(92)).is_err());
+    assert!(store.set_pref("density", &json!("dense")).is_err());
     assert!(store.set_pref("dndFrom", &json!("25:00")).is_err());
     store
         .set_pref("threshold", &json!(30))
@@ -406,14 +410,16 @@ fn stored_prefs_are_merged_and_sanitized_against_the_options() {
     let path = dir.join("state.json");
     fs::write(
         &path,
-        r#"{"schemaVersion":1,"rp.prefs.v3":{"threshold":30,"lang":"en","trayForm":"bogus","panelOpacity":999,"readOnly":false,"telemetry":true}}"#,
+        r#"{"schemaVersion":1,"rp.prefs.v3":{"threshold":30,"lang":"en","trayForm":"bogus","density":"dense","readOnly":false,"telemetry":true}}"#,
     )
     .expect("write partial prefs");
     let store = StateStore::open_with_data(path, bundle()).expect("open partial prefs");
     assert_eq!(store.prefs().threshold, 30);
     assert_eq!(store.prefs().lang, "en");
     assert_eq!(store.prefs().tray_form, "chip");
-    assert_eq!(store.prefs().panel_opacity, 92);
+    // The removed panelOpacity/density keys in an old file are simply ignored:
+    // the panel is opaque and the density is standard by construction now.
+    assert_eq!(store.prefs().refresh_min, 5);
     assert!(store.prefs().read_only);
     assert!(!store.prefs().telemetry);
     // A state file with no device list means "nothing read yet": the prototype's

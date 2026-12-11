@@ -156,6 +156,7 @@ kbd {
 /* per-device surface chips: which readout this device is allowed on */
 .dsurf {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-top: 5px;
 }
@@ -316,28 +317,6 @@ kbd {
 .sw.on i { left: 20px; background: #0a0a0c; }
 .sw:disabled { opacity: .5; cursor: not-allowed; }
 
-/* slider */
-.slider {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 180px;
-  max-width: 100%;
-  height: 2px;
-  background: var(--line2);
-  outline: none;
-}
-.slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 11px;
-  height: 11px;
-  background: #f2f2f5;
-  border-radius: 0;
-  cursor: pointer;
-  border: 0;
-}
-.slider::-moz-range-thumb { width: 11px; height: 11px; background: #f2f2f5; border: 0; border-radius: 0; }
-.slider:focus-visible { outline: 1px solid #f2f2f5; outline-offset: 6px; }
-
 /* time input */
 .tinput {
   width: 86px;
@@ -492,6 +471,8 @@ kbd {
   vector-effect: non-scaling-stroke;
 }
 .drow.low .dspark path { stroke: var(--red); }
+.dspark path.band { fill: var(--fg); fill-opacity: .14; stroke: none; }
+.drow.low .dspark path.band { fill: var(--red); stroke: none; }
 .dspark .dot { fill: var(--red); opacity: .95; }
 .dnum {
   display: flex;
@@ -912,15 +893,6 @@ kbd {
 .toast.muted em { color: var(--mut2); }
 @keyframes tin { from { opacity: 0; transform: translateY(6px); } }
 @keyframes tbar { to { width: 0; } }
-
-/* ---------- density ---------- */
-body[data-density="dense"] .row { padding: 7px 0; }
-body[data-density="dense"] .sec { padding: 16px 0 20px; }
-body[data-density="dense"] .sub { font-size: 11px; line-height: 1.6; }
-body[data-density="dense"] .drow { padding: 9px 12px; }
-body[data-density="dense"] .dgrp { padding: 7px 12px; }
-body[data-density="dense"] .note { line-height: 1.65; margin-top: 9px; }
-body[data-density="dense"] .gh { letter-spacing: .12em; }
 
 
 /* ---------- late additions (same visual language) ---------- */

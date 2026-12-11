@@ -35,6 +35,21 @@
     });
   }
 
+  /* VOV draws its own menus (the tray menu, the panel, the settings rows);
+     none of them is a browser menu. WebView2 would otherwise open Chromium's
+     own "Back / Reload / Save as / Print / More tools" sheet on any
+     right-click that the page did not consume, which reads as a broken app in
+     a window that has no back button, no printing and no web page to save.
+     One capture-phase listener covers every page that loads RP (panel, the
+     three settings windows, the widget, the band, the tooltip-less menus get
+     their own copy in their page). */
+  try {
+    global.document.addEventListener('contextmenu', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+  } catch (error) { /* no document yet: the page handles its own copy */ }
+
   function map() { return snapshot && snapshot.i18n ? snapshot.i18n : {}; }
 
   var RP = {

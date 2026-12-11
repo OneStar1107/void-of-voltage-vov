@@ -1,10 +1,12 @@
-/* VOV · desktop widget, AURORA skin (M5). */
+/* VOV · desktop widget, AURORA skin (M5).
+   Every form draws the same up-to-four slots; the lamp, the pale track and the
+   light figures are this skin's way of saying what VOID says in mono. */
 (function () {
   'use strict';
 
   var stage = document.getElementById('stage');
-  var RING_R = 35;
-  var RING_C = 2 * Math.PI * RING_R;
+  var SMALL_R = 18;
+  var SMALL_C = 2 * Math.PI * SMALL_R;
 
   function t(key) {
     try { return RP.t(key); } catch (error) { return key; }
@@ -13,74 +15,101 @@
   function pct(device) {
     return esc(W.pct(device)) + (W.unknown(device) ? '' : '<i>%</i>');
   }
+  function state(device) { return W.stateClass(device).trim(); }
+  function countClass(list) { return 'n' + Math.max(1, Math.min(4, list.length)); }
   /* The lamp is the verdict at a glance: filled green while charging, a green
-     check once full, red low, grey dormant, hollow when we cannot tell. Full
-     gets the check rather than a second green because the two are different
-     claims and a 5px dot has no room to say so. */
+     check once full, red low, grey dormant, hollow when we cannot tell. The
+     four-slot forms keep the lamp and add the state word underneath, so the
+     colour is never the only carrier. */
   function header(device, label) {
-    var cls = W.stateClass(device).trim();
+    var cls = state(device);
     var lamp = '<span class="dot">' + (W.full(device) ? W.check(7) : '') + '</span>';
     return '<div class="hdr ' + cls + '">' + lamp + '<span>' + esc(label) + '</span>' +
       '<b>' + esc(W.typeText(device) || W.abbr(device)) + '</b></div>';
   }
-  function ringSvg(device) {
-    var value = W.unknown(device) ? 0 : W.fill(device);
-    var dash = (value / 100) * RING_C;
+  function lamp(device) {
+    var glyph = W.full(device) ? W.check(6) : (W.waiting(device) ? W.waitMark(6) : '');
+    return '<span class="udot ' + state(device) + '">' + glyph + '</span>';
+  }
+  function meta(device) {
+    return '<div class="umeta">' + lamp(device) + '<span class="uab">' + esc(W.abbr(device)) + '</span>' +
+      '<span class="ust">' + esc(W.stateWord(device)) + '</span></div>';
+  }
+
+  /* A dial at four-up scale: the same accent arc on its pale track, the same
+     green/red verdict, the same segmented preference. Four of them share the
+     card instead of one hero ring. */
+  function smallRing(device) {
+    var fill = W.unknown(device) ? 0 : W.fill(device);
     var color = W.low(device) ? '#ff3b30' : (W.charging(device) ? '#34c759' : '#6e8bff');
     var segmented = W.prefs().ringStyle === 'segmented';
-    var track = segmented ? '' : '<circle cx="41" cy="41" r="' + RING_R + '" fill="none" stroke="#eef0f4" stroke-width="6"/>';
+    var dash = (fill / 100) * SMALL_C;
     var body = segmented
-      /* Three arcs, each on its own pale track and 8 degrees apart, so the
-         preference is visible on the white card too. */
-      ? W.ringSegments(value, { r: RING_R, cx: 41, cy: 41, width: 6, color: color, track: '#eef0f4' })
-      : '<circle cx="41" cy="41" r="' + RING_R + '" fill="none" stroke="' + color + '" stroke-width="6" stroke-linecap="round" ' +
-        'stroke-dasharray="' + dash.toFixed(1) + ' ' + (RING_C - dash).toFixed(1) + '" transform="rotate(-90 41 41)"/>';
-    return '<svg viewBox="0 0 82 82" aria-hidden="true" focusable="false">' + track + body + '</svg>';
+      ? W.ringSegments(fill, { r: SMALL_R, cx: 22, cy: 22, width: 3.5, color: color, track: '#eef0f4' })
+      : '<circle cx="22" cy="22" r="' + SMALL_R + '" fill="none" stroke="#eef0f4" stroke-width="3.5"/>' +
+        '<circle cx="22" cy="22" r="' + SMALL_R + '" fill="none" stroke="' + color + '" stroke-width="3.5" stroke-linecap="round" ' +
+        'stroke-dasharray="' + dash.toFixed(1) + ' ' + (SMALL_C - dash).toFixed(1) + '" transform="rotate(-90 22 22)"/>';
+    return '<div class="uring"><svg viewBox="0 0 44 44" aria-hidden="true" focusable="false">' + body + '</svg>' +
+      '<span class="upct ' + state(device) + '">' + pct(device) + '</span></div>';
+  }
+
+  function units(list, shape) {
+    var body = list.map(function (device) {
+      var figure = shape === 'ring' ? smallRing(device)
+        : '<div class="' + (shape === 'squircle' ? 'usq' : 'udig') + ' ' + state(device) + '">' +
+          pct(device) + '</div>';
+      return '<div class="u ' + state(device) + '">' + figure + meta(device) + '</div>';
+    }).join('');
+    return '<div class="units ' + countClass(list) + '">' + body + '</div>';
+  }
+
+  function rows(list) {
+    return list.map(function (device) {
+      return '<div class="r ' + state(device) + '">' + lamp(device) +
+        '<span class="uab">' + esc(W.abbr(device)) + '</span>' +
+        '<span class="rn">' + esc(W.name(device)) + '</span>' +
+        '<span class="rs">' + esc(W.stateWord(device)) + '</span>' +
+        '<b>' + pct(device) + '</b></div>';
+    }).join('');
+  }
+
+  function capsules(list) {
+    return list.map(function (device) {
+      return '<div class="pill ' + state(device) + '">' +
+        '<span class="bi">' + esc(W.abbr(device)) + '</span>' +
+        '<b>' + pct(device) + '</b>' +
+        '<span class="nm">' + esc(W.name(device)) + '</span>' +
+        '<span class="pstate">' + lamp(device) + '<span>' + esc(W.stateWord(device)) + '</span></span></div>';
+    }).join('');
+  }
+
+  function cells(list) {
+    return list.map(function (device) {
+      var fill = W.unknown(device) ? 0 : W.fill(device);
+      return '<div class="brow ' + state(device) + '">' +
+        '<span class="bab">' + esc(W.abbr(device)) + '</span>' +
+        '<div class="cell"><i class="' + state(device) + '" style="width:' + fill + '%"></i></div>' +
+        '<b>' + pct(device) + '</b>' +
+        '<span class="bst">' + esc(W.stateWord(device)) + '</span></div>';
+    }).join('');
   }
 
   function markup(list, device) {
     var form = W.form();
-    var cls = W.stateClass(device).trim();
+    var count = Math.min(4, list.length);
 
-    if (form === 'ring') {
-      return '<div class="card center"><div class="ringwrap"><div class="wring">' + ringSvg(device) + '</div>' +
-        '<div class="wval ' + cls + '">' + pct(device) + '</div></div>' +
-        '<div class="wname">' + esc(W.name(device)) + '</div></div>';
-    }
-    if (form === 'squircle') {
-      return '<div class="card center-sq"><div class="wsq ' + cls + '">' + pct(device) + '</div>' +
-        '<div class="wname tight">' + esc(W.name(device)) + '</div></div>';
-    }
-    if (form === 'capsule') {
-      return '<div class="pill"><span class="bi">' + esc(W.abbr(device)) + '</span>' +
-        '<b class="' + cls + '">' + pct(device) + '</b>' +
-        '<span class="nm">' + esc(W.name(device)) + '</span></div>';
-    }
+    if (form === 'ring') return '<div class="card center">' + units(list, 'ring') + '</div>';
+    if (form === 'squircle') return '<div class="card center">' + units(list, 'squircle') + '</div>';
+    if (form === 'digits') return '<div class="card">' + units(list, 'digits') + '</div>';
+    if (form === 'capsule') return '<div class="caps ' + countClass(list) + '">' + capsules(list) + '</div>';
     if (form === 'battery') {
-      var fill = W.unknown(device) ? 0 : W.fill(device);
-      return '<div class="card" style="padding:6px 10px 7px">' +
-        '<div class="hdr"><span class="dot ' + cls + '"></span><span>' + esc(t('wBattery')) + '</span>' +
-        '<b>' + esc(W.name(device)) + '</b></div>' +
-        '<div class="battrow"><div class="cell"><i class="' + cls + '" style="width:' + fill + '%"></i></div>' +
-        '<b class="' + cls + '">' + pct(device) + '</b></div></div>';
+      return '<div class="card">' + header(device, t('wBattery') + ' \u00b7 ' + count) +
+        '<div class="brows ' + countClass(list) + '">' + cells(list) + '</div></div>';
     }
-    if (form === 'digits') {
-      return '<div class="card" style="padding:5px 11px 6px"><div class="hdr"><span class="dot ' + cls + '"></span><span>' + esc(t('wDigits')) + '</span>' +
-        '<b>' + esc(W.typeText(device)) + '</b></div>' +
-        '<div class="wdigits ' + cls + '">' + pct(device) + '</div>' +
-        '<div class="wdsub">' + esc(W.name(device)) + '</div></div>';
-    }
-    /* Three at most: the card's second row is one column wider than a reading
-       needs, and a fourth tile squeezed the figures. */
-    var tiles = list.slice(0, 3).map(function (item) {
-      return '<div class="tile ' + W.stateClass(item).trim() + '"><b>' + W.mark(item, 9) +
-        esc(W.pct(item)) + (W.unknown(item) ? '' : '<i>%</i>') + '</b>' +
-        '<span>' + esc(W.name(item)) + '</span></div>';
-    }).join('');
-    var shown = Math.min(3, list.length);
-    return '<div class="card">' + header(device, t('wMulti') + ' \u00b7 ' + shown + (list.length > 3 ? '/' + list.length : '')) +
-      '<div class="mgrid">' + tiles + '</div>' +
-      '</div>';
+    /* Four tiles at most: the card is the same whether one device is on the
+       desktop or all four are. */
+    return '<div class="card">' + header(device, t('wMulti') + ' \u00b7 ' + count) +
+      '<div class="rows ' + countClass(list) + '">' + rows(list) + '</div></div>';
   }
 
   function iconMarkup(device) {
@@ -100,8 +129,8 @@
     if (!id || id === 'none') return '';
     /* Kept at the sizes the card reserves room for. The ribbon gained weight
        inside the drawing itself (see vov-pets.js), so it reads at the same px
-       as before without stealing space from a fourth tile. */
-    var size = W.form() === 'capsule' ? 20 : (W.form() === 'ring' ? 22 : 24);
+       as before without stealing space from a slot. */
+    var size = W.form() === 'capsule' ? 20 : 24;
     return '<span class="pet" aria-hidden="true">' + W.petSvg(id, size, 'aurora') + '</span>';
   }
 

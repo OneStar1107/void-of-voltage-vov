@@ -21,7 +21,7 @@
   var FORMS = [['chip', 'formChip'], ['capsule', 'formCapsule'], ['ring', 'formRing'], ['dial', 'formDial']];
   var WFORM = { multi: 'wMulti', ring: 'wRing', squircle: 'wSquircle', capsule: 'wCapsule', battery: 'wBattery', digits: 'wDigits' };
   var SKINCOL = { void: ['#0A0A0C', '#FF002C'], aurora: ['#F5F5F7', '#1D1D1F'], porcelain: ['#FAFAF8', '#141414'] };
-  var NUMKEYS = { threshold: 1, refreshMin: 1, panelOpacity: 1 };
+  var NUMKEYS = { threshold: 1, refreshMin: 1 };
 
   var TI = {
     mouse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 3v6"/></svg>',
@@ -217,37 +217,43 @@
     var p = RP.fmtPct(dev);
     return p === '\u2014' ? '\u2014' : p + '<u>%</u>';
   }
-  /* Per-device display surfaces: the two switches every ledger row carries.
-     chipShow / trayShow are the snapshot's own fields (absent means yes, the
-     Rust default), and a press writes through RP.setDeviceSurface. The row then
-     repaints from the vov://state snapshot — never from a local guess, so a
-     rejected write cannot leave the sheet showing a state the shell never took. */
+  /* Per-device display surfaces: the three switches every ledger row carries.
+     chipShow / trayShow / widgetShow are the snapshot's own fields (absent means
+     yes, the Rust default), and a press writes through RP.setDeviceSurface. The
+     row then repaints from the vov://state snapshot — never from a local guess,
+     so a rejected write cannot leave the sheet showing a state the shell never
+     took. */
   function surfaceOn(dev, surface) {
     if (!dev) return true;
-    return (surface === 'tray' ? dev.trayShow : dev.chipShow) !== false;
+    if (surface === 'tray') return dev.trayShow !== false;
+    if (surface === 'chip') return dev.chipShow !== false;
+    return dev.widgetShow !== false;
   }
   function surfaceCell(dev, surface) {
     if (!dev || dev.hidden) return '<div class="l-sf"></div>';
     var on = surfaceOn(dev, surface);
-    var label = surface === 'tray' ? L('托盘', 'Tray') : L('任务栏', 'Taskbar');
+    var label = surface === 'tray' ? L('托盘', 'Tray')
+      : surface === 'chip' ? L('任务栏', 'Taskbar') : T('surfWidget');
+    var aria = surface === 'widget' ? T('devWidget') : label;
     return '<div class="l-sf"><button type="button" class="ck' + (on ? ' on' : '') + '" role="switch" aria-checked="' +
-      (on ? 'true' : 'false') + '" aria-label="' + esc(label) + '" title="' + esc(label) +
+      (on ? 'true' : 'false') + '" aria-label="' + esc(aria) + '" title="' + esc(label) +
       '" data-act="surface" data-v="' + esc(dev.id) + '|' + surface + '" data-k="y:' + esc(dev.id) + ':' + surface + '">' +
       (on ? '✓' : '') + '</button></div>';
   }
-  /* The ledger's column head: 托盘 / 任务栏 printed once for the whole table
+  /* The ledger's column head: 托盘 / 任务栏 / 小组件 printed once for the table
      instead of repeated on every row. Each switch still carries the same words
      as its own accessible name. */
   function ledgerHead() {
     return '<div class="l-hd" aria-hidden="true"><span></span><span>' + esc(L('设备', 'Device')) +
       '</span><span>' + esc(L('电量', 'Charge')) + '</span><span>' + esc(L('状态', 'State')) + '</span>' +
-      '<span>' + esc(L('托盘', 'Tray')) + '</span><span>' + esc(L('任务栏', 'Taskbar')) + '</span><span></span></div>';
+      '<span>' + esc(L('托盘', 'Tray')) + '</span><span>' + esc(L('任务栏', 'Taskbar')) + '</span>' +
+      '<span>' + esc(T('surfWidget')) + '</span><span></span></div>';
   }
   function doSurface(dev, surface) {
-    if (!dev || (surface !== 'tray' && surface !== 'chip')) return;
+    if (!dev || (surface !== 'tray' && surface !== 'chip' && surface !== 'widget')) return;
     if (typeof RP.setDeviceSurface !== 'function') {
-      setMsg('surface', L('这一版外壳没有开放逐设备的托盘 / 任务栏开关。',
-        'This shell build does not expose the per-device tray / taskbar switches.'), 'bad');
+      setMsg('surface', L('这一版外壳没有开放逐设备的托盘 / 任务栏 / 小组件开关。',
+        'This shell build does not expose the per-device tray / taskbar / widget switches.'), 'bad');
       return;
     }
     var p;
@@ -696,7 +702,7 @@
       '<div class="l-sub">' + brandMark(dev, 10) + '<span>' + esc(sub) + '</span></div></div>' +
       '<div class="l-num">' + pctCell(dev) + boltMark(dev) + '</div>' +
       '<div class="l-st">' + esc(stateText) + '</div>' +
-      surfaceCell(dev, 'tray') + surfaceCell(dev, 'chip') +
+      surfaceCell(dev, 'tray') + surfaceCell(dev, 'chip') + surfaceCell(dev, 'widget') +
       '<div class="l-tools">' + hideSw + forget + '</div></div>';
   }
   function secDevices() {
@@ -773,13 +779,6 @@
     h += cl(lab('shownIn'), seg('surfaces', get('surfaces'), [['both', T('surfBoth')], ['taskbar', T('surfTaskbar')], ['tray', T('surfTray')]], T('shownIn')));
     h += cl(lab('trayGlyphLabel'), sw('trayGlyph', T('trayGlyphLabel')));
     h += cl(lab('ringStyle'), seg('ringStyle', get('ringStyle'), [['continuous', T('ringContinuous')], ['segmented', T('ringSegmented')]], T('ringStyle')));
-    var op = parseInt(get('panelOpacity'), 10);
-    if (isNaN(op)) op = 92;
-    h += cl(lab('lookOpacity'),
-      '<input class="slider" type="range" min="60" max="100" step="1" value="' + op + '" data-change="panelOpacity" data-k="o:opacity" aria-label="' +
-      esc(T('lookOpacity')) + '"><span class="sliderval" data-opval="1">' + op + '</span><span class="mini" aria-hidden="true">%</span>',
-      { msg: 'opacity' });
-    h += cl(lab('lookDensity'), seg('density', get('density'), [['normal', T('densityNormal')], ['dense', T('densityDense')]], T('lookDensity')));
     h += cl(lab('pairedName'), sw('pairedName', T('pairedName')));
     h += cl(lab('lookSkin'), skins, { wide: true, msg: 'skin' });
     h += cl(lab('lookDual'), sw('dualScreen', T('lookDual')) +
@@ -924,7 +923,9 @@
     var dev = statDev();
     ui.statsDev = dev ? dev.id : null;
     var hist = dev ? RP.history(dev, days) : [];
-    var usable = !!(dev && dev.battery != null && hist.length);
+    // Only a series with real day ages is a history; the hour ring's fallback
+    // (all day 0) belongs on the device row, not on a seven-day page.
+    var usable = !!(dev && dev.battery != null && hist.length && hist.some(function (o) { return o && o.day > 0; }));
     var avg = 0;
     if (usable) {
       var sum = 0;
@@ -954,6 +955,11 @@
       h += '<div class="chartx" aria-hidden="true">' + hist.map(function (o, i) {
         return '<span>' + (i === hist.length - 1 ? esc(L('今天', 'TODAY')) : 'D-' + (hist.length - 1 - i)) + '</span>';
       }).join('') + '</div>';
+      // Fewer recorded days than the chosen window: print that, instead of
+      // letting seven labels promise seven days the app has not seen.
+      if (hist.length < days) {
+        h += '<p class="mini" style="margin-top:10px">' + esc(T('statsEmptyHint')) + '</p>';
+      }
     } else {
       h += '<div class="chart" aria-hidden="true"></div>' +
         '<p class="mini" style="margin-top:10px">' + esc(T('statsEmpty')) + ' · ' + esc(T('statsEmptyHint')) + '</p>';
@@ -1049,7 +1055,6 @@
     if (!ui.boot || ui.fatal) return;
     document.documentElement.lang = RP.lang;
     document.body.classList.toggle('reduce', on('reduceMotion'));
-    document.body.setAttribute('data-density', get('density') || 'normal');
     var scroller = document.getElementById('docScroll');
     var keepTop = scroller ? scroller.scrollTop : 0;
     var ae = document.activeElement;
@@ -2308,15 +2313,6 @@
     if (!t || !t.getAttribute) return;
     var key = t.getAttribute('data-change');
     if (!key) return;
-    if (key === 'panelOpacity') {
-      var n = parseInt(t.value, 10);
-      if (isNaN(n)) return;
-      n = Math.max(60, Math.min(100, n));
-      var out = document.querySelector('[data-opval]');
-      if (out) out.textContent = String(n);
-      commit('panelOpacity', n, 'opacity');
-      return;
-    }
     if (t.getAttribute('data-act') === 'wizHours') {
       wizCommitHours(t);
       return;
@@ -2334,11 +2330,6 @@
   document.addEventListener('input', function (e) {
     var t = e.target;
     if (!t || !t.getAttribute) return;
-    if (t.getAttribute('data-change') === 'panelOpacity') {
-      var out = document.querySelector('[data-opval]');
-      if (out) out.textContent = String(t.value);
-      return;
-    }
     if (t.id === 'renameInput') {
       ui.renameDraft = t.value;
       return;

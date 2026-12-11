@@ -228,26 +228,6 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .switch.on i { left: 18px; }
 .switch.locked { opacity: .62; cursor: not-allowed; }
 
-.slider {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 138px;
-  height: 4px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent) 0 var(--p, 50%), #e3e3e9 var(--p, 50%) 100%);
-  outline: none;
-}
-.slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(29, 29, 31, .32), 0 0 0 1px rgba(29, 29, 31, .12);
-  cursor: pointer;
-}
-.sliderval { font: 500 10.5px/1 var(--mono); color: var(--mut); min-width: 34px; text-align: right; }
-
 .timeinput {
   background: #f3f3f6;
   border: 1px solid transparent;
@@ -367,7 +347,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 /* ---------- devices ---------- */
 .sdev {
   display: grid;
-  /* icon | name | level | tray/taskbar | pin-hide-remove */
+  /* icon | name | level | tray/taskbar/widget | pin-hide-remove */
   grid-template-columns: 34px minmax(0, 1fr) auto auto auto;
   gap: 9px;
   align-items: center;
@@ -457,10 +437,10 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .sacts button.on { color: var(--accent); background: rgba(110, 139, 255, .11); }
 .sacts svg { width: 15px; height: 15px; }
 
-/* Per-device surface chips: two capsules stacked in the row own column, at the
-   same 9.5px the row already uses for its secondary line, so the label stays
-   readable and the name/level keep their width. On is a filled capsule, off is
-   an outline one: the difference is fill and ink, not hue alone. */
+/* Per-device surface chips: three capsules stacked in the row own column, at
+   the same 9.5px the row already uses for its secondary line, so the label
+   stays readable and the name/level keep their width. On is a filled capsule,
+   off is an outline one: the difference is fill and ink, not hue alone. */
 .sdevsurf { display: grid; gap: 3px; justify-items: stretch; align-content: center; flex: 0 0 auto; }
 .srf {
   font: 600 9.5px/1 var(--sans);

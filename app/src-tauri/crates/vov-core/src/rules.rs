@@ -172,12 +172,19 @@ pub fn history(samples: &[Sample], points: usize) -> Vec<HistoryPoint> {
     for bucket in 0..buckets {
         let start = bucket * samples.len() / buckets;
         let end = (((bucket + 1) * samples.len() / buckets).max(start + 1)).min(samples.len());
-        let Some(sample) = samples[start..end].last() else {
+        let bucket = &samples[start..end];
+        let Some(sample) = bucket.last() else {
             continue;
         };
+        // The range inside the bucket, so even the hour-wide fallback can show a
+        // charge and a discharge as a band instead of one dead number.
+        let low = bucket.iter().map(|item| item.level).min();
+        let high = bucket.iter().map(|item| item.level).max();
         out.push(HistoryPoint {
             day: (newest.saturating_sub(sample.t_ms) / 86_400_000) as i64,
             value: i32::from(sample.level),
+            min: low.map(i32::from).unwrap_or(i32::from(sample.level)),
+            max: high.map(i32::from).unwrap_or(i32::from(sample.level)),
         });
     }
     out

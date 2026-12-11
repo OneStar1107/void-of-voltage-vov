@@ -6,7 +6,9 @@
      VOID      mono figure, a straight gauge cut under it.
      AURORA    light figure, the level as one continuous arc under it.
      PORCELAIN serif figure, a printed rule under the digits.
-   No plate, card, fill or border behind a chip in any skin or theme.
+   No plate, card or fill behind a chip in any skin or theme. The one outline
+   the band draws is the capsule form's own pill (see ".vb-cap" below): a pill
+   without its edge is not a pill, and the user asked for that form back.
    Shared: .vb markup, the four forms, the six-state mark, the fitting contract,
    the 17% type-outline watermark on chips.
 
@@ -40,11 +42,12 @@
 .vovband-wrap[data-theme="dark"],
 .vovband-wrap[data-theme="light"] { background: transparent; }
 
-/* No material, ever. The band paints no plate, no card, no border and no hover
-   fill: the mark, the figure and the level mark are ink on whatever the taskbar
-   itself is. (The old "fixed material" plates for follow-system-off were removed
-   on the user's instruction; without a plate a fixed ink colour would vanish on
-   a bar of the same tone, so the band always follows the bar's theme.)
+/* No material. The band paints no plate, no card and no hover fill: the mark,
+   the figure and the level mark are ink on whatever the taskbar itself is.
+   (The old "fixed material" plates for follow-system-off were removed on the
+   user's instruction; without a plate a fixed ink colour would vanish on a bar
+   of the same tone, so the band always follows the bar's theme.) The capsule's
+   pill edge is the exception, because that form is defined by its outline.
    ========================================================================== */
 .vovband-wrap .vovband { gap: 4px; }
 
@@ -149,8 +152,9 @@
    row cannot reflow when a device stops answering. Chip and capsule carry it
    (they are the forms that already draw a state mark); the ring and the dial
    keep their scale-only language and rely on the dimmed trim plus the tooltip. */
-.vovband .vb.asleep.vb-chip::before,
-.vovband .vb.asleep.vb-cap::before {
+/* Chip only: on a pill the lamp landed on the outline and read as a stray ring,
+   so the pill says "asleep" with its dimmed ink and its tooltip instead. */
+.vovband .vb.asleep.vb-chip::before {
   content: "";
   position: absolute;
   left: 1px;
@@ -222,31 +226,41 @@
 .vovband .vb.unk .vb-gauge i { display: none; }
 .vovband .vb.unk .vb-rule { opacity: .35; }
 
-.vovband .vb-fill {
-  position: absolute;
-  left: 5px;
-  bottom: 3px;
-  height: 2px;
+/* ---------------- the capsule's pill ----------------
+   The capsule form is a pill, the way design/rebuilt draws it (.bcaps in VOID,
+   .bcap in AURORA, .b-caps in PORCELAIN): a 1px outline around mark, figure and
+   state mark, with the level as a short bar at the end of the line instead of a
+   rule under the plate. The band itself still paints no card or plate — the
+   pill's outline IS the form, and the ground stays transparent in VOID and
+   PORCELAIN; AURORA keeps the glass ground its reference draws. */
+.vovband .vb-cap {
+  box-sizing: border-box;
+  border: 1px solid var(--vb-line);
   border-radius: 999px;
-  width: calc((100% - 10px) * var(--vb-frac));
-  background: var(--vb-lv);
-  z-index: 0;
 }
-.vovband .vb.unk .vb-fill { display: none; }
-/* The capsule's full track: a single hairline behind the fill, so a low reading
-   still shows how much of the track it is not using. */
-.vovband .vb-cap::after {
-  content: "";
-  position: absolute;
-  left: 5px;
-  right: 5px;
-  bottom: 3px;
+.vovband .vb-cap:hover { border-color: var(--vb-mut); }
+.vovband .vb-cap:focus-visible { outline-offset: 0; }
+/* The level bar: 16px of track in the line, filled from the reading. It is the
+   same ink as every other level mark (--vb-lv), so the three states read the
+   same in all three skins. */
+.vovband .vb-capbar {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: 16px;
   height: 2px;
   border-radius: 999px;
   background: var(--vb-track);
-  z-index: 0;
+  overflow: hidden;
 }
-.vovband .vb-cap > .vb-fill { z-index: 1; }
+.vovband .vb-capbar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--vb-lv);
+}
+.vovband .vb.unk .vb-capbar i { display: none; }
+.vovband .vb.asleep .vb-capbar { opacity: .38; }
 
 /* AURORA's continuous arc. Geometry in vov-band.js (one path, pathLength=100,
    non-scaling stroke); ink here. */
@@ -332,12 +346,12 @@
 }
 .vovband[data-skin="void"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
 .vovband[data-skin="void"] .vb-cap {
+  /* 20px tall: the pill reads as an instrument label, not a button. */
   height: 20px;
-  min-width: 59px;
-  padding: 0 5px 3px;
+  min-width: 62px;
+  padding: 0 6px 0 4px;
   gap: 3px;
   justify-content: flex-start;
-  border-radius: 3px;
 }
 .vovband[data-skin="void"] .vb-cap .vb-mark svg { width: 12px; height: 12px; }
 .vovband[data-skin="void"] .vb-cap .vb-num { font-size: 10.5px; }
@@ -376,19 +390,18 @@
 .vovband[data-skin="aurora"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
 .vovband[data-skin="aurora"] .vb-chip .vb-arcs { left: 7px; right: 7px; bottom: 2px; height: 4px; }
 .vovband[data-skin="aurora"] .vb-cap {
-  height: 20px;
-  min-width: 64px;
-  padding: 0 7px 3px 6px;
+  /* The glass pill from the reference: a hairline, the glass ground, and the
+     continuous bar. AURORA is the only skin allowed a ground, because its
+     reference draws one. */
+  height: 22px;
+  min-width: 66px;
+  padding: 0 8px 0 6px;
   gap: 4px;
-  border-radius: 10px;
+  background: var(--vb-glass);
 }
 .vovband[data-skin="aurora"] .vb-cap .vb-mark svg { width: 13px; height: 13px; }
 .vovband[data-skin="aurora"] .vb-cap .vb-num { font-size: 11px; }
-/* Inset from the pill's rounded ends: an arc whose ends land on the corner
-   curve breaks out of the outline and reads as a stray line. */
-.vovband[data-skin="aurora"] .vb-cap .vb-arcs { left: 10px; right: 10px; bottom: 2px; height: 3px; }
-.vovband[data-skin="aurora"] .vb-cap > .vb-fill { display: none; }
-.vovband[data-skin="aurora"] .vb-cap::after { display: none; }
+.vovband[data-skin="aurora"] .vb-cap .vb-capbar { width: 14px; height: 2.5px; }
 .vovband[data-skin="aurora"] .vb-ring { width: 24px; height: 24px; }
 .vovband[data-skin="aurora"] .vb-ring .vb-num { font-size: 7.6px; font-weight: 500; letter-spacing: -.02em; }
 .vovband[data-skin="aurora"] .vb-dial { width: 26px; height: 26px; }
@@ -447,17 +460,17 @@
 }
 .vovband[data-skin="porcelain"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
 .vovband[data-skin="porcelain"] .vb-cap {
-  height: 20px;
-  min-width: 66px;
-  padding: 0 6px 3px;
+  /* Printed label in a pill: serif figure, hairline edge, no stock behind it. */
+  height: 22px;
+  min-width: 68px;
+  padding: 0 8px 0 4px;
   gap: 4px;
   justify-content: flex-start;
-  border-radius: 2px;
 }
 .vovband[data-skin="porcelain"] .vb-cap .vb-mark svg { width: 12px; height: 12px; }
 .vovband[data-skin="porcelain"] .vb-cap .vb-num { font-size: 11.5px; }
-.vovband[data-skin="porcelain"] .vb-cap > .vb-fill { height: 1px; bottom: 2px; left: 4px; width: calc((100% - 8px) * var(--vb-frac)); border-radius: 0; }
-.vovband[data-skin="porcelain"] .vb-cap::after { height: 1px; bottom: 2px; left: 4px; right: 4px; border-radius: 0; background: var(--vb-track); }
+.vovband[data-skin="porcelain"] .vb-cap .vb-capbar { width: 15px; height: 2px; border-radius: 0; }
+.vovband[data-skin="porcelain"] .vb-cap .vb-capbar i { border-radius: 0; }
 .vovband[data-skin="porcelain"] .vb-ring { width: 24px; height: 24px; }
 .vovband[data-skin="porcelain"] .vb-ring .vb-num { font-size: 7.8px; }
 .vovband[data-skin="porcelain"] .vb-dial { width: 26px; height: 26px; }
@@ -497,9 +510,9 @@
 /* The gauge and the capsule fill: a dashed rule that travels instead of a fill
    that claims a level. */
 .vovband .vb-gauge.vb-wait i,
-.vovband .vb-fill.vb-wait { width: 100% !important; background: repeating-linear-gradient(90deg, var(--vb-link) 0 5px, transparent 5px 9px); background-size: 9px 100%; opacity: .85; animation: vbDash .9s linear infinite; }
+.vovband .vb-capbar.vb-wait i { width: 100% !important; background: repeating-linear-gradient(90deg, var(--vb-link) 0 5px, transparent 5px 9px); background-size: 9px 100%; opacity: .85; animation: vbDash .9s linear infinite; }
 .vovband[data-skin="porcelain"] .vb-gauge.vb-wait i,
-.vovband[data-skin="porcelain"] .vb-fill.vb-wait { height: 1px; }
+.vovband[data-skin="porcelain"] .vb-capbar.vb-wait i { height: 1px; }
 @keyframes vbDash { to { background-position: 9px 0; } }
 
 /* AURORA's continuous arc becomes the same travelling dash on the stroke. */
@@ -517,14 +530,14 @@
   .vovband .vb { transition: none; }
   .vovband .vb-wait i { animation: none; opacity: .78; }
   .vovband .vb-gauge.vb-wait i,
-  .vovband .vb-fill.vb-wait { animation: none; opacity: .5; }
+  .vovband .vb-capbar.vb-wait i { animation: none; opacity: .5; }
   .vovband .vb-arcs.vb-wait .vb-arc-wait { animation: none; opacity: .7; }
   .vovband .vb-wait-spin { animation: none; }
 }
 /* The app's own switch, not the OS one (the band page sets .reduce). */
 .reduce .vovband .vb-wait i { animation: none; opacity: .78; }
 .reduce .vovband .vb-gauge.vb-wait i,
-.reduce .vovband .vb-fill.vb-wait { animation: none; opacity: .5; }
+.reduce .vovband .vb-capbar.vb-wait i { animation: none; opacity: .5; }
 .reduce .vovband .vb-arcs.vb-wait .vb-arc-wait { animation: none; opacity: .7; }
 .reduce .vovband .vb-wait-spin { animation: none; }
 

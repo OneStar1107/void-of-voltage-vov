@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 309,
+  "keyCount": 307,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -73,6 +73,8 @@
     "on": "开",
     "off": "关",
     "devPinned": "固定在任务栏",
+    "devWidget": "固定到小组件",
+    "surfWidget": "小组件",
     "devHide": "隐藏",
     "devRename": "改名",
     "devForget": "移除",
@@ -114,10 +116,6 @@
     "skinHint": "五套皮肤功能完全一致，只换表现层。点另一套会在新标签打开它自己的完整应用。",
     "lookDual": "每块显示器都显示",
     "lookFollow": "跟随系统明暗",
-    "lookDensity": "信息密度",
-    "densityNormal": "标准",
-    "densityDense": "紧凑",
-    "lookOpacity": "面板不透明度",
     "lookTransition": "换肤过渡",
     "msTransition": "220ms · 淡入",
     "wForm": "小组件形态",
@@ -384,6 +382,8 @@
     "on": "On",
     "off": "Off",
     "devPinned": "Pin to taskbar",
+    "devWidget": "Pin to widget",
+    "surfWidget": "Widget",
     "devHide": "Hide",
     "devRename": "Rename",
     "devForget": "Remove",
@@ -425,10 +425,6 @@
     "skinHint": "All five skins share every feature; only the surface changes. Another skin opens its own full app in a new tab.",
     "lookDual": "Show on every display",
     "lookFollow": "Follow system theme",
-    "lookDensity": "Density",
-    "densityNormal": "Normal",
-    "densityDense": "Dense",
-    "lookOpacity": "Panel opacity",
     "lookTransition": "Skin transition",
     "msTransition": "220ms · fade",
     "wForm": "Widget form",
@@ -908,6 +904,14 @@
       "zh": "固定在任务栏",
       "en": "Pin to taskbar"
     },
+    "devWidget": {
+      "zh": "固定到小组件",
+      "en": "Pin to widget"
+    },
+    "surfWidget": {
+      "zh": "小组件",
+      "en": "Widget"
+    },
     "devHide": {
       "zh": "隐藏",
       "en": "Hide"
@@ -1071,22 +1075,6 @@
     "lookFollow": {
       "zh": "跟随系统明暗",
       "en": "Follow system theme"
-    },
-    "lookDensity": {
-      "zh": "信息密度",
-      "en": "Density"
-    },
-    "densityNormal": {
-      "zh": "标准",
-      "en": "Normal"
-    },
-    "densityDense": {
-      "zh": "紧凑",
-      "en": "Dense"
-    },
-    "lookOpacity": {
-      "zh": "面板不透明度",
-      "en": "Panel opacity"
     },
     "lookTransition": {
       "zh": "换肤过渡",

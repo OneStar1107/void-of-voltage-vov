@@ -14,13 +14,8 @@
   --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --t: 200ms cubic-bezier(.33, .72, .36, 1);
   /* Panel surface: solid paper, the same colour as the desktop widget card
-     (widget-porcelain.css .card). panelOpacity stays a live control: 100 =
-     pure paper, 60 = a deeper paper grey, linear in between, always an opaque
-     colour so no wallpaper can show through. */
+     (widget-porcelain.css .card), so no wallpaper can show through. */
   --surface: #fbfaf7;
-  --surface-deep: #e4e2da;
-  --panel-op: 1;
-  --panel-mix: calc((var(--panel-op) - .6) / .4 * 100%);
 }
 
 * { box-sizing: border-box; }
@@ -41,7 +36,6 @@ input { font: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
   background: var(--surface);
-  background: color-mix(in srgb, var(--surface) var(--panel-mix), var(--surface-deep));
   border: 1px solid var(--line2);
   border-top: 1px solid var(--ink);
   border-radius: 6px 6px 0 0;
@@ -165,6 +159,5 @@ input { font: inherit; color: inherit; }
   .mk-bolt.on::after { animation: none !important; opacity: 0; }
 }
 
-/* M4 prefs: density and reduced motion are settings, not stylesheet forks. */
-.dense .r-row { min-height: 21px; padding: 2px 14px; }
+/* M4 prefs: reduced motion is a setting, not a stylesheet fork. */
 .rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; }

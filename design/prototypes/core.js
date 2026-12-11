@@ -122,8 +122,6 @@
     pairedName: true,          // 面板里显示已配对的主机名
     dualScreen: false,
     followSystem: true,
-    density: 'normal',         // normal | dense
-    panelOpacity: 92,
     /* reading */
     refreshMin: 5,             // 1 | 5 | 15 | 30
     chargeBoost: true,
@@ -277,6 +275,8 @@
 
     /* devices page */
     devPinned:          { zh: '固定在任务栏', en: 'Pin to taskbar' },
+    devWidget:          { zh: '固定到小组件', en: 'Pin to widget' },
+    surfWidget:         { zh: '小组件', en: 'Widget' },
     devHide:            { zh: '隐藏', en: 'Hide' },
     devRename:          { zh: '改名', en: 'Rename' },
     devForget:          { zh: '移除', en: 'Remove' },
@@ -322,10 +322,6 @@
     skinHint:           { zh: '五套皮肤功能完全一致，只换表现层。点另一套会在新标签打开它自己的完整应用。', en: 'All five skins share every feature; only the surface changes. Another skin opens its own full app in a new tab.' },
     lookDual:           { zh: '每块显示器都显示', en: 'Show on every display' },
     lookFollow:         { zh: '跟随系统明暗', en: 'Follow system theme' },
-    lookDensity:        { zh: '信息密度', en: 'Density' },
-    densityNormal:      { zh: '标准', en: 'Normal' },
-    densityDense:       { zh: '紧凑', en: 'Dense' },
-    lookOpacity:        { zh: '面板不透明度', en: 'Panel opacity' },
     lookTransition:     { zh: '换肤过渡', en: 'Skin transition' },
     msTransition:       { zh: '220ms · 淡入', en: '220ms · fade' },
 

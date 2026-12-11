@@ -182,6 +182,14 @@ pub struct Device {
     /// Show a tray icon for this device. Absent means yes.
     #[serde(default = "default_true", rename = "trayShow")]
     pub tray_show: bool,
+    /// Show this device inside the desktop widget. Absent means yes, so a
+    /// state file written before the field existed keeps showing everything.
+    ///
+    /// This is the widget's own allow-list, independent of the taskbar pin:
+    /// a device can sit in the band without taking one of the widget's four
+    /// slots, and the other way round.
+    #[serde(default = "default_true", rename = "widgetShow")]
+    pub widget_show: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -321,4 +329,13 @@ pub struct Remaining {
 pub struct HistoryPoint {
     pub day: i64,
     pub value: i32,
+    /// The lowest level measured inside this bucket. Equal to [Self::value]
+    /// when the source only knows one number per bucket (the in-memory ring).
+    #[serde(default)]
+    pub min: i32,
+    /// The highest level measured inside this bucket. The sparkline draws the
+    /// min..max band behind the line, which is what makes a day of real
+    /// charging look like a peak instead of one flat reading.
+    #[serde(default)]
+    pub max: i32,
 }

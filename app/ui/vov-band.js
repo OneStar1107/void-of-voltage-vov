@@ -209,14 +209,23 @@
       numHtml(device) + stateMark(device) + gauge(device) + '</button>';
   }
 
-  /* Capsule: a shallow track instead of a deep chip. Same three surfaces — ink
-     plate, glass pill, paper strip — and the same level ink in the fill. */
-  function capsule(device, skin, opts) {
-    var bar = '<span class="vb-fill' + (connecting(device) ? ' vb-wait' : '') + '" aria-hidden="true"></span>';
-    return '<button' + attrs(device, 'cap') + '>' + bar +
+  /* Capsule: the pill the design draws (design/rebuilt 01 .bcaps, 02 .bcap,
+     09 .b-caps), not a plate with a rule under it. Brand mark, figure, state
+     mark, then a short level track at the end of the pill — a capsule has no
+     floor to cut, so its level is a bar in the line instead of a gauge under
+     it. The pill's ground is its own outline only in VOID and PORCELAIN;
+     AURORA keeps the glass ground its reference draws. */
+  function capsule(device, skin) {
+    var waiting = connecting(device);
+    var width = waiting ? '100' : (fracOf(device) * 100).toFixed(1);
+    var bar = '<span class="vb-capbar' + (waiting ? ' vb-wait' : '') + '" aria-hidden="true">' +
+      '<i style="width:' + width + '%"></i></span>';
+    // Compact figure, like the reference's .bcaps/.bcap/.b-caps: the pill has
+    // no room for a unit glyph next to mark, state mark and level bar, and the
+    // unit is in the tooltip and the aria label.
+    return '<button' + attrs(device, 'cap') + '>' +
       '<span class="vb-mark">' + RP.brandMark(device.brand, skin === 'aurora' ? 13 : 12) + '</span>' +
-      numHtml(device) + stateMark(device) +
-      (skin === 'aurora' ? arcSvg(device) : '') + '</button>';
+      numHtml(device, true) + stateMark(device) + bar + '</button>';
   }
 
   /* ---------------- ring geometry ----------------
@@ -427,9 +436,11 @@
      of printed labels. BAND_PAD is the .band padding (6px + 6px) in
      taskbar.css, border-box. */
   var SLOT = {
-    void: { chip: 62, capsule: 59, ring: 24, dial: 26 },
-    aurora: { chip: 65, capsule: 64, ring: 24, dial: 26 },
-    porcelain: { chip: 66, capsule: 66, ring: 24, dial: 26 }
+    // The capsule carries a 1px border on each side now, so its slot includes
+    // the two pixels (box-sizing: border-box in vov-band.css).
+    void: { chip: 62, capsule: 68, ring: 24, dial: 26 },
+    aurora: { chip: 65, capsule: 72, ring: 24, dial: 26 },
+    porcelain: { chip: 66, capsule: 72, ring: 24, dial: 26 }
   };
   var GAP = { void: 3, aurora: 6, porcelain: 4 };
   var BAND_PAD = 12;
