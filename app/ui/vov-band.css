@@ -89,9 +89,10 @@
   --vb-lv-high: #1B6FA8;
   /* 5.2:1 on the light taskbar (#FFFFFF), and distinct from the light bolt. */
   --vb-link: #4C6B7E;
-  /* The reference's light taskbar keeps the pill white (.9) with a faint dark
-     edge, so the glass reads on a bright bar without becoming a card. */
-  --vb-pill: rgba(255, 255, 255, .9);
+  /* The reference draws the light pill at .9 white, which reads as a solid
+     card on a bright bar (the user's note). .55 keeps it glass: a lift off the
+     bar's own tone, with the hairline edge still doing the outline. */
+  --vb-pill: rgba(255, 255, 255, .55);
   --vb-pill-line: rgba(29, 29, 31, .10);
   --vb-pill-hover: #FFFFFF;
   --vb-pill-low: rgba(196, 30, 50, .45);

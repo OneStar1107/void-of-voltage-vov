@@ -2,7 +2,7 @@
 
 每次公开更新都带版本号与更新说明，顺序如下。
 
-1. **改版本号**：`app/src-tauri/Cargo.toml`、`app/src-tauri/tauri.conf.json` 与 `app/src-tauri/crates/vov-core/Cargo.toml` 的 `version` 同步改为新版本（SemVer）。
+1. **改版本号**：公开版本号写在 `app/src-tauri/Cargo.toml` 的 `[package.metadata] release-version`（可以四段，如 0.9.2.1），安装包名/Add-Remove/关于页/更新器都读它；`Cargo.toml`、`tauri.conf.json`、`vov-core/Cargo.toml` 的 `version` 保持三段 SemVer（Cargo 只接受三段）。
    **关于页显示的版本来自 `vov-core`**（`env!("CARGO_PKG_VERSION")`），漏改它就会出现「装的是 0.2.0、关于页写 0.1.0」。
 2. **写更新说明**：在 `CHANGELOG.md` 顶部加一节，日期用当天，列出新增/修复/已知限制。Release 说明直接用这一节。
 3. **构建**：`cmd /c "E:\sdk-nuget\build-vov.bat build --release"`（工作目录 `app/src-tauri`，先把运行中的 `vov.exe` 停掉）。
