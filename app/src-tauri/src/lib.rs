@@ -518,6 +518,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_set_device_surface,
             commands::vov_settings_show,
             commands::vov_settings_hide,
+            commands::vov_settings_page,
+            commands::vov_settings_ready,
             commands::vov_settings_minimize,
             commands::vov_widget_show,
             commands::vov_widget_hide,

@@ -1508,6 +1508,8 @@
     if (!section) return;
     ui.section = id;
     markRail();
+    RP.settingsPage(id);
+    if (id === 'about') loadMetrics();
     var instant = !!RP.getPref('reduceMotion');
     try {
       doc.scrollTo({ top: Math.max(0, section.offsetTop - 2), behavior: instant ? 'auto' : 'smooth' });
@@ -2584,15 +2586,25 @@
       if (current === ui.section) return;
       ui.section = current;
       markRail();
+      RP.settingsPage(current);
+      if (current === 'about') loadMetrics();
     });
   }, { passive: true });
 
   /* ---------------- boot ---------------- */
 
   function boot() {
+    RP.bootMark('void-boot');
     render();
+    RP.bootMark('void-render');
+    /* First paint, so a skin swap has a number for "the owner can see it". */
+    window.requestAnimationFrame(function () { RP.bootMark('void-paint'); });
+    RP.settingsPage(ui.section);
     RP.on(function () { render(); });
-    loadMetrics();
+    /* Not here: vov_app_metrics samples the CPU for a full second, and that
+       one-second IPC stall used to run on every load of this page - including
+       the load a skin swap performs. It is read when the About section is
+       actually looked at (see scrollToSection / the scroll spy). */
     // Update status survives a page switch and a window reopen, so it is read
     // from the shell instead of being kept in this page only.
     RP.updateState().then(applyUpdate).catch(function () { /* no status yet */ });

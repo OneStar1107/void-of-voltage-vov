@@ -10,6 +10,9 @@
 
   var tauri = global.__TAURI__;
   var invoke = tauri && tauri.core && tauri.core.invoke;
+  /* Last section/origin sent to the shell; see settingsPage below. */
+  var lastPage = '';
+  var lastOrigin = '';
   var listen = tauri && tauri.event && tauri.event.listen;
 
   var snapshot = null;
@@ -258,6 +261,34 @@
       if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
       return invoke('vov_settings_minimize');
     },
+    /* The shell swaps the skin document inside this window instead of rebuilding
+       the window. Two facts make that safe and keep the owner where they were:
+       the section they are on, and the origin this page was actually served
+       from. Both calls are no-ops outside the settings window (the shell ignores
+       other labels) and a repeat is dropped here instead of crossing the IPC. */
+    settingsPage: function (page) {
+      var id = String(page || '');
+      if (!invoke || !id) return Promise.resolve();
+      var origin = String(location.origin || '');
+      if (id === lastPage && origin === lastOrigin) return Promise.resolve();
+      lastPage = id;
+      lastOrigin = origin;
+      return invoke('vov_settings_page', { page: id, origin: origin }).catch(function () {});
+    },
+    bootMark: function (name) {
+      if (!invoke) return Promise.resolve();
+      return invoke('vov_boot_mark', {
+        name: String(name),
+        at: Math.round((global.performance && performance.now()) || 0)
+      }).catch(function () {});
+    },
+    settingsReady: function () {
+      if (!invoke) return Promise.resolve();
+      return invoke('vov_settings_ready', {
+        at: Math.round((global.performance && performance.now()) || 0),
+        state: String(document.readyState || '')
+      }).catch(function () {});
+    },
     /* ---------- desktop widget (M5) ---------- */
     showWidget: function () { return call('vov_widget_show'); },
     hideWidget: function () { return call('vov_widget_hide'); },
@@ -322,6 +353,16 @@
       return RP;
     });
   })();
+
+  /* First paint, once. Only recorded under --boot-trace, where it is the end
+     of a skin swap: navigate posted -> this line. */
+  if (invoke) {
+    window.addEventListener('load', function () {
+      window.requestAnimationFrame(function () {
+        window.requestAnimationFrame(function () { RP.settingsReady(); });
+      });
+    });
+  }
 
   global.RP = RP;
 })(window);

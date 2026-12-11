@@ -1644,6 +1644,7 @@
   function go(page) {
     if (state.page === page) return;
     state.page = page;
+    RP.settingsPage(page);
     state.msg = null;
     state.forgetArm = null;
     state.resetArm = false;
@@ -2613,6 +2614,7 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { placeFormTiles(); });
     if (state.page === 'about') loadMetrics(true);
     render();
+    RP.settingsPage(state.page);
     /* The band previews need the bar's real width; without it they stay empty
        and the preview column says why, instead of drawing 543px worth of chips
        the band would never show. */

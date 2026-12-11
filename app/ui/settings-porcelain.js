@@ -1130,6 +1130,7 @@
       if (el.getBoundingClientRect().top - top <= 80) best = SECTIONS[i][0];
     }
     ui.cur = best;
+    RP.settingsPage(best);
     var links = document.querySelectorAll('.margin a');
     for (var k = 0; k < links.length; k++) links[k].classList.toggle('on', links[k].getAttribute('data-sec') === best);
   }
@@ -1144,6 +1145,7 @@
     try { el.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' }); }
     catch (e) { el.scrollIntoView(); }
     ui.cur = id;
+    RP.settingsPage(id);
     updateCurrent();
   }
 

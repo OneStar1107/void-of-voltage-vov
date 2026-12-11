@@ -573,6 +573,29 @@ pub fn vov_settings_hide(app: AppHandle) -> CmdResult<()> {
     Ok(())
 }
 
+/// The settings page reports its own section and origin.
+///
+/// The shell needs both to swap the skin document in place: the section so the
+/// owner stays where they were, the origin so the navigation goes to the exact
+/// address the asset protocol serves (it is not the same string on every
+/// platform, and guessing it was the old ERR_INVALID_URL bug).
+#[tauri::command]
+pub fn vov_settings_page(window: tauri::WebviewWindow, page: String, origin: String) {
+    crate::panel::note_settings_page(window.label(), &page, &origin);
+}
+
+/// First paint of the settings page. Only recorded under --boot-trace; it is
+/// how a skin switch is measured end to end.
+#[tauri::command]
+pub fn vov_settings_ready(window: tauri::WebviewWindow, at: Option<u64>, state: Option<String>) {
+    crate::boot::mark_t(&format!(
+        "settings-ready:{} page={}ms state={}",
+        window.label(),
+        at.unwrap_or(0),
+        state.unwrap_or_default()
+    ));
+}
+
 /// Minimize the settings window without closing it. The window is recreated on
 /// the next open, so a minimized one is simply reused until then.
 #[tauri::command]
@@ -591,13 +614,16 @@ pub fn vov_app_metrics() -> crate::metrics::AppMetrics {
 /// first frame). Only the boot trace writes it to disk, so this costs one IPC at
 /// startup and nothing afterwards.
 #[tauri::command]
-pub fn vov_boot_mark(name: String) {
+pub fn vov_boot_mark(name: String, at: Option<u64>) {
     let safe: String = name
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .take(48)
         .collect();
-    crate::boot::mark(&format!("page:{safe}"));
+    match at {
+        Some(ms) => crate::boot::mark(&format!("page:{safe} @{ms}ms")),
+        None => crate::boot::mark(&format!("page:{safe}")),
+    }
 }
 
 #[tauri::command]

@@ -357,8 +357,17 @@ pub fn apply_pref_skin(app: &AppHandle, skin: &str) {
        the settings window follow. Doing the build and the retire in one turn is
        what the 0.9.2.3 comment above used to allow; closing the settings window
        during that same turn is what wedged the UI thread on 2026-12-12. */
+    /* The settings window is the surface the owner is looking at, so its swap is
+       queued first and the invisible panel is built a moment later: the visible
+       change should never wait behind a window nobody can see. The delay is what
+       makes that order hold - two zero-delay jobs are posted by two threads and
+       can arrive in either order. */
+    if settings_open {
+        let _ = open_settings(app);
+    }
+    let panel_delay = if settings_open { 600 } else { 0 };
     let next_skin = PANELS[index].0;
-    crate::uiop::defer_named(app, "panel-skin-build", 0, move |app| {
+    crate::uiop::defer_named(app, "panel-skin-build", panel_delay, move |app| {
         crate::boot::mark_t("skin-apply-begin");
         let built = build_now(app, next_skin);
         crate::boot::mark_t("skin-apply-built");
@@ -392,182 +401,215 @@ pub fn apply_pref_skin(app: &AppHandle, skin: &str) {
             crate::boot::mark_t("skin-apply-done");
         });
     });
-    if settings_open {
-        let handle = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(320));
-            let _ = open_settings(&handle);
-        });
-    }
 }
 
 const SETTINGS_LABEL: &str = "settings";
 
-fn skin_page(skin: &str) -> (&'static str, f64, f64) {
+/* One settings window, one box, one document at a time.
+ *
+ * The window used to be closed and rebuilt for every skin, which is what the
+ * owner saw as a white flash, a jump to the middle of the screen and about two
+ * seconds of waiting: the old surface vanished, a new WebView2 was created
+ * (that alone is several hundred milliseconds), the new document loaded, and
+ * center() put it somewhere else. A skin is a document, not a window, so the
+ * window now stays and the document is swapped in place.
+ *
+ * All three skins are laid out in the same box. Their pages are fluid (grid and
+ * flex with minmax), so they fill it without a redesign.
+ */
+const SETTINGS_WIDTH: f64 = 1120.0;
+const SETTINGS_HEIGHT: f64 = 780.0;
+
+/// The document the settings window is showing right now ("settings-void.html").
+static SETTINGS_DOC: Mutex<Option<&'static str>> = Mutex::new(None);
+/// The section the owner is on ("look"), reported by the page. It is carried
+/// across a document swap, so a skin switch no longer throws them to page 01.
+static SETTINGS_PAGE: Mutex<Option<String>> = Mutex::new(None);
+/// The origin the page itself reported ("http://tauri.localhost"). A navigation
+/// has to go to exactly that origin: it is where the asset protocol serves the
+/// app from, and it is not the same string on every platform.
+static SETTINGS_ORIGIN: Mutex<Option<String>> = Mutex::new(None);
+static SETTINGS_REQ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn settings_doc(skin: &str) -> &'static str {
     match skin {
-        "aurora" => ("settings-aurora.html", 1000.0, 720.0),
-        "porcelain" => ("settings-porcelain.html", 980.0, 760.0),
-        _ => ("settings-void.html", 1120.0, 780.0),
+        "aurora" => "settings-aurora.html",
+        "porcelain" => "settings-porcelain.html",
+        _ => "settings-void.html",
     }
 }
 
-/// The URL the settings window is on, remembered instead of asked.
+/// The ground each document paints itself, inline in its head.
 ///
-/// The settings page as a relative asset spec, e.g.
-/// `settings-void.html?page=devices`. It is what `WebviewUrl::App` takes when
-/// the window is built.
-///
-/// This used to be a `tauri::Url` read back from `window.url()`. That was a
-/// bug twice over: the getter is a synchronous WebView2 COM call, and a URL
-/// round-trip through `url::Url` turns the app address into
-/// `edge://settings-void.html/?page=devices` (an empty path is serialized as
-/// `/`). Navigating to that form makes WebView2 show ERR_INVALID_URL because
-/// the asset is addressed by host, not path. The window is rebuilt from this
-/// relative spec instead of ever navigating an absolute app URL.
-static SETTINGS_SPEC: Mutex<Option<String>> = Mutex::new(None);
-static SETTINGS_REBUILDING: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-fn settings_spec_for(skin: &str, page_id: Option<&str>) -> String {
-    let (page, _, _) = skin_page(skin);
-    match page_id {
-        Some(page_id) => format!("{page}?page={page_id}"),
-        None => page.to_string(),
+/// The old document is covered with the NEW skin's ground just before the swap,
+/// so the window never shows WebView2's white default between two documents.
+fn settings_ground(skin: &str) -> &'static str {
+    match skin {
+        "aurora" => "#f5f5f7",
+        "porcelain" => "#fafaf8",
+        _ => "#0a0a0c",
     }
 }
 
-fn settings_spec(skin: &str) -> String {
-    let page_id = settings_page_id();
-    settings_spec_for(skin, page_id.as_deref())
+fn settings_query(page: Option<&str>) -> String {
+    match page {
+        Some(id) if !id.is_empty() => format!("?page={id}"),
+        _ => String::new(),
+    }
 }
 
-/// One reconcile waiting at a time. A request that arrives while one is queued
-/// is folded into it: the job reads the current skin when it finally runs, so a
-/// burst of skin writes produces one window rebuild, not a queue of them.
-static SETTINGS_REQ: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+fn settings_url(origin: &str, doc: &str, page: Option<&str>) -> String {
+    format!("{}/{}{}", origin.trim_end_matches('/'), doc, settings_query(page))
+}
 
-/// Verification deep link (same family as VOV_SHOW_SETTINGS): open the window on
-/// one page so a screenshot can check that page without scripting clicks.
-fn settings_page_id() -> Option<String> {
+/// Deep link for verification: VOV_SETTINGS_PAGE=look opens on that section.
+fn settings_env_page() -> Option<String> {
     match std::env::var("VOV_SETTINGS_PAGE") {
         Ok(page_id) if !page_id.is_empty() => Some(page_id),
         _ => None,
     }
 }
 
-/// Bring the settings window to the current skin.
+/// The section to open on: what the page last reported, else the deep link.
+fn settings_open_page() -> Option<String> {
+    SETTINGS_PAGE
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+        .or_else(settings_env_page)
+}
+
+/// Record what the running settings page is showing.
 ///
-/// A skin switch reuses the open window: it is resized to the skin's size, moved
-/// to the skin's page and focused. Only a missing window is built, and that build
-/// runs on the event-loop thread, because a WebView2 created from an IPC or
-/// worker thread comes up blank on Windows.
+/// The page reports its own origin and section; both are used by the next
+/// navigation, so nothing here has to guess a URL or a page id.
+pub(crate) fn note_settings_page(label: &str, page: &str, origin: &str) {
+    if label != SETTINGS_LABEL {
+        return;
+    }
+    if !page.is_empty() {
+        if let Ok(mut slot) = SETTINGS_PAGE.lock() {
+            *slot = Some(page.to_string());
+        }
+    }
+    if !origin.is_empty() && origin != "null" {
+        if let Ok(mut slot) = SETTINGS_ORIGIN.lock() {
+            *slot = Some(origin.to_string());
+        }
+    }
+}
+
+/// Open the settings window, or bring the open one to the current skin.
+///
+/// Coalesced: a burst of requests produces one job, and that job reads the
+/// current skin when it runs. It is a window-gate job like every other window
+/// operation, so it can never execute inside another window being built.
 pub fn open_settings(app: &AppHandle) -> Result<(), String> {
     if SETTINGS_REQ.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
     crate::boot::mark_t("settings-open-request");
-    crate::uiop::defer_named(app, "settings-reconcile", 0, move |app| {
+    crate::uiop::defer_named(app, "settings-open", 0, move |app| {
+        SETTINGS_REQ.store(false, Ordering::SeqCst);
         if let Err(error) = reconcile_settings(app) {
             eprintln!("{error}");
         }
-        SETTINGS_REQ.store(false, Ordering::SeqCst);
     });
     Ok(())
 }
 
-/// Swap the page of an open settings window, or build it when it is missing.
-/// Must run on the event-loop thread.
+/// Make the one settings window show the current skin.
 fn reconcile_settings(app: &AppHandle) -> Result<(), String> {
-    crate::boot::mark_t("settings-reconcile");
-    if SETTINGS_REBUILDING.load(Ordering::SeqCst) {
-        /* A rebuild is already waiting for the old window to go away. It reads
-           the latest skin/page when it builds; queueing another one here would
-           race the label. */
-        return Ok(());
-    }
     let skin = current_skin();
+    let doc = settings_doc(skin);
     let Some(window) = app.get_webview_window(SETTINGS_LABEL) else {
-        return create_settings(app);
+        return create_settings(app, skin);
     };
-    let spec = settings_spec(skin);
-    let current = SETTINGS_SPEC.lock().ok().and_then(|slot| slot.clone());
-    if current.as_deref() != Some(spec.as_str()) {
-        return rebuild_settings(app, &window);
+    let shown = SETTINGS_DOC
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|doc| (*doc).to_string()));
+    if shown.as_deref() != Some(doc) {
+        let page = settings_open_page();
+        return navigate_settings(app, &window, skin, page.as_deref());
     }
-    // The title carried the skin in the rebuild path too; keep the taskbar label
-    // honest now that the window itself survives the swap.
     let _ = window.set_title(&format!("Void Of Voltage · {skin}"));
+    if window.is_minimized().unwrap_or(false) {
+        let _ = window.unminimize();
+    }
+    let _ = window.show();
     let _ = window.set_focus();
     let _ = app.emit("vov://settings-open", skin);
     Ok(())
 }
 
-/// Replace a window that is showing a different skin/page. Closing and building
-/// from `WebviewUrl::App` is the only safe way to change the asset: navigating
-/// an absolute app URL fails because the app scheme serializes an empty path as
-/// `/` and WebView2 then answers ERR_INVALID_URL. The rebuild is coalesced: a
-/// second request while one is in flight just lets the in-flight build read the
-/// latest skin/page.
-fn rebuild_settings(app: &AppHandle, window: &tauri::WebviewWindow) -> Result<(), String> {
-    if SETTINGS_REBUILDING.swap(true, Ordering::SeqCst) {
-        return Ok(());
+/// Swap the document of the open window in place.
+///
+/// The window itself never moves: same handle, same position, same box. The old
+/// document covers itself in the new skin's ground first, and the new document
+/// has that ground inline in its head, so no white frame can appear between the
+/// two. Both calls are posted to the webview in this order, on one permit.
+fn navigate_settings(
+    app: &AppHandle,
+    window: &tauri::WebviewWindow,
+    skin: &str,
+    page: Option<&str>,
+) -> Result<(), String> {
+    crate::boot::mark_t("settings-navigate-begin");
+    let origin = SETTINGS_ORIGIN
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+        .unwrap_or_else(|| "http://tauri.localhost".to_string());
+    let url = settings_url(&origin, settings_doc(skin), page);
+    let curtain = format!(
+        "(function(){{var c=document.getElementById('vov-skin-curtain');if(!c){{c=document.createElement('div');c.id='vov-skin-curtain';document.documentElement.appendChild(c);}}c.style.cssText='position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:{}';}})()",
+        settings_ground(skin)
+    );
+    let _ = window.eval(&curtain);
+    let parsed = tauri::Url::parse(&url)
+        .map_err(|error| format!("E_SETTINGS: cannot parse {url}: {error}"))?;
+    window
+        .navigate(parsed)
+        .map_err(|error| format!("E_SETTINGS: cannot navigate: {error}"))?;
+    crate::boot::mark_t("settings-navigate-posted");
+    /* Timing only, under --boot-trace: navigate/show/focus are synchronous COM
+       calls on this thread, and a skin swap must not sit in one of them. */
+    let _ = window.show();
+    crate::boot::mark_t("settings-show-returned");
+    let _ = window.set_focus();
+    crate::boot::mark_t("settings-focus-returned");
+    if let Ok(mut slot) = SETTINGS_DOC.lock() {
+        *slot = Some(settings_doc(skin));
     }
-    crate::boot::mark_t("settings-rebuild-begin");
-    if let Ok(mut slot) = SETTINGS_SPEC.lock() {
-        *slot = None;
-    }
-    let _ = window.close();
-    crate::boot::mark_t("settings-close-posted");
-    let handle = app.clone();
-    std::thread::spawn(move || {
-        // The window object outlives the close request until the loop has torn
-        // the WebView2 down; creating the replacement before that is the pattern
-        // that wedged the loop. The wait is a poll on the window, and the create
-        // itself goes through the window gate, so it can never land inside
-        // another window operation either.
-        for _ in 0..80 {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            if handle.get_webview_window(SETTINGS_LABEL).is_none() {
-                break;
-            }
-        }
-        crate::uiop::defer_named(&handle, "settings-create", 200, move |app| {
-            crate::boot::mark_t("settings-create");
-            if app.get_webview_window(SETTINGS_LABEL).is_none() {
-                if let Err(error) = create_settings(app) {
-                    eprintln!("{error}");
-                }
-            }
-            SETTINGS_REBUILDING.store(false, Ordering::SeqCst);
-        });
-    });
+    let _ = window.set_title(&format!("Void Of Voltage · {skin}"));
+    let _ = app.emit("vov://settings-open", skin);
+    crate::boot::mark_t("settings-navigate-done");
     Ok(())
 }
 
-/// Build and focus the settings window. Must run on the event-loop thread.
-fn create_settings(app: &AppHandle) -> Result<(), String> {
-    let skin = current_skin();
-    let (_, width, height) = skin_page(skin);
-    let title = format!("Void Of Voltage · {skin}");
-    let spec = settings_spec(skin);
+/// Build the window. Must run on the event loop, holding the window gate.
+fn create_settings(app: &AppHandle, skin: &str) -> Result<(), String> {
+    crate::boot::mark_t("settings-create");
+    let doc = settings_doc(skin);
+    let page = settings_open_page();
+    let spec = format!("{doc}{}", settings_query(page.as_deref()));
     let window = tauri::WebviewWindowBuilder::new(
         app,
         SETTINGS_LABEL,
-        tauri::WebviewUrl::App(spec.clone().into()),
+        tauri::WebviewUrl::App(spec.into()),
     )
-    .title(title)
-    .inner_size(width, height)
+    .title(format!("Void Of Voltage · {skin}"))
+    .inner_size(SETTINGS_WIDTH, SETTINGS_HEIGHT)
     .decorations(false)
     .resizable(false)
     .build()
     .map_err(|error| format!("E_SETTINGS: {error}"))?;
-    crate::boot::mark_t("settings-built");
     let _ = window.center();
-    if let Ok(mut slot) = SETTINGS_SPEC.lock() {
-        *slot = Some(spec);
+    if let Ok(mut slot) = SETTINGS_DOC.lock() {
+        *slot = Some(doc);
     }
-    SETTINGS_REBUILDING.store(false, std::sync::atomic::Ordering::SeqCst);
+    crate::boot::mark_t("settings-built");
     window
         .set_focus()
         .map_err(|error| format!("E_SETTINGS: {error}"))?;
@@ -575,13 +617,8 @@ fn create_settings(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Close the settings window on the event-loop thread.
-///
-/// The command used to call window.close() straight from the IPC thread.
-/// Tearing a WebView2 window down anywhere but the loop wedges the loop, and a
-/// wedged loop is a wedged low-level mouse hook: the pointer stops and the app
-/// looks crashed (reported on 0.6.0: open settings, close it, pointer freezes).
-/// Teardown is therefore posted, never called, and the caller returns at once.
+/// Close the settings window on the event-loop thread. Teardown is posted, never
+/// called from an IPC thread.
 pub fn close_settings(app: &AppHandle) {
     if app.get_webview_window(SETTINGS_LABEL).is_none() {
         return;
@@ -590,7 +627,10 @@ pub fn close_settings(app: &AppHandle) {
         if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
             let _ = window.close();
         }
-        if let Ok(mut slot) = SETTINGS_SPEC.lock() {
+        if let Ok(mut slot) = SETTINGS_DOC.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = SETTINGS_PAGE.lock() {
             *slot = None;
         }
     });
@@ -598,24 +638,30 @@ pub fn close_settings(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::settings_spec_for;
+    use super::{settings_url, settings_query};
 
-    /* Regression: the settings address is a relative asset spec. It used to be
-       a tauri::Url cached from window.url(); navigating that value produced
-       edge://settings-void.html/?page=devices and WebView2 answered
-       ERR_INVALID_URL. Nothing that goes into WebviewUrl::App may be absolute. */
+    /* The settings address is built from the origin the page reported and a
+     * relative asset name. The old code cached a tauri::Url and turned the app
+     * address into edge://settings-void.html/ - an empty path serialised as "/",
+     * which WebView2 answered with ERR_INVALID_URL. Building the string from the
+     * page's own origin cannot do that. */
     #[test]
-    fn the_settings_spec_is_a_relative_asset() {
-        assert_eq!(settings_spec_for("void", None), "settings-void.html");
+    fn the_settings_url_keeps_the_reported_origin_and_the_section() {
         assert_eq!(
-            settings_spec_for("aurora", Some("devices")),
-            "settings-aurora.html?page=devices"
+            settings_url("http://tauri.localhost", "settings-aurora.html", Some("look")),
+            "http://tauri.localhost/settings-aurora.html?page=look"
         );
+        assert_eq!(
+            settings_url("http://tauri.localhost/", "settings-void.html", None),
+            "http://tauri.localhost/settings-void.html"
+        );
+        assert_eq!(settings_query(None), "");
+        assert_eq!(settings_query(Some("")), "");
+        assert_eq!(settings_query(Some("about")), "?page=about");
         for skin in ["void", "aurora", "porcelain"] {
-            let spec = settings_spec_for(skin, Some("devices"));
-            assert!(!spec.contains("://"), "{spec}");
-            assert!(!spec.starts_with('/'), "{spec}");
-            assert!(spec.ends_with("?page=devices"), "{spec}");
+            let doc = super::settings_doc(skin);
+            assert!(doc.starts_with("settings-") && doc.ends_with(".html"), "{doc}");
+            assert!(!super::settings_ground(skin).is_empty());
         }
     }
 }
