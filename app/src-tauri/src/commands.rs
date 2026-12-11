@@ -596,6 +596,16 @@ pub fn vov_panel_filter() -> bool {
 }
 #[tauri::command]
 pub fn vov_taskbar_hits(window: WebviewWindow, hits: Vec<crate::taskbar::TaskbarHit>) {
+    if std::env::var_os("VOV_T7_TRACE").is_some() {
+        for hit in &hits {
+            if hit.id.contains("36f9") {
+                crate::probe::t7_trace(&format!(
+                    "ui-render id={} state={} tip={}",
+                    hit.id, hit.state, hit.tip
+                ));
+            }
+        }
+    }
     crate::taskbar::note_hits(window.label(), hits.len());
     crate::taskbar::set_hits(window.label(), hits);
 }
