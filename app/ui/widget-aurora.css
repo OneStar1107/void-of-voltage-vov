@@ -259,7 +259,7 @@ body.w-ring .units:not(.n1) .uab { display: none; }
    tells two ROG devices apart. It takes whatever the right-hand cluster leaves
    and ellipsises rather than pushing the reading off the card. */
 .brow .bname {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -324,9 +324,12 @@ body.w-ring .units:not(.n1) .uab { display: none; }
   box-shadow: none;
 }
 .brow .cell i.unk, .brow .cell i.connecting { width: 0 !important; box-shadow: none; }
-.brow b { flex: 0 0 auto; display: inline-flex; align-items: baseline; font: 300 12px/1 var(--disp); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+/* Fixed right-hand columns: the battery and the figure start at the same x on
+   every row, whatever the name or the state is (the owner asked for one column,
+   not one per row). The name takes the rest and ellipsises. */
+.brow b { flex: 0 0 34px; justify-content: flex-end; display: inline-flex; align-items: baseline; font: 300 12px/1 var(--disp); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .brow b i { font: 600 7px/1 var(--disp); font-style: normal; color: var(--mut); margin-left: 1px; }
-.brow .bst { flex: 0 0 auto; max-width: 54px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 7px/1.2 var(--sans); color: var(--mut2); }
+.brow .bst { flex: 0 0 46px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 7px/1.2 var(--sans); color: var(--mut2); }
 .brow.low b, .brow.low b i, .brow.low .bst { color: var(--bad); }
 .brow.asleep b, .brow.asleep b i { color: #6b6b74; }
 .brow.asleep .bst { color: var(--mut); }

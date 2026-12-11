@@ -17,7 +17,7 @@
     ring: [152, 158],
     squircle: [136, 148],
     capsule: [208, 112],
-    battery: [184, 118],
+    battery: [224, 118],
     digits: [190, 110]
   };
   var FACTOR = { s: 0.8, m: 1, l: 1.25 };

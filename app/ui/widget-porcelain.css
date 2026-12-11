@@ -256,9 +256,9 @@ svg { display: block; }
 .brow .cell i.low { background: var(--red); }
 .brow .cell i.asleep { background: var(--mut); }
 .brow .cell i.unk, .brow .cell i.connecting { width: 0 !important; }
-.brow b { flex: 0 0 auto; display: inline-flex; align-items: baseline; font: 400 12px/1 var(--serif); font-variant-numeric: tabular-nums; }
+.brow b { flex: 0 0 34px; justify-content: flex-end; display: inline-flex; align-items: baseline; font: 400 12px/1 var(--serif); font-variant-numeric: tabular-nums; }
 .brow b i { font: 600 6.5px/1 var(--sans); font-style: normal; color: var(--mut2); margin-left: 1px; }
-.brow .bst { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 6.5px/1.2 var(--sans); letter-spacing: .04em; color: var(--mut); }
+.brow .bst { flex: 0 0 46px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 6.5px/1.2 var(--sans); letter-spacing: .04em; color: var(--mut); }
 .brow.low b, .brow.low b i, .brow.low .bst { color: var(--red); }
 .brow.asleep b, .brow.asleep b i { color: var(--mut); }
 .brow.charging .bst { color: var(--ink); }

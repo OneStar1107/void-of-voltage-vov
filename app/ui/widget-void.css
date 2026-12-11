@@ -282,9 +282,9 @@ svg { display: block; }
 .brow .cell i.low { background: var(--red); }
 .brow .cell i.asleep { background: var(--mut); }
 .brow .cell i.unk, .brow .cell i.connecting { width: 0 !important; }
-.brow b { display: inline-flex; align-items: baseline; font: 600 11px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.brow b { flex: 0 0 34px; justify-content: flex-end; display: inline-flex; align-items: baseline; font: 600 11px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .brow b i { font: 600 6.5px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
-.brow .bst { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; flex: 0 1 auto; color: var(--mut2); font: 500 6.5px/1 var(--sans); }
+.brow .bst { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; flex: 0 0 46px; color: var(--mut2); font: 500 6.5px/1 var(--sans); }
 .brow .bst > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brow .bst svg { flex: 0 0 auto; }
 .brow.low b, .brow.low b i { color: var(--red); }
