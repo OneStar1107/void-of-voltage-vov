@@ -658,28 +658,24 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
    them into slivers. The specimen is fitted to the measured room instead. */
 .vovband-wrap .vovband, .vovband-wrap .vb { flex: 0 0 auto; }
 /* The header instrument is the real band node (see heroInstrument in
-   settings-aurora.js), scaled to this 52 px box. The pill is the one piece of
-   glass the header adds; the plate itself comes from vov-band.css, so the four
-   forms cannot drift from the taskbar again. */
+   settings-aurora.js). It carries no card of its own: the owner asked for a
+   transparent background, and the plate is the band's own. The box is 44 px so
+   the 68 px header keeps the nav clear of it. */
 .hero-instr {
   display: flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  min-width: 64px;
-  min-height: 52px;
-  padding: 8px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, .94);
-  box-shadow: 0 6px 18px rgba(16, 20, 40, .1);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
-.hero-instr[data-form="capsule"],
-.hero-instr[data-form="ring"],
-.hero-instr[data-form="dial"] { border-radius: 999px; }
 .hero-scale { display: flex; align-items: center; }
 .hero-scale .vovband { flex: 0 0 auto; gap: 0 !important; }
-.hero-dash { font: 300 20px/1 var(--disp); color: var(--mut2); }
+.hero-dash { font: 300 16px/1 var(--disp); color: var(--mut2); }
 
 .band { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
 .bd { display: flex; align-items: center; gap: 5px; padding: 3px 6px 3px 4px; border-radius: 8px; min-width: 0; }
@@ -838,7 +834,6 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 }
 @media (max-height: 660px) {
   .apphead { flex-basis: 60px; height: 60px; }
-  .hero-ring, .hero-ring svg { width: 44px; height: 44px; flex-basis: 44px; }
   .pvstage { height: 168px; }
   .navpill { height: 36px; }
 }

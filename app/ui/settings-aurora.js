@@ -390,9 +390,10 @@
 
   /* The header instrument is the real band's own chip/capsule/ring/dial, not a
      second drawing of it: VOVBand.fit() paints the exact node the taskbar paints,
-     and fitHero() scales that node to the header's 52 px instrument height. The
-     old hand-drawn hero-ring / hero-cap / hero-chip trio was the one place that
-     could disagree with the bar, and all four forms did. */
+     and fitHero() scales that node into the header row (44 px high, 122 wide at
+     most) so it never grows into the sidebar. The old hand-drawn hero-ring /
+     hero-cap / hero-chip trio was the one place that could disagree with the
+     bar, and all four forms did. */
   function heroInstrument(d) {
     var form = (RP.prefs && RP.prefs.trayForm) || 'chip';
     if (!d || !window.VOVBand) {
@@ -419,7 +420,10 @@
     scale.style.zoom = '1';
     var box = vb.getBoundingClientRect();
     if (!box.width || !box.height) return;
-    var zoom = Math.min(52 / box.height, 150 / box.width);
+    /* The header is 68 px tall and the nav starts right under it. 44 px is the
+       height the old hand-drawn chip had; 122 px keeps the capsule from turning
+       into a second header. The owner asked for figure 2's size, not this one. */
+    var zoom = Math.min(44 / box.height, 122 / box.width);
     scale.style.zoom = zoom.toFixed(3);
   }
 
