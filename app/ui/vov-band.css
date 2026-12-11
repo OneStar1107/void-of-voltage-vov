@@ -68,6 +68,12 @@
   /* The link tone: neither the level scale nor the charging bolt. 7.9:1 on the
      dark taskbar (--vb-link vs #15161A), so the waiting dots are not a whisper. */
   --vb-link: #A8C0D0;
+  /* AURORA's capsule ground: .14 white glass with a .22 edge on a dark bar,
+     exactly the reference's .taskbar .bcap values. */
+  --vb-pill: rgba(255, 255, 255, .14);
+  --vb-pill-line: rgba(255, 255, 255, .22);
+  --vb-pill-hover: rgba(255, 255, 255, .22);
+  --vb-pill-low: rgba(255, 107, 98, .45);
 }
 .vovband[data-theme="light"] {
   --vb-ink: #1D1D1F;
@@ -83,6 +89,12 @@
   --vb-lv-high: #1B6FA8;
   /* 5.2:1 on the light taskbar (#FFFFFF), and distinct from the light bolt. */
   --vb-link: #4C6B7E;
+  /* The reference's light taskbar keeps the pill white (.9) with a faint dark
+     edge, so the glass reads on a bright bar without becoming a card. */
+  --vb-pill: rgba(255, 255, 255, .9);
+  --vb-pill-line: rgba(29, 29, 31, .10);
+  --vb-pill-hover: #FFFFFF;
+  --vb-pill-low: rgba(196, 30, 50, .45);
 }
 
 /* ---------------- shared item ---------------- */
@@ -226,13 +238,19 @@
 .vovband .vb.unk .vb-gauge i { display: none; }
 .vovband .vb.unk .vb-rule { opacity: .35; }
 
-/* ---------------- the capsule's pill ----------------
-   The capsule form is a pill, the way design/rebuilt draws it (.bcaps in VOID,
-   .bcap in AURORA, .b-caps in PORCELAIN): a 1px outline around mark, figure and
-   state mark, with the level as a short bar at the end of the line instead of a
-   rule under the plate. The band itself still paints no card or plate — the
-   pill's outline IS the form, and the ground stays transparent in VOID and
-   PORCELAIN; AURORA keeps the glass ground its reference draws. */
+/* ---------------- the capsule's pill, three ways ----------------
+   design/rebuilt draws one pill per skin, and the three are not the same object:
+     VOID      .bcaps  an ink line on the bar — no ground, mono figure (no unit),
+                       flat 16px bar; the instrument label.
+     AURORA    .bcap   a glass pill — translucent white ground, a light figure
+                       with its tiny % superscript, a 20px rounded bar.
+     PORCELAIN .b-caps a printed pill — hairline only, serif figure, square
+                       15px bar, no unit.
+   Each block below mirrors those values and rebuilds them from VOV's own tokens
+   (--vb-line / --vb-track / --vb-lv / --vb-mut2), so the pill follows the
+   taskbar's theme instead of hard-coding the reference's colours.
+   The band still paints no card and no plate: the pill's own outline is the
+   form, and only AURORA carries a ground — that is what its reference draws. */
 .vovband .vb-cap {
   box-sizing: border-box;
   border: 1px solid var(--vb-line);
@@ -346,16 +364,22 @@
 }
 .vovband[data-skin="void"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
 .vovband[data-skin="void"] .vb-cap {
-  /* 20px tall: the pill reads as an instrument label, not a button. */
+  /* .bcaps: 2px 6px 2px 3px padding, a 13px mark, a 10.5px mono figure with no
+     unit, a flat 16x2 bar. 20px tall on a 48px taskbar reads as an instrument
+     label, not a button. */
   height: 20px;
-  min-width: 62px;
-  padding: 0 6px 0 4px;
+  min-width: 72px;
+  padding: 0 6px 0 3px;
   gap: 3px;
   justify-content: flex-start;
 }
-.vovband[data-skin="void"] .vb-cap .vb-mark svg { width: 12px; height: 12px; }
+.vovband[data-skin="void"] .vb-cap .vb-mark svg { width: 13px; height: 13px; }
 .vovband[data-skin="void"] .vb-cap .vb-num { font-size: 10.5px; }
 .vovband[data-skin="void"] .vb-cap .vb-bolt svg { width: 7.5px; height: 7.5px; }
+/* The ink line is the whole object: hover lifts the edge, never a ground. */
+.vovband[data-skin="void"] .vb-cap:hover { border-color: var(--vb-mut); }
+.vovband[data-skin="void"] .vb-capbar { width: 16px; height: 2px; border-radius: 0; }
+.vovband[data-skin="void"] .vb-capbar i { border-radius: 0; }
 .vovband[data-skin="void"] .vb-ring { width: 24px; height: 24px; }
 .vovband[data-skin="void"] .vb-ring .vb-num { font-family: var(--vb-mono); font-size: 7.4px; font-weight: 600; letter-spacing: -.02em; }
 .vovband[data-skin="void"] .vb-dial { width: 26px; height: 26px; }
@@ -390,18 +414,24 @@
 .vovband[data-skin="aurora"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
 .vovband[data-skin="aurora"] .vb-chip .vb-arcs { left: 7px; right: 7px; bottom: 2px; height: 4px; }
 .vovband[data-skin="aurora"] .vb-cap {
-  /* The glass pill from the reference: a hairline, the glass ground, and the
-     continuous bar. AURORA is the only skin allowed a ground, because its
-     reference draws one. */
+  /* .bcap: the one pill with a ground — translucent white glass, a .22 edge, a
+     15px mark, a 11.5px light figure that keeps its % superscript, a 20x2.5
+     rounded bar. The reference's light taskbar uses .9 white instead of glass,
+     which is why the ground is a token pair rather than one colour. */
   height: 22px;
-  min-width: 66px;
+  min-width: 88px;
   padding: 0 8px 0 6px;
   gap: 4px;
-  background: var(--vb-glass);
+  background: var(--vb-pill);
+  border-color: var(--vb-pill-line);
 }
-.vovband[data-skin="aurora"] .vb-cap .vb-mark svg { width: 13px; height: 13px; }
-.vovband[data-skin="aurora"] .vb-cap .vb-num { font-size: 11px; }
-.vovband[data-skin="aurora"] .vb-cap .vb-capbar { width: 14px; height: 2.5px; }
+.vovband[data-skin="aurora"] .vb-cap:hover { background: var(--vb-pill-hover); border-color: var(--vb-pill-line); }
+.vovband[data-skin="aurora"] .vb-cap.low { border-color: var(--vb-pill-low); }
+.vovband[data-skin="aurora"] .vb-cap .vb-mark svg { width: 15px; height: 15px; }
+.vovband[data-skin="aurora"] .vb-cap .vb-num { font-size: 11.5px; }
+.vovband[data-skin="aurora"] .vb-cap .vb-num u { font-size: .5em; margin-top: .2em; }
+.vovband[data-skin="aurora"] .vb-cap .vb-capbar { width: 20px; height: 2.5px; }
+.vovband[data-skin="aurora"] .vb-cap .vb-bolt svg { width: 8px; height: 8px; }
 .vovband[data-skin="aurora"] .vb-ring { width: 24px; height: 24px; }
 .vovband[data-skin="aurora"] .vb-ring .vb-num { font-size: 7.6px; font-weight: 500; letter-spacing: -.02em; }
 .vovband[data-skin="aurora"] .vb-dial { width: 26px; height: 26px; }
@@ -460,17 +490,26 @@
 }
 .vovband[data-skin="porcelain"] .vb-chip .vb-bolt svg { width: 8px; height: 8px; }
 .vovband[data-skin="porcelain"] .vb-cap {
-  /* Printed label in a pill: serif figure, hairline edge, no stock behind it. */
+  /* .b-caps: a printed pill — 1px line2 edge, no stock behind it, a 14px mark,
+     a serif figure with no unit. Its level mark is the printed rule under the
+     digits (the chip's own .vb-rule), not the reference's inline bar: that rule
+     is PORCELAIN's signature and a printed label has an underline, not a gauge.
+     Hover goes to ink, the way a printed rule darkens under the press. */
   height: 22px;
-  min-width: 68px;
-  padding: 0 8px 0 4px;
+  /* No min-width: the printed pill is as wide as the print. The slot table still
+     reserves the worst case so four of them fit. */
+  padding: 0 8px 0 3px;
   gap: 4px;
   justify-content: flex-start;
 }
-.vovband[data-skin="porcelain"] .vb-cap .vb-mark svg { width: 12px; height: 12px; }
-.vovband[data-skin="porcelain"] .vb-cap .vb-num { font-size: 11.5px; }
+.vovband[data-skin="porcelain"] .vb-cap .vb-stack { gap: 2px; }
+.vovband[data-skin="porcelain"] .vb-cap .vb-rule { height: 1px; }
+.vovband[data-skin="porcelain"] .vb-cap:hover { border-color: var(--vb-ink); }
+.vovband[data-skin="porcelain"] .vb-cap .vb-mark svg { width: 14px; height: 14px; }
+.vovband[data-skin="porcelain"] .vb-cap .vb-num { font-size: 11px; }
 .vovband[data-skin="porcelain"] .vb-cap .vb-capbar { width: 15px; height: 2px; border-radius: 0; }
 .vovband[data-skin="porcelain"] .vb-cap .vb-capbar i { border-radius: 0; }
+.vovband[data-skin="porcelain"] .vb-cap .vb-bolt svg { width: 8px; height: 8px; }
 .vovband[data-skin="porcelain"] .vb-ring { width: 24px; height: 24px; }
 .vovband[data-skin="porcelain"] .vb-ring .vb-num { font-size: 7.8px; }
 .vovband[data-skin="porcelain"] .vb-dial { width: 26px; height: 26px; }

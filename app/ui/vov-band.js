@@ -220,12 +220,25 @@
     var width = waiting ? '100' : (fracOf(device) * 100).toFixed(1);
     var bar = '<span class="vb-capbar' + (waiting ? ' vb-wait' : '') + '" aria-hidden="true">' +
       '<i style="width:' + width + '%"></i></span>';
-    // Compact figure, like the reference's .bcaps/.bcap/.b-caps: the pill has
-    // no room for a unit glyph next to mark, state mark and level bar, and the
-    // unit is in the tooltip and the aria label.
+    /* The three references disagree about the figure, and that is the point:
+       .bcap (AURORA) keeps the tiny % superscript, .bcaps (VOID) and .b-caps
+       (PORCELAIN) print the bare number. The mark is 13 / 15 / 14 in the same
+       three files, so the pill keeps the skin's own scale instead of one size
+       for all. PORCELAIN also carries its own level language into the pill: the
+       printed rule under the digits (the chip's .vb-rule, which grows with the
+       reading) instead of a bar after the number — a printed label has an
+       underline, not a gauge. */
+    var mark = skin === 'aurora' ? 15 : (skin === 'porcelain' ? 14 : 13);
+    var figure = skin === 'aurora' ? numHtml(device) : numHtml(device, true);
+    if (skin === 'porcelain') {
+      return '<button' + attrs(device, 'cap') + '>' +
+        '<span class="vb-mark">' + RP.brandMark(device.brand, mark) + '</span>' +
+        '<span class="vb-stack">' + figure + arcRule() + '</span>' +
+        stateMark(device) + '</button>';
+    }
     return '<button' + attrs(device, 'cap') + '>' +
-      '<span class="vb-mark">' + RP.brandMark(device.brand, skin === 'aurora' ? 13 : 12) + '</span>' +
-      numHtml(device, true) + stateMark(device) + bar + '</button>';
+      '<span class="vb-mark">' + RP.brandMark(device.brand, mark) + '</span>' +
+      figure + stateMark(device) + bar + '</button>';
   }
 
   /* ---------------- ring geometry ----------------
@@ -438,9 +451,13 @@
   var SLOT = {
     // The capsule carries a 1px border on each side now, so its slot includes
     // the two pixels (box-sizing: border-box in vov-band.css).
-    void: { chip: 62, capsule: 68, ring: 24, dial: 26 },
-    aurora: { chip: 65, capsule: 72, ring: 24, dial: 26 },
-    porcelain: { chip: 66, capsule: 72, ring: 24, dial: 26 }
+    // The capsule is a content-sized plate now (mark + figure + state + bar),
+    // so its slot is the measured worst case per skin: 13/10.5 mono + 16 bar
+    // (VOID), 15/11.5+s% + 20 bar (AURORA), 14/11 serif + 15 bar (PORCELAIN),
+    // plus each one's padding and the 2px border.
+    void: { chip: 62, capsule: 78, ring: 24, dial: 26 },
+    aurora: { chip: 65, capsule: 96, ring: 24, dial: 26 },
+    porcelain: { chip: 66, capsule: 74, ring: 24, dial: 26 }
   };
   var GAP = { void: 3, aurora: 6, porcelain: 4 };
   var BAND_PAD = 12;
@@ -463,14 +480,16 @@
   /* How many items fit a band of "width" CSS px. Pure: the same arguments give
      the same answer everywhere, and it reads no window state — the caller owns
      the width.
-     The taskbar shows at most three devices, in every skin and on both sides:
-     that is a product decision, not a width one, so it is enforced here as a
-     hard ceiling before the width loop gets a say. Three plates of the widest
-     skin are 3 * 66 + 2 * 6 + 12 padding = 222 CSS px, which is why the right
-     strip reserves 240 (WIDTH_LOGICAL_RIGHT in taskbar.rs). The loop below still
-     drops a plate that does not fit at the measured width, so the cap is a
-     ceiling, never a promise to draw three overlapping chips. */
-  var DEVICE_CAP = 3;
+     The taskbar shows at most four devices, in every skin and on both sides —
+     the same ceiling the desktop widget draws, so the two surfaces never
+     disagree about how many devices a desk has. That is a product decision, not
+     a width one, so it is enforced here as a hard ceiling before the width loop
+     gets a say. Four capsules of the widest skin are 4 * 96 + 3 * 6 + 12 = 414
+     CSS px, which is why the right strip reserves 420 (WIDTH_LOGICAL_RIGHT in
+     taskbar.rs). The loop below still drops a plate that does not fit at the
+     measured width, so the cap is a ceiling, never a promise to draw four
+     overlapping chips. */
+  var DEVICE_CAP = 4;
   function slotLimit(count, form, skin, width, side) {
     if (!count) return 0;
     var item = slot(form, skin);

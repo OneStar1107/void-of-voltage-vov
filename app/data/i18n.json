@@ -99,7 +99,7 @@
     "trayDevices": "托盘显示哪些",
     "taskbarPos": "任务栏位置",
     "sideLeft": "任务栏左侧 · 全部设备",
-    "sideRight": "任务栏右侧 · 3 台 + N",
+    "sideRight": "任务栏右侧 · 4 台 + N",
     "alignLabel": "内容对齐",
     "alignLeft": "左对齐",
     "alignCenter": "居中",
@@ -408,7 +408,7 @@
     "trayDevices": "Devices in the tray",
     "taskbarPos": "Taskbar position",
     "sideLeft": "Left of the taskbar · every device",
-    "sideRight": "Right of the taskbar · 3 + N",
+    "sideRight": "Right of the taskbar · 4 + N",
     "alignLabel": "Alignment",
     "alignLeft": "Left",
     "alignCenter": "Center",
@@ -1009,8 +1009,8 @@
       "en": "Left of the taskbar · every device"
     },
     "sideRight": {
-      "zh": "任务栏右侧 · 3 台 + N",
-      "en": "Right of the taskbar · 3 + N"
+      "zh": "任务栏右侧 · 4 台 + N",
+      "en": "Right of the taskbar · 4 + N"
     },
     "alignLabel": {
       "zh": "内容对齐",

@@ -35,15 +35,16 @@ thread_local! {
 /// second controller fail to build its window and the band never came back (the
 /// side switch, the tray/taskbar switch and the DPI rebuild all rebuild it).
 static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-// The right-hand strip is sized for five plates, not three. A sleeping device
-// keeps its chip now (its last level is real information, and the panel lists
-// it anyway), so a desk with a mouse, a keyboard, a headset and a controller is
-// four plates on every machine. 5 x 66 + 4 x 6 + 12 px of band padding is 366;
-// the extra room covers the widest figure and the host's fractional scale so a
+// The right-hand strip is sized for four plates, the ceiling the page and the
+// desktop widget share (device cap 4). A sleeping device keeps its chip now (its
+// last level is real information, and the panel lists it anyway), so a desk with
+// a mouse, a keyboard, a headset and a controller is four plates on every
+// machine. Four capsules of the widest skin are 4 x 96 + 3 x 6 + 12 px of band
+// padding = 414, and the extra room covers the host's fractional scale so a
 // re-measure does not drop the last device. The strip paints nothing of its own
 // and the host still clamps it to the free stretch before the notification area,
 // so on a narrow taskbar the page keeps its own fitting and draws fewer plates.
-const WIDTH_LOGICAL_RIGHT: f64 = 240.0;
+const WIDTH_LOGICAL_RIGHT: f64 = 420.0;
 const WIDTH_LOGICAL_LEFT: f64 = 543.0;
 const HEIGHT_LOGICAL: f64 = 54.0;
 

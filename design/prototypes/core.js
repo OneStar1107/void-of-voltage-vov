@@ -303,7 +303,7 @@
     trayDevices:        { zh: '托盘显示哪些', en: 'Devices in the tray' },
     taskbarPos:         { zh: '任务栏位置', en: 'Taskbar position' },
     sideLeft:           { zh: '任务栏左侧 · 全部设备', en: 'Left of the taskbar · every device' },
-    sideRight:          { zh: '任务栏右侧 · 3 台 + N', en: 'Right of the taskbar · 3 + N' },
+    sideRight:          { zh: '任务栏右侧 · 4 台 + N', en: 'Right of the taskbar · 4 + N' },
     alignLabel:         { zh: '内容对齐', en: 'Alignment' },
     alignLeft:          { zh: '左对齐', en: 'Left' },
     alignCenter:        { zh: '居中', en: 'Center' },
