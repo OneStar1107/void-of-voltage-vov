@@ -1,16 +1,24 @@
 /* VOV · settings scrollbar
  *
- * A short, skinnable scroll indicator for the two settings skins. The native bar
- * is hidden because its thumb length is dictated by the content ratio: on a page
- * that is only a little taller than the window it becomes a line down the whole
- * edge, which is exactly what the owner rejected. Here the thumb has a cap (and
- * a floor), so it always reads as a control, and each skin styles it: AURORA is
- * a glass capsule, PORCELAIN is a block of ink on a hairline rule.
+ * A skinnable scroll indicator for the two settings skins: AURORA paints a glass
+ * capsule, PORCELAIN a block of ink on a hairline rule. The native bar is hidden
+ * because its arrow buttons have no place in either skin and its lane cost a
+ * column of width; this replaces it without changing how scrolling feels.
+ *
+ * The thumb is PROPORTIONAL — its length is the visible fraction of the content,
+ * exactly like a native bar. An earlier version capped it to look shorter, but a
+ * short thumb on a barely-overflowing page makes every wheel notch move it a huge
+ * distance, which reads as the thumb teleporting while the content creeps: the
+ * owner called that out, so the ratio is honest again.
+ *
+ * Geometry is measured only when the box changes (resize, re-render, fonts), and
+ * the scroll path writes nothing but a transform, so the scroll handler never
+ * forces a layout on the page it is tracking.
  *
  * The rail is a fixed overlay, not a child of the scroller: an absolutely
- * positioned child of a scroll container travels with the content (the doc is
- * already scrolled a few hundred pixels when the window opens), while this one
- * stays over the visible box and only the thumb moves.
+ * positioned child of a scroll container travels with the content (the porcelain
+ * document is already scrolled when the window opens), while this one stays over
+ * the visible box and only the thumb moves.
  *
  * Keyboard, wheel, touch and the accessibility tree are untouched: this only
  * paints a thumb and lets it be dragged. Nothing here is a second scrollbar.
@@ -18,9 +26,55 @@
 (function () {
   'use strict';
   var SPEC = {
-    aurora: { inset: 12, right: 4, width: 9, max: 84, min: 40 },
-    porcelain: { inset: 10, right: 2, width: 8, max: 96, min: 30 }
+    aurora: { inset: 12, right: 4, width: 9, min: 20 },
+    porcelain: { inset: 10, right: 2, width: 8, min: 16 }
   };
+
+  /* A settings page is often only a little taller than the window, so one wheel
+     notch covers most of the range and the page (and the bar with it) snaps -
+     the owner read that as the thumb teleporting. Ease the wheel into the target
+     instead: one notch becomes a short glide, and the thumb follows it frame by
+     frame. Scroll positions written here are exact, so every frame lands on a
+     real value and nothing accumulates. */
+  function smoothWheel(host) {
+    if (host.__vovwheel) return;
+    host.__vovwheel = true;
+    var target = null;
+    var raf = 0;
+    function max() { return host.scrollHeight - host.clientHeight; }
+    function cancel() {
+      target = null;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+    function step() {
+      raf = 0;
+      if (target === null) return;
+      var cur = host.scrollTop;
+      var d = target - cur;
+      if (Math.abs(d) < 0.5) { host.scrollTop = target; target = null; host.style.scrollBehavior = ''; return; }
+      host.scrollTop = cur + d * 0.28;
+      raf = requestAnimationFrame(step);
+    }
+    host.addEventListener('wheel', function (e) {
+      if (!e.deltaY || e.ctrlKey) return;
+      var span = max();
+      if (span <= 1) return;
+      var unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? host.clientHeight : 1);
+      /* Touchpads send many small deltas: easing those would feel laggy, so let
+         the browser scroll them natively and only ease real wheel notches. */
+      if (Math.abs(e.deltaY * unit) < 60) { if (target !== null) cancel(); return; }
+      var from = target === null ? host.scrollTop : target;
+      var next = Math.max(0, Math.min(span, from + e.deltaY * unit));
+      /* At either end there is nothing to smooth: let the event bubble. */
+      if (next === from && ((e.deltaY < 0 && from <= 0) || (e.deltaY > 0 && from >= span))) return;
+      e.preventDefault();
+      target = next;
+      host.style.scrollBehavior = 'auto';
+      if (!raf) raf = requestAnimationFrame(step);
+    }, { passive: false });
+    host.addEventListener('pointerdown', cancel, { passive: true });
+    host.addEventListener('keydown', cancel);
+  }
 
   function attach(host, skin) {
     if (!host || !SPEC[skin] || host.__vovsb) return null;
@@ -37,47 +91,58 @@
     rail.appendChild(thumb);
     document.body.appendChild(rail);
 
+    var geo = null;
     var frame = 0;
     var dragging = false;
     var dragY = 0;
     var dragTop = 0;
 
-    function visible() {
-      var r = host.getBoundingClientRect();
-      if (r.width < 40 || r.height < 60) return null;
-      if (!host.getClientRects().length) return null;
-      return r;
-    }
-    function metrics() {
-      var H = host.clientHeight;
-      var total = host.scrollHeight;
-      var over = total - H;
-      var L = Math.round(rail.clientHeight);
-      var len = L ? Math.round(Math.min(spec.max, Math.max(spec.min, (H / total) * L))) : 0;
-      return { H: H, total: total, over: over, L: L, len: len, travel: Math.max(0, L - len) };
-    }
-    function update() {
+    /* Position only: no layout reads, so a wheel notch never thrashes the page. */
+    function paint() {
       frame = 0;
-      var r = visible();
-      if (!r) { rail.style.display = 'none'; return; }
-      rail.style.display = '';
-      rail.style.left = Math.round(r.right - spec.right - spec.width) + 'px';
-      rail.style.top = Math.round(r.top + spec.inset) + 'px';
-      rail.style.height = Math.max(0, Math.round(r.height - spec.inset * 2)) + 'px';
-      var m = metrics();
-      if (m.over <= 1 || !m.L) { rail.classList.remove('on'); return; }
-      var ratio = m.over > 0 ? host.scrollTop / m.over : 0;
-      thumb.style.height = m.len + 'px';
-      thumb.style.transform = 'translate3d(0,' + Math.round(ratio * m.travel) + 'px,0)';
+      if (!geo || geo.over <= 1 || !geo.lane) { rail.classList.remove('on'); return; }
+      var ratio = geo.over > 0 ? host.scrollTop / geo.over : 0;
+      if (ratio < 0) ratio = 0; else if (ratio > 1) ratio = 1;
+      thumb.style.transform = 'translate3d(0,' + (ratio * geo.travel).toFixed(1) + 'px,0)';
       rail.classList.add('on');
     }
-    function queue() { if (!frame) frame = requestAnimationFrame(update); }
+    function queue() { if (!frame) frame = requestAnimationFrame(paint); }
 
-    /* Drag: the cursor holds the thumb, the page follows. scroll-behavior is off
-       for the gesture, or a smooth page would lag behind it. */
+    function measure() {
+      frame = 0;
+      var r = host.getBoundingClientRect();
+      var H = host.clientHeight;
+      var total = host.scrollHeight;
+      if (r.width < 40 || !H || !total) {
+        geo = null;
+        rail.style.display = 'none';
+        return;
+      }
+      rail.style.display = '';
+      var lane = Math.max(0, Math.round(H - spec.inset * 2));
+      var over = total - H;
+      /* Proportional length with a small floor; identical to a native thumb. */
+      var len = over > 0 ? Math.max(spec.min, Math.round(lane * (H / total))) : 0;
+      len = Math.min(len, lane);
+      geo = {
+        left: Math.round(r.right - spec.right - spec.width),
+        top: Math.round(r.top + spec.inset),
+        lane: lane,
+        len: len,
+        travel: Math.max(0, lane - len),
+        over: over
+      };
+      rail.style.left = geo.left + 'px';
+      rail.style.top = geo.top + 'px';
+      rail.style.height = lane + 'px';
+      thumb.style.height = len + 'px';
+      paint();
+    }
+
+    /* Drag: the cursor holds the thumb, the page follows. */
     thumb.addEventListener('pointerdown', function (e) {
       if (e.button !== undefined && e.button !== 0) return;
-      if (metrics().over <= 0) return;
+      if (!geo || geo.over <= 0) return;
       dragging = true;
       dragY = e.clientY;
       dragTop = host.scrollTop;
@@ -87,10 +152,8 @@
       e.preventDefault();
     });
     thumb.addEventListener('pointermove', function (e) {
-      if (!dragging) return;
-      var m = metrics();
-      if (m.travel <= 0) return;
-      host.scrollTop = dragTop + (e.clientY - dragY) * (m.over / m.travel);
+      if (!dragging || !geo || geo.travel <= 0) return;
+      host.scrollTop = dragTop + (e.clientY - dragY) * (geo.over / geo.travel);
     });
     function endDrag() {
       if (!dragging) return;
@@ -101,30 +164,37 @@
     thumb.addEventListener('pointerup', endDrag);
     thumb.addEventListener('pointercancel', endDrag);
 
+    /* The overlay sits above the scroller, so a wheel over the bar would hit
+       the bar instead of the page. Forward it, or the right edge becomes a dead
+       strip that refuses to scroll. */
+    rail.addEventListener('wheel', function (e) {
+      if (!e.deltaY) return;
+      host.scrollTop += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
+
     /* Click the lane to travel; the thumb keeps its own gesture. */
     rail.addEventListener('pointerdown', function (e) {
-      if (e.target === thumb) return;
-      var m = metrics();
-      if (m.travel <= 0) return;
-      var y = e.clientY - rail.getBoundingClientRect().top - m.len / 2;
-      host.scrollTop = (Math.max(0, Math.min(m.travel, y)) / m.travel) * m.over;
+      if (e.target === thumb || !geo || geo.travel <= 0) return;
+      var y = e.clientY - rail.getBoundingClientRect().top - geo.len / 2;
+      host.scrollTop = (Math.max(0, Math.min(geo.travel, y)) / geo.travel) * geo.over;
       e.preventDefault();
     });
 
+    smoothWheel(host);
     host.addEventListener('scroll', queue, { passive: true });
-    window.addEventListener('resize', queue);
+    window.addEventListener('resize', measure);
 
-    try { new ResizeObserver(queue).observe(host); } catch (err) { /* no RO */ }
+    try { new ResizeObserver(measure).observe(host); } catch (err) { /* no RO */ }
     try {
-      new MutationObserver(queue).observe(host, { childList: true, subtree: true, characterData: true });
+      new MutationObserver(measure).observe(host, { childList: true, subtree: true, characterData: true });
     } catch (err) { /* not fatal */ }
-    /* Re-anchor if the shell itself moves (page switch, font swap, window drag). */
-    setInterval(queue, 700);
+    /* Fonts land after the first paint and can change the scrollable height. */
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
 
-    queue();
-    update();
-    setTimeout(update, 120);
-    setTimeout(update, 600);
+    measure();
+    setTimeout(measure, 120);
+    setTimeout(measure, 600);
     return rail;
   }
 

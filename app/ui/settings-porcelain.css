@@ -67,10 +67,9 @@ a{color:inherit;text-decoration:none}
 .docscroll{min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:30px}
 /* ---------- scrollbar: a printed margin rule, no arrows ----------
    The native bar is off and settings-scroll.js paints the two parts: a hairline
-   rule inset from both ends, and a short block of ink that rides on it. The
-   block is capped (96px) because the native thumb grew into a full-height line
-   whenever a chapter was only slightly taller than the window. No arrows, no
-   rounding, and the lane takes no layout width: the document keeps its margin. */
+   rule inset from both ends, and a block of ink that rides on it. The block is
+   proportional to the content, like a native thumb. No arrows, no rounding, and
+   the lane takes no layout width: the document keeps its margin. */
 .sbx{scrollbar-width:none}
 .sbx::-webkit-scrollbar{width:0;height:0}
 .sb-rail{position:fixed;width:8px;z-index:60;pointer-events:none}
@@ -280,10 +279,11 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 .wsample em{font:400 8px/1.4 var(--sans);font-style:normal;letter-spacing:.12em;color:var(--mut2);text-transform:uppercase;text-align:center}
 /* pet picker */
 .petsel{display:inline-flex;border:1px solid var(--line2);background:transparent;overflow:hidden;flex-wrap:wrap}
-.petsel button{display:grid;place-items:center;min-width:46px;height:34px;padding:0 10px;background:transparent;border:0;border-right:1px solid var(--line);
+.petsel button{position:relative;display:grid;place-items:center;min-width:46px;height:34px;padding:0 10px;background:transparent;border:0;border-right:1px solid var(--line);
   color:var(--mut);font:500 12px/1 var(--sans);white-space:nowrap}
 .petsel button:last-child{border-right:0}
-.petsel button.on{color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.petsel button.on{color:var(--ink)}
+.petsel button.on::after{content:"";position:absolute;inset:1px;border:1.5px solid var(--ink);pointer-events:none}
 .petsel button svg{width:22px;height:22px;display:block}
 
 /* ---------- stats ---------- */

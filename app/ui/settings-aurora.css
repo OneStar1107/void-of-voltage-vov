@@ -153,10 +153,9 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 
 /* ---------- scrollbar: a glass capsule, no arrows ----------
    The native bar is off (scrollbar-width:none) and settings-scroll.js paints a
-   capsule with a capped length instead: on a page that is only a little taller
-   than the window the native thumb became a line down the whole edge, which is
-   what the owner rejected. The lane is transparent, the capsule is translucent
-   ink, and it is the only part that takes the pointer. */
+   capsule whose length follows the content ratio, like a native thumb. The lane
+   is transparent, the capsule is translucent ink, and it is the only part that
+   takes the pointer. */
 .sbx { scrollbar-width: none; }
 .sbx::-webkit-scrollbar { width: 0; height: 0; }
 .sb-rail {
@@ -648,6 +647,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 
 .petsel { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: 10px; background: transparent; overflow: hidden; flex-wrap: wrap; }
 .petsel button {
+  position: relative;
   display: grid;
   place-items: center;
   min-width: 40px;
@@ -660,7 +660,23 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 }
 .petsel button:last-child { border-right: 0; }
 .petsel button:hover { color: var(--ink); }
-.petsel button.on { color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+/* The selected cell used to be a square inset ring: the group's 10px radius
+   clipped its outer corners and the 1.5px line sat on top of the 1px border, so
+   the corner read as a thick, mismatched hook. The ring is now a pseudo-element
+   inset by 1px (one clear pixel after the group border) and rounded to the same
+   concentric corner as the group: 10px outer - 1px border - 1px inset = 8px,
+   and only on the ends that the group actually rounds. */
+.petsel button.on { color: var(--ink); }
+.petsel button.on::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border: 1.5px solid var(--ink);
+  border-radius: 0;
+  pointer-events: none;
+}
+.petsel button.on:first-child::after { border-radius: 8px 0 0 8px; }
+.petsel button.on:last-child::after { border-radius: 0 8px 8px 0; }
 .petsel .glyph { font: 500 15px/1 var(--disp); display: block; }
 
 /* The role preview is the character itself: no plate, no glow. A dark radial
