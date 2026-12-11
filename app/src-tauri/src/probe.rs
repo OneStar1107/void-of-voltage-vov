@@ -487,6 +487,12 @@ pub fn watch_wake(app: AppHandle) {
             let now = vov_core::rules::now_millis() as u64;
             let mut charging: Vec<WatchedRow> = Vec::new();
             let mut sleepers: Vec<WatchedRow> = Vec::new();
+            // A T7 GT that is off both the dock and the cable is not on the
+            // device tree, so no WM_DEVICECHANGE fires when the cable goes in.
+            // It still has to be watched: one link query a second while the
+            // owner is active, one every 2.5 s while idle. This is the only
+            // software signal the hardware exposes for "cable plugged".
+            let mut t7_idle: Vec<WatchedRow> = Vec::new();
             // A row that is on power is the one that can lose the cable at any
             // moment; when one exists the fast pass drops to 250 ms instead of
             // waiting for the idle cadence. That is the unplug half of "the
@@ -519,10 +525,14 @@ pub fn watch_wake(app: AppHandle) {
                     // also the rows whose own charge bit proves "charging", which
                     // is why they are polled instead of guessed from a level.
                     let warm = view.device.provider == ASUS_PROVIDER;
+                    let is_t7 = view.device.id.contains("36f9")
+                        || view.device.provider.contains("XIBERIA");
                     if on_power || recent || warm {
                         charging.push(row());
                     } else if view.device.asleep {
                         sleepers.push(row());
+                    } else if is_t7 {
+                        t7_idle.push(row());
                     }
                 }
                 // Forget the grace of rows that went away entirely.
@@ -531,11 +541,15 @@ pub fn watch_wake(app: AppHandle) {
                         && snapshot.devices.iter().any(|view| &view.device.id == id)
                 });
             }
-            if charging.is_empty() && sleepers.is_empty() {
+            if charging.is_empty() && sleepers.is_empty() && t7_idle.is_empty() {
                 break;
             }
             let mut changed_any = false;
-            for row in charging.iter().chain(sleepers.iter()) {
+            for row in charging
+                .iter()
+                .chain(sleepers.iter())
+                .chain(t7_idle.iter())
+            {
                 let Some(reading) = vov_hid::scan::probe_id(&row.id) else { continue };
                 // No answer is the periodic read's evidence for most rows, but an
                 // ASUS row is polled here exactly because its FF AA / standby
@@ -608,11 +622,24 @@ pub fn watch_wake(app: AppHandle) {
             } else {
                 2_500
             };
-            let wait = match (charging.is_empty(), sleepers.is_empty()) {
-                (false, false) => charge_wait.min(wake_wait),
-                (false, true) => charge_wait,
-                (true, _) => wake_wait,
+            // The T7 idle watch is a real poll: 1 s while the owner is using the
+            // machine, 2.5 s at rest. A faster loop for a device that is not on
+            // power would keep its 2.4G radio awake and cost battery.
+            let t7_wait = if crate::taskbar::recent_input(INPUT_MS as i64) {
+                1_000
+            } else {
+                2_500
             };
+            let mut wait = u64::MAX;
+            if !charging.is_empty() {
+                wait = wait.min(charge_wait);
+            }
+            if !sleepers.is_empty() {
+                wait = wait.min(wake_wait);
+            }
+            if !t7_idle.is_empty() {
+                wait = wait.min(t7_wait);
+            }
             std::thread::sleep(Duration::from_millis(wait));
         }
         WATCHING.store(false, Ordering::SeqCst);
