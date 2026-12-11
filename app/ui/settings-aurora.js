@@ -2646,3 +2646,19 @@
       esc(message) + '</span></div></section>';
   });
 })();
+
+/* Settings scrollbar (settings-scroll.js): the pane, the preview column and the
+   nav each get AURORA's glass capsule instead of the native bar. The hosts are
+   in the shell, not in a page, so one wiring at boot is enough; the indicator
+   re-measures itself whenever render() rewrites them. */
+(function () {
+  'use strict';
+  function wire() {
+    if (!window.VOVScroll) return;
+    VOVScroll.attach(document.getElementById('pane'), 'aurora');
+    VOVScroll.attach(document.getElementById('preview'), 'aurora');
+    VOVScroll.attach(document.getElementById('nav'), 'aurora');
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+})();

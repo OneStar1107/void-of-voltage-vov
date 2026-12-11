@@ -2447,3 +2447,16 @@
     state: function () { return { renaming: ui.renaming, statsDays: ui.statsDays, statsDev: ui.statsDev, page: ui.cur }; }
   };
 })();
+
+/* Settings scrollbar (settings-scroll.js): the printed rail + ink block for the
+   document column and the margin, replacing the native bar and its arrows. */
+(function () {
+  'use strict';
+  function wire() {
+    if (!window.VOVScroll) return;
+    VOVScroll.attach(document.getElementById('docScroll'), 'porcelain');
+    VOVScroll.attach(document.querySelector('.margin'), 'porcelain');
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+})();

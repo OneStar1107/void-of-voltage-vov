@@ -48,8 +48,8 @@ a{color:inherit;text-decoration:none}
 
 /* ---------- page grid ---------- */
 .shell{display:flex;flex-direction:column;height:100%}
-.wrap{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:180px minmax(0,1fr);gap:40px;padding:0 24px;max-width:100%}
-.margin{min-height:0;overflow:auto;padding:44px 16px 40px 0;border-right:1px solid var(--line);scrollbar-width:thin}
+.wrap{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:180px minmax(0,1fr);gap:40px;padding:0 0 0 24px;max-width:100%}
+.margin{min-height:0;overflow:auto;padding:44px 16px 40px 0;border-right:1px solid var(--line)}
 .mt{font:600 8.5px/1 var(--sans);letter-spacing:.24em;color:var(--mut2);padding-bottom:11px;border-bottom:1px solid var(--ink);margin-bottom:10px}
 .margin nav{display:block}
 .margin a{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:5px 0;color:var(--mut);position:relative;text-align:left;width:100%}
@@ -64,7 +64,20 @@ a{color:inherit;text-decoration:none}
 .mt-foot{margin-top:16px;padding-top:10px;border-top:1px solid var(--line);font:400 9px/1.7 var(--sans);letter-spacing:.04em;color:var(--mut2);word-break:break-word}
 
 /* ---------- document ---------- */
-.docscroll{min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+.docscroll{min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:30px}
+/* ---------- scrollbar: a printed margin rule, no arrows ----------
+   The native bar is off and settings-scroll.js paints the two parts: a hairline
+   rule inset from both ends, and a short block of ink that rides on it. The
+   block is capped (96px) because the native thumb grew into a full-height line
+   whenever a chapter was only slightly taller than the window. No arrows, no
+   rounding, and the lane takes no layout width: the document keeps its margin. */
+.sbx{scrollbar-width:none}
+.sbx::-webkit-scrollbar{width:0;height:0}
+.sb-rail{position:fixed;width:8px;z-index:60;pointer-events:none}
+.sb-rail:before{content:"";position:absolute;left:3.5px;top:0;bottom:0;width:1px;background:var(--line)}
+.sb-rail.on:before{background:var(--line2)}
+.sb-thumb{position:absolute;left:2px;top:0;width:4px;background:rgba(20,20,20,.5);pointer-events:auto;cursor:grab;transition:background var(--t)}
+.sb-thumb:hover,.sb-thumb.drag{background:var(--ink);cursor:grabbing}
 .doc{padding:44px 0 56px;min-width:0}
 .kick{display:flex;align-items:center;gap:9px;font:600 9px/1 var(--sans);letter-spacing:.2em;color:var(--mut2);text-transform:uppercase}
 .kick i{display:block;width:26px;height:1px;background:var(--line2);flex:0 0 26px}
@@ -337,7 +350,7 @@ h1.title{font:400 44px/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;t
 
 /* ---------- narrow window (min 900px, still no horizontal scroll) ---------- */
 @media (max-width:1000px){
-  .wrap{grid-template-columns:158px minmax(0,1fr);gap:28px;padding:0 20px}
+  .wrap{grid-template-columns:158px minmax(0,1fr);gap:28px;padding:0 0 0 20px}
   .cl{grid-template-columns:164px minmax(0,1fr);gap:14px}
   h1.title{font-size:38px}
   .l-row,.l-hd{grid-template-columns:26px minmax(0,1fr) 66px 82px 38px 38px 38px 44px;gap:9px}
