@@ -115,6 +115,19 @@
     });
     return best || list[0] || null;
   }
+  /* The header instrument is pinned to the first device of the panel's 在线
+     section: RP.visible() is the Rust table order (the order the list draws),
+     and a sleeping device is the only thing the list puts below the line. It
+     used to follow the lowest level, so the header named a sleeping keyboard
+     while a live mouse sat at the top of the list. With nothing online the
+     first visible row stands in; an empty table keeps the em dash. */
+  function heroDev() {
+    var list = RP.visible();
+    for (var i = 0; i < list.length; i += 1) {
+      if (RP.stateOf(list[i]) !== 'asleep') return list[i];
+    }
+    return list[0] || null;
+  }
   function stColor(d) {
     if (!d || d.battery == null) return '#B4B4BC';
     var s = RP.stateOf(d);
@@ -269,17 +282,20 @@
      the row; at ~0.25 that turned two chips into unreadable scratches. Fitting
      the row instead keeps the plates, figures and marks legible; the note under
      the card says the real bar is wider. */
-  function bandSpecimen(form, room) {
+  function bandSpecimen(form, room, side) {
     if (!window.VOVBand || !(room > 0)) return '';
     return VOVBand.fit(RP.visible(), {
       form: form,
       skin: 'aurora',
       width: room,
-      side: 'left',
+      /* The appearance row draws a strip the way Windows does: the batch sits
+         at the right end of the bar. The slot limit is the right side's, so the
+         strip cannot promise a plate the real bar would drop. */
+      side: side === 'right' ? 'right' : 'left',
       theme: state.bandTheme === 'light' ? 'light' : 'dark',
       open: false,
       watermark: true,
-      max: 3
+      max: 4
     }).html;
   }
   /* The six form choices are the widget page itself, one pinned form per frame
@@ -378,8 +394,12 @@
       var base = W && W.BASE && W.BASE[fm];
       if (!base) continue;  /* not loaded yet; its load handler places it */
       var k = typeof W.factor === 'function' ? W.factor() : 1;
-      var w = Math.ceil(base[0] * k) + 16;
-      var h = Math.ceil(base[1] * k) + 16;
+      /* The frame is exactly the card: in an embed the runtime drops its 8 px
+         shadow margin, and the old hard-coded +16 then left a transparent band
+         around a card that no longer had a shadow to put there. */
+      var pad = W && W.pad != null ? W.pad : 8;
+      var w = Math.ceil(base[0] * k) + pad * 2;
+      var h = Math.ceil(base[1] * k) + pad * 2;
       var r = box.getBoundingClientRect();
       var z = Math.floor(Math.max(0.2, Math.min(1, r.width / w, r.height / h)) * 1000) / 1000;
       var slot = frame.parentNode;
@@ -437,9 +457,10 @@
   }
 
   /* ---------- reusable markup ---------- */
-  function card(title, body, hint) {
+  function card(title, body, hint, hintId) {
     return '<section class="scard"><div class="scardh"><h4>' + esc(title) + '</h4>' +
-      (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>' + body + '</section>';
+      (hint ? '<span' + (hintId ? ' id="' + esc(hintId) + '"' : '') + '>' + esc(hint) + '</span>' : '') +
+      '</div>' + body + '</section>';
   }
   function row(key, label, ctrl, hint, block) {
     /* A block row whose card title already names it passes no label at all: an
@@ -827,7 +848,9 @@
        one: fit() at the band's own width, so it lists the same devices in the
        same order as the taskbar (the old cap of 3 was a second opinion). */
     var paneW = (paneEl && paneEl.clientWidth) || 720;
-    var band = bandSpecimen(prefs.trayForm, Math.max(120, paneW - 260));
+    /* First paint estimate only; fitBandSpecimens() re-fits to the strip's real
+       width once the row is laid out. */
+    var band = bandSpecimen(prefs.trayForm, Math.max(120, paneW - 150), 'right');
     var demo = minDev();
     var demoP = demo && demo.battery != null ? demo.battery : 62;
     // The style preview must show the arcs themselves even when the sample
@@ -837,11 +860,19 @@
       : stColor(demo);
     var h = '';
 
+    /* The strip is a miniature of the bar, not a floating row of plates: a full
+       width, Windows' own mark at the left, the batch at the right end and the
+       clock last. The owner asked for this after seeing the bare chips sit at
+       the left of a 292 px plate: a taskbar preview has to look like a taskbar,
+       and the batch is right-aligned in both 图二 (short) and 图三 (long). */
     h += card(t('lookTray'),
       row('trayForm', '', '<div class="ctlleft">' + seg('trayForm', 'seg', prefs.trayForm, forms) + '</div>', '', true) +
-      '<div class="note" style="align-items:center;gap:10px"><span class="mini">' + esc(t('taskbar')) + '</span>' +
-      '<span class="vovband-wrap" data-theme="' + bandTheme + '" style="margin-left:auto">' +
-      band + '</span></div>', '');
+      '<div class="bandcap">' + esc(t('taskbar')) + '</div>' +
+      '<div class="bandbar" data-theme="' + bandTheme + '">' +
+      '<span class="tbwin" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
+      '<span class="vovband-wrap" data-theme="' + bandTheme + '">' + band + '</span>' +
+      '<span class="clock" data-clock aria-hidden="true">' + esc(RP.time(Date.now())) + '</span>' +
+      '</div>', '');
     /* Block layout: the two buttons and the preview ring need the full column, or
        the preview gets squeezed to nothing and "三段弧" looks like it never drew. */
     h += card(t('ringStyle'),
@@ -892,6 +923,59 @@
     return '<span class="petwrapx">' + h + '</span>';
   }
 
+  /* The three size boxes draw the window each size really gives the current
+     form. Before the preview frame has booted there is no geometry table (the
+     runtime inside the frame owns it), so a neutral set keeps the row from
+     collapsing and syncSizeBoxes() redraws it the moment the table exists. */
+  var SIZE_KEYS = ['s', 'm', 'l'];
+  function sizeBoxes() {
+    var prefs = RP.prefs || {};
+    var g = SIZE_KEYS.map(function (k) { return sizeGeom(k); });
+    var maxW = 0, maxH = 0;
+    g.forEach(function (x) { if (x) { maxW = Math.max(maxW, x.w); maxH = Math.max(maxH, x.h); } });
+    /* Scale the biggest window down to 96 x 56: the row keeps the card's width
+       and the three rects still differ in both directions. */
+    var scale = maxW ? Math.min(1, 96 / maxW, 56 / maxH) : 0;
+    return SIZE_KEYS.map(function (key, i) {
+      var on = prefs.widgetSize === key;
+      var x = g[i];
+      var w = x ? Math.max(26, Math.round(x.w * scale)) : [58, 70, 86][i];
+      var h = x ? Math.max(15, Math.round(x.h * scale)) : [30, 36, 44][i];
+      return '<button type="button" class="sizebox' + (on ? ' on' : '') + '" data-act="widgetSize" data-v="' + key + '"' +
+        ' data-f="ws:' + key + '" aria-pressed="' + on + '">' +
+        '<span class="szw" style="width:' + w + 'px;height:' + h + 'px"></span>' +
+        '<b>' + esc(sizeLabel(key)) + '</b></button>';
+    }).join('');
+  }
+  function sizeReadout() {
+    var prefs = RP.prefs || {};
+    var g = sizeGeom();
+    return sizeLabel(prefs.widgetSize) + (g ? ' · ' + g.w + 'px' : '');
+  }
+  /* Redraw the size card from the live geometry (the frame's own W table).
+     Patched in place, not re-rendered: a focused size button keeps its focus
+     when the frame finishes booting. Idempotent, and a no-op off this page. */
+  function syncSizeBoxes() {
+    if (state.page !== 'widget') return;
+    var row = paneEl.querySelector('.sizerow');
+    if (!row) return;
+    var hint = document.getElementById('sizeHint');
+    if (hint) hint.textContent = sizeReadout();
+    var g = SIZE_KEYS.map(function (k) { return sizeGeom(k); });
+    var maxW = 0, maxH = 0;
+    g.forEach(function (x) { if (x) { maxW = Math.max(maxW, x.w); maxH = Math.max(maxH, x.h); } });
+    if (!maxW) return;
+    var scale = Math.min(1, 96 / maxW, 56 / maxH);
+    var buttons = row.querySelectorAll('.sizebox');
+    Array.prototype.forEach.call(buttons, function (btn, i) {
+      var x = g[i];
+      var rect = btn.querySelector('.szw');
+      if (!x || !rect) return;
+      rect.style.width = Math.max(26, Math.round(x.w * scale)) + 'px';
+      rect.style.height = Math.max(15, Math.round(x.h * scale)) + 'px';
+    });
+  }
+
   function pageWidget() {
     var prefs = RP.prefs || {};
     var shownN = widgetList().length;
@@ -903,19 +987,18 @@
         ' data-form="' + fm + '" data-f="wf:' + fm + '" aria-pressed="' + on + '">' +
         '<span class="fmini"></span><b>' + esc(wformLabel(fm)) + '</b></button>';
     }).join('');
-    var sizes = [['s', 0.62], ['m', 0.8], ['l', 1]].map(function (o) {
-      var on = prefs.widgetSize === o[0];
-      return '<button type="button" class="sizebox' + (on ? ' on' : '') + '" data-act="widgetSize" data-v="' + o[0] + '"' +
-        ' data-f="ws:' + o[0] + '" aria-pressed="' + on + '">' +
-        '<span class="szw" style="width:' + Math.round(24 + 56 * o[1]) + 'px"></span>' +
-        '<b>' + esc(sizeLabel(o[0])) + '</b></button>';
-    }).join('');
+    /* Three windows, not three labels: each box draws the card the size really
+       gives this form (the same table the preview frame reports), and the card
+       header prints the current width in px. 中 and 大 cannot be two names for
+       one box any more. */
+    var sizes = sizeBoxes();
     var h = '';
     h += card(L('桌面', 'Desktop'), row('widget', t('wShow'), widgetTgl(t('wShow')), ''), '');
     h += card(t('wForm'), row('widgetForm', '', '<div class="formgrid">' + tiles + '</div>', '', true), '');
     /* No specimen of its own: the size changes the widget drawn in the preview
        column, and a second drawing here was a second opinion about both. */
-    h += card(t('wSize'), row('widgetSize', '', '<div class="sizerow">' + sizes + '</div>', '', true), '');
+    h += card(t('wSize'), row('widgetSize', '', '<div class="sizerow">' + sizes + '</div>', '', true),
+      sizeReadout(), 'sizeHint');
     h += card(t('widgetFilter'),
       row('widgetFilter', '', '<div class="ctlleft">' + seg('widgetFilter', 'seg', prefs.widgetFilter,
         [['all', t('filterAll')], ['featured', t('filterFeatured')]]) + '</div>', '', true) +
@@ -1297,8 +1380,11 @@
 
   function previewSkeleton() {
     var bandTheme = state.bandTheme || 'dark';
+    /* The stage is a plain white pane: the owner asked for the preview ground
+       to be white, so the decorative wallpaper blocks are gone and the widget's
+       own card is the only thing on it. */
     return '<div class="pvtitle">' + esc(t('wPreview')) + '</div>' +
-      '<div class="pvstage"><div class="pblk a"></div><div class="pblk b"></div>' +
+      '<div class="pvstage">' +
       '<div class="pvframe" id="pvFrame"></div>' +
       '<div class="pvtaskbar" data-bandtheme="' + bandTheme + '">' +
       '<span class="tbwin"><i></i><i></i><i></i><i></i></span>' +
@@ -1319,29 +1405,66 @@
       prefs.ringStyle, RP.petImage() ? 'image' : 'vector'].join('|');
   }
 
-  /* The widget window is base * size factor + 8px of transparent padding per
-     side (widget-common.js layout(), mirrored in src/widget.rs). Table and
-     factor are read from the runtime inside the frame, so there is no second
-     copy of the geometry in this file. */
-  function widgetGeom() {
+  /* The widget window is base * size factor + the page's own margin per side
+     (widget-common.js layout(), mirrored in src/widget.rs). Table, factor and
+     margin are read from the runtime inside the frame, so there is no second
+     copy of the geometry in this file; a frame that has not booted answers
+     null and the size card keeps its neutral specimen. */
+  function widgetTable() {
     var frame = state.widgetFrame;
-    var win = frame && frame.contentWindow;
-    var W = win && win.W;
+    var W = frame && frame.contentWindow && frame.contentWindow.W;
     if (!W || !W.BASE) return null;
-    var form = typeof W.form === 'function' ? W.form() : 'multi';
-    var base = W.BASE[form] || W.BASE.multi;
-    var k = typeof W.factor === 'function' ? W.factor() : 1;
-    return { w: Math.ceil(base[0] * k) + 16, h: Math.ceil(base[1] * k) + 16 };
+    return {
+      base: W.BASE,
+      sizes: W.SIZES || { s: 0.8, m: 1, l: 1.25 },
+      pad: W.pad == null ? 8 : W.pad
+    };
+  }
+  /* The window one size really produces for the current form. Used by the size
+     card, the readout and the preview, so all three print the same number.
+     Two sizes are deliberately different:
+       w / h        the desktop window: card + 8 px of transparent margin a side
+                    (src/widget.rs MARGIN) - 236 px for the multi form at 中,
+                    the number the card header prints.
+       frameW/H     what the preview iframe lays out: in an embed the runtime
+                    drops the margin (no shadow to reserve room for), so the
+                    frame is exactly the card. */
+  var WIDGET_MARGIN = 8;
+  function sizeGeom(which) {
+    var tbl = widgetTable();
+    if (!tbl) return null;
+    var prefs = RP.prefs || {};
+    var form = tbl.base[prefs.widgetForm] ? prefs.widgetForm : 'multi';
+    var base = tbl.base[form] || tbl.base.multi;
+    var k = tbl.sizes[which == null ? prefs.widgetSize : which] || 1;
+    return {
+      w: Math.ceil(base[0] * k) + WIDGET_MARGIN * 2,
+      h: Math.ceil(base[1] * k) + WIDGET_MARGIN * 2,
+      frameW: Math.ceil(base[0] * k) + tbl.pad * 2,
+      frameH: Math.ceil(base[1] * k) + tbl.pad * 2,
+      base: base,
+      k: k
+    };
   }
   function sizeWidgetFrame() {
     var frame = state.widgetFrame;
-    var g = widgetGeom();
-    if (!frame || !g) return false;
+    var g = sizeGeom();
+    var ref = sizeGeom('l');
+    if (!frame || !g || !ref) return false;
+    var box = frame.parentNode;
+    var availW = (box && box.clientWidth) || PREVIEW_W;
+    var availH = (box && box.clientHeight) || PREVIEW_H;
+    /* ONE scale for all three sizes, fitted to the largest. Fitting each size to
+       the stage made 中 and 大 come out the same width (a bigger window was
+       zoomed down by exactly as much as it had grown), which is the "no
+       difference" the owner saw. At a shared scale the stage shows the widget's
+       real size, and the size card prints the px next to it. */
+    var zoom = Math.min(1, availW / ref.frameW, availH / ref.frameH);
     /* CSS zoom, not transform: the frame really lays out smaller, so the digits
        stay crisp instead of being stretched as a bitmap. */
-    frame.style.width = g.w + 'px';
-    frame.style.height = g.h + 'px';
-    frame.style.zoom = Math.min(1, PREVIEW_W / g.w, PREVIEW_H / g.h).toFixed(3);
+    frame.style.width = g.frameW + 'px';
+    frame.style.height = g.frameH + 'px';
+    frame.style.zoom = zoom.toFixed(3);
     /* Hidden until this first measurement: a frame at its default 300x150 for a
        few hundred ms would flash a box the wrong shape across the stage. */
     frame.style.visibility = 'visible';
@@ -1367,6 +1490,7 @@
         (function attempt() {
           if (sizeWidgetFrame()) {
             state.widgetErr = '';
+            syncSizeBoxes();
             syncPreview();
             return;
           }
@@ -1476,15 +1600,18 @@
      plates turned into scratches). The device set is the live one, capped at
      three; a wider bar is described in the note under the card. */
   function fitBandSpecimens() {
-    var wraps = paneEl.querySelectorAll('.vovband-wrap');
-    Array.prototype.forEach.call(wraps, function (wrap) {
-      var row = wrap.parentNode;
-      if (!row) return;
-      var label = row.querySelector('.mini');
-      var room = row.clientWidth - (label ? label.getBoundingClientRect().width + 14 : 0) - 22;
+    var bars = paneEl.querySelectorAll('.bandbar');
+    Array.prototype.forEach.call(bars, function (bar) {
+      var wrap = bar.querySelector('.vovband-wrap');
+      if (!wrap) return;
+      /* The wrap is the flexing cell between the Windows mark and the clock, so
+         its own width already is the room the batch has. Measuring it (instead
+         of subtracting guessed label widths) is what keeps the strip honest at
+         every window width. */
+      var room = wrap.clientWidth;
       if (!(room > 60)) return;
       var form = (RP.prefs && RP.prefs.trayForm) || 'chip';
-      var html = bandSpecimen(form, room);
+      var html = bandSpecimen(form, room, 'right');
       if (html && wrap.innerHTML !== html) wrap.innerHTML = html;
     });
   }
@@ -1540,7 +1667,7 @@
 
     headTitle.textContent = t('settingsTitle');
     document.title = 'VOV \u00b7 AURORA \u00b7 ' + t('settingsTitle');
-    heroEl.innerHTML = heroInstrument(minDev());
+    heroEl.innerHTML = heroInstrument(heroDev());
     window.requestAnimationFrame(fitHero);
 
     var rb = document.getElementById('resetAll');
@@ -1565,6 +1692,7 @@
        widget iframe, which must not be reloaded by every snapshot event. */
     syncPreview();
     placeFormTiles();
+    syncSizeBoxes();
     /* The frames relayout on their own event; give that tick one cheap re-place
        so the tiles sit on their final boxes instead of the previous ones. */
     if (state.placeTimer) window.clearTimeout(state.placeTimer);
@@ -2694,8 +2822,11 @@
       render();
     });
     window.setInterval(function () {
-      var clock = document.querySelector('[data-clock]');
-      if (clock) clock.textContent = RP.time();
+      /* Both clocks: the miniature taskbar in the preview and the band specimen
+         on the appearance page. A stale clock in a preview of a live surface is
+         a small lie the owner should not have to notice. */
+      var clocks = document.querySelectorAll('[data-clock]');
+      Array.prototype.forEach.call(clocks, function (clock) { clock.textContent = RP.time(); });
     }, 30000);
   }).catch(function (err) {
     var message = errText(err);

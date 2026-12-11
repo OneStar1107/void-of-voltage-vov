@@ -11,8 +11,11 @@
     try { return RP.t(key); } catch (error) { return key; }
   }
   function esc(value) { return RP.escape(value == null ? '' : value); }
-  function head(left, right) {
-    return '<div class="hdr"><span>' + esc(left) + '</span><b>' + esc(right) + '</b></div>';
+  /* The header names the form and nothing else. The right-hand hint (the device
+     count, "3 DEV") was the text the owner boxed in all three skins and asked to
+     delete; the count is still readable as the rows themselves. */
+  function head(left) {
+    return '<div class="hdr"><span>' + esc(left) + '</span></div>';
   }
   function value(device) {
     var suffix = W.unknown(device) ? '' : '<i>%</i>';
@@ -83,8 +86,10 @@
   function cells(list) {
     return list.map(function (device) {
       var fill = W.unknown(device) ? 0 : W.fill(device);
+      /* Device name on the left, battery and level on the right (the owner
+         asked for the name, not the brand initials). */
       return '<div class="brow ' + state(device) + '">' +
-        '<span class="bab">' + esc(W.abbr(device)) + '</span>' +
+        '<span class="bname">' + esc(W.name(device)) + '</span>' +
         '<div class="cell"><i class="' + state(device) + '" style="width:' + fill + '%"></i></div>' +
         '<b>' + value(device) + '</b>' +
         '<span class="bst">' + W.mark(device, 7) + '<span>' + esc(W.stateWord(device)) + '</span></span></div>';
@@ -93,17 +98,16 @@
 
   function markup(list, device) {
     var form = W.form();
-    var count = Math.min(4, list.length);
 
     if (form === 'ring') return '<div class="card">' + units(list, 'ring') + '</div>';
     if (form === 'squircle') return '<div class="card">' + units(list, 'squircle') + '</div>';
     if (form === 'digits') return '<div class="card">' + units(list, 'digits') + '</div>';
     if (form === 'capsule') return '<div class="caps ' + countClass(list) + '">' + capsules(list) + '</div>';
     if (form === 'battery') {
-      return '<div class="card">' + head(t('wBattery'), count + ' DEV') +
+      return '<div class="card">' + head(t('wBattery')) +
         '<div class="brows ' + countClass(list) + '">' + cells(list) + '</div></div>';
     }
-    return '<div class="card">' + head(t('wMulti'), count + ' DEV') +
+    return '<div class="card">' + head(t('wMulti')) +
       '<div class="rows ' + countClass(list) + '">' + rows(list) + '</div>' +
       '<div class="foot"><span>' +
       esc(W.remain(device) || RP.t('updatedAt', { t: RP.time(RP.lastRead) })) + '</span></div></div>';

@@ -264,7 +264,18 @@ svg { display: block; }
 /* ---------- battery ---------- */
 .brows { display: grid; gap: 2px; align-content: center; flex: 1 1 auto; min-height: 0; margin-top: 6px; }
 .brow { display: flex; align-items: center; gap: 5px; min-width: 0; height: 19px; }
-.bab { flex: 0 0 18px; font: 500 6.5px/1 var(--mono); letter-spacing: .06em; color: var(--mut2); }
+.bname {
+  /* Basis 0: the name takes exactly what the reading leaves, instead of asking
+     for its full width and pushing the state word past the card edge. */
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 9.5px/1.2 var(--sans);
+  color: var(--mut);
+}
+.brow.low .bname { color: var(--red); }
 .brow .cell { width: 36px; height: 11px; flex: 0 0 36px; border: 1px solid var(--line2); border-radius: 2px; padding: 1px; position: relative; }
 .brow .cell:after { content: ""; position: absolute; right: -3px; top: 3px; width: 1px; height: 4px; background: var(--line2); }
 .brow .cell i { display: block; height: 100%; background: #f2f2f5; transition: width 320ms ease; }
@@ -273,7 +284,7 @@ svg { display: block; }
 .brow .cell i.unk, .brow .cell i.connecting { width: 0 !important; }
 .brow b { display: inline-flex; align-items: baseline; font: 600 11px/1 var(--disp); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .brow b i { font: 600 6.5px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
-.brow .bst { display: inline-flex; align-items: center; gap: 2px; min-width: 0; color: var(--mut2); font: 500 6.5px/1 var(--sans); }
+.brow .bst { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; flex: 0 1 auto; color: var(--mut2); font: 500 6.5px/1 var(--sans); }
 .brow .bst > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brow .bst svg { flex: 0 0 auto; }
 .brow.low b, .brow.low b i { color: var(--red); }

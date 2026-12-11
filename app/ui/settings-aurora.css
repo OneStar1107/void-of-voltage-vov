@@ -604,25 +604,35 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   visibility: hidden;
 }
 
-.sizerow { display: flex; align-items: flex-end; gap: 10px; margin-top: 9px; flex-wrap: wrap; }
+/* Three windows at their real proportions (see sizeBoxes()): the rect is the
+   widget's own width x height for that size, so 中 and 大 cannot look alike. The
+   box width follows its rect, which is why the row is not three equal squares;
+   the grid keeps every label on one bottom line. */
+.sizerow { display: flex; align-items: flex-end; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
 .sizebox {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  align-items: center;
+  height: 92px;
+  padding: 9px 12px 8px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 11px;
   background: #fbfbfd;
-  padding: 6px 8px;
   text-align: center;
   transition: var(--t);
+  flex: 0 0 auto;
 }
+.sizebox:hover { border-color: var(--line2); }
 .sizebox.on { border-color: var(--ink); background: #fff; box-shadow: 0 0 0 1px var(--ink); }
 .sizebox .szw {
   display: block;
-  height: 30px;
-  margin: 0 auto 4px;
-  border-radius: 6px;
-  background: linear-gradient(145deg, #e7ecff, #f3edff);
-  border: 1px solid rgba(110, 139, 255, .22);
+  align-self: center;
+  border-radius: 4px;
+  background: linear-gradient(145deg, #e9edff, #f1ebff);
+  border: 1px solid rgba(110, 139, 255, .20);
 }
-.sizebox b { font: 500 10px/1 var(--sans); color: var(--mut); }
+.sizebox b { align-self: end; font: 500 10.5px/1 var(--sans); color: var(--mut); }
 .sizebox.on b { color: var(--ink); }
 
 .dmstate {
@@ -700,11 +710,43 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 /* The specimen beside the form selector is the real band, so it can be wider
    than its slot; the strip clips it and keeps the card's width. */
 .vovband-wrap { flex: 0 0 auto; max-width: 100%; overflow: hidden; border-radius: 7px; }
-/* The specimen keeps the bar's own ink (white on a dark bar), so it needs a
-   strip that looks like a bar: on the light settings card the bare wrap made the
-   figures invisible and only the coloured marks showed through. */
-.vovband-wrap[data-theme="dark"] { background: #1e1e22; }
-.vovband-wrap[data-theme="light"] { background: #eef0f4; }
+/* The plate moved to .bandbar: the wrap is now only the right-hand cell of that
+   bar, so it must not paint a second ground of its own. */
+.vovband-wrap[data-theme="dark"],
+.vovband-wrap[data-theme="light"] { background: transparent; }
+/* ---------- the appearance card's taskbar strip ----------
+   A miniature of the bar, not a floating batch of plates: Windows' mark at the
+   left, the batch right-aligned at the right end, the clock last. The owner
+   asked for 图二/图三's shape: long or short is fine, right-aligned is not
+   optional. The wrap is the flexing cell, so its width is the room the batch
+   really has (fitBandSpecimens() measures it and re-fits). */
+.bandcap { margin: 10px 0 5px; font: 500 10.5px/1.2 var(--sans); color: var(--mut); }
+.bandbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: #1e1e22;
+  overflow: hidden;
+}
+.bandbar[data-theme="light"] { background: #eef0f4; }
+.bandbar .tbwin { color: rgba(245, 245, 247, .62); }
+.bandbar[data-theme="light"] .tbwin { color: rgba(29, 29, 31, .5); }
+.bandbar .clock { color: rgba(245, 245, 247, .74); }
+.bandbar[data-theme="light"] .clock { color: rgba(29, 29, 31, .62); }
+.bandbar .vovband-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
 /* The plates are fixed-width instruments: never let the row's flex box squeeze
    them into slivers. The specimen is fitted to the measured room instead. */
 .vovband-wrap .vovband, .vovband-wrap .vb { flex: 0 0 auto; }
@@ -759,7 +801,8 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 /* ---------- right: live preview ---------- */
 .pvcol {
   border-left: 1px solid var(--line);
-  background: #fbfbfd;
+  /* White, as asked: the preview pane is a pane, not a second ground. */
+  background: #fff;
   padding: 13px 22px 18px 13px;
   overflow-y: auto;
   overflow-x: hidden;
@@ -783,12 +826,12 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   overflow: hidden;
   height: 196px;
   border: 1px solid rgba(29, 29, 31, .08);
-  background: linear-gradient(158deg, #edf1fa, #f7f3ef);
-  box-shadow: 0 14px 30px -22px rgba(29, 29, 31, .4);
+  /* A plain white stage: the wallpaper blocks were a second, decorative idea of
+     what a desktop looks like, and the owner asked for the preview ground to be
+     white so the card itself is the only thing being judged. */
+  background: #fff;
+  box-shadow: 0 10px 24px -20px rgba(29, 29, 31, .22);
 }
-.pvstage .pblk { position: absolute; border-radius: 10px; opacity: .8; }
-.pvstage .pblk.a { width: 74px; height: 46px; right: 10px; top: 12px; background: linear-gradient(135deg, rgba(198, 210, 255, .85), rgba(233, 225, 255, .7)); }
-.pvstage .pblk.b { width: 46px; height: 32px; right: 46px; top: 66px; background: linear-gradient(135deg, rgba(255, 226, 205, .9), rgba(255, 210, 224, .65)); }
 .pvtaskbar {
   position: absolute;
   left: 0;
@@ -924,7 +967,20 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .petwrapx { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* The desktop widget is no longer hand-drawn here: it is the widget page in an
    iframe, so the preview cannot show a form or an order the window does not. */
-.pvframe { position: absolute; left: 9px; top: 10px; }
+/* The frame is centred in the stage's free area (above the miniature taskbar).
+   sizeWidgetFrame() fits every size to the LARGEST at one shared scale, so the
+   frame is not always the stage's width; centring keeps a 中 widget in the
+   middle instead of hugging the left edge. */
+.pvframe {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  bottom: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .pvframe .wprev {
   display: block;
   border: 0;

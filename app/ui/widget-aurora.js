@@ -21,11 +21,12 @@
      check once full, red low, grey dormant, hollow when we cannot tell. The
      four-slot forms keep the lamp and add the state word underneath, so the
      colour is never the only carrier. */
+  /* Form name only. The right-hand type word ("鼠标") was the text the owner
+     boxed in 图一 and asked to delete; the rows already name each device. */
   function header(device, label) {
     var cls = state(device);
     var lamp = '<span class="dot">' + (W.full(device) ? W.check(7) : '') + '</span>';
-    return '<div class="hdr ' + cls + '">' + lamp + '<span>' + esc(label) + '</span>' +
-      '<b>' + esc(W.typeText(device) || W.abbr(device)) + '</b></div>';
+    return '<div class="hdr ' + cls + '">' + lamp + '<span>' + esc(label) + '</span></div>';
   }
   function lamp(device) {
     var glyph = W.full(device) ? W.check(6) : (W.waiting(device) ? W.waitMark(6) : '');
@@ -88,8 +89,12 @@
   function cells(list) {
     return list.map(function (device) {
       var fill = W.unknown(device) ? 0 : W.fill(device);
+      /* Name on the left, the battery and its level on the right: the owner
+         asked for the device's own name (the abbreviation said only the brand),
+         and for the reading to sit at the right edge. The state word stays at
+         the far end so a sleeping or charging row still says so in words. */
       return '<div class="brow ' + state(device) + '">' +
-        '<span class="bab">' + esc(W.abbr(device)) + '</span>' +
+        '<span class="bname">' + esc(W.name(device)) + '</span>' +
         '<div class="cell"><i class="' + state(device) + '" style="width:' + fill + '%"></i></div>' +
         '<b>' + pct(device) + '</b>' +
         '<span class="bst">' + esc(W.stateWord(device)) + '</span></div>';

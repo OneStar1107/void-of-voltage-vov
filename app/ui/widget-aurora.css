@@ -80,11 +80,20 @@ svg { display: block; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   align-content: center;
-  justify-items: center;
+  /* Stretch, so every unit owns its full track: with centred, shrink-to-fit
+     units a label wider than its track simply spilled sideways and the two
+     labels under a 2-up grid ran together. */
+  justify-items: stretch;
 }
 .units.n1 { grid-template-columns: minmax(0, 1fr); }
-.u { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; }
-.umeta { display: flex; align-items: center; justify-content: center; gap: 3px; margin-top: 2px; max-width: 100%; min-width: 0; }
+.u { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; width: 100%; }
+.umeta { display: flex; align-items: center; justify-content: center; gap: 3px; margin-top: 2px; max-width: 100%; min-width: 0; width: 100%; }
+/* Two tiles share ~58 px per column. The brand abbreviation plus the state word
+   cannot both fit there, and centring them made the pair read as one run of
+   text (the owner's 图十一). The state word is the part a glance needs; the
+   abbreviation stays only in the single-tile layout, which has the room. */
+body.w-squircle .units:not(.n1) .uab,
+body.w-ring .units:not(.n1) .uab { display: none; }
 .uab { flex: 0 0 auto; font: 600 6.5px/1 var(--sans); letter-spacing: .04em; color: var(--mut2); }
 .ust {
   min-width: 0;
@@ -105,7 +114,12 @@ svg { display: block; }
 .u.low .ust { color: var(--bad); }
 .u.charging .ust { color: var(--ok); }
 .u.connecting .ust { color: var(--link); }
-.u.asleep .ust, .u.unk .ust { color: var(--mut2); }
+/* Asleep is a state, not an erasure: the lamp goes hollow and the tile loses
+   its accent, but the figure stays readable (the owner's screenshot showed a
+   sleeping 82% almost disappear on the blue tile). The number keeps 5:1 on the
+   white card, and the state word drops one step instead of two. */
+.u.asleep .ust { color: var(--mut); }
+.u.unk .ust { color: var(--mut2); }
 
 /* ---------- multi ---------- */
 .rows { display: grid; gap: 2px; align-content: center; flex: 1 1 auto; min-height: 0; margin-top: 6px; }
@@ -134,7 +148,8 @@ svg { display: block; }
 .r > b i { font: 600 7px/1 var(--disp); font-style: normal; color: var(--mut); margin-left: 1px; }
 .r.low > b, .r.low > b i, .r.low .rs { color: var(--bad); }
 .r.unk > b, .r.unk > b i { color: var(--mut2); }
-.r.asleep > b, .r.asleep > b i, .r.asleep .rs { color: var(--mut2); }
+.r.asleep > b, .r.asleep > b i { color: #6b6b74; }
+.r.asleep .rs { color: var(--mut); }
 .r.connecting .rs, .r.connecting > b { color: var(--link); }
 .r.charging .rs { color: var(--ok); }
 
@@ -227,23 +242,94 @@ svg { display: block; }
 .pill .udot { flex: 0 0 auto; }
 .pill.charging .pstate { color: var(--ok); }
 .pill.connecting .pstate, .pill.connecting b { color: var(--link); }
-.pill.asleep b, .pill.asleep .pstate { color: var(--mut2); }
+.pill.asleep b { color: #6b6b74; }
+.pill.asleep .pstate { color: var(--mut); }
 
-/* ---------- battery ---------- */
-.brows { display: grid; gap: 2px; align-content: center; flex: 1 1 auto; min-height: 0; margin-top: 6px; }
+/* ---------- battery ----------
+   AURORA's battery is a frosted capsule, not an ink outline: the same pale
+   track, gradient fill and top highlight the squircle and the ring use. The cap
+   belongs to the shell (a small rounded nub outside the cell), so the row reads
+   as a battery without the heavy 1.5 px rectangle the old one drew. Blue is the
+   normal level (this skin's accent), green means charging or full, red means
+   low, grey means asleep - the same mapping the small ring uses, so two forms
+   of the same skin cannot disagree about what a colour says. */
+.brows { display: grid; gap: 3px; align-content: center; flex: 1 1 auto; min-height: 0; margin-top: 5px; }
 .brow { display: flex; align-items: center; gap: 6px; min-width: 0; height: 18px; }
-.bab { flex: 0 0 18px; font: 600 6.5px/1 var(--sans); letter-spacing: .04em; color: var(--mut2); }
-.brow .cell { width: 34px; height: 12px; flex: 0 0 34px; border: 1.5px solid var(--ink); border-radius: 4px; padding: 1px; position: relative; }
-.brow .cell:after { content: ""; position: absolute; right: -4px; top: 2px; width: 2px; height: 5px; border-radius: 0 1px 1px 0; background: var(--ink); }
-.brow .cell i { display: block; height: 100%; border-radius: 1px; background: var(--ok); transition: width 320ms var(--spring); }
-.brow .cell i.low { background: var(--bad); }
-.brow .cell i.asleep { background: var(--mut2); }
-.brow .cell i.unk, .brow .cell i.connecting { width: 0 !important; }
+/* The row's own name, not the brand abbreviation: it is the one field that
+   tells two ROG devices apart. It takes whatever the right-hand cluster leaves
+   and ellipsises rather than pushing the reading off the card. */
+.brow .bname {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 8px/1.2 var(--sans);
+  color: var(--mut);
+}
+.brow.low .bname { color: var(--bad); }
+.brow.asleep .bname { color: var(--mut); }
+.brow .cell {
+  width: 40px;
+  height: 13px;
+  flex: 0 0 40px;
+  /* Room for the cap that sits outside the cell. */
+  margin-right: 4px;
+  padding: 1.5px;
+  position: relative;
+  border: 0;
+  border-radius: 999px;
+  background: #eef1f7;
+  box-shadow: inset 0 0 0 1px rgba(29, 29, 31, .05), inset 0 1px 1px rgba(29, 29, 31, .05);
+}
+.brow .cell:after {
+  content: "";
+  position: absolute;
+  right: -4.5px;
+  top: 50%;
+  width: 3px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 0 2px 2px 0;
+  background: #dde2ec;
+  box-shadow: inset 0 0 0 1px rgba(29, 29, 31, .04);
+}
+.brow .cell i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, 0) 58%),
+    linear-gradient(90deg, #b9c8ff, #6e8bff 62%, #5a78f0);
+  box-shadow: 0 1px 4px -1px rgba(110, 139, 255, .55);
+  transition: width 320ms var(--spring);
+}
+.brow .cell i.low {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, .38), rgba(255, 255, 255, 0) 58%),
+    linear-gradient(90deg, #ffb3ab, #ff5a4e 62%, #f0473c);
+  box-shadow: 0 1px 4px -1px rgba(255, 59, 48, .5);
+}
+.brow .cell i.charging,
+.brow .cell i.full {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, .45), rgba(255, 255, 255, 0) 58%),
+    linear-gradient(90deg, #9fe6b8, #34c759 62%, #24a94a);
+  box-shadow: 0 1px 4px -1px rgba(52, 199, 89, .5);
+}
+.brow .cell i.asleep {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0) 58%),
+    linear-gradient(90deg, #ccd4e3, #a8b2c8);
+  box-shadow: none;
+}
+.brow .cell i.unk, .brow .cell i.connecting { width: 0 !important; box-shadow: none; }
 .brow b { flex: 0 0 auto; display: inline-flex; align-items: baseline; font: 300 12px/1 var(--disp); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
 .brow b i { font: 600 7px/1 var(--disp); font-style: normal; color: var(--mut); margin-left: 1px; }
-.brow .bst { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 7px/1.2 var(--sans); color: var(--mut2); }
+.brow .bst { flex: 0 0 auto; max-width: 54px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 7px/1.2 var(--sans); color: var(--mut2); }
 .brow.low b, .brow.low b i, .brow.low .bst { color: var(--bad); }
-.brow.asleep b, .brow.asleep b i { color: var(--mut2); }
+.brow.asleep b, .brow.asleep b i { color: #6b6b74; }
+.brow.asleep .bst { color: var(--mut); }
 .brow.charging .bst { color: var(--ok); }
 .brow.connecting b { color: var(--link); }
 
@@ -337,10 +423,18 @@ body.has-charge .r.charging > b, body.has-charge .brow.charging b { color: var(-
 /* ---------- asleep / waiting ink ----------
    The four-slot forms carry the state word, so the figure only has to go quiet;
    the lamp and the word already name the state. */
-.upct.asleep, .usq.asleep, .udig.asleep { color: var(--mut2); }
+.upct.asleep, .udig.asleep { color: #6b6b74; }
+/* A sleeping tile keeps its place in the grid but gives up the accent: a pale
+   porcelain-blue tile with readable ink says "dormant" without hiding the last
+   level the way white-on-washed-blue did. */
+.usq.asleep {
+  background: linear-gradient(150deg, #eef0f6, #e2e6f0 55%, #d8dde9);
+  color: #5f5f68;
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(29, 29, 31, .05);
+}
 .upct.connecting, .usq.connecting, .udig.connecting { color: var(--link); }
 .iconbadge.connecting b { color: var(--link); }
-.iconbadge.asleep b, .iconbadge.asleep b i { color: var(--mut2); }
+.iconbadge.asleep b, .iconbadge.asleep b i { color: #6b6b74; }
 
 /* ---------- grip ---------- */
 .grip {
@@ -361,6 +455,32 @@ body.has-charge .r.charging > b, body.has-charge .brow.charging b { color: var(-
 body.is-click .grip { display: grid; background: rgba(255, 255, 255, .9); box-shadow: 0 6px 14px -8px rgba(29, 29, 31, .5), 0 0 0 1px rgba(29, 29, 31, .07); }
 body.is-click.is-locked .grip { display: none; }
 .grip:hover i { background: var(--ink); }
+
+/* ---------- embedded preview (?embed=1) ----------
+   The settings page draws the widget in a frame exactly the card's own size.
+   The card's shadow (52 px blur) is wider than that frame, so Chromium cut it
+   at the frame edge: the grey, hard-edged band under every white card in the
+   preview was that cut shadow, not the card. The glass blur is off for the same
+   reason - an iframe has no desktop behind it to sample - and a hairline takes
+   over the edge the shadow used to draw. */
+body.is-embed .card {
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid rgba(29, 29, 31, .07);
+  background: #fff;
+}
+body.is-embed .caps .pill {
+  box-shadow: 0 0 0 1px rgba(29, 29, 31, .07);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: #fff;
+}
+body.is-embed .iconbadge {
+  box-shadow: inset 0 0 0 1.5px rgba(110, 139, 255, .45);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 
 .motion-off *, .motion-off *::before, .motion-off *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {

@@ -24,6 +24,11 @@
   var ICON_BOX = 64;
   var PAD = 8;
   var EMBED = /(^|[?&])embed=1(&|$)/.test(location.search);
+  /* The 8 px around the card exists so the desktop card's shadow has room. A
+     preview frame is clipped to its own viewport and carries no shadow (see the
+     .is-embed rules in each widget-*.css), so the margin is dropped there: the
+     frame then IS the card, and no shadow gets cut into a hard band. */
+  var INSET = EMBED ? 0 : PAD;
 
   var PET_PIX = {
     slime: ['........', '..####..', '.######.', '##.##.##', '########', '.######.', '..####..', '........'],
@@ -328,6 +333,12 @@
       'w-' + form(),
       'mode-' + mode(),
       'k-' + (p.widgetSize || 'm'),
+      /* Every paint rewrites body.className. is-embed was added once in bind()
+         and was wiped by the very next state broadcast, so the embed rules
+         (no shadow, no glass blur, flush frame) stopped applying after the
+         first update - which is why the cut shadow was still visible in the
+         preview. It belongs in this list, not in a one-off add. */
+      EMBED ? 'is-embed' : '',
       locked() ? 'is-locked' : '',
       clickThrough() ? 'is-click' : '',
       p.reduceMotion ? 'motion-off' : '',
@@ -349,7 +360,7 @@
     stage.style.width = base[0] + 'px';
     stage.style.height = base[1] + 'px';
     stage.style.zoom = k;
-    document.body.style.padding = PAD + 'px';
+    document.body.style.padding = INSET + 'px';
     document.documentElement.style.setProperty('--k', String(k));
   }
 
@@ -422,6 +433,8 @@
   global.W = {
     EMBED: EMBED,
     BASE: BASE,
+    SIZES: FACTOR,
+    pad: INSET,
     factor: factor,
     form: form,
     formPinned: formPinned,
