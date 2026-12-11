@@ -475,6 +475,14 @@ pub fn watch_wake(app: AppHandle) {
         // periodic read re-runs [discover], which restarts this thread, so losing
         // it costs at most one refresh interval of notice.
         let mut grace: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        // Consecutive fast-probe misses per row. A 2.4G device that stops
+        // answering has usually gone to its firmware sleep; the periodic read
+        // only runs every 1-30 minutes and its slow rule needs 3 minutes, which
+        // is why an ASUS keyboard sat "online" long after its own display said
+        // asleep. Four misses at the fast cadence (about 2 s) are the same proof
+        // the periodic scan uses, just delivered while it matters.
+        let mut misses: std::collections::BTreeMap<String, u8> =
+            std::collections::BTreeMap::new();
         loop {
             let now = vov_core::rules::now_millis() as u64;
             let mut charging: Vec<WatchedRow> = Vec::new();
@@ -523,12 +531,30 @@ pub fn watch_wake(app: AppHandle) {
             let mut changed_any = false;
             for row in charging.iter().chain(sleepers.iter()) {
                 let Some(reading) = vov_hid::scan::probe_id(&row.id) else { continue };
-                // A miss is not applied here: "no answer" is the periodic read's
-                // evidence (and its silence rules), while this thread exists to
-                // turn an *answer* into pixels immediately.
+                // No answer is the periodic read's evidence for most rows, but an
+                // ASUS row is polled here exactly because its FF AA / standby
+                // answer is the device's own sleep statement. Waiting for the
+                // periodic scan made the row lag minutes behind the hardware.
                 if !reading.connected {
+                    if row.provider == ASUS_PROVIDER {
+                        let count = misses.entry(row.id.clone()).or_insert(0);
+                        *count = count.saturating_add(1);
+                        if *count >= 4 {
+                            let state = app.state::<AppState>();
+                            let changed = state
+                                .store
+                                .lock()
+                                .ok()
+                                .and_then(|mut store| store.mark_presence(&row.id, true).ok())
+                                .unwrap_or(false);
+                            if changed {
+                                changed_any = true;
+                            }
+                        }
+                    }
                     continue;
                 }
+                misses.insert(row.id.clone(), 0);
                 let at = vov_core::rules::now_millis() as u64;
                 let update =
                     vov_core::ReadingUpdate::new(reading.battery, &row.trust, &row.provider, at)

@@ -25,14 +25,30 @@
 
 - 修复后它在底座/线上是“正在充电”行，进入 500 ms 快轮询，不再是休眠行；拿起耳机链路恢复后，下一次探针就会覆盖状态。
 
+**ASUS 键盘休眠慢半拍**
+
+- 实测（VOV 停止、每 2 秒查询一次）：键盘进入 1 分钟休眠后连续回 `FF AA`，查询不会把它叫醒；所以不是“VOV 把键盘吵醒”，而是 VOV 把 `FF AA` 的判定交给了 1–30 分钟一次的周期读取，慢规则要 3 次 + 45 秒，界面自然长时间停在上次的“在线”。
+- 现在：常热探针（ASUS 行本来就在）在连续 4 次 no answer 时直接 `mark_presence(asleep)`；快速轮询下约 2 秒、空闲 2 秒轮询下约 8 秒进入休眠；任何一次真实回答立刻覆盖回在线。官方协议（HaloBattery / G-Helper，MIT）确认键盘睡着回 `FF AA`，所以这是设备自己的陈述，不是猜。
+
+**满电之后官方应用怎么显示**
+
+- ASUS 键盘的充电位是 byte 9 == 1，鼠标是 byte 10 != 0；HaloBattery / G-Helper 都以设备自己的这一位为准，满电仍插着线时继续显示充电（设备固件决定何时把位清零）。VOV 在 `charge=true` 且电量 100% 时进入 `FullOnPower`（满电），不再画闪电；这与官方工具一致。
+- T7 GT 没有充电位：底座/数据线是链路断开 + 最后一次真实电量，100% 时按“正在充电/满电”显示，不猜新百分比。
+
+**参考**
+
+- HaloBattery（MIT）：<https://github.com/HeyOkay/HaloBattery> 的 `docs/protocols.md` 记录 ROG OMNI 的 `02 12 01` / `03 12 07` 与 `FF AA` 休眠语义；G-Helper 的 AsusMouse/AsusKeyboard 同一套字节。
+- T7 GT 只有 Bluetooth Classic（A2DP/AVRCP/HFP），没有 `BTHLE` 节点或 0x180F 服务，WinRT GATT `0x2A19` 不适用。
+
 **版本号**
 
 - 发布号 0.9.1.1；Cargo/Tauri 只接受三段 semver，因此 crate 仍是 0.9.1，`package.metadata.release-version = "0.9.1.1"` 由 build.rs 注入，关于页与更新器读同一个值。
 
 **验证**
 
-- `cargo test --workspace`：36 + 167 + 37 + 9 全过。
+- `cargo test --workspace`：36 + 168 + 37 + 9 全过（250）。
 - 真机：数据线充电中的 T7 GT，`vov-hidprobe scan` 得到 `connected=true / charge_flag=true / battery=null`；新 build 启动后 state.json 为 `battery=100 / charging=true / power=charging / asleep=false`。
+- 键盘：VOV 停止时每 2 秒查询一次，键盘睡着后连续回 `FF AA`，证明查询不会阻止休眠；新 build 启动约 10 秒内 state.json 的键盘行变为 `asleep=true`（此前长时间保持在线）。
 - 未验证：真机悬停标签截图（操作时桌面正在使用）、真机外点关闭菜单（同上）、低电量时底座的百分比（协议在链路断开时不提供新值）。
 
 **GATT / 底座结论**
