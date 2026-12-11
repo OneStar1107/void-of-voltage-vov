@@ -11,7 +11,15 @@ $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Push-Location $root
 
 try {
-  $version = (Select-String -Path 'app/src-tauri/Cargo.toml' -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+  # The public release number lives in [package.metadata] release-version and may
+  # be four parts (0.9.2.0) while Cargo keeps three (0.9.2). Read the public one
+  # first so the installer file name, Add/Remove entry and About page agree.
+  $release = (Select-String -Path 'app/src-tauri/Cargo.toml' -Pattern '^release-version = "(.*)"').Matches
+  $version = if ($release.Count -gt 0) {
+    $release[0].Groups[1].Value
+  } else {
+    (Select-String -Path 'app/src-tauri/Cargo.toml' -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+  }
   "version: $version"
 
   # Read and write as UTF-8 explicitly: Windows PowerShell 5.1 reads a BOM-less
@@ -19,7 +27,9 @@ try {
   # and then makensis fails on an unterminated string.
   $nsi = [System.IO.File]::ReadAllText((Join-Path $root 'tools/installer/vov.nsi'), [System.Text.Encoding]::UTF8)
   $nsi = [regex]::Replace($nsi, '(!define APPVER )"[^"]*"', ('$1"' + $version + '"'))
-  $nsi = [regex]::Replace($nsi, 'VIProductVersion "[^"]*"', ('VIProductVersion "' + $version + '.0"'))
+  # VIProductVersion takes exactly four numbers; append .0 only for a 3-part one.
+  $vi = if (($version -split '\.').Count -ge 4) { $version } else { "$version.0" }
+  $nsi = [regex]::Replace($nsi, 'VIProductVersion "[^"]*"', ('VIProductVersion "' + $vi + '"'))
 
   $stage = Join-Path $env:TEMP 'vov-inst'
   if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
