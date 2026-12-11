@@ -56,10 +56,14 @@
 //!
 //! # Charge state
 //!
-//! Nothing here is decoded as a charge flag: while the headset charges it sits
-//! on the dock, which is exactly when the link is down, so there is no sample of
-//! "connected and charging" to read a bit from. [Reading::charging] stays `None`
-//! and the core layer falls back to its rise-based inference.
+//! There is no protocol charge bit, but the link flag *is* a power-path statement:
+//! the dock and the USB cable both take the 2.4G link down, and the headset only
+//! answers with a link-up packet when it is off them. So the link flag is mapped to
+//! [Reading::charging] as `Some(true)` (link down = on USB power) or
+//! `Some(false)` (link up = off the dock/cable), which lets the power machine end
+//! a charge claim on the very first poll after the cable is pulled. Without that
+//! contrary evidence the row stayed `fullOnPower` until the three-minute stale
+//! window, which the user saw as "still charging after unplugging".
 
 use super::{Error, Reading, Step};
 
@@ -207,10 +211,15 @@ pub fn parse_status(report: &[u8]) -> Result<Reading, Error> {
     if level > MAX_LEVEL {
         return Err(Error::OutOfRange(i64::from(level)));
     }
-    Ok(Reading::without_charge(
+    Ok(Reading::new(
         level,
+        // The link is up, so the headset is on its 2.4G radio, not on the dock or
+        // a USB cable. That is contrary evidence for a live charge claim; without
+        // it the power machine could only retire "charging" after the stale
+        // window, which made an unplugged headset keep the bolt for minutes.
+        Some(false),
         format!(
-            "XIBERIA T7 GT 55 10 01 level {level}% at byte {STATUS_LEVEL_INDEX} (charging unknown)"
+            "XIBERIA T7 GT 55 10 01 level {level}% at byte {STATUS_LEVEL_INDEX} (link up: off the dock/cable, not charging)"
         ),
     ))
 }
@@ -324,7 +333,11 @@ mod tests {
         let report = report64(&pasted);
         let reading = parse_status(&report).expect("100%");
         assert_eq!(reading.battery, 100);
-        assert_eq!(reading.charging, None, "the T7 reports no charge state");
+        assert_eq!(
+            reading.charging,
+            Some(false),
+            "link up means off the dock/cable; it is contrary evidence to charging"
+        );
         assert!(reading.note.contains("byte 7"), "note {}", reading.note);
     }
 
