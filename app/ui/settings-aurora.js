@@ -390,7 +390,7 @@
 
   /* The header instrument is the real band's own chip/capsule/ring/dial, not a
      second drawing of it: VOVBand.fit() paints the exact node the taskbar paints,
-     and fitHero() scales that node into the header row (44 px high, 93 wide at
+     and fitHero() scales that node into the header row (44 px high, 88 wide at
      most) so it never grows into the sidebar or pushes the title past the
      sidebar's right edge. The old hand-drawn hero-ring /
      hero-cap / hero-chip trio was the one place that could disagree with the
@@ -422,11 +422,11 @@
     var box = vb.getBoundingClientRect();
     if (!box.width || !box.height) return;
     /* The header is 68 px tall and the nav starts right under it. 44 px is the
-       height cap; 93 px is the width cap that keeps the "设置" title inside the
+       height cap; 88 px is the width cap that keeps the "设置" title inside the
        172 px sidebar column (UIA: title right must stay under the nav's right
        edge). Both chip and capsule are width-limited, so this is the knob the
-       owner asked to turn. */
-    var zoom = Math.min(44 / box.height, 93 / box.width);
+       owner asked to turn: 0.9.2.3.4 takes another 5 px off it. */
+    var zoom = Math.min(44 / box.height, 88 / box.width);
     scale.style.zoom = zoom.toFixed(3);
   }
 

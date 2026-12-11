@@ -87,18 +87,26 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
     // ids: a device that falls asleep changes its state word and its level while
     // the set of ids stays the same, and an id-only signature then left the old
     // "正常" tooltip in the notification area until some other device appeared.
-    let signature = devices
-        .iter()
-        .map(|device| {
-            format!(
-                "{}|{}|{}",
-                device.id,
-                device.state,
-                device.pct.map(|value| value.round() as i64).unwrap_or(-1)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(",");
+    //
+    // It carries the skin, the taskbar theme and the type badge too: those three
+    // change how the very same device icon is painted and nothing else, so they
+    // have to repaint in place (same uID, NIM_MODIFY). Without them, switching
+    // skins left the tray in the previous skin's frame until the next level
+    // change, which is exactly what the owner asked to stop happening.
+    let mode = if traydev::taskbar_is_light() { "light" } else { "dark" };
+    let mut signature = format!(
+        "{}|{}|{}",
+        snapshot.prefs.skin, mode, snapshot.prefs.tray_glyph
+    );
+    for device in &devices {
+        signature.push('|');
+        signature.push_str(&format!(
+            "{}~{}~{}",
+            device.id,
+            device.state,
+            device.pct.map(|value| value.round() as i64).unwrap_or(-1)
+        ));
+    }
     let unchanged = TRAY_SET
         .lock()
         .map(|current| current.as_deref() == Some(signature.as_str()))
@@ -261,6 +269,13 @@ fn apply_cli() {
             // de-elevated copy built from the user's profile environment, which
             // does not carry the caller's variables.
             std::env::set_var("VOV_DEBUG_HOVER", "1");
+        } else if let Some(value) = argument.strip_prefix("--dump-icons=") {
+            // Verification hook: write the exact 32-bit bitmap of every tray icon
+            // to a folder. The tray is painted off-screen, so this is the only way
+            // to compare "what the icon looked like in the previous skin" with
+            // "what it looks like now" without a screenshot of the notification
+            // area, which is usually collapsed behind the overflow caret.
+            std::env::set_var("VOV_DUMP_ICON", value);
         } else if let Some(value) = argument.strip_prefix("--taskbar-side=") {
             // Verification hook in the VOV_SHOW_MENU family: switch the band to
             // the other side through the same command the tray menu runs, so the
@@ -499,7 +514,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // icon. When the pass ran after NIM_ADD, Explorer still had the
             // previous build's path stored for the same notifier and the pass
             // deleted the row it had just created.
-            traypromote::prune_legacy_entries();
+            traypromote::prune_before_start();
             tray::setup(app.handle(), &snapshot)?;
             // Follow the Windows mode live: the band and the tray icons are
             // painted once and would keep the old ink without this watch.

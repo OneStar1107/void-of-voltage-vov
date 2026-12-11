@@ -13,8 +13,10 @@
 //! icon moves it immediately: Explorer re-reads the setting without a restart
 //! and without deleting and re-adding the Shell_NotifyIcon entry.
 //!
-//! Only the process-owned notifiers are touched. Entries of other executables
-//! (and of other builds of this one) are left exactly as they were.
+//! Only the process-owned notifiers are touched. Entries of other programs are
+//! left exactly as they were; rows of other copies of vov.exe are removed,
+//! because every copy that ever ran leaves a full set behind and each one is
+//! listed as another "Void Of Voltage" the owner cannot identify.
 
 #![cfg(windows)]
 
@@ -139,77 +141,188 @@ pub fn promote_app_icon() {
     }
 }
 
-/// Delete every NotifyIconSettings entry that belongs to VOV but is not the
-/// live application icon.
+/// What one saved NotifyIconSettings row is, from the running executable's
+/// point of view.
 ///
-/// Two kinds of leftovers show up on Windows' "other system tray icons" page as
-/// another identical "Void Of Voltage" row: a device notifier from a build that
-/// still registered one per device (uID 0x5100..=0x51FF), and an entry written
-/// by a build that ran from a different path (target\\debug, an old checkout).
-/// The owner cannot tell which row is the real application, so this pass keeps
-/// exactly one: the running executable's non-device notifier. Nothing of another
-/// program is touched.
+/// Windows writes one subkey per notifier the owner has seen, keyed by the
+/// executable path and the uID (not by the tooltip, which is why a level that
+/// moves every few minutes never grows this list). What does grow it is another
+/// copy of the executable: every build that ran from its own folder - a verify
+/// directory, an old checkout, target\debug - left its application icon and its
+/// device icons behind, and the "other system tray icons" page then lists
+/// several identical "Void Of Voltage" rows with no way to tell which one is the
+/// running program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Row {
+    /// The running executable's application icon. Never touched.
+    AppIcon,
+    /// A device icon of the running executable, kept until a sync says whether
+    /// an icon still uses it.
+    Device,
+    /// The hidden fallback notifier older builds registered for toasts
+    /// (0x50F0..=0x50FF). It is not the application icon.
+    LegacyBalloon,
+    /// A row of another copy of vov.exe: debris, removed on sight.
+    ForeignBuild,
+    /// Prototype leftover from the demo builds ("VOV demo <n>" tooltip).
+    Prototype,
+    /// Another program entirely. Never touched.
+    Other,
+}
+
+/// One row read back from the registry, so the decisions can be pure functions.
+struct SavedRow {
+    name: String,
+    path: String,
+    uid: Option<u32>,
+    tip: Option<String>,
+}
+
+fn read_rows(settings: &RegKey) -> Vec<SavedRow> {
+    let mut rows = Vec::new();
+    for entry in settings.enum_keys() {
+        let Ok(name) = entry else {
+            eprintln!("traypromote: cannot enumerate a subkey name");
+            continue;
+        };
+        let Ok(sub) = settings.open_subkey_with_flags(&name, KEY_READ) else {
+            eprintln!("traypromote: cannot open subkey {name}");
+            continue;
+        };
+        let Ok(stored) = sub.get_value::<String, _>(V_EXE) else {
+            continue;
+        };
+        rows.push(SavedRow {
+            name,
+            path: normalize(&stored),
+            uid: sub.get_value::<u32, _>(V_UID).ok(),
+            tip: sub.get_value::<String, _>("InitialTooltip").ok(),
+        });
+    }
+    rows
+}
+
+fn in_device_window(uid: u32) -> bool {
+    (DEVICE_UID_MIN..=DEVICE_UID_MAX).contains(&uid)
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('\\').next().unwrap_or(path)
+}
+
+/// Decide one row before this run has registered any icon.
+fn classify_startup(exe: &str, row: &SavedRow) -> Row {
+    if let Some(tip) = row.tip.as_deref() {
+        if tip.trim().to_ascii_lowercase().starts_with("vov demo") {
+            return Row::Prototype;
+        }
+    }
+    if !stored_path_matches(&row.path, exe) {
+        // Only another copy of this same executable is debris this owner asked
+        // to have removed. A different program that happens to be installed is
+        // not ours to touch, whatever it is called.
+        if file_name(&expand_path(&row.path)).eq_ignore_ascii_case(file_name(exe)) {
+            return Row::ForeignBuild;
+        }
+        return Row::Other;
+    }
+    match row.uid {
+        Some(uid) if in_device_window(uid) => Row::Device,
+        Some(uid) if (0x50F0..=0x50FF).contains(&uid) => Row::LegacyBalloon,
+        _ => Row::AppIcon,
+    }
+}
+
+/// Whether a sync should drop this row: the running executable's device icon
+/// whose uID no live icon uses any more.
+///
+/// Rows of other copies are left to prune_before_start so a sync never walks the
+/// whole list, and the application icon is never a candidate.
+fn should_delete_at_sync(exe: &str, row: &SavedRow, live: &[u32]) -> bool {
+    if !stored_path_matches(&row.path, exe) {
+        return false;
+    }
+    match row.uid {
+        Some(uid) => in_device_window(uid) && !live.contains(&uid),
+        None => false,
+    }
+}
+
+/// Remove the debris that shows up as several identical "Void Of Voltage" rows
+/// on Windows' "other system tray icons" page.
+///
+/// Three kinds are removed: rows of another copy of vov.exe (every build that
+/// ran from a new folder leaves a full set), the hidden fallback notifier older
+/// builds registered, and the demo prototypes. The running copy's application
+/// icon and its device icons are never touched, so the user's own placement
+/// survives a restart and the page ends up with exactly one row per live icon.
 ///
 /// Returns how many entries were removed.
-pub fn prune_legacy_entries() -> usize {
+pub fn prune_before_start() -> usize {
     let Some(exe) = current_exe() else { return 0 };
-    let exe_name = exe.rsplit('\\').next().unwrap_or(exe.as_str()).to_string();
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let Ok(settings) = hkcu.open_subkey_with_flags(SETTINGS_KEY, KEY_READ | KEY_WRITE) else {
         return 0;
     };
-    let mut stale: Vec<String> = Vec::new();
-    for entry in settings.enum_keys() {
-        let Ok(name) = entry else { continue };
-        let Ok(sub) = settings.open_subkey_with_flags(&name, KEY_READ) else {
-            continue;
-        };
-        // Prototype leftovers: earlier demo runs registered notifiers from
-        // powershell.exe with a "VOV demo <n>" tooltip. They are VOV's own
-        // debris, not another program's icon, so they are removed by tooltip.
-        if let Ok(tip) = sub.get_value::<String, _>("InitialTooltip") {
-            if tip.to_ascii_lowercase().starts_with("vov demo") {
-                stale.push(name);
-                continue;
-            }
-        }
-        let Ok(stored) = sub.get_value::<String, _>(V_EXE) else {
-            continue;
-        };
-        let resolved = expand_path(&stored);
-        let file = resolved.rsplit('\\').next().unwrap_or(resolved.as_str());
-        if !file.eq_ignore_ascii_case(&exe_name) {
-            // Another program, or a differently named build: not ours to touch.
-            continue;
-        }
-        if resolved != exe {
-            // Another installation, or a build that no longer exists. Only the
-            // second kind is debris: deleting the settings of a live install
-            // (the user's D:\Void Of Voltage\vov.exe) drops its icon out of the
-            // taskbar. So the file must really be gone to count as historic.
-            if std::path::Path::new(&resolved).exists() {
-                continue;
-            }
-            stale.push(name);
-            continue;
-        }
-        match sub.get_value::<u32, _>(V_UID) {
-            Ok(uid) if (DEVICE_UID_MIN..=DEVICE_UID_MAX).contains(&uid) => stale.push(name),
-            // 0x50FE is the hidden fallback notifier the balloon path used to
-            // register when no device icon existed; it is not the app icon.
-            Ok(uid) if (0x50F0..=0x50FF).contains(&uid) => stale.push(name),
-            _ => {}
-        }
-    }
     let mut removed = 0usize;
-    for name in &stale {
-        match settings.delete_subkey(name) {
-            Ok(()) => removed += 1,
-            Err(err) => eprintln!("traypromote: cannot drop {name}: {err}"),
+    let mut foreign: Vec<String> = Vec::new();
+    for row in read_rows(&settings) {
+        let kind = classify_startup(&exe, &row);
+        if !matches!(kind, Row::ForeignBuild | Row::Prototype | Row::LegacyBalloon) {
+            continue;
+        }
+        match settings.delete_subkey(&row.name) {
+            Ok(()) => {
+                removed += 1;
+                if kind == Row::ForeignBuild && !foreign.contains(&row.path) {
+                    foreign.push(row.path.clone());
+                }
+            }
+            Err(err) => eprintln!("traypromote: cannot drop {}: {err}", row.name),
         }
     }
     if removed > 0 {
-        eprintln!("traypromote: removed {removed} historical/per-device tray key(s)");
+        eprintln!(
+            "traypromote: removed {removed} tray row(s) of other copies / legacy notifiers ({} path(s))",
+            foreign.len()
+        );
+        for path in foreign.iter().take(8) {
+            eprintln!("traypromote:   dropped {path}");
+        }
+    }
+    removed
+}
+
+/// Drop the rows of device icons this run no longer registers.
+///
+/// Called after every tray sync with the uIDs that are live right now. Windows
+/// keeps one row per (executable, uID) notifier even after the icon is gone, so
+/// without this a device that was renamed, removed or re-hashed leaves a row
+/// behind that the owner can neither explain nor use.
+///
+/// Returns how many entries were removed.
+pub fn prune_after_sync(live: &[u32]) -> usize {
+    let Some(exe) = current_exe() else { return 0 };
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok(settings) = hkcu.open_subkey_with_flags(SETTINGS_KEY, KEY_READ | KEY_WRITE) else {
+        return 0;
+    };
+    let rows = read_rows(&settings);
+    if rows.is_empty() {
+        return 0;
+    }
+    let mut removed = 0usize;
+    for row in &rows {
+        if !should_delete_at_sync(&exe, row, live) {
+            continue;
+        }
+        match settings.delete_subkey(&row.name) {
+            Ok(()) => removed += 1,
+            Err(err) => eprintln!("traypromote: cannot drop {}: {err}", row.name),
+        }
+    }
+    if removed > 0 {
+        eprintln!("traypromote: dropped {removed} orphan device tray row(s)");
     }
     removed
 }
@@ -296,4 +409,109 @@ fn normalize(path: &str) -> String {
         .trim_end_matches(['\0', ' '])
         .replace('/', "\\")
         .to_ascii_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXE: &str = "e:\\void of voltage\\vov.exe";
+
+    fn row(path: &str, uid: Option<u32>, tip: Option<&str>) -> SavedRow {
+        SavedRow {
+            name: "key".into(),
+            path: normalize(path),
+            uid,
+            tip: tip.map(|value| value.to_string()),
+        }
+    }
+
+    #[test]
+    fn the_application_icon_is_never_removed() {
+        assert_eq!(
+            classify_startup(EXE, &row(EXE, Some(2), Some("Void Of Voltage · 外设电量"))),
+            Row::AppIcon
+        );
+        // A GUID-identified notifier carries no uID and is treated as the app.
+        assert_eq!(classify_startup(EXE, &row(EXE, None, None)), Row::AppIcon);
+    }
+
+    #[test]
+    fn another_copy_of_the_same_executable_is_debris() {
+        let other = "e:\\vov-verify\\0.9.2.3.3\\vov.exe";
+        assert_eq!(classify_startup(EXE, &row(other, Some(2), None)), Row::ForeignBuild);
+        // Its device icons are debris too, whatever uID they took.
+        assert_eq!(
+            classify_startup(EXE, &row(other, Some(0x5105), Some("ROG 战刃 3 AP · 93%"))),
+            Row::ForeignBuild
+        );
+    }
+
+    #[test]
+    fn another_program_is_left_alone() {
+        assert_eq!(classify_startup(EXE, &row("c:\\tools\\other.exe", Some(7), None)), Row::Other);
+    }
+
+    #[test]
+    fn a_device_row_of_this_run_survives_the_startup_pass() {
+        // This is what keeps a device icon where the owner put it: the startup
+        // pass must not delete its settings row before the icon is re-added.
+        assert_eq!(
+            classify_startup(EXE, &row(EXE, Some(0x5107), Some("ROG 夜魔 X · 83%"))),
+            Row::Device
+        );
+    }
+
+    #[test]
+    fn the_old_hidden_balloon_is_not_the_application_icon() {
+        assert_eq!(
+            classify_startup(EXE, &row(EXE, Some(0x50FE), Some("Void Of Voltage"))),
+            Row::LegacyBalloon
+        );
+    }
+
+    #[test]
+    fn the_demo_leftovers_are_recognised_by_tooltip() {
+        assert_eq!(
+            classify_startup(
+                EXE,
+                &row(
+                    "c:\\windows\\system32\\windowspowershell\\v1.0\\powershell.exe",
+                    Some(1),
+                    Some("VOV demo 3")
+                )
+            ),
+            Row::Prototype
+        );
+    }
+
+    #[test]
+    fn a_sync_keeps_every_live_device_row() {
+        let live = [0x5100u32, 0x5101, 0x5102];
+        for uid in live {
+            assert!(!should_delete_at_sync(EXE, &row(EXE, Some(uid), None), &live));
+        }
+    }
+
+    #[test]
+    fn a_sync_drops_a_device_row_no_icon_uses() {
+        assert!(should_delete_at_sync(EXE, &row(EXE, Some(0x5142), None), &[0x5100]));
+    }
+
+    #[test]
+    fn a_sync_never_touches_the_application_icon_or_another_copy() {
+        assert!(!should_delete_at_sync(EXE, &row(EXE, Some(2), None), &[]));
+        assert!(!should_delete_at_sync(
+            EXE,
+            &row("e:\\vov-verify\\0.9.2.3.3\\vov.exe", Some(0x5142), None),
+            &[]
+        ));
+    }
+
+    #[test]
+    fn the_device_window_does_not_overlap_the_legacy_balloon() {
+        assert!(DEVICE_UID_MIN > 0x50FF);
+        assert_eq!(DEVICE_UID_MIN, 0x5100);
+        assert_eq!(DEVICE_UID_MAX, 0x51FF);
+    }
 }

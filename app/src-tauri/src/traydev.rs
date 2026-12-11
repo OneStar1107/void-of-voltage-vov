@@ -309,6 +309,14 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
         unsafe { Shell_NotifyIconW(NIM_DELETE, &data) };
     }
     *live = keep.clone();
+    // Windows keeps one NotifyIconSettings row per (executable, uID) notifier,
+    // including rows of icons that no longer exist. Dropping the orphans here is
+    // what stops the tray settings page from growing a row for every device that
+    // ever had a different id. Every live uID and the toast notifier are kept, so
+    // the owner's placement of a live icon survives a restart.
+    let mut live_uids: Vec<u32> = keep.iter().map(|(_, uid)| *uid).collect();
+    live_uids.push(BALLOON_UID);
+    crate::traypromote::prune_after_sync(&live_uids);
     if let Ok(mut guard) = slots().lock() {
         *guard = keep
             .iter()
