@@ -81,7 +81,9 @@
   --vb-mut2: #6E6E76;
   --vb-bad: #C41E32;
   --vb-bolt: #1B6FA8;
-  --vb-line: rgba(29, 29, 31, .16);
+  /* .18 not .16: a hairline that only reaches 1.4:1 on a light bar reads as
+     "no outline" next to the dark theme, where the same alpha lands at 1.65. */
+  --vb-line: rgba(29, 29, 31, .18);
   --vb-track: rgba(29, 29, 31, .16);
   --vb-glass: rgba(255, 255, 255, .62);
   --vb-lv-low: #C41E32;
@@ -89,13 +91,15 @@
   --vb-lv-high: #1B6FA8;
   /* 5.2:1 on the light taskbar (#FFFFFF), and distinct from the light bolt. */
   --vb-link: #4C6B7E;
-  /* The reference draws the light pill at .9 white, which reads as a solid
-     card on a bright bar (the user's note). .55 keeps it glass: a lift off the
-     bar's own tone, with the hairline edge still doing the outline. */
-  --vb-pill: rgba(255, 255, 255, .55);
-  --vb-pill-line: rgba(29, 29, 31, .10);
-  --vb-pill-hover: #FFFFFF;
-  --vb-pill-low: rgba(196, 30, 50, .45);
+  /* A white glass pill cannot work on a light bar: .9 reads as a card and even
+     .55 lifts a #F2F3F5 bar to near-white, so the pill shows up as a white
+     block (measured 1.06:1 against the bar, but visibly brighter). Light-mode
+     glass therefore tints *down*: 4.5% ink over the bar looks like frosted
+     glass instead of a white card, and the edge carries the outline. */
+  --vb-pill: rgba(29, 29, 31, .045);
+  --vb-pill-line: rgba(29, 29, 31, .20);
+  --vb-pill-hover: rgba(29, 29, 31, .085);
+  --vb-pill-low: rgba(196, 30, 50, .50);
 }
 
 /* ---------------- shared item ---------------- */

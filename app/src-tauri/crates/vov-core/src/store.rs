@@ -2612,11 +2612,28 @@ mod reading_tests {
     }
 
     /// 0.9.1.1 is not valid Cargo semver, so it is injected from
-    /// package.metadata.release-version. The About page reads this exact value;
-    /// a regression here would show the wrong release number on screen.
+    /// package.metadata.release-version. The About page reads this exact value.
+    ///
+    /// The assertion compares against the number the shell manifest declares
+    /// *right now* instead of a literal: a hardcoded copy rots on every release
+    /// (0.9.2.1 shipped with this test failing because nobody re-ran it after
+    /// the bump), and the point of the check is that the two never drift.
     #[test]
     fn the_about_version_is_the_release_number() {
-        assert_eq!(env!("VOV_APP_VERSION"), "0.9.2.0");
+        let shell = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
+        let text = std::fs::read_to_string(shell).expect("read the shell manifest");
+        let declared = text
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("release-version = \""))
+            .and_then(|rest| rest.split('"').next())
+            .expect("release-version in [package.metadata]");
+        assert_eq!(env!("VOV_APP_VERSION"), declared);
+        let parts: Vec<&str> = declared.split('.').collect();
+        assert!(parts.len() >= 3, "release number needs at least 3 parts: {declared}");
+        assert!(
+            parts.iter().all(|part| part.parse::<u32>().is_ok()),
+            "release number must be numeric: {declared}"
+        );
     }
 }
 

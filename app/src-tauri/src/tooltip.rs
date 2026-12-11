@@ -229,9 +229,15 @@ pub fn show(
         retire_if_ours(app, stamp);
         return Err(error);
     }
+    // The hover label sits on the taskbar, so it follows the *taskbar's* theme
+    // (SystemUsesLightTheme), not the app theme that CSS's prefers-color-scheme
+    // reports. The two can disagree — a dark app on a light taskbar is a normal
+    // Windows combination — and a white label over a white bar is the case this
+    // avoids.
+    let theme = if crate::theme::system_uses_light() { "light" } else { "dark" };
     let _ = window.emit(
         "vov://tooltip-text",
-        serde_json::json!({ "text": text, "state": state }),
+        serde_json::json!({ "text": text, "state": state, "theme": theme }),
     );
     if let Err(error) = window.show() {
         retire_if_ours(app, stamp);
@@ -250,7 +256,7 @@ pub fn show(
         _ => "",
     };
     let _ = window.eval(format!(
-        "(function(){{var t=document.getElementById('text');if(t)t.textContent={text_json};var d=document.getElementById('dot');if(d)d.className='d {state_class}';}})()"
+        "(function(){{document.body.dataset.theme='{theme}';var t=document.getElementById('text');if(t)t.textContent={text_json};var d=document.getElementById('dot');if(d)d.className='d {state_class}';}})()"
     ));
     // A hide that landed while the window was being positioned and shown must
     // win: the label may only be on screen while the recorded appearance is
