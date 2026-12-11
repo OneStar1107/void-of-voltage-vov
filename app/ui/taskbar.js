@@ -15,6 +15,14 @@
   var querySide = new URLSearchParams(window.location.search).get('side') || 'left';
   var queryAlign = new URLSearchParams(window.location.search).get('align') || 'left';
 
+  /* Developer hook: one line into the hover log. It only does anything when the
+     build was started with --hover-debug, so a normal run costs one rejected
+     invoke per render at most (Rust answers without writing). */
+  function trace(message) {
+    if (!invoke) return;
+    try { invoke('vov_hover_trace', { message: String(message) }).catch(function () {}); } catch (error) {}
+  }
+
   function t(key) {
     try { return RP.t(key); } catch (error) { return key; }
   }
@@ -121,7 +129,10 @@
       ' \u00b7 ' + t(RP.stateKey(device));
   }
   function reportHits() {
-    if (!invoke) return;
+    if (!invoke) {
+      trace('no invoke in this page');
+      return;
+    }
     var rects = [];
     Array.prototype.forEach.call(band.querySelectorAll('.vb[data-id]'), function (el) {
       if (!el.dataset.id) return;
@@ -137,7 +148,10 @@
         state: device ? RP.stateOf(device) : ''
       });
     });
-    invoke('vov_taskbar_hits', { hits: rects }).catch(function () {});
+    trace('sending ' + rects.length + ' hits');
+    invoke('vov_taskbar_hits', { hits: rects }).catch(function (error) {
+      trace('hits rejected: ' + error);
+    });
   }
 
   // Hover is driven by Rust's low-level mouse hook, not by DOM mouse events:

@@ -13,6 +13,7 @@ use tauri_plugin_deskband11lib::{
 };
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, FindWindowExW, FindWindowW, GetCursorPos, GetMessageW, GetWindowRect,
     TranslateMessage, MSG,
@@ -42,7 +43,7 @@ static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomic
 // re-measure does not drop the last device. The strip paints nothing of its own
 // and the host still clamps it to the free stretch before the notification area,
 // so on a narrow taskbar the page keeps its own fitting and draws fewer plates.
-const WIDTH_LOGICAL_RIGHT: f64 = 372.0;
+const WIDTH_LOGICAL_RIGHT: f64 = 240.0;
 const WIDTH_LOGICAL_LEFT: f64 = 543.0;
 const HEIGHT_LOGICAL: f64 = 54.0;
 
@@ -126,6 +127,12 @@ fn hits() -> &'static Mutex<HashMap<String, Vec<TaskbarHit>>> {
 }
 fn surfaces() -> &'static Mutex<HashMap<String, HitSurface>> {
     SURFACES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Wall clock in milliseconds. Kept here so the hover debug log and the input
+/// clock read the same source.
+pub(crate) fn now_ms() -> i64 {
+    vov_core::rules::now_millis()
 }
 
 /// True when the owner moved or clicked the mouse within `window_ms`.
@@ -249,45 +256,120 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
 }
 
 /// The chip under a screen point: id, hover label and state.
+///
+/// The coordinate conversion belongs to Windows, not to this file. Asking the
+/// band's own window for its client point through [ScreenToClient] is the same
+/// call the OS makes when it decides which control a click belongs to, so DPI,
+/// a child window inside Shell_TrayWnd, and a band that moved all come out
+/// right; the previous version kept a rectangle from the host's bounds event and
+/// silently hovered nothing whenever that event had not arrived yet (which is
+/// exactly what made a click on the taskbar appear to "fix" the hover).
 fn hit_at(x: i32, y: i32) -> Option<(String, String, String, i32, i32)> {
-    let Ok(surfaces) = surfaces().lock() else { return None };
-    let Ok(hits) = hits().lock() else { return None };
-    for (label, surface) in surfaces.iter() {
-        if x < surface.x || x >= surface.x + surface.w || y < surface.y || y >= surface.y + surface.h {
+    let app = CLICK_APP.get()?;
+    let Ok(map) = hits().lock() else { return None };
+    for (label, list) in map.iter() {
+        let Some(window) = app.get_webview_window(label) else { continue };
+        let Ok(handle) = window.hwnd() else { continue };
+        // Tauri hands back the `windows` crate's handle; this file talks to
+        // `windows-sys`, and both are the same raw pointer underneath.
+        let hwnd: HWND = handle.0 as HWND;
+        let scale = window.scale_factor().unwrap_or(1.0).max(0.1);
+        let mut local = POINT { x, y };
+        if unsafe { ScreenToClient(hwnd, &mut local) } == 0 {
             continue;
         }
-        let cx = (x - surface.x) as f64 / surface.scale;
-        let cy = (y - surface.y) as f64 / surface.scale;
-        if let Some(list) = hits.get(label) {
-            if let Some(hit) = list.iter().find(|hit| {
-                cx >= hit.x && cx <= hit.x + hit.w && cy >= hit.y && cy <= hit.y + hit.h
-            }) {
-                let anchor_x = surface.x + ((hit.x + hit.w / 2.0) * surface.scale) as i32;
-                let anchor_y = surface.y + (hit.y * surface.scale) as i32;
-                return Some((
-                    hit.id.clone(),
-                    hit.tip.clone(),
-                    hit.state.clone(),
-                    anchor_x,
-                    anchor_y,
-                ));
-            }
+        let cx = local.x as f64 / scale;
+        let cy = local.y as f64 / scale;
+        if std::env::var_os("VOV_DEBUG_HOVER").is_some() {
+            let rects: Vec<String> = list
+                .iter()
+                .map(|hit| {
+                    format!(
+                        "{}[{:.1},{:.1} {:.1}x{:.1}]",
+                        hit.id.chars().take(12).collect::<String>(),
+                        hit.x,
+                        hit.y,
+                        hit.w,
+                        hit.h
+                    )
+                })
+                .collect();
+            crate::tooltip::trace(&format!(
+                "band {label}: cursor=({x},{y}) css=({cx:.1},{cy:.1}) scale={scale:.2} chips={} {rects:?}",
+                list.len()
+            ));
+        }
+        if let Some(hit) = list
+            .iter()
+            .find(|hit| cx >= hit.x && cx <= hit.x + hit.w && cy >= hit.y && cy <= hit.y + hit.h)
+        {
+            // The label sits above the chip, centred on it: the anchor is the
+            // chip's top centre in screen pixels.
+            let anchor_x = x - ((cx - (hit.x + hit.w / 2.0)) * scale).round() as i32;
+            let anchor_y = y - (cy * scale).round() as i32;
+            return Some((
+                hit.id.clone(),
+                hit.tip.clone(),
+                hit.state.clone(),
+                anchor_x,
+                anchor_y,
+            ));
         }
     }
     None
 }
 
 /// The chip under the pointer right now, or `None` when the pointer is over
-/// empty taskbar or Windows cannot report it. The tooltip watchdog polls this to
-/// prove that a visible label still names the chip the pointer rests on; it reads
-/// the same hit snapshot the hook worker reads, so "the same chip" means one
-/// thing in both places, and it holds the maps only long enough to copy an id.
+/// empty taskbar or Windows cannot report it. The tooltip reconcile pass polls
+/// this to prove that a visible label still names the chip the pointer rests on;
+/// it reads the same hit snapshot the hook worker reads, so "the same chip"
+/// means one thing in both places, and it holds the maps only long enough to
+/// copy what it needs.
 pub(crate) fn cursor_hover_id() -> Option<String> {
+    hover_target().map(|(id, _, _, _, _)| id)
+}
+
+/// Everything the hover label needs about the chip under the pointer: id, the
+/// words, the state class, and the anchor the label should sit above.
+///
+/// The reconcile pass uses this instead of waiting for a crossing, so a pointer
+/// that was already resting on a chip when VOV started still gets a label, and a
+/// label whose window was still being built is retried on the next pass.
+pub(crate) fn hover_target() -> Option<(String, String, String, i32, i32)> {
     let mut point = POINT { x: 0, y: 0 };
     if unsafe { GetCursorPos(&mut point) } == 0 {
         return None;
     }
-    hit_at(point.x, point.y).map(|(id, _, _, _, _)| id)
+    hit_at(point.x, point.y)
+}
+
+/// True while at least one band has reported its chips. The reconcile pass does
+/// nothing at all when this is false, so a torn-down band (tray-only mode, side
+/// switch, Explorer restart) costs it one lock per tick and nothing more.
+///
+/// This reads the hit table rather than the host's bounds event on purpose: the
+/// hit table is reported by the page itself on every render, so it is the one
+/// piece of geometry that is never waiting on a window message.
+pub(crate) fn has_surface() -> bool {
+    hit_counts().0 > 0
+}
+
+/// Remember that the page did call, and how many chips it sent. The count is
+/// kept apart from the map so a pass that stores nothing still leaves a trace.
+pub(crate) fn note_hits(label: &str, count: usize) {
+    if std::env::var_os("VOV_DEBUG_HOVER").is_some() {
+        crate::tooltip::trace(&format!("hits from {label}: {count} chips"));
+    }
+}
+
+/// How many bands reported chips, and how many reported their rectangle. The
+/// two come from different places (the page's own call, and the host's bounds
+/// event), so telling them apart is what says whether a dead hover is a page
+/// that never called, or a host that never fired.
+pub(crate) fn hit_counts() -> (usize, usize) {
+    let hits = hits().lock().map(|map| map.len()).unwrap_or(0);
+    let surfaces = surfaces().lock().map(|map| map.len()).unwrap_or(0);
+    (hits, surfaces)
 }
 
 /// A press retires the hover label before it does anything else, and it does so
@@ -375,6 +457,9 @@ pub(crate) fn ensure_click_hook(app: &AppHandle) {
     let (tx, rx) = std::sync::mpsc::channel();
     let _ = CLICK_TX.set(tx);
     spawn_hook_worker(rx);
+    // The hook is a fast path, not the truth: this thread reconciles the label
+    // against the chip under the pointer whether or not any event arrives.
+    crate::tooltip::start(app);
     // The hook lives on its own thread, with its own message loop, so the
     // pointer is never waiting on a window being built, swapped or destroyed on
     // the UI thread. Windows calls a low-level hook on the thread that installed
@@ -609,6 +694,14 @@ pub fn present(app: &AppHandle) -> bool {
 pub fn teardown(app: &AppHandle) {
     if let Ok(mut hover) = HOVER.lock() {
         *hover = None;
+    }
+    // No chips means "nothing can be hovered": the reconcile pass hides any
+    // label that is still up and then holds until the next band reports.
+    if let Ok(mut map) = surfaces().lock() {
+        map.clear();
+    }
+    if let Ok(mut map) = hits().lock() {
+        map.clear();
     }
     // This also stops the tooltip watchdog: the label and the thread that would
     // retire it both go, so a band rebuilt over this one cannot inherit a label.

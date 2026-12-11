@@ -596,7 +596,19 @@ pub fn vov_panel_filter() -> bool {
 }
 #[tauri::command]
 pub fn vov_taskbar_hits(window: WebviewWindow, hits: Vec<crate::taskbar::TaskbarHit>) {
+    crate::taskbar::note_hits(window.label(), hits.len());
     crate::taskbar::set_hits(window.label(), hits);
+}
+
+/// One line into the same `%LOCALAPPDATA%\VOV\hover.log` the hover debug pass
+/// writes, from the page itself. A hover that produces nothing has two very
+/// different causes — the page never reported its chips, or the host never
+/// reported its rectangle — and only the page can say which side it is on.
+#[tauri::command]
+pub fn vov_hover_trace(message: String) {
+    if std::env::var_os("VOV_DEBUG_HOVER").is_some() {
+        crate::tooltip::trace(&message);
+    }
 }
 
 #[tauri::command]

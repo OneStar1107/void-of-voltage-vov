@@ -103,7 +103,7 @@ fn brand_for(vidpid: &str, product: &str) -> String {
 
 fn provider_label(protocol: &str) -> String {
     match protocol {
-        asus_omni::ID => "ASUS Omni · report 0x02 / 0x03".to_string(),
+        asus_omni::ID => ASUS_PROVIDER.to_string(),
         hidpp::ID => "Logitech HID++ 2.0".to_string(),
         xiberia::ID => "XIBERIA T7 · 55 10 01 query".to_string(),
         _ => "Windows PnP · Bluetooth battery".to_string(),
@@ -433,12 +433,27 @@ static WATCHING: AtomicBool = AtomicBool::new(false);
 
 /// How long a row that left `Charging` is still probed.
 const CHARGE_GRACE_MS: u64 = 90_000;
-/// On power and the owner is at the machine: follow the vendor apps.
-const CHARGE_POLL_FAST_MS: u64 = 2_000;
-/// On power and the machine is idle: keep the row honest without a busy loop.
-const CHARGE_POLL_SLOW_MS: u64 = 15_000;
-/// Mouse/keyboard input inside this window means the owner is here.
-const INPUT_MS: u64 = 3_000;
+/// At the machine: 500 ms. A cable and a dock change the charge bit in the same
+/// instant the hardware sees them, and a two-second poll put a visible delay
+/// between the plug and the bolt. This is the cadence the vendor tools use while
+/// someone is sitting in front of the machine.
+const CHARGE_POLL_FAST_MS: u64 = 500;
+/// Away from the machine: two seconds. Slow enough that the peripheral's own
+/// firmware can still fall asleep (a 500 ms poll would keep waking it and the
+/// row could never say "asleep"), fast enough that a cable pulled while the
+/// owner stepped away is noticed in about eight seconds instead of three
+/// minutes.
+const CHARGE_POLL_SLOW_MS: u64 = 2_000;
+/// Mouse/keyboard input inside this window means the owner is here. Ten seconds
+/// rather than three: a reader pauses to think, and dropping to the slow cadence
+/// on every pause would put a two-second hole exactly where the next plug lands.
+const INPUT_MS: u64 = 10_000;
+
+/// The provider string [provider_label] writes for the ASUS Omni channels. Those
+/// are the rows whose protocol carries a live charge bit, so they are the ones
+/// worth keeping warm: the bit is the only thing that can prove "charging" the
+/// moment the hardware knows it.
+const ASUS_PROVIDER: &str = "ASUS Omni · report 0x02 / 0x03";
 
 /// The few fields one probe pass needs from a row.
 struct WatchedRow {
@@ -483,7 +498,14 @@ pub fn watch_wake(app: AppHandle) {
                         trust: view.device.trust.clone(),
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     };
-                    if on_power || recent {
+                    // A charge-capable row stays warm even when it is off power:
+                    // plugging a cable into the device does not touch the host's
+                    // device tree, so no WM_DEVICECHANGE fires and the periodic
+                    // scan is the only thing that would ever notice it. These are
+                    // also the rows whose own charge bit proves "charging", which
+                    // is why they are polled instead of guessed from a level.
+                    let warm = view.device.provider == ASUS_PROVIDER;
+                    if on_power || recent || warm {
                         charging.push(row());
                     } else if view.device.asleep {
                         sleepers.push(row());

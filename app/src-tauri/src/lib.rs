@@ -244,6 +244,14 @@ fn apply_cli() {
             // Written into the Run key by autostart.rs: a launch from Windows
             // must never pop a window.
             std::env::set_var("VOV_AUTOSTART", "1");
+        } else if argument == "--hover-debug" {
+            // Verification hook: one line a second into %LOCALAPPDATA%\VOV\
+            // hover.log saying whether the band reported its chips, which chip
+            // the pointer is on and which chip a label names. A flag rather than
+            // an environment variable because an elevated start is replaced by a
+            // de-elevated copy built from the user's profile environment, which
+            // does not carry the caller's variables.
+            std::env::set_var("VOV_DEBUG_HOVER", "1");
         } else if let Some(value) = argument.strip_prefix("--taskbar-side=") {
             // Verification hook in the VOV_SHOW_MENU family: switch the band to
             // the other side through the same command the tray menu runs, so the

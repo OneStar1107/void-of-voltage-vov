@@ -1,4 +1,4 @@
-Void Of Voltage (VOV) 0.8.10 - portable build
+Void Of Voltage (VOV) 0.9.1 - portable build
 
 1. Unzip anywhere.
 2. Run vov.exe. No admin rights, no services, no device writes.
@@ -11,8 +11,13 @@ Void Of Voltage (VOV) 0.8.10 - portable build
    2.0 (0x1000/0x1001/0x1004), Windows Bluetooth battery. Read-only queries only.
 6. A device that does not answer keeps its last reading and greys out; it never
    shows 0%.
-7. Read cadence follows Settings > Reading (1/5/15/30 min); it drops to one
-   minute while a device is charging and doubles while everything is asleep.
+7. Read cadence follows Settings > Reading (1/5/15/30 min); the two ASUS Omni
+   channels are polled on their own - 500 ms while you are at the keyboard, 2 s
+   idle - because their charge bit is the only signal that a cable went in. A
+   HID device that is plugged in or removed is read at once, then re-read for
+   the next 7 s. A 2.4G channel that stops answering is called asleep after
+   four silent passes (about 2 s at the fast cadence).
+   The taskbar strip shows at most three devices, in every skin.
 8. Update check: on by default at launch (one request to GitHub), and the
    "check for updates" button downloads, installs and restarts VOV in place.
    Turn the launch check off in Settings > General > Updates.

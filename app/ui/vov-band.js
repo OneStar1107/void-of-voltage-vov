@@ -375,20 +375,22 @@
 
   /* How many items fit a band of "width" CSS px. Pure: the same arguments give
      the same answer everywhere, and it reads no window state — the caller owns
-     the width. The right-hand strip used to be capped at 3 because the host
-     reserved exactly three plates; a sleeping device keeps its chip now, so a
-     desk with a mouse, a keyboard, a headset and a controller is four plates and
-     the cap hid the last one. The strip is sized for five (see
-     WIDTH_LOGICAL_RIGHT in taskbar.rs) and the loop below still drops a plate
-     that does not fit, so the cap is only a ceiling, not a promise. */
-  var SIDE_PLATE_CAP = 5;
+     the width.
+     The taskbar shows at most three devices, in every skin and on both sides:
+     that is a product decision, not a width one, so it is enforced here as a
+     hard ceiling before the width loop gets a say. Three plates of the widest
+     skin are 3 * 66 + 2 * 6 + 12 padding = 222 CSS px, which is why the right
+     strip reserves 240 (WIDTH_LOGICAL_RIGHT in taskbar.rs). The loop below still
+     drops a plate that does not fit at the measured width, so the cap is a
+     ceiling, never a promise to draw three overlapping chips. */
+  var DEVICE_CAP = 3;
   function slotLimit(count, form, skin, width, side) {
     if (!count) return 0;
     var item = slot(form, skin);
     var gap = gapFor(skin);
     var px = Number(width);
     var room = Math.max(0, (isFinite(px) && px > 0 ? px : 544) - BAND_PAD);
-    var limit = side === 'right' ? Math.min(SIDE_PLATE_CAP, count) : count;
+    var limit = Math.min(DEVICE_CAP, count);
     for (var n = limit; n >= 1; n -= 1) {
       if (n * item + (n - 1) * gap <= room + FIT_EPSILON) return n;
     }

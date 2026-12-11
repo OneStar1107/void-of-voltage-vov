@@ -214,6 +214,17 @@ pub fn alert_text(
     })
 }
 
+/// A pass this close behind the previous one is a fast cadence: the reader is
+/// polling the channel, so an awake device answers every time.
+const FAST_PASS_GAP_MS: u64 = 2_500;
+/// Misses that already prove sleep on a fast cadence (about two seconds).
+const FAST_MISSES: u8 = 4;
+/// Misses needed on a slow cadence, and the silence that must back them: one
+/// measured 2.4G doze is 44 s, so 45 s of silence plus three misses is the
+/// shortest window that cannot be a doze.
+const SLOW_MISSES: u8 = 3;
+const SLOW_SILENT_MS: u64 = 45_000;
+
 pub struct StateStore {
     data: DataBundle,
     state_path: PathBuf,
@@ -236,6 +247,13 @@ pub struct StateStore {
     /// gates in [crate::power] could never be satisfied; it is not persisted
     /// because a restart may honestly forget and re-earn it.
     watches: BTreeMap<String, Watch>,
+    /// When each device was last *measured*, so the sleep rule can read the
+    /// cadence instead of assuming one. A run of misses means something
+    /// different at 500 ms than at 60 s: on a fast cadence an awake channel
+    /// answers every time, so the run is proof; on a slow one it can be the
+    /// peripheral's own doze between two distant samples. Memory only, like
+    /// [Self::misses].
+    pass_ms: BTreeMap<String, u64>,
     /// Consecutive scans in which a device did not answer (had no reading).
     ///
     /// A 2.4G channel alternates between a real level and FF AA while the device
@@ -275,6 +293,7 @@ impl StateStore {
             samples: BTreeMap::new(),
             watches: BTreeMap::new(),
             misses: BTreeMap::new(),
+            pass_ms: BTreeMap::new(),
             last_read: 0,
             last_read_ms: 0,
             recovered: None,
@@ -1279,6 +1298,15 @@ impl StateStore {
         // any answer clears the run and wakes it immediately.
         let answered = update.measured && update.online;
         let missed = update.measured && !update.online;
+        // How long before this pass the device was last measured. The sleep rule
+        // reads it: the same number of misses means different things at 500 ms
+        // and at 60 s.
+        let gap = if update.measured {
+            let previous = self.pass_ms.insert(id.to_string(), now_ms).unwrap_or(0);
+            now_ms.saturating_sub(previous)
+        } else {
+            0
+        };
         if answered {
             self.misses.insert(id.to_string(), 0);
         } else if missed {
@@ -1287,13 +1315,25 @@ impl StateStore {
         }
         let misses = *self.misses.get(id).unwrap_or(&0);
         let silent_for = now_ms.saturating_sub(self.devices[index].battery_at);
+        // How many misses are enough depends on how far apart the passes were.
+        //
+        // A 2.4G channel that is awake alternates answer / FF AA when the polls
+        // are seconds apart (measured: 5 answers in 24 s, then 2 misses), so on a
+        // slow cadence one silent run proves nothing until the last answer is old
+        // enough. On the 500 ms charge cadence the same device answers every time,
+        // so four silent passes in a row are already the hardware saying it
+        // stopped. The old rule demanded three misses *and* three minutes on both
+        // cadences, which is why a peripheral whose vendor sleep timer was set to
+        // one minute could sit on "online" for another two.
         let asleep_now = if update.measured {
             if answered {
                 false
             } else if was_asleep {
                 true
+            } else if gap > 0 && gap <= FAST_PASS_GAP_MS {
+                misses >= FAST_MISSES
             } else {
-                misses >= 3 && silent_for >= 180_000
+                misses >= SLOW_MISSES && silent_for >= SLOW_SILENT_MS
             }
         } else {
             was_asleep

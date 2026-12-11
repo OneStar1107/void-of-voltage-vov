@@ -33,6 +33,10 @@ const WM_POWERBROADCAST: u32 = 0x0218;
 const PBT_APMRESUMEAUTOMATIC: u32 = 0x0012;
 /// PBT_APMRESUMESUSPEND: the machine resumed because the user woke it.
 const PBT_APMRESUMESUSPEND: u32 = 0x0007;
+/// PBT_APMPOWERSTATUSCHANGE: the machine switched between battery and AC. A
+/// device on a charging pad changes its bit when the *port* changes state, so
+/// this is a real read trigger and not just a tray cosmetic.
+const PBT_APMPOWERSTATUSCHANGE: u32 = 0x000A;
 
 /// WM_DEVICECHANGE: a device node arrived or left. DBT_DEVNODES_CHANGED is
 /// broadcast to every top-level window; the interface-level arrival/removal
@@ -47,19 +51,25 @@ const GUID_DEVINTERFACE_HID: windows_sys::core::GUID =
 
 /// Let the device tree settle before reading: one plug produces several
 /// broadcasts (node, interface, sometimes a volume), and a scan started halfway
-/// through sees a half-attached device.
-const EVENT_DEBOUNCE_MS: u64 = 400;
+/// through sees a half-attached device. 120 ms is the shortest window that still
+/// collapses those into one read; the old 400 ms was paid by every plug, and it
+/// is part of why a cable used to take about five seconds to show up.
+const EVENT_DEBOUNCE_MS: u64 = 120;
 
 /// A peripheral that was just plugged is *present* before it can *answer*: its
 /// endpoint appears in the tree, then the first query misses while it boots. An
-/// arrival is therefore re-read along a short ladder (seconds from the arrival),
-/// which makes a newly attached device correct instead of merely listed.
-const ARRIVAL_FOLLOW_UP_MS: [u64; 4] = [3_000, 5_000, 10_000, 15_000];
+/// arrival is therefore re-read along a short ladder from the arrival, starting
+/// at once: the first read usually lands while the endpoint is still coming up,
+/// and the later rungs cover a device that needed a second to start answering.
+/// The old ladder began at three seconds, so a plug that answered immediately
+/// still waited three seconds plus the scan before the row changed.
+const ARRIVAL_FOLLOW_UP_MS: [u64; 6] = [0, 250, 700, 1_500, 3_500, 7_000];
 
 /// One arrival may start at most this many follow-up reads (BatteryHub's
 /// kMaxEventWakesPerStep). A device that keeps re-enumerating itself must not
-/// turn the watcher into a scan loop.
-const EVENT_REFRESH_CAP: u32 = 4;
+/// turn the watcher into a scan loop. A ladder of six rungs inside seven seconds
+/// is still one burst per plug, not a poll.
+const EVENT_REFRESH_CAP: u32 = 6;
 
 const CLASS: [u16; 14] = [
     b'V' as u16,
@@ -178,6 +188,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         let event = wp as u32;
         if event == PBT_APMRESUMEAUTOMATIC || event == PBT_APMRESUMESUSPEND {
             signal(DeviceEvent::Resumed);
+        } else if event == PBT_APMPOWERSTATUSCHANGE {
+            signal(DeviceEvent::Changed);
         }
     }
     if msg == WM_SETTINGCHANGE {

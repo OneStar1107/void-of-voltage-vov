@@ -310,6 +310,18 @@ pub fn resolve(prev: Watch, s: Signals, now_ms: u64) -> Watch {
         return next;
     }
 
+    // The same is true of the negative bit, and it is what separates "已通电"
+    // from a guess. A wired device whose own byte says it is not charging has
+    // told us it is on the cable but not drawing: that is ③, and it is a
+    // statement about *now*, not an inference from a level that happened to
+    // move. Applying it on this sample is what lets 已通电 appear the moment the
+    // pack tops out or the firmware stops charging, instead of after the 90 s
+    // settle that exists only to damp a guess.
+    if s.charge_flag == Some(false) && target != next.state {
+        enter(&mut next, target, now_ms);
+        return next;
+    }
+
     advance(&mut next, target, now_ms);
     next
 }
@@ -975,6 +987,23 @@ mod tests {
             "a stale claim may not outlive its evidence"
         );
         assert!(stale.had_power());
+    }
+
+    /// The device's own "not charging" is a statement, not a guess: a wired row
+    /// must say 已通电 on the same sample instead of after the 90 s settle.
+    #[test]
+    fn a_wired_not_charging_statement_shows_powered_idle_at_once() {
+        let watch = Watch::starting_at(PowerState::Charging, 0);
+        let out = resolve(watch, wire(Some(80), Some(false)), 30_000);
+        assert_eq!(out.state, PowerState::PoweredIdle);
+    }
+
+    /// The negative bit never invents a claim out of nothing: a row that has
+    /// never been on power and has no wire stays Unknown.
+    #[test]
+    fn a_negative_bit_on_nothing_is_still_nothing() {
+        let out = resolve(Watch::unknown(), rf(Some(80), Some(false)), 30_000);
+        assert_eq!(out.state(), PowerState::Unknown);
     }
 
     #[test]
