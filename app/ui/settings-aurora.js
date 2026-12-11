@@ -390,8 +390,9 @@
 
   /* The header instrument is the real band's own chip/capsule/ring/dial, not a
      second drawing of it: VOVBand.fit() paints the exact node the taskbar paints,
-     and fitHero() scales that node into the header row (44 px high, 122 wide at
-     most) so it never grows into the sidebar. The old hand-drawn hero-ring /
+     and fitHero() scales that node into the header row (44 px high, 96 wide at
+     most) so it never grows into the sidebar or pushes the title past the
+     sidebar's right edge. The old hand-drawn hero-ring /
      hero-cap / hero-chip trio was the one place that could disagree with the
      bar, and all four forms did. */
   function heroInstrument(d) {
@@ -421,9 +422,11 @@
     var box = vb.getBoundingClientRect();
     if (!box.width || !box.height) return;
     /* The header is 68 px tall and the nav starts right under it. 44 px is the
-       height the old hand-drawn chip had; 122 px keeps the capsule from turning
-       into a second header. The owner asked for figure 2's size, not this one. */
-    var zoom = Math.min(44 / box.height, 122 / box.width);
+       height cap; 96 px is the width cap that keeps the "设置" title inside the
+       172 px sidebar column (UIA: title right must stay under the nav's right
+       edge). Both chip and capsule are width-limited, so this is the knob the
+       owner asked to turn. */
+    var zoom = Math.min(44 / box.height, 96 / box.width);
     scale.style.zoom = zoom.toFixed(3);
   }
 

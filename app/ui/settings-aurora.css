@@ -53,13 +53,13 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   height: 68px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 9px;
   padding: 0 16px;
   border-bottom: 1px solid var(--line);
   background: linear-gradient(180deg, #ffffff, #fbfbfd);
 }
 .apphead .sp { flex: 1; }
-.hero { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 0 0 auto; }
+.hero { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 0 0 auto; }
 .hero-tx { min-width: 0; }
 /* Our own mark, used as a mask so it takes the header's ink (currentColor)
    instead of shipping a second coloured copy of the file. */
