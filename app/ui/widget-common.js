@@ -414,6 +414,21 @@
 
   function boot(render) {
     if (!RP) return;
+    /* The widget window is created after the taskbar band, so its document can
+       still be waiting for the bootstrap IPC when the desktop appears. Paint the
+       cached read first; RP.ready repaints with the authoritative snapshot. */
+    if (RP.cached) {
+      try {
+        layout();
+        chrome();
+        render();
+        window.requestAnimationFrame(function () {
+          window.requestAnimationFrame(function () {
+            if (RP.bootMark) RP.bootMark('widget-paint-cached');
+          });
+        });
+      } catch (error) { console.warn('cached widget render failed', error); }
+    }
     RP.ready.then(function () {
       function paint() {
         syncPetImage(paint);
@@ -424,6 +439,11 @@
       layout();
       chrome();
       render();
+      window.requestAnimationFrame(function () {
+        window.requestAnimationFrame(function () {
+          if (RP.bootMark) RP.bootMark('widget-paint');
+        });
+      });
       syncPetImage(function () { render(); });
       if (global.__TAURI__ && global.__TAURI__.event) {
         global.__TAURI__.event.listen('vov://widget-shown', function () {

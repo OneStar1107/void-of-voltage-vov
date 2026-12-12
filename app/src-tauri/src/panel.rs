@@ -60,7 +60,7 @@ fn ensure_auto_hide(window: &tauri::WebviewWindow) {
 /// Page, label and the box each skin's panel was designed for.
 fn panel_spec(skin: &str) -> (&'static str, &'static str, f64, f64) {
     match skin {
-        "aurora" => ("panel-aurora", "aurora.html", 396.0, 449.0),
+        "aurora" => ("panel-aurora", "aurora.html", 396.0, 460.0),
         "porcelain" => ("panel-porcelain", "porcelain.html", 320.0, 320.0),
         _ => ("panel", "panel.html", 308.0, 480.0),
     }

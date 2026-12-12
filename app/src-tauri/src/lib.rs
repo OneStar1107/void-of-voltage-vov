@@ -46,6 +46,50 @@ pub fn is_main_thread() -> bool {
 /// One taskbar attach at a time; a second request while the retry loop runs is
 /// dropped instead of stacking threads.
 static ATTACHING: AtomicBool = AtomicBool::new(false);
+/// First real frame of the taskbar band. Window creation (WebView2) is the one
+/// startup step that cannot overlap another WebView2 window, so the panel and
+/// widget wait for this instead of a guessed number of milliseconds.
+static BAND_PAINTED: AtomicBool = AtomicBool::new(false);
+/// The band window exists and is parented into the taskbar. The widget may be
+/// built as soon as this is true: waiting for the first *painted* frame made the
+/// widget arrive a full second after the desktop, while the forced hook showed
+/// that overlapping the band's page load costs nothing.
+static BAND_ATTACHED: AtomicBool = AtomicBool::new(false);
+
+pub fn band_painted() -> bool {
+    BAND_PAINTED.load(Ordering::SeqCst)
+}
+
+pub fn note_band_painted() {
+    BAND_PAINTED.store(true, Ordering::SeqCst);
+}
+
+pub fn band_attached() -> bool {
+    BAND_ATTACHED.load(Ordering::SeqCst)
+}
+
+pub fn note_band_attached() {
+    BAND_ATTACHED.store(true, Ordering::SeqCst);
+}
+
+fn wait_for_band_attached(max_ms: u64) -> u64 {
+    let start = std::time::Instant::now();
+    while !band_attached() && start.elapsed().as_millis() < max_ms as u128 {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    start.elapsed().as_millis() as u64
+}
+/// Wait until the band has painted its first frame (or the budget runs out).
+/// Returns how long the wait actually took, so a surface can add its own small
+/// gap instead of repeating the whole delay.
+fn wait_for_band_paint(max_ms: u64) -> u64 {
+    let start = std::time::Instant::now();
+    while !band_painted() && start.elapsed().as_millis() < max_ms as u128 {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    start.elapsed().as_millis() as u64
+}
+
 
 /// The device set the tray is currently showing, so a pass only runs when the
 /// icons it targets actually changed.
@@ -212,6 +256,7 @@ fn spawn_taskbar_host(app: tauri::AppHandle, dual_screen: bool) {
             match rx.recv_timeout(std::time::Duration::from_secs(15)) {
                 Ok(Ok(())) => {
                     crate::boot::mark("band-attached");
+                    crate::note_band_attached();
                     ATTACHING.store(false, Ordering::SeqCst);
                     return;
                 }
@@ -441,6 +486,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = MAIN_THREAD.set(std::thread::current().id());
     apply_cli();
     boot::mark("cli-applied");
+    boot::mark_process_age();
     if report_once() {
         return Ok(());
     }
@@ -555,36 +601,29 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .map_err(|_| std::io::Error::other("state lock poisoned"))?;
                 store.snapshot()?
             };
-            // Six-hour alert memory survives a restart through the stored
-            // notification log; without this a reopen would re-announce a device
-            // that is still low.
-            crate::notify::seed(&snapshot);
             // The skin is a persisted preference (M4): the panel the user gets
             // is the one they last chose, not a fixed default.
             crate::panel::select_skin(&snapshot.prefs.skin);
-            // "Start with Windows" has to match reality before the menu paints:
-            // a release build makes the persisted preference true, a debug build
-            // only reports what is already in the Run key.
-            let _ = autostart::reconcile(snapshot.prefs.autostart);
             // Historical tray keys are removed BEFORE this run registers its
             // icon. When the pass ran after NIM_ADD, Explorer still had the
             // previous build's path stored for the same notifier and the pass
             // deleted the row it had just created.
             traypromote::prune_before_start();
+            // Tray first (one native Shell_NotifyIcon call, no WebView2), then
+            // hand the band to its retry thread. Everything below this point is
+            // no longer between the process and the two visible surfaces.
             tray::setup(app.handle(), &snapshot)?;
             boot::mark("tray-ready");
-            // Follow the Windows mode live: the band and the tray icons are
-            // painted once and would keep the old ink without this watch.
-            theme::start(app.handle().clone());
-            // The widget grip needs the same low-level hook the taskbar uses;
-            // installing it once at startup keeps it available when the user
-            // runs with the tray only.
-            taskbar::ensure_click_hook(app.handle());
             // Both surfaces read the same snapshot: the tray icons right away,
             // the taskbar band after the event loop is up (WebView2 refuses a
             // concurrent environment creation, so that attach retries).
             apply_surfaces(app.handle(), &snapshot);
             boot::mark("surfaces-scheduled");
+            // Deferred: none of these decide whether the tray or the band exists.
+            crate::notify::seed(&snapshot);
+            let _ = autostart::reconcile(snapshot.prefs.autostart);
+            theme::start(app.handle().clone());
+            taskbar::ensure_click_hook(app.handle());
             // The panel is built once, for the selected skin only, a moment after
             // the tray and the band: four hidden webviews used to be created before
             // setup returned (one renderer each), and the panel is not needed until
@@ -592,8 +631,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // WebView2 slot, which is the surface the desktop is judged by.
             {
                 let handle = app.handle().clone();
+                let band_expected = snapshot.prefs.surfaces != "tray";
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(450));
+                    // A hidden panel is not a startup surface: let the band paint
+                    // first, then build the panel one renderer later. Building it
+                    // during the band's page load was competing for the same
+                    // WebView2 composite/IO on the one core that was already busy.
+                    let delay = if band_expected { wait_for_band_paint(1800) + 500 } else { 500 };
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
                     let target = handle.clone();
                     let _ = handle.run_on_main_thread(move || {
                         boot::mark("panel-prebuild-begin");
@@ -855,8 +900,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 // reads the store when it actually builds, so a skin chosen in
                 // the meantime is the one that appears.
                 let handle = app.handle().clone();
+                let band_expected = snapshot.prefs.surfaces != "tray";
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(1200));
+                    // The widget is a visible startup surface too, but it is
+                    // built after the band's first frame rather than on a fixed
+                    // 1.2 s timer. In tray-only mode there is no band to wait for.
+                    let delay = if band_expected { wait_for_band_attached(1800) + 30 } else { 600 };
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
                     crate::widget::apply_current(&handle);
                 });
             }

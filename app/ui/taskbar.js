@@ -14,6 +14,16 @@
   var queryForm = new URLSearchParams(window.location.search).get('form');
   var querySide = new URLSearchParams(window.location.search).get('side') || 'left';
   var queryAlign = new URLSearchParams(window.location.search).get('align') || 'left';
+  /* The last painted taskbar ink is cached beside the snapshot: on a dark bar a
+     cached light first frame would flash before vov_taskbar_metrics lands. */
+  try {
+    var cachedInk = window.localStorage.getItem('vov.bandtheme.v1');
+    if (cachedInk) {
+      var ink = cachedInk.split('|');
+      if (ink[0] === 'dark' || ink[0] === 'light') document.body.dataset.theme = ink[0];
+      if (ink[1] === '1' || ink[1] === '0') document.body.dataset.fixed = ink[1];
+    }
+  } catch (error) { /* no storage: keep the light default */ }
 
   /* Developer hook: one line into the hover log. It only does anything when the
      build was started with --hover-debug, so a normal run costs one rejected
@@ -32,6 +42,10 @@
     return invoke('vov_taskbar_metrics').then(function (next) {
       metrics = next || null;
       document.body.dataset.theme = metrics && metrics.theme === 'dark' ? 'dark' : 'light';
+      try {
+        window.localStorage.setItem('vov.bandtheme.v1',
+          (document.body.dataset.theme || 'light') + '|' + (document.body.dataset.fixed === '1' ? '1' : '0'));
+      } catch (error) {}
       // "Follow system" off: the band paints each skin's own material, so the
       // ink has a surface of its own instead of sitting on a bar it does not
       // follow. Rust decides, because it also owns the tray palette.
@@ -52,6 +66,9 @@
     if (isFinite(measured) && measured > 0) return measured;
     var pushed = Number(window.__vovTaskbarWidth);
     if (isFinite(pushed) && pushed > 0) return pushed;
+    // Before the first metrics round trip, the hosted window's own CSS width is
+    // the honest answer; 544 was a guess that clipped a right-side (420px) band.
+    if (window.innerWidth > 0) return window.innerWidth;
     return 544;
   }
 
@@ -195,6 +212,16 @@
     tauri.event.listen('vov://skin', function (event) {
       render(typeof event.payload === 'string' ? event.payload : null);
     });
+  }
+
+  /* First paint from the cached snapshot, before the bootstrap IPC answers.
+     The real snapshot re-renders on RP.ready below; this only removes the empty
+     transparent band between window.show() and the first state event. */
+  if (RP.cached) {
+    try {
+      render();
+      if (invoke) invoke('vov_boot_mark', { name: 'band-cache-hit' }).catch(function () {});
+    } catch (error) { console.warn('cached band render failed', error); }
   }
 
   RP.ready.then(function () {

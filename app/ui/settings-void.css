@@ -514,9 +514,11 @@ kbd {
   border: 1px solid transparent;
   border-radius: 3px;
   color: var(--mut2);
-  font-size: 12;
+  font-size: 12px;
   line-height: 1;
+  padding: 0;
 }
+.dacts button svg { width: 12px; height: 12px; display: block; }
 .dacts button:hover { color: var(--fg); border-color: var(--line); }
 .dacts button.on { color: #0a0a0c; background: #f2f2f5; }
 .dacts button.on:hover { color: #0a0a0c; }

@@ -46,6 +46,39 @@ pub fn start() {
     mark("run-start");
 }
 
+#[cfg(windows)]
+fn process_age_ms() -> Option<u128> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let mut creation = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut exit = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut kernel = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut user = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    if unsafe { GetProcessTimes(GetCurrentProcess(), &mut creation, &mut exit, &mut kernel, &mut user) } == 0 {
+        return None;
+    }
+    let ticks = ((creation.dwHighDateTime as u64) << 32) | creation.dwLowDateTime as u64;
+    let created_unix_ms = (ticks / 10_000) as i128 - 11_644_473_600_000i128;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis() as i128;
+    let age = now - created_unix_ms;
+    (age >= 0).then_some(age as u128)
+}
+
+#[cfg(not(windows))]
+fn process_age_ms() -> Option<u128> { None }
+
+/// Write how long the process existed before `run()` started. Everything before
+/// this mark is the Windows loader (exe, DLLs, runtime), which no amount of app
+/// code can reorder; recording it keeps the optimised path honest.
+pub fn mark_process_age() {
+    if let Some(age) = process_age_ms() {
+        mark(&format!("process-age:{age}ms"));
+    }
+}
+
 /// Record one milestone, in milliseconds since [start].
 pub fn mark(name: &str) {
     let origin = ORIGIN.get_or_init(Instant::now);

@@ -777,6 +777,19 @@
       surfaceBtn(device, 'widget', t('surfWidget'), t('devWidget')) + '</div>';
   }
 
+  /* Row actions are drawn as 12x12 vectors, not text glyphs: a font's ink box
+     is not its em box, so a \u229f / \u25cc sat high and left inside the 24px
+     button no matter how the button was centred. A 12x12 SVG in a 24x24 grid
+     cell has a geometric centre exactly on the button's centre at every DPI. */
+  function pinGlyph() {
+    return '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M6 8.6V3"/><path d="M3.4 5.6 6 3l2.6 2.6"/><path d="M2.7 9h6.6"/></svg>';
+  }
+  function hideGlyph() {
+    return '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round">' +
+      '<circle cx="6" cy="6" r="4.5"/><path d="M3.9 6h4.2"/></svg>';
+  }
+
   function deviceRow(device, hiddenMode) {
     var state = stateOf(device);
     var unknown = isUnknown(device);
@@ -795,7 +808,7 @@
       ? '<div class="dacts">' +
         '<button type="button" data-act="pin" data-v="' + esc(device.id) + '" aria-pressed="' +
         (device.pinned ? 'true' : 'false') + '" title="' + esc(t('devPinned')) + '" aria-label="' +
-        esc(t('devPinned')) + '">' + (device.pinned ? '\u229e' : '\u229f') + '</button>' +
+        esc(t('devPinned')) + '">' + pinGlyph() + '</button>' +
         '<button type="button" class="unhide" data-act="unhide" data-v="' + esc(device.id) + '" title="' +
         esc(L('恢复显示', 'Show again')) + '" aria-label="' + esc(L('恢复显示', 'Show again')) + '">' +
         esc(L('显示', 'Show')) + '</button>' +
@@ -804,10 +817,9 @@
       : '<div class="dacts">' +
         '<button type="button" data-act="pin" data-v="' + esc(device.id) + '" aria-pressed="' +
         (device.pinned ? 'true' : 'false') + '" title="' + esc(t('devPinned')) + '" aria-label="' +
-        esc(t('devPinned')) + '" class="' + (device.pinned ? 'on' : '') + '">' +
-        (device.pinned ? '\u229e' : '\u229f') + '</button>' +
+        esc(t('devPinned')) + '" class="' + (device.pinned ? 'on' : '') + '">' + pinGlyph() + '</button>' +
         '<button type="button" data-act="hide" data-v="' + esc(device.id) + '" title="' + esc(t('devHide')) +
-        '" aria-label="' + esc(t('devHide')) + '">\u25cc</button></div>';
+        '" aria-label="' + esc(t('devHide')) + '">' + hideGlyph() + '</button></div>';
 
     var num = unknown
       ? '<div class="dnum unk"><span class="dash" aria-hidden="true">\u2014</span>' +

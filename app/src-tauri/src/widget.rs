@@ -219,6 +219,7 @@ fn build(app: AppHandle) {
         return;
     }
     crate::uiop::defer_named(&app, "widget-build", 0, move |app| {
+        crate::boot::mark("widget-build-begin");
         // Read the preference on the event loop, immediately before the window
         // is built: a build scheduled a second earlier must not carry a skin the
         // user has already replaced.
@@ -230,6 +231,7 @@ fn build(app: AppHandle) {
             Ok(()) => {
                 if let Some(window) = app.get_webview_window(LABEL) {
                     let _ = window.show();
+                    crate::boot::mark("widget-shown");
                     let _ = app.emit("vov://widget-shown", ());
                 }
             }
@@ -245,6 +247,7 @@ fn build(app: AppHandle) {
 
 fn create(app: &AppHandle, snapshot: &Snapshot) -> Result<(), String> {
     let (width, height) = logical_size(snapshot);
+    crate::boot::mark("widget-create-begin");
     let window = tauri::WebviewWindowBuilder::new(
         app,
         LABEL,
@@ -266,6 +269,7 @@ fn create(app: &AppHandle, snapshot: &Snapshot) -> Result<(), String> {
     .visible(false)
     .build()
     .map_err(|error| format!("E_WIDGET: {error}"))?;
+    crate::boot::mark("widget-created");
     // The builder's logical size is not honoured as-is for this transparent,
     // non-resizable window (the width came back wider than asked), so pin the
     // physical size once the window exists.

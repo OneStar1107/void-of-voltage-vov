@@ -87,7 +87,61 @@
   function apply(next) {
     if (next) snapshot = next;
     try { hydrateChrome(); } catch (error) { console.warn('RP chrome failed', error); }
+    writeCache(false);
     emit('state');
+  }
+
+  /* ---------- last-known snapshot ----------
+     WebView2 is the slow half of a cold start (the first window can take
+     hundreds of milliseconds to exist). The document itself is cheap, so the
+     band and the widget paint the last read the moment their page runs and the
+     real bootstrap replaces it a moment later. Only fields those surfaces draw
+     are stored; logs, diagnostic text and history stay out, and the cache never
+     leaves the local WebView profile. */
+  var CACHE_KEY = 'vov.snapshot.v1';
+  var CACHE_EVERY_MS = 4000;
+  var cacheWrittenAt = 0;
+
+  function cachePayload(source) {
+    if (!source || !source.devices) return null;
+    return {
+      devices: source.devices,
+      prefs: source.prefs,
+      lang: source.lang,
+      i18n: source.i18n,
+      brands: source.brands,
+      deviceTypes: source.deviceTypes,
+      skins: source.skins,
+      pets: source.pets,
+      app: source.app,
+      widget: source.widget,
+      pet: source.pet,
+      lastRead: source.lastRead,
+      lastReadMs: source.lastReadMs,
+      inDnd: source.inDnd
+    };
+  }
+
+  function writeCache(force) {
+    if (!snapshot) return;
+    var now = Date.now();
+    if (!force && now - cacheWrittenAt < CACHE_EVERY_MS) return;
+    try {
+      var payload = cachePayload(snapshot);
+      if (!payload) return;
+      global.localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+      cacheWrittenAt = now;
+    } catch (error) { /* quota/private mode: a miss only costs the old wait */ }
+  }
+
+  function readCache() {
+    try {
+      var raw = global.localStorage.getItem(CACHE_KEY);
+      if (!raw) return null;
+      var next = JSON.parse(raw);
+      if (!next || !next.devices || !next.i18n) return null;
+      return next;
+    } catch (error) { return null; }
   }
 
   function call(command, args) {
@@ -470,6 +524,19 @@
   // borrows that page's RP (widget-common.js does the swap). Its own bootstrap
   // must therefore resolve instead of rejecting: an unhandled rejection would
   // paint the widget's own error card over the preview.
+  /* Hydrate before the first IPC resolves: every surface can render its cached
+     row synchronously, then RP.ready swaps in the authoritative snapshot. */
+  var cachedSnapshot = readCache();
+  if (cachedSnapshot) {
+    snapshot = cachedSnapshot;
+    try { hydrateChrome(); } catch (error) { /* chrome is static markup */ }
+  }
+  RP.cached = !!cachedSnapshot;
+  try {
+    global.addEventListener('pagehide', function () { writeCache(true); });
+    global.addEventListener('beforeunload', function () { writeCache(true); });
+  } catch (error) { /* no window (embedded widget frame) */ }
+
   var EMBED = /(^|[?&])embed=1(&|$)/.test(location.search);
   RP.ready = (function () {
     if (!invoke) {

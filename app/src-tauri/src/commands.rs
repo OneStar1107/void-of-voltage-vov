@@ -643,6 +643,9 @@ pub fn vov_boot_mark(name: String, at: Option<u64>) {
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .take(48)
         .collect();
+    if safe == "band-paint" {
+        crate::note_band_painted();
+    }
     match at {
         Some(ms) => crate::boot::mark(&format!("page:{safe} @{ms}ms")),
         None => crate::boot::mark(&format!("page:{safe}")),
