@@ -109,7 +109,8 @@ Four rules hold across every surface: **an absent reading is —, never 0%**; **
 - **Chips sit flush with the control they face**: in left mode the box runs from the taskbar's left edge + 8 DIP to the Start button's left edge, and the chips end on Start. In right mode from the real app-button right edge + 8 DIP to 2px before TrayNotifyWnd, leaving a 2px optical gap between the rail ink and the "show hidden icons" border. The old 0/21px gutter (150%) is now 2px on the right and 2px on the left (Start's own 1px border).
 - **The right strip is right-aligned only**: the right side is fixed to right alignment and defaults to it; the menu no longer offers centre/left there, and an old saved value is rewritten at startup. The left strip still offers left / centre / right and defaults to right.
 - **Z-order**: the band is a non-topmost transparent overlay owned by Shell_TrayWnd (owner = the taskbar, band 1), not a topmost window. In 0.9.4.1.0.3 the topmost flag made Windows promote the taskbar into the higher MOGO band, which no third-party topmost window can beat; every Start/tray/calendar click covered the strip and the watchdog had to win it back, producing the blink or the long disappearance. Without topmost the band and taskbar stay in the same band; a click starts a 16 ms × 800 ms re-raise burst for the taskbar animation, and geometry is checked every 500 ms. The band is rebuilt with the taskbar after an Explorer restart.
-- **Space**: on a centered taskbar the app-button right edge is the mirror of Start (left + right − Start.left; UI Automation is used only for a left-aligned taskbar, and ReBarWindow32 is measured 1–2 buttons short). The band drops 4 → 3 → 2 → 1 devices as the strip narrows; below 88 DIP (exactly one chip) it hides completely and clears its hit rectangles, then returns when the space does.
+- **Space**: on a centered taskbar the app-button right edge is the mirror of Start (left + right − Start.left). A left-aligned taskbar reads the real children of the accessibility tree's taskbar frame instead (Start → app buttons → tray), so both edges and any button sitting right of the group come from there; `ReBarWindow32` is measured 1–2 buttons short and is no longer used. **When that sample is unknown the band hides** instead of guessing. The band drops 4 → 3 → 2 → 1 devices as the strip narrows; below 88 DIP (exactly one chip) it hides completely and clears its hit rectangles, then returns when the space does.
+- **Fullscreen**: nothing is painted while a real fullscreen window is in front — either the shell reports its own fullscreen state (D3D exclusive, presenter view) or the foreground window equals a whole monitor and carries no caption or frame. The desktop, the taskbar and VOV's own windows never count. The band is back within one 500 ms relayout round after the fullscreen window goes away.
 - **Three skins × four forms, one contract**: VOV measures the box against the taskbar's own windows and places it with a top-level transparent overlay; the skin only draws type, brand marks, waterline and state trim inside the box. No skin may change the box size.
 
 In-box dimensions per form (DIP; 1 DIP = 1px at 100%; slot width by VOID / AURORA / PORCELAIN):
@@ -125,7 +126,9 @@ Measured samples (2560×1600 @150%, 3 devices):
 
 - Right side + right alignment, 4 app buttons: box 1458..2104 (646×48 px = 430.7×32 DIP); chips 189.8..430.7 DIP, rail ink ends at 2103; the UIA "show hidden icons" button starts at 2103, gap 0.
 - Left side + right alignment: box 12..1179 (1167×48 px = 778×32 DIP); chips end at 778 DIP, Start is 1180..1248, gap 2px.
-- 20 app buttons: the free strip is 78 DIP < 120, the band hides; closing apps restores the three chips automatically.
+- 20 / 25 real app buttons (re-measured for 0.9.4.1.0.5): the free strip shrinks by 33 px per button; widths 362 / 340 / 318 DIP draw 4 chips, 296 / 274 / 252 draw 3, 230 / 208 / 186 / 164 draw 2, 142 / 120 / 98 draw 1, and the next step (76 DIP < 88 DIP) logs `hide:`, clears the hits and leaves the window invisible. Closing apps widens the strip and the chips come back step by step.
+- Fullscreen (0.9.4.1.0.5 hardware): a 2560×1600 borderless window in front logs `hide: a fullscreen window owns the screen (quns=2)`; the four chips are back within 0.5 s of it closing.
+- Left-aligned taskbar (0.9.4.1.0.5 hardware): app group 0..479 (Start at the far left), box 491..2102 = 1074 DIP with four chips against the tray; ten more apps move the group to 0..1073 and the box to 1085..2102, so the chips always keep 12 px clear of the group.
 
 **How to check**: `band.log` `place:` lines print the box in px and DIP; `cargo test -p vov-band` covers boundary assertions for 3 skins × 4 forms × 3 alignments.
 
@@ -309,13 +312,13 @@ node tools/linkage-check.mjs
 
 | Check | Result |
 | --- | --- |
-| `cargo test --workspace` | 68 + 26 + 187 + 37 + 9 = **327 passed, 0 failed** |
+| `cargo test --workspace` | 85 + 26 + 187 + 37 + 9 = **344 passed, 0 failed** |
 | `node tools/linkage-check.mjs` | **20 / 20 passed** (305 / 305 i18n keys) |
 | `cargo check -p vov` | Passed, no warnings |
 
 - Flush: the right chips' rail ink ends at 2101 with the "show hidden icons" border at 2103, a 2px optical gap; on the left it ends at 1178 against Start at 1180, also 2px.
 - Z-order: the band and Shell_TrayWnd are both in band 1 and `GetWindow(band, GW_OWNER) = Shell_TrayWnd`; 16 ms sampling during Start, tray, clock and app-icon clicks found no covered sample; the band is still there after an Explorer restart.
-- Space: 90 DIP still draws one chip; 78 DIP hides the band and clears its hits; closing the apps restores it. The centered formula and the 88 DIP threshold have unit tests.
+- Space: 90 DIP still draws one chip; 76 DIP hides the band and clears its hits; closing the apps restores it. The centered formula, the 88 DIP threshold, the fullscreen rule, the UIA grouping and its staleness rule all have unit tests.
 - Forms/skins: real captures of 3 skins × 4 forms × dark; three skins on a light taskbar; compared one by one with the settings VOVBand preview.
 - Hover: real cursor on a chip shows "ROG Falchion X · 76% · Asleep" directly above it; moving away hides it.
 - Visual evidence: three skins × Devices / Appearance / Widgets / Panels; the screenshot list and timeline are in [VERIFICATION.md](VERIFICATION.md).

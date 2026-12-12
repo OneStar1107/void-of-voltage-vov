@@ -304,9 +304,12 @@ const boxRules = [
   ['placement centres the window vertically', /\(taskbar_h\s*-\s*h\)\s*\/\s*2/.test(hostText)],
   ['the right edge keeps the 2 px optical gap', /right_gap_px\.max\(0\)/.test(hostText)
     && /RIGHT_GAP_PX/.test(hostText)],
-  ['the left strip stops exactly at Start (no inner inset)', /\(tb_left\s*\+\s*inset,\s*left_edge\)/.test(hostText)
-    && !/left_edge\s*-\s*inset/.test(hostText)],
-  ['the right strip starts after the app buttons', /\(\s*apps_right\s*\+\s*inset,\s*tray_left/.test(hostText)],
+  ['the left strip stops exactly at the app group (no inner inset)', /\(tb_left\s*\+\s*inset,\s*apps\.left\)/.test(hostText)
+    && !/apps\.left\s*-\s*inset/.test(hostText)],
+  ['the right strip starts after the app buttons', /\(\s*apps\.right\s*\+\s*inset,\s*right\)/.test(hostText)],
+  ['a fullscreen window hides the whole band', /crate::fullscreen::active\(\)/.test(hostText)],
+  ['a button right of the app group bounds the strip', /apps\.neighbor/.test(hostText)],
+  ['a hidden band names its reason', /fn hide_band/.test(hostText)],
   ['the band is owned by the taskbar, not topmost', /SetWindowLongPtrW\(hwnd, GWLP_HWNDPARENT/.test(hostText)
     && !/HWND_TOPMOST/.test(hostText)],
   ['the z-order keeper exists and is called', /fn keep_above_taskbar/.test(hostText)

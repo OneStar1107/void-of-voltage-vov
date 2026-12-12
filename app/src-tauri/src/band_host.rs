@@ -178,20 +178,45 @@ struct BandBox {
     /// Screen-space region edges, kept for the evidence line.
     region_left: i32,
     region_right: i32,
+    apps_left: i32,
     apps_right: i32,
+    /// Left edge of the button right of the app group (Widgets on a
+    /// left-aligned bar), when UIA saw one.
+    apps_neighbor: Option<i32>,
     tray_left: i32,
     taskbar_top: i32,
     taskbar_h: i32,
+}
+
+/// What one placement round decided.
+///
+/// The band has three ways of having no box, and they are not the same fact: an
+/// auto-hidden taskbar is gone, a fullscreen app is still there but must not be
+/// interrupted, and the app buttons won the free strip. Only the third one used
+/// to exist, so a fullscreen window kept a bright strip painted over it. The
+/// caller names the reason in the trace instead of logging "no free strip" for
+/// all three.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Placement {
+    Place(BandBox),
+    /// A fullscreen window (or a fullscreen shell state) owns the screen.
+    Fullscreen,
+    /// The taskbar is there but the strip is narrower than one chip.
+    NoFreeStrip,
+    /// No taskbar: Explorer is down, or the bar is auto-hidden.
+    NoTaskbar,
 }
 
 /// The contract's horizontal rule, in device pixels, without touching Win32 so
 /// it can be tested at 100% and 150%:
 ///
 /// * side "left": from the taskbar's left content edge (8 DIP inset) to the
-///   Start button's left edge. The chips are flush with Start.
+///   app-button group's left edge. The chips are flush with the group.
 /// * side "right": from the app buttons (8 DIP inset) to TrayNotifyWnd's left
 ///   edge minus the optical gap. The owner asked for 2 physical px between the
-///   rail and the "show hidden icons" button, not a hard collision.
+///   rail and the "show hidden icons" button, not a hard collision. When
+///   another taskbar button (Widgets on a left-aligned bar) sits between the app
+///   group and the tray, that button is the boundary instead.
 /// * A free strip narrower than one chip (88 DIP) is not painted at all: the
 ///   app buttons won the space, and an overlay must not sit on them. Between one
 ///   chip and four, fit_count paints fewer chips instead of clipping them.
@@ -199,30 +224,26 @@ fn contract_edges(
     side: &str,
     scale: f64,
     tb_left: i32,
-    tb_right: i32,
-    start: Option<(i32, i32)>,
-    rebar: Option<(i32, i32)>,
-    tray_left: Option<i32>,
+    apps: &crate::apps_edge::AppsSpan,
+    tray_left: i32,
     right_gap_px: i32,
 ) -> Option<(i32, i32)> {
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let inset = (TASKBAR_INSET_DIP * scale).round() as i32;
-    let apps_right = rebar
-        .map(|rect| rect.1)
-        .or_else(|| start.map(|rect| rect.1))
-        .unwrap_or(tb_left);
-    let left_edge = start
-        .map(|rect| rect.0)
-        .filter(|left| ((*left - tb_left) as f64) / scale > 220.0)
-        .or_else(|| rebar.map(|rect| rect.0))
-        .unwrap_or(tb_right);
+    let gap = right_gap_px.max(0);
     let (left, right) = if side == "right" {
-        (
-            apps_right + inset,
-            tray_left.unwrap_or(tb_right) - right_gap_px.max(0),
-        )
+        let mut right = tray_left - gap;
+        if let Some(neighbor) = apps.neighbor {
+            // Nothing but the app group may sit left of this edge, so a strip
+            // that ran all the way to the tray would draw over it: Widgets on a
+            // left-aligned taskbar lives exactly there.
+            if neighbor > apps.right && neighbor < right {
+                right = neighbor - gap;
+            }
+        }
+        (apps.right + inset, right)
     } else {
-        (tb_left + inset, left_edge)
+        (tb_left + inset, apps.left)
     };
     if right - left < (MIN_STRIP_DIP * scale) as i32 {
         return None;
@@ -239,10 +260,10 @@ fn contract_edges(
 /// The hosted library measures its own slot (and leaves a 250 px hole before
 /// the tray on this machine), so VOV positions its own window against the real
 /// taskbar children instead. Everything here is a pure read of Win32 rects.
-fn band_box(side: &str, scale: f64, height_px: i32) -> Option<BandBox> {
+fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
     let taskbar = taskbar_window();
     if taskbar.is_null() {
-        return None;
+        return Placement::NoTaskbar;
     }
     let mut tb = RECT {
         left: 0,
@@ -259,14 +280,21 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Option<BandBox> {
     if unsafe { GetWindowRect(taskbar, &mut tb) } == 0
         || unsafe { GetClientRect(taskbar, &mut client) } == 0
     {
-        return None;
+        return Placement::NoTaskbar;
     }
     let taskbar_h = client.bottom - client.top;
     // An auto-hidden taskbar slides below the screen; the overlay must go with
     // it instead of floating over the desktop.
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     if taskbar_h < 8 || tb.top >= screen_h - 2 || tb.bottom <= 0 {
-        return None;
+        return Placement::NoTaskbar;
+    }
+    // A fullscreen window leaves the taskbar exactly where it is, so none of the
+    // rect checks above can see it. Ask the shell and the foreground window
+    // instead (see fullscreen.rs); one 500 ms relayout round is the most a
+    // fullscreen app that just started can overlap the strip.
+    if crate::fullscreen::active() {
+        return Placement::Fullscreen;
     }
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
@@ -288,36 +316,34 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Option<BandBox> {
     // block, so the group's right edge is the mirror of Start's left edge:
     // group_right = taskbar_left + taskbar_right - Start.left. That is exact
     // (measured within 1 px on 2/3/4 buttons) and, unlike UIA, cannot wedge when
-    // Explorer's accessibility provider stops answering. Left-aligned taskbars
-    // fall back to UIA / ReBar.
-    let apps_right = if crate::taskbar::windows_taskbar_centered() {
-        start
-            .map(|rect| {
-                let mirrored = tb.left + tb.right - rect.left + 1;
-                mirrored
-                    .min(tray_left)
-                    .max(rebar_right.min(tray_left))
-            })
-            .unwrap_or(rebar_right)
+    // Explorer's accessibility provider stops answering.
+    //
+    // A left-aligned taskbar has no such symmetry: Start sits at the far left and
+    // the group only starts after Search, Task View and Widgets. There the group
+    // comes from UI Automation's TaskbarFrame children (apps_edge.rs). When that
+    // sample is unknown or stale the strip is not drawn at all - the old ReBar
+    // fallback was one to seven buttons short, which is what put chips on top of
+    // the last app icon.
+    let apps = if crate::taskbar::windows_taskbar_centered() {
+        start.map(|rect| {
+            let mirrored = tb.left + tb.right - rect.left + 1;
+            crate::apps_edge::AppsSpan {
+                left: rect.left,
+                right: mirrored.min(tray_left).max(rebar_right.min(tray_left)),
+                neighbor: None,
+            }
+        })
     } else {
-        let uia_right = crate::apps_edge::cached();
-        if uia_right > tb.left && uia_right <= tray_left {
-            uia_right
-        } else {
-            rebar_right
-        }
+        crate::apps_edge::cached()
     };
-    let (left, right) = contract_edges(
-        side,
-        scale,
-        tb.left,
-        tb.right,
-        start.map(|rect| (rect.left, rect.right)),
-        rebar.map(|rect| (rect.left, apps_right)),
-        Some(tray_left),
-        RIGHT_GAP_PX,
-    )?;
-    Some(BandBox {
+    let Some(apps) = apps else {
+        return Placement::NoFreeStrip;
+    };
+    let Some((left, right)) = contract_edges(side, scale, tb.left, &apps, tray_left, RIGHT_GAP_PX)
+    else {
+        return Placement::NoFreeStrip;
+    };
+    Placement::Place(BandBox {
         // Top-level window: both axes are screen coordinates.
         x: left,
         y: tb.top + (taskbar_h - h) / 2,
@@ -325,11 +351,50 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Option<BandBox> {
         h,
         region_left: left,
         region_right: right,
-        apps_right,
+        apps_left: apps.left,
+        apps_right: apps.right,
+        apps_neighbor: apps.neighbor,
         tray_left: tray.map(|rect| rect.left).unwrap_or(tb.right),
         taskbar_top: tb.top,
         taskbar_h,
     })
+}
+
+/// Take the band off the screen and forget what it was showing.
+///
+/// The reason is not just for the log: a fullscreen window, an auto-hidden
+/// taskbar and a strip with no room all end here, and a support report that
+/// says "no free strip" for a fullscreen video sends the next reader to the
+/// wrong place.
+fn hide_band(index: i32, generation: u64, record: &BandState, reason: Placement) {
+    if record.hidden_for_space {
+        return;
+    }
+    let hwnd = record.hwnd as HWND;
+    unsafe { ShowWindow(hwnd, 0) };
+    update_state(generation, |record| {
+        record.hidden_for_space = true;
+        record.hits.clear();
+        record.meta.clear();
+    });
+    if debug_on() {
+        let why = match reason {
+            Placement::Fullscreen => {
+                if crate::fullscreen::active() {
+                    "a fullscreen window owns the screen"
+                } else {
+                    "the screen was fullscreen a moment ago"
+                }
+            }
+            Placement::NoTaskbar => "the taskbar is not where it should be",
+            Placement::NoFreeStrip => "the app buttons left no free strip",
+            Placement::Place(_) => "unreachable",
+        };
+        trace(&format!(
+            "hide: idx={index} gen={generation} {why} (quns={:?})",
+            crate::fullscreen::last_shell_state()
+        ));
+    }
 }
 
 /// Move one band onto the contract box. Returns true when the window size
@@ -339,26 +404,21 @@ fn place_band(index: i32, generation: u64) -> bool {
         return false;
     };
     let hwnd = record.hwnd as HWND;
-    let Some(target) = band_box(&record.side, current_scale(), (record.height_dip * record.scale).round() as i32)
-    else {
+    let target = match band_box(
+        &record.side,
+        current_scale(),
+        (record.height_dip * record.scale).round() as i32,
+    ) {
+        Placement::Place(target) => target,
         // Explorer is rebuilding the bar, the taskbar is auto-hidden, the
-        // display went away, or the app buttons filled the free strip: an
-        // overlay must not float over a bar that is not there, and it must not
+        // display went away, a fullscreen app owns the screen, or the app
+        // buttons filled the free strip: an overlay must not float over a bar
+        // that is not there, over a video the owner is watching, and it must not
         // leave hit rectangles over app buttons it no longer owns.
-        if !record.hidden_for_space {
-            unsafe { ShowWindow(hwnd, 0) };
-            update_state(generation, |record| {
-                record.hidden_for_space = true;
-                record.hits.clear();
-                record.meta.clear();
-            });
-            if debug_on() {
-                trace(&format!(
-                    "hide: idx={index} gen={generation} the taskbar has no free strip"
-                ));
-            }
+        reason => {
+            hide_band(index, generation, &record, reason);
+            return false;
         }
-        return false;
     };
     update_state(generation, |record| record.hidden_for_space = false);
     let mut outer = RECT {
@@ -404,10 +464,12 @@ fn place_band(index: i32, generation: u64) -> bool {
     });
     if debug_on() {
         trace(&format!(
-            "place: idx={index} gen={generation} region={}..{} apps_right={} tray_left={} taskbar_top={} taskbar_h={} ({},{}) {}x{} dip={:.1}x{:.1}",
+            "place: idx={index} gen={generation} region={}..{} apps={}..{} neighbor={:?} tray_left={} taskbar_top={} taskbar_h={} ({},{}) {}x{} dip={:.1}x{:.1}",
             target.region_left,
             target.region_right,
+            target.apps_left,
             target.apps_right,
+            target.apps_neighbor,
             target.tray_left,
             target.taskbar_top,
             target.taskbar_h,
@@ -1573,89 +1635,75 @@ fn first_frame(record: &BandState, from_cache: bool, render_ms: u128, upload_ms:
 #[cfg(test)]
 mod tests {
     use super::{contract_edges, RIGHT_GAP_PX};
+    use crate::apps_edge::AppsSpan;
 
     // The real picture at 150% (measured on the owner's machine): Start
-    // 1179..1248, ReBarWindow32 1248..1314, TrayNotifyWnd starts at 2152, and
+    // 1179..1248, the app group 1248..1314, TrayNotifyWnd starts at 2152, and
     // UIA puts the "show hidden icons" button's left border at 2151.
-    fn real_150() -> Option<(i32, i32)> {
-        contract_edges(
-            "right",
-            1.5,
-            0,
-            2560,
-            Some((1179, 1248)),
-            Some((1248, 1314)),
-            Some(2152),
-            RIGHT_GAP_PX,
-        )
+    fn span(left: i32, right: i32, neighbor: Option<i32>) -> AppsSpan {
+        AppsSpan {
+            left,
+            right,
+            neighbor,
+        }
+    }
+
+    fn real_150(side: &str) -> Option<(i32, i32)> {
+        contract_edges(side, 1.5, 0, &span(1179, 1314, Some(2151)), 2152, RIGHT_GAP_PX)
     }
 
     #[test]
     fn the_right_strip_keeps_a_two_pixel_gap_to_the_tray() {
         // 2152 (TrayNotifyWnd) - 2 px optical gap = 2150; the rail ink stops at
         // 2149, two pixels before the button's 2151 border.
-        assert_eq!(real_150(), Some((1326, 2150)));
+        assert_eq!(real_150("right"), Some((1326, 2150)));
     }
 
     #[test]
-    fn the_left_strip_is_flush_with_start() {
-        let edges = contract_edges(
-            "left",
-            1.5,
-            0,
-            2560,
-            Some((1179, 1248)),
-            Some((1248, 1314)),
-            Some(2152),
-            RIGHT_GAP_PX,
-        );
-        // 8 DIP outer inset on the screen edge; 0 gap on the Start edge.
-        assert_eq!(edges, Some((12, 1179)));
+    fn the_left_strip_is_flush_with_the_app_group() {
+        // 8 DIP outer inset on the screen edge; 0 gap on the group edge.
+        assert_eq!(real_150("left"), Some((12, 1179)));
+    }
+
+    /// The old rule only trusted Start's left edge when it sat more than 220 DIP
+    /// from the screen edge, because on a left-aligned taskbar Start is at the
+    /// far left. A left-aligned taskbar has no gap there at all, so that
+    /// heuristic threw the real group edge away. UI Automation reports the group
+    /// itself now, and the number is used as-is.
+    #[test]
+    fn a_left_aligned_taskbar_uses_the_measured_group_edge() {
+        // Start 12..80, Task View 80..124, two app buttons 124..256. There is no
+        // free space left of Start, so the left strip has nothing to paint, and
+        // the right strip starts after the group rather than after Start.
+        let left = contract_edges("left", 1.5, 0, &span(12, 256, None), 2400, RIGHT_GAP_PX);
+        assert!(left.is_none(), "no room left of Start, got {left:?}");
+        let right = contract_edges("right", 1.5, 0, &span(12, 256, None), 2400, RIGHT_GAP_PX);
+        assert_eq!(right, Some((268, 2398)));
+    }
+
+    /// Widgets sits between the app group and the tray on a left-aligned bar.
+    /// The strip must stop before it instead of drawing over it.
+    #[test]
+    fn a_button_right_of_the_group_becomes_the_right_boundary() {
+        let edges = contract_edges("right", 1.5, 0, &span(12, 256, Some(2300)), 2400, RIGHT_GAP_PX);
+        assert_eq!(edges, Some((268, 2298)));
     }
 
     #[test]
     fn a_strip_narrower_than_one_chip_is_not_painted() {
-        let edges = contract_edges(
-            "right",
-            1.5,
-            0,
-            2560,
-            Some((1179, 1248)),
-            Some((1900, 2001)),
-            Some(2000),
-            RIGHT_GAP_PX,
-        );
+        let edges = contract_edges("right", 1.5, 0, &span(1179, 2001, None), 2000, RIGHT_GAP_PX);
         assert!(edges.is_none(), "an 86 px strip must be hidden, got {edges:?}");
     }
 
     #[test]
     fn a_90_dip_strip_still_fits_one_chip() {
-        let edges = contract_edges(
-            "right",
-            1.5,
-            0,
-            2560,
-            Some((1179, 1248)),
-            Some((1900, 2001)),
-            Some(2148),
-            RIGHT_GAP_PX,
-        );
+        let edges = contract_edges("right", 1.5, 0, &span(1179, 2001, None), 2148, RIGHT_GAP_PX);
         assert_eq!(edges, Some((2013, 2146)));
     }
 
     #[test]
     fn a_100_percent_left_strip_keeps_only_the_outer_inset() {
-        let edges = contract_edges(
-            "left",
-            1.0,
-            0,
-            1920,
-            Some((700, 760)),
-            Some((760, 820)),
-            Some(1700),
-            RIGHT_GAP_PX,
-        );
+        let edges = contract_edges("left", 1.0, 0, &span(700, 820, None), 1700, RIGHT_GAP_PX);
         assert_eq!(edges, Some((8, 700)));
     }
 }
-

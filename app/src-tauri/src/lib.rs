@@ -5,6 +5,7 @@ mod band_host;
 mod boot;
 mod commands;
 mod elevation;
+mod fullscreen;
 mod instance;
 mod menu;
 mod notify;
