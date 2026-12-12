@@ -68,6 +68,106 @@ pub(crate) const RIGHT_GAP_PX: i32 = 2;
 /// Narrowest free strip that still fits one chip (74 DIP slot + 12 DIP row
 /// padding). Below this the band hides and leaves the space to the app buttons.
 pub(crate) const MIN_STRIP_DIP: f64 = 88.0;
+/// The taskbar's own rectangle and the last moment it moved. A mode change
+/// animates the bar in or out; painting a strip onto a bar that is still
+/// sliding is the flash the owner sees even when the fullscreen verdict is
+/// already correct.
+static BAR_LAST: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
+
+/// Is the band's own patch of screen covered by something that is not the bar?
+///
+/// This is the safety net for the case the owner photographed: a fullscreen
+/// video or game keeps our overlay above it (the band is an owned window of the
+/// topmost taskbar, so it floats above every normal window). When the geometry
+/// probe cannot produce a box, the 600 ms grace below would keep the last frame
+/// up - which is exactly a strip drawn on top of the video. Ask the hit test
+/// directly instead of trusting the frame.
+fn band_rect_is_covered(rect: &RECT) -> bool {
+    unsafe {
+        let class: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
+        let shell = FindWindowW(class.as_ptr(), std::ptr::null());
+        let probe = POINT {
+            x: (rect.left + rect.right) / 2,
+            y: (rect.top + rect.bottom) / 2,
+        };
+        let hit = WindowFromPoint(probe);
+        if hit.is_null() {
+            return false;
+        }
+        let root = GetAncestor(hit, GA_ROOT);
+        !root.is_null() && root != shell
+    }
+}
+
+/// Is something else actually sitting on top of the bar?
+///
+/// Every other signal asks a proxy question: is the foreground window
+/// fullscreen, does the shell think an app is fullscreen, is that window big
+/// enough. Exclusive-fullscreen games break all of them - measured on the
+/// owner's machine, the game replaced its window when it switched to exclusive
+/// fullscreen, so the foreground handle no longer matched the window covering
+/// the screen and the shell dropped back to "nothing special": both signals
+/// said "not fullscreen" and the strip was painted over the game.
+///
+/// This asks the question the user cares about with one hit test: what is the
+/// topmost window where the strip lives? If it is not the taskbar (or one of its
+/// children), the bar is covered and the strip must not be drawn.
+fn bar_is_covered(tb: &RECT, strip_left: i32, strip_right: i32) -> bool {
+    unsafe {
+        let class: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
+        let shell = FindWindowW(class.as_ptr(), std::ptr::null());
+        // Probe the middle of the strip's own patch of bar. The tray corner is
+        // the wrong place to ask: Explorer's flyouts (overflow chevron, clock,
+        // Start) are separate top-level XAML islands that come and go there, and
+        // probing them reported "covered" for thirteen seconds straight while
+        // the owner was only alt-tabbing between a video and a chat window.
+        let probe = POINT {
+            x: (strip_left + strip_right) / 2,
+            y: (tb.top + tb.bottom) / 2,
+        };
+        let hit = WindowFromPoint(probe);
+        if hit.is_null() {
+            return false;
+        }
+        let root = GetAncestor(hit, GA_ROOT);
+        if root.is_null() {
+            return false;
+        }
+        root != shell
+    }
+}
+
+static BAR_CHANGED_AT: AtomicU64 = AtomicU64::new(0);
+
+/// True when the taskbar rectangle has not moved for `ms`.
+fn bar_settled(ms: u64) -> bool {
+    let changed = BAR_CHANGED_AT.load(Ordering::Relaxed);
+    // Never blame the bar before it has been observed moving once: the first
+    // frame after launch must not be a hold, or the strip blinks on startup.
+    changed == 0 || crate::taskbar::now_ms() - (changed as i64) >= ms as i64
+}
+
+/// Remember the bar's rectangle, noting when it changed.
+fn note_bar_rect(tb: &RECT) {
+    let now_rect = (tb.left, tb.top, tb.right, tb.bottom);
+    let mut last = match BAR_LAST.lock() {
+        Ok(last) => last,
+        Err(_) => return,
+    };
+    if *last != Some(now_rect) {
+        *last = Some(now_rect);
+        BAR_CHANGED_AT.store(crate::taskbar::now_ms() as u64, Ordering::Relaxed);
+    }
+}
+
+/// How long the strip stays down after a fullscreen cover goes away, so a game's
+/// own mode-change flash cannot make it blink. Hiding is immediate; coming back
+/// is the only side that waits.
+const FULLSCREEN_SETTLE_MS: u64 = 150;
+/// A cover must last this long before the strip is un-drawn.
+const COVER_DEBOUNCE_MS: i64 = 200;
+/// How long the bar must hold still before the strip is painted onto it.
+const BAR_SETTLE_MS: u64 = 250;
 
 /// Class name of the band window, UTF-16, NUL terminated.
 const CLASS: &[u16] = &[
@@ -112,6 +212,14 @@ struct BandState {
     /// and the hit rectangles are empty, so the hover label cannot fire over an
     /// app button the band no longer owns.
     hidden_for_space: bool,
+    /// First moment the geometry could not be read. A transient miss must not
+    /// blink the strip; only a sustained one hides it.
+    miss_since: Option<i64>,
+    /// When the bar started being covered. A cover that lasts only a frame or
+    /// two (Explorer's Alt-Tab switcher, the overflow flyout, the clock) must not
+    /// un-draw the strip: it is behind the cover anyway, and hiding it there is
+    /// exactly the flicker the owner keeps seeing when switching windows.
+    covered_since: Option<i64>,
     /// Something has been uploaded to this window (possibly before attaching).
     painted: bool,
     /// The visible-first-frame mark has been written.
@@ -203,6 +311,9 @@ enum Placement {
     Place(BandBox),
     /// A fullscreen window (or a fullscreen shell state) owns the screen.
     Fullscreen,
+    /// The screen was covered a moment ago; wait for it to settle before
+    /// drawing again, so a mode change cannot flash the strip.
+    Settling,
     /// The taskbar is there but the strip is narrower than one chip.
     NoFreeStrip,
     /// No taskbar: Explorer is down, or the bar is auto-hidden.
@@ -272,11 +383,17 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
     if crate::fullscreen::active() {
         return Placement::Fullscreen;
     }
+    // No wait-for-settle: the owner compared this against the taskbar's own
+    // icons, which appear with the bar instead of a quarter second later. With
+    // bar_is_covered the verdict is exact, so a delay here only makes the strip
+    // lag behind the bar it rides on.
     match shell_box(side, scale, height_px) {
         ShellBar::Place(target) => return Placement::Place(target),
         // The Windows bar is there and simply full. Do not fall through to a
         // dock: the bar the owner is looking at is this one.
         ShellBar::NoFreeStrip => return Placement::NoFreeStrip,
+        ShellBar::Settling => return Placement::Settling,
+        ShellBar::Covered => return Placement::Fullscreen,
         ShellBar::Missing => {}
     }
     // The Windows bar is gone (auto-hidden, replaced by a dock, or Explorer is
@@ -320,6 +437,10 @@ fn height_dip(height_px: i32, scale: f64) -> f64 {
 enum ShellBar {
     Place(BandBox),
     NoFreeStrip,
+    /// The bar is there and has room, but it is still animating.
+    Settling,
+    /// Something else is on top of the bar (a fullscreen game or video).
+    Covered,
     Missing,
 }
 
@@ -361,6 +482,7 @@ fn shell_box(side: &str, scale: f64, height_px: i32) -> ShellBar {
     if taskbar_h < 8 || tb.top >= screen_h - 2 || tb.bottom <= 0 || unsafe { IsWindowVisible(taskbar) } == 0 {
         return ShellBar::Missing;
     }
+    note_bar_rect(&tb);
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
     } else {
@@ -407,6 +529,13 @@ fn shell_box(side: &str, scale: f64, height_px: i32) -> ShellBar {
     let Some((left, right)) = contract_edges(side, scale, tb.left, &apps, tray_left, RIGHT_GAP_PX) else {
         return ShellBar::NoFreeStrip;
     };
+    // Direct question, asked where the strip actually goes: is anything else on
+    // top of that patch of bar? This is the signal that catches exclusive
+    // fullscreen, a window that is not the foreground one, and a game that
+    // rebuilt its window on the mode switch.
+    if bar_is_covered(&tb, left, right) {
+        return ShellBar::Covered;
+    }
     ShellBar::Place(BandBox {
         // Top-level window: both axes are screen coordinates.
         x: left,
@@ -451,6 +580,7 @@ fn hide_band(index: i32, generation: u64, record: &BandState, reason: Placement)
                     "the screen was fullscreen a moment ago"
                 }
             }
+            Placement::Settling => "waiting for the screen to settle after fullscreen",
             Placement::NoTaskbar => "the taskbar is not where it should be",
             Placement::NoFreeStrip => "the app buttons left no free strip",
             Placement::Place(_) => "unreachable",
@@ -480,12 +610,64 @@ fn place_band(index: i32, generation: u64) -> bool {
         // buttons filled the free strip: an overlay must not float over a bar
         // that is not there, over a video the owner is watching, and it must not
         // leave hit rectangles over app buttons it no longer owns.
+        // A fullscreen cover or a bar that is still animating must be honoured
+        // at once. A geometry read that failed for one frame must not: the strip
+        // is still where it belongs, and hiding it would be the blink.
+        reason @ (Placement::NoFreeStrip | Placement::NoTaskbar) => {
+            // Geometry could not be read, but the strip may still be floating
+            // over a fullscreen video. Ask the hit test on the band's own rect:
+            // if anything that is not the taskbar sits there, hide now.
+            let mut own = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            if unsafe { GetWindowRect(hwnd, &mut own) } != 0
+                && own.right > own.left
+                && band_rect_is_covered(&own)
+            {
+                hide_band(index, generation, &record, Placement::Fullscreen);
+                return false;
+            }
+            let now = crate::taskbar::now_ms();
+            let since = record.miss_since.unwrap_or(now);
+            if record.miss_since.is_none() {
+                update_state(generation, |record| record.miss_since = Some(now));
+                if debug_on() {
+                    trace(&format!(
+                        "miss: idx={index} gen={generation} {reason:?} - keeping the frame for 600 ms"
+                    ));
+                }
+                return false;
+            }
+            if now - since < 600 {
+                return false;
+            }
+            hide_band(index, generation, &record, reason);
+            return false;
+        }
+        // Covered by a fullscreen window or a shell flyout. Hiding is only
+        // invisible-if-late: the strip sits behind the cover, so waiting 200 ms
+        // costs nothing, while hiding instantly makes every Alt-Tab and every
+        // tray flyout blink the strip.
+        reason @ (Placement::Fullscreen | Placement::Settling) => {
+            let now = crate::taskbar::now_ms();
+            let since = record.covered_since.unwrap_or(now);
+            if record.covered_since.is_none() {
+                update_state(generation, |record| record.covered_since = Some(now));
+            }
+            if now - since < COVER_DEBOUNCE_MS {
+                return false;
+            }
+            hide_band(index, generation, &record, reason);
+            return false;
+        }
         reason => {
             hide_band(index, generation, &record, reason);
             return false;
         }
     };
-    update_state(generation, |record| record.hidden_for_space = false);
+    update_state(generation, |record| {
+        record.hidden_for_space = false;
+        record.miss_since = None;
+        record.covered_since = None;
+    });
     let mut outer = RECT {
         left: 0,
         top: 0,
@@ -738,6 +920,39 @@ pub(crate) fn start_watch(app: &AppHandle) {
         let _ = app.run_on_main_thread(move || relayout(&for_job));
         drop(handle);
     });
+}
+
+/// Hide every band this instant, without deciding anything.
+///
+/// The strip is an owned window of the topmost taskbar, so it floats above
+/// every normal window - including a borderless fullscreen video or game. Any
+/// frame where our verdict is still "show" therefore paints chips on top of the
+/// owner's video (photographed twice). The fix is to stop guessing: whenever the
+/// scene may have changed, hide first and decide afterwards. One frame of
+/// absence is invisible; one frame of chips on a video is not.
+pub(crate) fn hide_all_now() {
+    let bands: Vec<(i32, u64)> = STATE
+        .lock()
+        .map(|records| records.iter().map(|r| (r.index, r.generation)).collect())
+        .unwrap_or_default();
+    for (index, generation) in bands {
+        let Some(record) = with_state(generation) else {
+            continue;
+        };
+        if record.hidden_for_space {
+            continue;
+        }
+        let hwnd = record.hwnd as HWND;
+        unsafe { ShowWindow(hwnd, 0) };
+        update_state(generation, |record| {
+            record.hidden_for_space = true;
+            record.hits.clear();
+            record.meta.clear();
+        });
+        if debug_on() {
+            trace(&format!("hide-now: idx={index} gen={generation} scene changed"));
+        }
+    }
 }
 
 /// Re-assert the box on every band. Cheap (a handful of rect reads) and safe to
@@ -1385,6 +1600,8 @@ pub(crate) fn create_locked(app: &AppHandle, index: i32) -> Result<(), String> {
         meta: Vec::new(),
         attached: false,
         hidden_for_space: false,
+        miss_since: None,
+        covered_since: None,
         painted: false,
         first_frame_done: false,
         created_ms: boot_ms(),
@@ -1408,9 +1625,13 @@ pub(crate) fn create_locked(app: &AppHandle, index: i32) -> Result<(), String> {
     });
     crate::boot::mark("band-attach");
     crate::note_band_attached();
+    // place_band() shows the window itself (SetWindowPos with SWP_SHOWWINDOW) -
+    // and it may also have decided to keep it hidden because a fullscreen app
+    // owns the screen. The unconditional ShowWindow that used to sit here undid
+    // that decision: measured at startup the band ended up visible at
+    // (-32000,-32000), which also made IsWindowVisible lie to every sampler.
     place_band(index, generation);
     paint_index(app, index, false);
-    unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
     keep_above_taskbar(hwnd);
     trace_geometry(hwnd, "shown");
     trace(&format!(

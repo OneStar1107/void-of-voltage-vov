@@ -228,3 +228,14 @@ post 一次 `relayout`（40ms 节流）。**不要**在这条链路上加轮询�
 `place: anchor=dock region=1358..1718 taskbar_top=1450 taskbar_h=110`。三枚芯片在 8 个 dock 图标正上方，无重叠。
 
 已知限制：本机没有真实第三方 dock，「悬浮」分支用同形状自建 bar 验证；dock 若把图标铺到最右端、又恰好是铺满屏宽的形态，仍可能被盖。
+
+## 13. 全屏内容一帧都不能被压住（0.9.4.1.0.8）
+
+带区是任务栏（topmost）的 owned window，因此它**永远在所有普通窗口之上**——包括无边框全屏视频/游戏。任何一帧「判断还没跟上」都会表现为芯片画在视频上（已两次截图实证）。
+
+所以改成 **hide-first, decide-after**：`EventSystemForeround/Minimize/LocationChange` 任一触发 → `band_host::hide_all_now()` 立刻 SW_HIDE → 约 12ms 后重判（`post_relayout_soon()`）→ 任务栏那块确实没被盖住才画回。
+
+判据顺序（0.8）：① hide-first 立即收起；② `bar_is_covered` 在**带区自己那块**任务栏做 WindowFromPoint（不是托盘角）；③ 前台窗口几何（无标题栏 && 两轴 ≥90%）；④ Explorer 覆盖层（XamlExplorerHostIslandWindow / ForegroundStaging / TaskListThumbnailWnd / MultitaskingViewFrame）一律排除；⑤ 系统 QUNS 只在完全没有前台窗口时采信；⑥ 几何读失败 600ms 宽限时，若带区自己那块被盖住，立刻收（不等宽限）。
+
+验收：极速连切 72 次（40×无间隔 / 20×60ms / 12×15ms），98 次状态变化，`vis=True 且 quns=2` 的帧数 = **0**。
+
