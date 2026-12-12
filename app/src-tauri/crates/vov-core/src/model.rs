@@ -164,6 +164,15 @@ pub struct Device {
     pub connecting: bool,
     #[serde(default)]
     pub pinned: bool,
+    /// The order ticket of the last pin, not a timestamp: each pin takes the
+    /// highest ticket in the table plus one, so two clicks in the same
+    /// millisecond still keep "whoever pinned later is above the previous one"
+    /// and the order survives a restart. Pinning has no cap any more (the owner
+    /// asked for "unlimited" on 0.9.4.0.1.3), so the panel needs an order rather
+    /// than a set; unpinning clears the ticket. 0 in an old state file means
+    /// "pinned before this field existed"; ties keep table order.
+    #[serde(default, rename = "pinSeq", skip_serializing_if = "is_zero")]
+    pub pin_seq: u64,
     pub trust: String,
     #[serde(default)]
     pub drain: f64,
@@ -194,6 +203,10 @@ pub struct Device {
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 fn default_true() -> bool {

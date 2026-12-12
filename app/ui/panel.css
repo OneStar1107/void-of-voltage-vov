@@ -118,18 +118,6 @@ input { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 
-.ptabs { display: flex; gap: 0; border-bottom: 1px solid var(--line); }
-.ptabs button {
-  flex: 1;
-  padding: 7px 0;
-  font: 500 10px/1 var(--mono);
-  letter-spacing: .06em;
-  color: var(--mut2);
-  border-bottom: 1px solid transparent;
-}
-.ptabs button.on { color: var(--fg); border-bottom-color: var(--red); }
-.ptabs button:focus-visible { outline: 1px solid var(--fg); outline-offset: -1px; }
-
 .plist { position: relative; overflow: auto; flex: 1; min-height: 0; overscroll-behavior: contain; }
 /* Drag reorder: grab affordance only while the whole list is reorderable. */
 .plist.can-drag .prow { cursor: grab; }
@@ -255,19 +243,14 @@ input { font: inherit; color: inherit; }
   letter-spacing: .02em;
 }
 .pfoot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Both footer slots are empty since the pinned count moved out (the 桌面 tab and
-   the pin marks carry it), so the bar collapses instead of drawing a rule with
-   nothing under it. A real message written into a slot brings it back. */
+/* Both footer slots are empty (the pin marks carry that state), so the bar
+   collapses instead of drawing a rule with nothing under it. A real message
+   written into a slot brings it back. */
 .pfoot:not(:has(> span:not(:empty))) { display: none; }
 
 .pempty { padding: 26px 16px; text-align: center; color: var(--mut2); }
 .pempty b { display: block; font: 600 11.5px/1.4 var(--sans); color: var(--mut); }
 .pempty span { display: block; font-size: 10px; line-height: 1.7; margin-top: 5px; }
-/* The way back from a filtered empty list is a button, not a hint. */
-.pempty-act { margin-top: 12px; padding: 5px 12px; border: 1px solid var(--line2); border-radius: 3px; background: transparent; color: var(--fg); font: 500 9.5px/1 var(--sans); cursor: pointer; }
-.pempty-act:hover { border-color: var(--fg); }
-.pempty-act:focus-visible { outline: 1.5px solid currentColor; outline-offset: 2px; }
-
 @media (prefers-reduced-motion: reduce) {
   .panel { animation: none; }
   .prow:hover::before { animation: none; transform: scaleY(1); }

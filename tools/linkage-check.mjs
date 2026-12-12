@@ -157,13 +157,20 @@ const widgetForms = WIDGETS.map((f) => uniq([...js(f).matchAll(/form\s*===\s*'([
 check('widgets-draw-the-same-forms', widgetForms.every((forms) => same(forms, widgetForms[0])),
   widgetForms.map((forms, i) => WIDGETS[i] + ': ' + forms.join(',')));
 
-const panelEvents = ['onPanelShown', 'onPanelFilter', 'panelFilter', 'panelFocusTarget', 'onPanelFocus', 'hidePanel', 'showSettings'];
+const panelEvents = ['onPanelShown', 'panelFocusTarget', 'onPanelFocus', 'hidePanel', 'showSettings', 'panelOrder', 'RP.pin('];
 const panelMissing = [];
 for (const f of PANELS) {
   const text = js(f);
   for (const need of panelEvents) if (!text.includes(need)) panelMissing.push(f + ' missing ' + need);
 }
 check('panels-answer-the-same-events', panelMissing.length === 0, panelMissing);
+
+/* The "全部 / 桌面" filter is gone (0.9.4.0.1.3): the panel is one list, and the
+   pin is the panel's "lock on top". A filter creeping back in would split the
+   list again, so its vocabulary is banned by name. */
+const filterLeaks = [...PANELS, 'panel.html', 'rp.js']
+  .filter((f) => /filterPinned|data-filter|onPanelFilter|panelFilter|noPinned/.test(js(f)));
+check('panels-have-no-filter', filterLeaks.length === 0, filterLeaks);
 
 /* Each skin names its sections differently (PAGES / inline array / SECTIONS), but
    every one of them keys the nav with the same i18n names: compare those. */

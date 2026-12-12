@@ -732,11 +732,8 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   background: #1e1e22;
   overflow: hidden;
 }
-.bandbar[data-theme="light"] { background: #eef0f4; }
 .bandbar .tbwin { color: rgba(245, 245, 247, .62); }
-.bandbar[data-theme="light"] .tbwin { color: rgba(29, 29, 31, .5); }
 .bandbar .clock { color: rgba(245, 245, 247, .74); }
-.bandbar[data-theme="light"] .clock { color: rgba(29, 29, 31, .62); }
 .bandbar .vovband-wrap {
   flex: 1 1 auto;
   min-width: 0;

@@ -236,14 +236,6 @@ fn apply_cli() {
         if argument == "--menu" {
             std::env::set_var("VOV_SHOW_MENU", "1");
         }
-        if let Some(value) = argument.strip_prefix("--panel-filter=") {
-            // Verification hook: build the panel with a filter already applied, so
-            // a filtered empty state can be checked from a terminal instead of a
-            // click at a guessed coordinate.
-            if value == "pinned" || value == "all" {
-                std::env::set_var("VOV_PANEL_FILTER", value);
-            }
-        }
         if let Some(value) = argument.strip_prefix("--panel=") {
             std::env::set_var("VOV_SHOW_PANEL", value);
         } else if argument == "--panel" {
@@ -281,6 +273,10 @@ fn apply_cli() {
             // same process (the stale-page case), then leave it up for a shot.
             std::env::set_var("VOV_SHOW_MENU", "1");
             std::env::set_var("VOV_MENU_CYCLE", "1");
+        } else if argument == "--panel-sticky" {
+            // Verification hook: keep the panel visible after it loses focus so a
+            // terminal can screenshot the real window (see panel::build_now).
+            std::env::set_var("VOV_PANEL_STICKY", "1");
         } else if argument == "--boot-trace" {
             // Verification hook: write the startup milestones to
             // %LOCALAPPDATA%\VOV\boot.log so a cold start has numbers, not a
@@ -516,11 +512,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_log_text,
             commands::vov_diag_text,
             commands::vov_export_log,
-            commands::vov_panel_show,
-            commands::vov_panel_focus_target,
+                    commands::vov_panel_focus_target,
             commands::vov_panel_hide,
-            commands::vov_panel_filter,
-            commands::vov_panel_skin,
+                    commands::vov_panel_skin,
             commands::vov_taskbar_metrics,
             commands::vov_taskbar_hits,
             commands::vov_set_device_surface,

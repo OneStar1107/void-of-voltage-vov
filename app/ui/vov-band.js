@@ -10,7 +10,7 @@
      PORCELAIN a paper label: serif figure, a printed rule under the digits, no
                glow, square corners.
 
-   Markup contract: every item is a <button class="vb vb-<form>"> carrying
+   Markup contract: every item is a <span class="vb vb-<form>"> carrying
      data-id        the device the Rust hit map must resolve a click to
      data-level     low | mid | high, the three-tone scale each skin colours
      --vb-frac      0..1 reading, the one number every gauge is drawn from
@@ -125,7 +125,7 @@
     var cls = 'vb vb-' + form + (state === 'low' ? ' low' : '') + (state === 'asleep' ? ' asleep' : '') +
       (state === 'connecting' ? ' connecting' : '') +
       (state === 'unknown' ? ' unk' : '') + (extra ? ' ' + extra : '');
-    return ' type="button" class="' + cls + '"' + (level ? ' data-level="' + level + '"' : '') +
+    return ' class="' + cls + '"' + (level ? ' data-level="' + level + '"' : '') +
       ' data-id="' + esc(device.id) + '" style="--vb-frac:' + fracOf(device).toFixed(4) + '"' +
       // No native title: a title= attribute makes WebView2 open its own tooltip
       // window, and inside the hosted band that window can outlive the hover
@@ -197,16 +197,16 @@
     if (skin === 'porcelain') {
       /* The figure and its rule are one vertical stack (a printed column), so
          the ink line sits 1-2px under the digits instead of on the plate edge. */
-      return '<button' + attrs(device, 'chip') + '>' + ghost + mark +
+      return '<span' + attrs(device, 'chip') + '>' + ghost + mark +
         '<span class="vb-stack">' + numHtml(device) + arcRule() + '</span>' +
-        stateMark(device) + '</button>';
+        stateMark(device) + '</span>';
     }
     if (skin === 'aurora') {
-      return '<button' + attrs(device, 'chip') + '>' + ghost + mark +
-        numHtml(device) + stateMark(device) + arcSvg(device) + '</button>';
+      return '<span' + attrs(device, 'chip') + '>' + ghost + mark +
+        numHtml(device) + stateMark(device) + arcSvg(device) + '</span>';
     }
-    return '<button' + attrs(device, 'chip') + '>' + ghost + mark +
-      numHtml(device) + stateMark(device) + gauge(device) + '</button>';
+    return '<span' + attrs(device, 'chip') + '>' + ghost + mark +
+      numHtml(device) + stateMark(device) + gauge(device) + '</span>';
   }
 
   /* Capsule: the pill the design draws (design/rebuilt 01 .bcaps, 02 .bcap,
@@ -231,14 +231,14 @@
     var mark = skin === 'aurora' ? 15 : (skin === 'porcelain' ? 14 : 13);
     var figure = skin === 'aurora' ? numHtml(device) : numHtml(device, true);
     if (skin === 'porcelain') {
-      return '<button' + attrs(device, 'cap') + '>' +
+      return '<span' + attrs(device, 'cap') + '>' +
         '<span class="vb-mark">' + RP.brandMark(device.brand, mark) + '</span>' +
         '<span class="vb-stack">' + figure + arcRule() + '</span>' +
-        stateMark(device) + '</button>';
+        stateMark(device) + '</span>';
     }
-    return '<button' + attrs(device, 'cap') + '>' +
+    return '<span' + attrs(device, 'cap') + '>' +
       '<span class="vb-mark">' + RP.brandMark(device.brand, mark) + '</span>' +
-      figure + stateMark(device) + bar + '</button>';
+      figure + stateMark(device) + bar + '</span>';
   }
 
   /* ---------------- ring geometry ----------------
@@ -337,7 +337,7 @@
     return out + '</svg>';
   }
   function ring(device, skin) {
-    return '<button' + attrs(device, 'ring') + '>' + ringSvg(device, skin) + numHtml(device, true) + '</button>';
+    return '<span' + attrs(device, 'ring') + '>' + ringSvg(device, skin) + numHtml(device, true) + '</span>';
   }
 
   /* ---------------- dial geometry ----------------
@@ -415,7 +415,7 @@
     var angle = 240 + 240 * frac;
     var needle = (rawPct(device) == null || connecting(device)) ? '' :
       '<span class="vb-needle" style="transform:rotate(' + angle.toFixed(1) + 'deg)"></span>';
-    return '<button' + attrs(device, 'dial') + '>' + dialSvg(device, skin) + needle + numHtml(device, true) + '</button>';
+    return '<span' + attrs(device, 'dial') + '>' + dialSvg(device, skin) + needle + numHtml(device, true) + '</span>';
   }
 
   function item(device, form, skin, opts) {
@@ -525,9 +525,9 @@
     opts = opts || {};
     var form = FORMS.indexOf(opts.form) >= 0 ? opts.form : 'chip';
     var skin = SKINS.indexOf(opts.skin) >= 0 ? opts.skin : currentSkin();
-    // Snapshot order, which is the panel's drag order. Pinning still decides the
-    // slot cap and the panel's "desktop" tab, but it no longer moves a device in
-    // the band: the user asked for the order they arranged in the panel.
+    // Snapshot order, which is the panel's drag order. Pinning is the panel's
+    // "lock on top" and never moves a device in the band: the user asked for the
+    // order they arranged in the panel.
     var list = visibleList(devices);
     var max = opts.max == null ? list.length : Math.max(0, opts.max);
     var shown = list.slice(0, max);
@@ -543,13 +543,7 @@
   function renderItems(list, form, skin, opts) {
     var html = list.map(function (device) { return item(device, form, skin, opts); }).join('');
     if (!list.length) {
-      html = '<button type="button" class="vb vb-empty"' + (opts.open ? ' data-open="1"' : '') + '>' +
-        esc(RP.t('noDevices')) + '</button>';
-    }
-    if (opts.passive) {
-      // A preview sits inside a card that is itself the control; strip the
-      // per-item buttons so no interactive element is nested in another.
-      html = html.replace(/<button/g, '<span').replace(/<\/button>/g, '</span>').replace(/ type="button"/g, '');
+      html = '<span class="vb vb-empty">' + esc(RP.t('noDevices')) + '</span>';
     }
     return html;
   }

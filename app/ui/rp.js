@@ -201,6 +201,17 @@
     pinned: function () { return RP.devices.filter(function (d) { return d.pinned && !d.hidden; }); },
     loose: function () { return RP.devices.filter(function (d) { return !d.pinned && !d.hidden; }); },
     visible: function () { return RP.devices.filter(function (d) { return !d.hidden; }); },
+    /* The panel's list order, one rule for all three skins: devices locked to the
+       top come first, the newest lock above the previous one, then every other
+       device in the table order the rest of the app uses. "Unlimited" is the
+       point: no count is capped here (0.9.4.0.1.3). */
+    panelOrder: function (list) {
+      var source = (list || RP.visible()).slice();
+      var top = source.filter(function (d) { return d.pinned; })
+        .sort(function (a, b) { return (b.pinSeq || 0) - (a.pinSeq || 0); });
+      var rest = source.filter(function (d) { return !d.pinned; });
+      return top.concat(rest);
+    },
     /* ---------- surface scopes ----------
        One definition per surface list, because every surface has to draw the
        same devices in the same order: the taskbar band, the desktop widget, the
@@ -282,10 +293,6 @@
     onPanelShown: function (fn) {
       if (!listen) return Promise.resolve(function () {});
       return listen('vov://panel-shown', fn);
-    },
-    onPanelFilter: function (fn) {
-      if (!listen) return Promise.resolve(function () {});
-      return listen('vov://panel-filter', fn);
     },
     onPanelFocus: function (fn) {
       if (!listen) return Promise.resolve(function () {});
@@ -436,12 +443,7 @@
       if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
       return invoke('vov_taskbar_metrics');
     },
-    showPanel: function (deviceId) { return call('vov_panel_show', { deviceId: deviceId || null }); },
     panelFocusTarget: function () { return call('vov_panel_focus_target'); },
-    panelFilter: function () {
-      if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
-      return invoke('vov_panel_filter');
-    },
     setPet: function (id) { return RP.setPref('pet', id); },
     petData: function () {
       if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));

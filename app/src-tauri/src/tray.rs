@@ -6,7 +6,6 @@
 //! from real state every time it opens, so nothing here has to be rebuilt when
 //! the state moves - only the icon itself is repainted.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -14,12 +13,6 @@ use tauri::AppHandle;
 use vov_core::Snapshot;
 
 pub const TRAY_ID: &str = "vov-tray";
-
-static FILTER_PINNED: AtomicBool = AtomicBool::new(false);
-
-pub fn filter_pinned() -> bool {
-    FILTER_PINNED.load(Ordering::SeqCst)
-}
 
 pub fn setup(app: &AppHandle, _snapshot: &Snapshot) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)

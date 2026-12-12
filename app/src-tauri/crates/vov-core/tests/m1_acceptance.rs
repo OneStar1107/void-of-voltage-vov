@@ -73,6 +73,7 @@ fn sample_device(battery: Option<i32>, charging: bool, asleep: bool) -> Device {
         asleep,
         connecting: false,
         pinned: false,
+        pin_seq: 0,
         trust: "verified".to_string(),
         drain: 2.0,
         provider: "test".to_string(),
@@ -538,16 +539,42 @@ fn wizard_setter_validates_step_and_path() {
 }
 
 #[test]
-fn pin_keeps_at_most_six_slots() {
-    let mut store = open();
-    assert_eq!(store.pinned().len(), 4);
-    for id in ["d5", "d6", "d7"] {
-        store.pin(id, true).expect("pin");
+fn pinning_has_no_cap_and_the_newest_pin_leads() {
+    let dir = temp_dir();
+    let path = dir.join("state.json");
+    {
+        let mut store = open_at(path.clone());
+        assert_eq!(store.pinned().len(), 4);
+        for id in ["d5", "d6", "d7"] {
+            store.pin(id, true).expect("pin");
+        }
+        // 0.9.4.0.1.3: the panel's "lock to the top" is unlimited. The old rule
+        // silently unpinned the sixth device when a seventh was added.
+        assert_eq!(store.pinned().len(), 7);
+        let newest_first: Vec<&str> = {
+            let mut pinned = store.pinned();
+            pinned.sort_by(|a, b| b.pin_seq.cmp(&a.pin_seq));
+            pinned.iter().map(|device| device.id.as_str()).collect()
+        };
+        assert_eq!(&newest_first[..3], ["d7", "d6", "d5"]);
+        // Unpin then pin again: the second pin is the newest ticket, so it goes
+        // above everything that was pinned before it.
+        store.pin("d6", false).expect("unpin");
+        assert_eq!(store.by_id("d6").expect("d6").pin_seq, 0);
+        store.pin("d6", true).expect("re-pin");
+        let mut pinned = store.pinned();
+        pinned.sort_by(|a, b| b.pin_seq.cmp(&a.pin_seq));
+        let leader = pinned[0].id.clone();
+        assert_eq!(leader, "d6");
     }
-    assert_eq!(store.pinned().len(), 6);
-    assert!(store.by_id("d7").expect("d7").pinned);
-    // core.js unpins the last other pinned device when adding the 7th
-    assert!(!store.by_id("d6").expect("d6").pinned);
+    // The ticket order is part of the saved state, not a runtime accident.
+    let reopened = reopen(&path);
+    let order: Vec<&str> = {
+        let mut pinned = reopened.pinned();
+        pinned.sort_by(|a, b| b.pin_seq.cmp(&a.pin_seq));
+        pinned.iter().map(|device| device.id.as_str()).collect()
+    };
+    assert_eq!(order[0], "d6");
 }
 
 #[test]

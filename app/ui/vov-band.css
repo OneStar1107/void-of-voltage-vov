@@ -118,14 +118,10 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  cursor: pointer;
-  transition: filter 140ms ease, color 140ms ease;
+  transition: color 140ms ease;
   -webkit-user-select: none;
   user-select: none;
 }
-.vovband .vb:hover { filter: brightness(1.12); }
-.vovband .vb:active { filter: brightness(.9); }
-.vovband .vb:focus-visible { outline: 1.5px solid currentColor; outline-offset: 1px; }
 .vovband .vb[data-level="low"] { --vb-lv: var(--vb-lv-low); }
 .vovband .vb[data-level="mid"] { --vb-lv: var(--vb-lv-mid); }
 .vovband .vb[data-level="high"] { --vb-lv: var(--vb-lv-high); }
@@ -195,7 +191,7 @@
   font-size: 10.5px;
   letter-spacing: .01em;
 }
-.vovband .vb-empty:hover { background: transparent; }
+
 
 /* ---------------- the watermark (chip form only) ----------------
    A ghost of the device outline behind the figure: the brand mark says who the
@@ -584,4 +580,3 @@
 .reduce .vovband .vb-capbar.vb-wait i { animation: none; opacity: .5; }
 .reduce .vovband .vb-arcs.vb-wait .vb-arc-wait { animation: none; opacity: .7; }
 .reduce .vovband .vb-wait-spin { animation: none; }
-

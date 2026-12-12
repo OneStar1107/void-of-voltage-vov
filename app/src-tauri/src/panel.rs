@@ -83,10 +83,7 @@ fn build_now(app: &AppHandle, skin: &str) -> Result<tauri::WebviewWindow, String
     if let Some(existing) = app.get_webview_window(label) {
         return Ok(existing);
     }
-    let page_url = match std::env::var("VOV_PANEL_FILTER").ok().as_deref() {
-        Some("pinned") => format!("{page}?filter=pinned"),
-        _ => page.to_string(),
-    };
+    let page_url = page.to_string();
     let window = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(page_url.into()))
         .title("Void Of Voltage")
         .inner_size(width, height)
@@ -103,7 +100,13 @@ fn build_now(app: &AppHandle, skin: &str) -> Result<tauri::WebviewWindow, String
         .build()
         .map_err(|error| format!("E_PANEL: cannot build {label}: {error}"))?;
     forget_auto_hide(label);
-    ensure_auto_hide(&window);
+    /* Verification hook (--panel-sticky): the panel normally hides the moment it
+       loses focus, and a headless screenshot cannot hold the foreground. With
+       the hook it stays up so the real window can be captured. It changes
+       nothing about focus, ordering or drawing. */
+    if std::env::var_os("VOV_PANEL_STICKY").is_none() {
+        ensure_auto_hide(&window);
+    }
     Ok(window)
 }
 
@@ -155,11 +158,6 @@ fn panel_visible() -> bool {
 pub fn show(app: &AppHandle) -> Result<(), String> {
     clear_focus();
     show_label(app, PANELS[current_index()].1, false, None)
-}
-
-/// Show the panel anchored to the clicked taskbar chip and focus that device.
-pub fn show_for(app: &AppHandle, device_id: &str) -> Result<(), String> {
-    show_for_at(app, device_id, None)
 }
 
 /// Show the panel above a known click point and focus that device.

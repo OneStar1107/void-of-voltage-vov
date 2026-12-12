@@ -800,9 +800,14 @@ kbd {
   border-radius: 4px;
   color: var(--mut);
 }
-.tbwin { display: grid; grid-template-columns: repeat(2, 3px); gap: 2px; }
-.tbwin i { width: 3px; height: 3px; background: currentColor; display: block; }
-.tbsearch { font-size: 12; }
+/* The two left marks are drawn to the same 12px optical size as the tray ring
+   on the right, inside equal 22px cells, so neither reads taller than the other
+   and both sit on the chips' centre line. The old search mark was a text glyph
+   with an invalid unitless font-size, so it inherited 13px and grew taller than
+   the 8px Windows mark next to it. */
+.tbwin { display: grid; grid-template-columns: repeat(2, 5px); gap: 2px; }
+.tbwin i { width: 5px; height: 5px; background: currentColor; display: block; }
+.tbsearch svg { display: block; width: 12px; height: 12px; }
 .band { display: flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; overflow: hidden; }
 .tbtray { position: relative; }
 .trayring { width: 16px; height: 16px; border-radius: 50%; position: relative; }
@@ -975,13 +980,10 @@ button.link { padding: 0 0 2px; background: none; }
 }
 
 
-/* The live taskbar strip follows the real Windows mode, so the preview is not
-   quietly showing a dark bar while the band is drawn on a light one. */
-.taskbar[data-bandtheme="light"] { background: #F3F3F3; color: #1D1D1F; border-top-color: rgba(29, 29, 31, .10); }
-.taskbar[data-bandtheme="light"] .tbstart,
-.taskbar[data-bandtheme="light"] .tbsearch,
-.taskbar[data-bandtheme="light"] .clock,
-.taskbar[data-bandtheme="light"] .traycount { color: #5F5F66; }
+/* Both preview strips (this one and .trayprev above) are pinned to the dark bar.
+   They used to follow SystemUsesLightTheme and turned into a white plate with
+   light ink on it inside this skin's dark page (0.9.4.0.1.3). A settings preview
+   belongs to the page it is drawn on; only the real hosted band follows Windows. */
 
 /* ==========================================================================
    Adapt wizard (M6) · VOID

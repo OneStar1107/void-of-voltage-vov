@@ -227,8 +227,13 @@
   }
 
 
+  /* Every settings preview strip is pinned to the dark bar, whatever Windows is
+     doing. This strip sits inside the skin's own dark surface, and the earlier
+     build let the system mode flip it to light ink on that dark plate: in light
+     Windows the reading went black-on-black and disappeared (0.9.4.0.1.3). Only
+     the real hosted band follows the taskbar; see taskbar.js. */
   function bandThemeOf() {
-    return ui.bandMetrics && ui.bandMetrics.theme === 'light' ? 'light' : 'dark';
+    return 'dark';
   }
 
   /* The taskbar band, fitted by the one pure rule the real band calls, with the
@@ -403,7 +408,7 @@
         pet +
         '<div class="taskbar" data-bandtheme="' + bandTheme + '">' +
           '<span class="tbstart" aria-hidden="true"><span class="tbwin"><i></i><i></i><i></i><i></i></span></span>' +
-          '<span class="tbsearch" aria-hidden="true">\u2315</span>' +
+          '<span class="tbsearch" aria-hidden="true"><svg viewBox="4 4 17 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></span>' +
           (showBand ? '<div class="band">' + (band || bandEmptyHtml()) + '</div>' : '') +
           '<span class="clock" data-clock>' + esc(RP.time()) + '</span>' +
         '</div>' +

@@ -914,24 +914,19 @@ impl StateStore {
             .iter()
             .position(|device| device.id == id)
             .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
+        /* Pinning is the panel's "lock to the top" and it has no cap: the owner
+           asked for unlimited stacking, newest above the previous one. The old
+           loop unpinned the oldest beyond MAX_TASKBAR_SLOTS, which silently took
+           a row off the top while the user was adding another. */
+        let next_seq = self
+            .devices
+            .iter()
+            .map(|device| device.pin_seq)
+            .max()
+            .unwrap_or(0)
+            + 1;
         self.devices[index].pinned = on;
-        if on {
-            while self.pinned().len() > MAX_TASKBAR_SLOTS {
-                let victim = self
-                    .devices
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .find(|(position, device)| {
-                        *position != index && device.pinned && !device.hidden
-                    })
-                    .map(|(position, _)| position);
-                match victim {
-                    Some(position) => self.devices[position].pinned = false,
-                    None => break,
-                }
-            }
-        }
+        self.devices[index].pin_seq = if on { next_seq } else { 0 };
         let name = self.devices[index].name.clone();
         self.push_named_log("pin", "devPinned", &name, on)?;
         self.changed()
@@ -2120,6 +2115,7 @@ mod reorder_tests {
             asleep: false,
             connecting: false,
             pinned: false,
+            pin_seq: 0,
             trust: "verified".to_string(),
             drain: 1.0,
             provider: "test".to_string(),
@@ -2244,6 +2240,7 @@ mod reading_tests {
             asleep: true,
             connecting: false,
             pinned: false,
+            pin_seq: 0,
             trust: "documented".to_string(),
             drain: 1.0,
             provider: "test".to_string(),
@@ -2683,6 +2680,7 @@ mod history_tests {
             asleep: false,
             connecting: false,
             pinned: false,
+            pin_seq: 0,
             trust: "verified".to_string(),
             drain: 1.0,
             provider: "test".to_string(),

@@ -10,11 +10,6 @@
   var refresh = document.getElementById('refresh');
   var close = document.getElementById('close');
   var backdrop = document.getElementById('backdrop');
-  var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-filter]'));
-
-  /* ?filter=pinned is the shell's verification hook (--panel-filter=pinned);
-     without it the panel opens on the full list. */
-  var filter = /[?&]filter=pinned(&|$)/.test(location.search) ? 'pinned' : 'all';
   var query = '';
   var focusId = null;
 
@@ -87,8 +82,7 @@
 
   function filtered() {
     var text = query.trim().toLowerCase();
-    return ordered(RP.visible()).filter(function (device) {
-      if (filter === 'pinned' && !device.pinned) return false;
+    return ordered(RP.panelOrder(RP.visible())).filter(function (device) {
       if (!text) return true;
       var brand = RP.brandOf(device);
       var haystack = [RP.nameOf(device), brand.abbr, brand.zh, device.typeLabel]
@@ -112,7 +106,8 @@
     button.dataset.power = powerOf(device);
     button.setAttribute('aria-label', device.state === 'connecting'
       ? RP.nameOf(device) + ' · ' + t(device.stateKey) + (pct === '\u2014' ? '' : ' · ' + t('lastPct', { n: pct }))
-      : RP.nameOf(device) + ' · ' + pct + (pct === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
+      : RP.nameOf(device) + ' · ' + pct + (pct === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)) +
+        (device.pinned ? ' · ' + t('devPinned') : ''));
     button.tabIndex = 0;
 
     if (device.pinned) {
@@ -219,7 +214,7 @@
   }
 
   function canReorder() {
-    return filter === 'all' && query.trim() === '';
+    return query.trim() === '';
   }
 
   function ordered(devices) {
@@ -368,8 +363,6 @@
     document.documentElement.lang = RP.lang;
     title.textContent = t('panel');
     panel.setAttribute('aria-label', t('panel'));
-    document.getElementById('tab-all').textContent = t('all');
-    document.getElementById('tab-pinned').textContent = t('desktop');
     close.setAttribute('aria-label', t('close'));
     refresh.setAttribute('aria-label', t('refresh'));
     search.setAttribute('aria-label', t('search'));
@@ -380,15 +373,8 @@
     count.title = t('devicesN', { n: RP.visible().length });
     count.setAttribute('aria-label', count.textContent);
 
-    tabs.forEach(function (tab) {
-      var on = tab.dataset.filter === filter;
-      tab.classList.toggle('on', on);
-      tab.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-
-    // No footer sentence. Closing is the ✕ button and the 桌面 tab is the pin
-    // filter, so a line under the list only restated what the layout already
-    // says; AURORA and PORCELAIN dropped theirs for the same reason.
+    // No footer sentence: a line under the list only restated what the layout
+    // already says; AURORA and PORCELAIN dropped theirs for the same reason.
 
     var devices = filtered();
     // Keep the reader where they were: a scan every few minutes must not yank
@@ -396,30 +382,16 @@
     var prevTop = list.scrollTop;
     list.textContent = '';
     if (!devices.length) {
-      /* Three different empties, three different sentences. The pinned tab is a
-         filter over the same table, so with nothing pinned it used to print the
-         "no hardware found" copy - which read as "VOV sees no devices" while the
-         header said 3. Say what is missing and give the way back. */
-      var pinnedOnly = !query && filter === 'pinned';
+      /* Two empties, two sentences: a search that matched nothing, or a machine
+         with no device at all. There is no filtered view left to explain. */
       var empty = document.createElement('div');
       empty.className = 'pempty';
       var b = document.createElement('b');
-      b.textContent = query ? t('searchEmpty') : (pinnedOnly ? t('noPinned') : t('noDevices'));
+      b.textContent = query ? t('searchEmpty') : t('noDevices');
       var span = document.createElement('span');
-      span.textContent = query ? '' : (pinnedOnly ? t('noPinnedHint') : t('noDevicesHint'));
+      span.textContent = query ? '' : t('noDevicesHint');
       empty.appendChild(b);
       empty.appendChild(span);
-      if (pinnedOnly) {
-        var all = document.createElement('button');
-        all.type = 'button';
-        all.className = 'pempty-act';
-        all.textContent = t('showAll');
-        all.addEventListener('click', function (event) {
-          event.stopPropagation();
-          setFilter('all');
-        });
-        empty.appendChild(all);
-      }
       list.appendChild(empty);
     } else {
       devices.forEach(function (device) { list.appendChild(rowFor(device)); });
@@ -434,14 +406,6 @@
     list.scrollTop = keepScroll !== null ? keepScroll : prevTop;   // a drop, or a refresh, must not jump to the top
   }
 
-  function setFilter(next) {
-    filter = next === 'pinned' ? 'pinned' : 'all';
-    query = '';
-    search.value = '';
-    focusId = null;
-    render();
-  }
-
   close.addEventListener('click', function (event) { event.stopPropagation(); hide(); });
   backdrop.addEventListener('click', hide);
   panel.addEventListener('click', function (event) {
@@ -452,9 +416,6 @@
     query = search.value;
     focusId = null;
     render();
-  });
-  tabs.forEach(function (tab) {
-    tab.addEventListener('click', function () { setFilter(tab.dataset.filter); });
   });
   document.getElementById('settings').addEventListener('click', function (event) {
     event.stopPropagation();
@@ -513,7 +474,6 @@
       RP.panelFocusTarget().then(function (id) {
         if (!id) return;
         focusId = id;
-        filter = 'all';
         query = '';
         search.value = '';
         render();
@@ -528,22 +488,12 @@
     RP.onPanelShown(function () {
       query = '';
       search.value = '';
-      /* Never open into an empty filtered list when there is something to show:
-         the pinned tab only has content once a device is pinned, and a panel that
-         opens blank on a desk with three devices reads as "it found nothing". */
-      if (filter === 'pinned' && !RP.pinned().length && RP.visible().length) filter = 'all';
       render();
       applyFocusTarget();
-    });
-    RP.onPanelFilter(function (value) {
-      filter = value ? 'pinned' : 'all';
-      focusId = null;
-      render();
     });
     RP.onPanelFocus(function (id) {
       if (!id) return;
       focusId = id;
-      filter = 'all';
       query = '';
       search.value = '';
       render();
@@ -556,10 +506,7 @@
         row.scrollIntoView({ block: 'center', behavior: RP.reduceMotion() ? 'auto' : 'smooth' });
       });
     });
-    RP.panelFilter().then(function (value) {
-      filter = value ? 'pinned' : 'all';
-      render();
-    }).catch(function () { render(); });
+    render();
   }).catch(function (error) {
     count.textContent = String(error && error.message ? error.message : error);
   });

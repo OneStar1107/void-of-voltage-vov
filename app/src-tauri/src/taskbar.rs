@@ -397,24 +397,17 @@ pub(crate) fn hit_counts() -> (usize, usize) {
     (hits, surfaces)
 }
 
-/// A press retires the hover label before it does anything else, and it does so
-/// whether or not the press landed on a chip: the pointer cannot be resting on a
-/// chip while the panel opens, and when the panel is slow or fails to open the
-/// label must still be gone. Opening the panel comes second, so a failure there
-/// can never leave the label behind.
-fn on_global_click(x: i32, y: i32) {
-    let hit = hit_at(x, y);
-    // Every press on the machine reaches this function: skip the main-thread hop
-    // when there is neither a panel to open nor a label to retire.
-    if hit.is_none() && !crate::tooltip::is_visible() {
+/// A press retires the hover label. It used to also open the panel for the chip
+/// under the pointer; that behaviour is gone (0.9.4.0.1.3): a click on the
+/// taskbar band now leaves the pointer on the taskbar instead of popping a
+/// window over it.
+fn on_global_click(_x: i32, _y: i32) {
+    if !crate::tooltip::is_visible() {
         return;
     }
     let Some(app) = CLICK_APP.get().cloned() else { return };
     let _ = app.clone().run_on_main_thread(move || {
         let _ = crate::tooltip::hide(&app);
-        if let Some((id, _, _, _, _)) = hit {
-            let _ = crate::panel::show_for_at(&app, &id, Some(x));
-        }
     });
 }
 

@@ -10,8 +10,6 @@
   var refresh = document.getElementById('refresh');
   var close = document.getElementById('close');
 
-  /* ?filter=pinned is the shell's verification hook (--panel-filter=pinned). */
-  var filterPinned = /[?&]filter=pinned(&|$)/.test(location.search);
   var query = '';
   var focusId = null;
 
@@ -88,15 +86,15 @@
 
   function filtered() {
     var text = query.trim().toLowerCase();
-    var source = filterPinned ? RP.pinned() : RP.visible();
+    var source = RP.panelOrder(RP.visible());
     var result = source.filter(function (device) {
       if (!text) return true;
       var brand = RP.brandOf(device);
       return [RP.nameOf(device), brand.abbr, brand.en, RP.typeLabel(device)]
         .join(' ').toLowerCase().indexOf(text) !== -1;
     });
-    // Display order is the device table order (a user pitch persisted by
-    // vov_reorder), never a pinned-first sort, or a drag would look ignored.
+    // Locked rows lead, newest lock first (RP.panelOrder), then the device table
+    // order the rest of the app uses; a drag still owns the tail.
     return ordered(result);
   }
 
@@ -181,7 +179,7 @@
   }
 
   function canReorder() {
-    return !filterPinned && query.trim() === '';
+    return query.trim() === '';
   }
 
   function ordered(devices) {
@@ -353,28 +351,14 @@
     var prevTop = list.scrollTop;
     list.textContent = '';
     if (!devices.length) {
-      var pinnedOnly = !query && filterPinned;
       var empty = document.createElement('div');
       empty.className = 'pempty';
       var b = document.createElement('b');
-      b.textContent = query ? t('searchEmpty') : (pinnedOnly ? t('noPinned') : t('noDevices'));
+      b.textContent = query ? t('searchEmpty') : t('noDevices');
       var span = document.createElement('span');
-      span.textContent = query ? '' : (pinnedOnly ? t('noPinnedHint') : t('noDevicesHint'));
+      span.textContent = query ? '' : t('noDevicesHint');
       empty.appendChild(b);
       empty.appendChild(span);
-      if (pinnedOnly) {
-        var all = document.createElement('button');
-        all.type = 'button';
-        all.className = 'pempty-act';
-        all.textContent = t('showAll');
-        all.addEventListener('click', function (event) {
-          event.stopPropagation();
-          filterPinned = false;
-          focusId = null;
-          render();
-        });
-        empty.appendChild(all);
-      }
       list.appendChild(empty);
     } else {
       devices.forEach(function (device) { list.appendChild(card(device)); });
@@ -460,7 +444,6 @@
   function focusDevice(id) {
     if (!id) return;
     focusId = id;
-    filterPinned = false;
     query = '';
     search.value = '';
     render();
@@ -477,23 +460,14 @@
     RP.onPanelShown(function () {
       query = '';
       search.value = '';
-      if (filterPinned && !RP.pinned().length && RP.visible().length) filterPinned = false;
-      render();
-    });
-    RP.onPanelFilter(function (value) {
-      filterPinned = !!value;
-      focusId = null;
       render();
     });
     RP.onPanelFocus(focusDevice);
-    RP.panelFilter().then(function (value) {
-      filterPinned = !!value;
-      render();
-      /* The panel may have been built by this very click, in which case the
-         broadcast that names the device was sent before this page could hear
-         it. Ask Rust for the target instead of relying on the event. */
-      return RP.panelFocusTarget();
-    }).then(focusDevice).catch(function () { render(); });
+    render();
+    /* The panel may have been built by this very click, in which case the
+       broadcast that names the device was sent before this page could hear it.
+       Ask Rust for the target instead of relying on the event. */
+    RP.panelFocusTarget().then(focusDevice).catch(function () {});
   }).catch(function (error) {
     count.textContent = String(error && error.message ? error.message : error);
   });

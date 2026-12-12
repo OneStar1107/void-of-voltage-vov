@@ -49,7 +49,6 @@
     metrics: null,
     metricsErr: '',
     metricsAt: 0,
-    bandTheme: 'dark',
     /* The real band's width in CSS px, from vov_taskbar_metrics (the hosted
        window's outer size / scale factor). 0 means "not measured yet": the band
        previews then draw nothing for a frame or two instead of guessing 543 and
@@ -282,7 +281,9 @@
       skin: 'aurora',
       width: state.bandWidth,
       side: state.bandSide === 'right' ? 'right' : 'left',
-      theme: state.bandTheme === 'light' ? 'light' : 'dark',
+      /* Pinned dark: a settings strip is part of this page, not a mirror of
+         Windows' current mode. Only the hosted band follows the taskbar. */
+      theme: 'dark',
       open: false,
       watermark: true
     });
@@ -302,7 +303,7 @@
          at the right end of the bar. The slot limit is the right side's, so the
          strip cannot promise a plate the real bar would drop. */
       side: side === 'right' ? 'right' : 'left',
-      theme: state.bandTheme === 'light' ? 'light' : 'dark',
+      theme: 'dark',
       open: false,
       watermark: true,
       max: 4
@@ -857,7 +858,7 @@
   function pageLook() {
     var prefs = RP.prefs || {};
     var forms = [['chip', t('formChip')], ['capsule', t('formCapsule')], ['ring', t('formRing')], ['dial', t('formDial')]];
-    var bandTheme = state.bandTheme || 'dark';
+    var bandTheme = 'dark';
     /* The specimen beside the form selector is the real band, not a shrunken
        one: fit() at the band's own width, so it lists the same devices in the
        same order as the taskbar (the old cap of 3 was a second opinion). */
@@ -1402,7 +1403,7 @@
   var PREVIEW_H = 146;  /* .pvstage (196) - band strip (32) - inset (10) - air (8) */
 
   function previewSkeleton() {
-    var bandTheme = state.bandTheme || 'dark';
+    var bandTheme = 'dark';
     /* The stage is a plain white pane: the owner asked for the preview ground
        to be white, so the decorative wallpaper blocks are gone and the widget's
        own card is the only thing on it. */
@@ -1591,7 +1592,7 @@
     var prefs = RP.prefs || {};
 
     /* the band: the real bar's own rule at the real width */
-    strip.setAttribute('data-bandtheme', state.bandTheme || 'dark');
+    strip.setAttribute('data-bandtheme', 'dark');
     var fit = bandFit(prefs.trayForm);
     slot.innerHTML = fit ? fit.html : '';
     /* The miniature taskbar places the batch where the real band places it. */
@@ -2854,7 +2855,6 @@
         render();
         return;
       }
-      if (metrics.theme && metrics.theme !== state.bandTheme) { state.bandTheme = metrics.theme; changed = true; }
       var width = Number(metrics.bandWidth);
       if (isFinite(width) && width > 0 && width !== state.bandWidth) { state.bandWidth = width; changed = true; }
       if (metrics.side && metrics.side !== state.bandSide) { state.bandSide = metrics.side; changed = true; }

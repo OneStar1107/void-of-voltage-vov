@@ -2,8 +2,8 @@
    The band itself is drawn by vov-band.js (one renderer, and one fitting rule,
    shared with the settings preview), so what the settings claim is what the
    taskbar shows. This file only owns placement: which width the hosted window
-   gives us, the theme, the click map and opening the panel for the clicked
-   device. */
+   gives us, the theme, and the hover hit map (the chips are display only: a
+   press on the band never opens a window, see 0.9.4.0.1.3). */
 (function () {
   'use strict';
 
@@ -168,25 +168,9 @@
 
   // Hover is driven by Rust's low-level mouse hook, not by DOM mouse events:
   // the hosted band is transparent to the pointer, so a page mouseleave used to
-  // hide the label the moment it appeared. This handler is only for cleanup
-  // when a click opens the panel.
-  function hideTip() {
-    if (invoke) invoke('vov_tooltip_hide').catch(function () {});
-  }
-  function openPanel(deviceId) {
-    if (RP && RP.showPanel) RP.showPanel(deviceId || null).catch(function () {});
-  }
-
-  // Delegated from the band: every render replaces the items, so a listener on
-  // the items themselves would be dropped with them.
-  band.addEventListener('click', function (event) {
-    var target = event.target && event.target.closest ? event.target.closest('[data-open]') : null;
-    if (!target) return;
-    event.preventDefault();
-    event.stopPropagation();
-    hideTip();
-    openPanel(target.getAttribute('data-id'));
-  });
+  // hide the label the moment it appeared. A press on the band no longer opens
+  // the panel (0.9.4.0.1.3): the chips report their rectangles for the hover
+  // label only, and the pointer keeps hovering the taskbar.
 
   // A bounds change means the host resized (or moved) the band: re-read the
   // metrics, because the width the fit rule needs comes from Rust, not from the

@@ -4,7 +4,7 @@
 
 1. **改版本号**：公开版本号写在 `app/src-tauri/Cargo.toml` 的 `[package.metadata] release-version`（可以四段，如 0.9.2.1），安装包名/Add-Remove/关于页/更新器都读它；`Cargo.toml`、`tauri.conf.json`、`vov-core/Cargo.toml` 的 `version` 保持三段 SemVer（Cargo 只接受三段）。
    **关于页显示的版本来自 `vov-core`**（`env!("CARGO_PKG_VERSION")`），漏改它就会出现「装的是 0.2.0、关于页写 0.1.0」。
-2. **写更新说明**：在 `CHANGELOG.md` 顶部加一节，日期用当天，列出新增/修复/已知限制。Release 说明直接用这一节。
+2. **写更新说明**：在 `CHANGELOG.md` 顶部加一节，日期用当天，只写用户能感知的新增与修复。**不写「验证」「未验证」「已知差别」「未完成」「已知限制」这类状态说明**——这一条固定执行，Release 说明直接用这一节。
 3. **构建**：`cmd /c "E:\sdk-nuget\build-vov.bat build --release"`（工作目录 `app/src-tauri`，先把运行中的 `vov.exe` 停掉）。
 4. **打包**：把 `vov.exe`、`deskband11lib.dll`、`README.md`、`CHANGELOG.md`、`LICENSE`、`TRADEMARK.md`、`RUN.txt` 放进 `dist/VOV-<版本>-win64/`，生成 `SHA256SUMS.txt`，压缩成同名 zip。
    **安装包**：`powershell -File tools/build-installer.ps1`。它通过 `tools/fetch-nsis.ps1` 找 `makensis`：`$env:NSISDIR` → PATH → 已安装的 NSIS → 仓库自带的 `tools/vendor/nsis-3.13-win64.zip` → winget，不再需要手工解压到 `%TEMP%\nsis310`。它把 `tools/installer/vov.nsi` 里的版本号、payload 一起打进 `dist\VOV<版本>.exe`（文件名是 应用名+版本号，跟 TIM 一样）；装完在「设置 → 应用」里有卸载条目，卸载问你是否保留 `%APPDATA%\VOV`。

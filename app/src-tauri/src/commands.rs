@@ -650,26 +650,10 @@ pub fn vov_boot_mark(name: String, at: Option<u64>) {
 }
 
 #[tauri::command]
-pub fn vov_panel_show(app: AppHandle, device_id: Option<String>) -> CmdResult<()> {
-    match device_id.as_deref() {
-        Some(id) => crate::panel::show_for(&app, id),
-        None => crate::panel::show(&app),
-    }
-}
-
-#[tauri::command]
 pub fn vov_panel_hide(app: AppHandle) -> CmdResult<()> {
     crate::panel::hide(&app)
 }
 
-#[tauri::command]
-pub fn vov_panel_filter() -> bool {
-    /* One answer to "should this panel start on the pinned tab": the tray's own
-       switch, or the shell's verification hook (--panel-filter=pinned), so a
-       filtered empty state can be reproduced from a terminal. */
-    std::env::var("VOV_PANEL_FILTER").map(|value| value == "pinned").unwrap_or(false)
-        || crate::tray::filter_pinned()
-}
 #[tauri::command]
 pub fn vov_taskbar_hits(window: WebviewWindow, hits: Vec<crate::taskbar::TaskbarHit>) {
     if std::env::var_os("VOV_T7_TRACE").is_some() {

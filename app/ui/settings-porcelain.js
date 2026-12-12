@@ -93,7 +93,9 @@
     return RP.widgetSlots();
   }
 
-  function bandThemeOf() { return ui.bandMetrics && ui.bandMetrics.theme === 'light' ? 'light' : 'dark'; }
+  /* Pinned dark, same rule as the other two settings pages: a preview plate is
+     part of this skin's own page and never follows Windows' light/dark mode. */
+  function bandThemeOf() { return 'dark'; }
 
   /* The band, fitted by the one pure rule the real band calls, with the same CSS
      px width, side, theme and device list. No width fallback: before

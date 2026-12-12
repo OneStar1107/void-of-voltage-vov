@@ -20,8 +20,6 @@
 
   var query = '';
   var focusId = null;
-  /* ?filter=pinned is the shell's verification hook (--panel-filter=pinned). */
-  var filterPinned = /[?&]filter=pinned(&|$)/.test(location.search);
 
   /* Drag reorder. Pointer events only: native HTML5 drag would try to take the
      window over and the panel hides itself on Focused(false). The moved order
@@ -85,7 +83,7 @@
     return Math.round(sum / known.length);
   }
   function filtered() {
-    var source = filterPinned ? RP.pinned() : RP.visible();
+    var source = RP.panelOrder(RP.visible());
     var text = query.trim().toLowerCase();
     if (!text) return ordered(source);
     return ordered(source.filter(function (device) {
@@ -166,7 +164,7 @@
   }
 
   function canReorder() {
-    return !filterPinned && query.trim() === '';
+    return query.trim() === '';
   }
 
   function ordered(devices) {
@@ -340,28 +338,14 @@
     var prevTop = list.scrollTop;
     list.textContent = '';
     if (!shown.length) {
-      var pinnedOnly = !query && filterPinned;
       var empty = document.createElement('div');
       empty.className = 'pempty';
       var b = document.createElement('b');
-      b.textContent = query ? t('searchEmpty') : (pinnedOnly ? t('noPinned') : t('noDevices'));
+      b.textContent = query ? t('searchEmpty') : t('noDevices');
       var span = document.createElement('span');
-      span.textContent = query ? '' : (pinnedOnly ? t('noPinnedHint') : t('noDevicesHint'));
+      span.textContent = query ? '' : t('noDevicesHint');
       empty.appendChild(b);
       empty.appendChild(span);
-      if (pinnedOnly) {
-        var all = document.createElement('button');
-        all.type = 'button';
-        all.className = 'pempty-act';
-        all.textContent = t('showAll');
-        all.addEventListener('click', function (event) {
-          event.stopPropagation();
-          filterPinned = false;
-          focusId = null;
-          render();
-        });
-        empty.appendChild(all);
-      }
       list.appendChild(empty);
     } else {
       shown.forEach(function (device) { list.appendChild(row(device)); });
@@ -463,7 +447,6 @@
   function focusDevice(id) {
     if (!id) return;
     focusId = id;
-    filterPinned = false;
     query = '';
     search.value = '';
     menu.hidden = true;
@@ -482,23 +465,14 @@
       query = '';
       search.value = '';
       menu.hidden = true;
-      if (filterPinned && !RP.pinned().length && RP.visible().length) filterPinned = false;
-      render();
-    });
-    RP.onPanelFilter(function (value) {
-      filterPinned = !!value;
-      focusId = null;
       render();
     });
     RP.onPanelFocus(focusDevice);
-    RP.panelFilter().then(function (value) {
-      filterPinned = !!value;
-      render();
-      /* The panel may have been built by this very click, in which case the
-         broadcast that names the device was sent before this page could hear
-         it. Ask Rust for the target instead of relying on the event. */
-      return RP.panelFocusTarget();
-    }).then(focusDevice).catch(function () { render(); });
+    render();
+    /* The panel may have been built by this very click, in which case the
+       broadcast that names the device was sent before this page could hear it.
+       Ask Rust for the target instead of relying on the event. */
+    RP.panelFocusTarget().then(focusDevice).catch(function () {});
   }).catch(function (error) {
     rhStatus.textContent = String(error && error.message ? error.message : error);
   });
