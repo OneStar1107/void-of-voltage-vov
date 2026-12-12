@@ -173,6 +173,30 @@ pub fn set_surface(label: &str, scale: f64, hwnd: isize) {
     }
 }
 
+#[link(name = "imm32")]
+extern "system" {
+    fn ImmAssociateContext(
+        hwnd: *mut core::ffi::c_void,
+        himc: *mut core::ffi::c_void,
+    ) -> *mut core::ffi::c_void;
+}
+
+/// Keep the input method out of the taskbar band.
+///
+/// The band only paints chips; it never accepts text. An IME that attaches to
+/// its WebView2 renderer can hold tens of MB for nothing. The panel and the
+/// settings window keep their IME because their search boxes need it, so this
+/// is called for the band window only (and the hover label, which is a native
+/// window now).
+pub(crate) fn unbind_ime(hwnd: isize) {
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        ImmAssociateContext(hwnd as *mut core::ffi::c_void, std::ptr::null_mut());
+    }
+}
+
 #[repr(C)]
 struct MsllHookStruct {
     x: i32,
@@ -624,11 +648,9 @@ pub(crate) fn setup_locked(app: &AppHandle, dual_screen: bool) -> Result<(), Str
             // outer-size getters removes two event-loop round trips per host
             // event (and two synchronous COM reads on Windows).
             if let Ok(scale) = window.scale_factor() {
-                set_surface(
-                    window.label(),
-                    scale,
-                    window.hwnd().map(|handle| handle.0 as isize).unwrap_or(0),
-                );
+                let hwnd = window.hwnd().map(|handle| handle.0 as isize).unwrap_or(0);
+                set_surface(window.label(), scale, hwnd);
+                unbind_ime(hwnd);
             }
             if let HostEvent::ContentBoundsChanged { width, .. } = event {
                 let _ = window.eval(format!(

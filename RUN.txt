@@ -1,4 +1,4 @@
-Void Of Voltage (VOV) 0.9.4.0.1.4 - portable build
+Void Of Voltage (VOV) 0.9.4.1.0.0 - portable build
 
 1. Unzip anywhere.
 2. Run vov.exe. No admin rights, no services, no device writes.

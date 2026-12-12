@@ -8,6 +8,7 @@ mod menu;
 mod notify;
 mod probe;
 mod metrics;
+mod memtrim;
 mod refresh;
 mod theme;
 mod tooltip;
@@ -358,6 +359,24 @@ fn apply_cli() {
             // de-elevated copy built from the user's profile environment, which
             // does not carry the caller's variables.
             std::env::set_var("VOV_DEBUG_HOVER", "1");
+        } else if argument == "--hover-test" {
+            // Verification hook: show the native hover label with a fixed
+            // payload a few seconds after boot (see setup). A flag, not an
+            // environment variable, for the same de-elevation reason as
+            // --hover-debug.
+            std::env::set_var("VOV_HOVER_TEST", "1");
+        } else if let Some(value) = argument.strip_prefix("--panel-idle=") {
+            // Verification hook: shorten the 60 s panel idle window so the
+            // close-and-rebuild path can be checked without a minute of sleep.
+            if value.parse::<u64>().is_ok() {
+                std::env::set_var("VOV_PANEL_IDLE_SECS", value);
+            }
+        } else if argument == "--disable-gpu" {
+            // Low-memory mode: WebView2 keeps its GPU process otherwise. The
+            // loader reads this variable when it creates the environment, so it
+            // must be set before Tauri starts; the de-elevated copy re-parses
+            // its command line, which is why a flag works through elevation.
+            std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu");
         } else if let Some(value) = argument.strip_prefix("--dump-icons=") {
             // Verification hook: write the exact 32-bit bitmap of every tray icon
             // to a folder. The tray is painted off-screen, so this is the only way
@@ -582,6 +601,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_boot_mark,
             commands::vov_tooltip_show,
             commands::vov_tooltip_hide,
+            commands::vov_hover_trace,
             menu::vov_menu_state,
             menu::vov_menu_close,
             menu::vov_menu_pick,
@@ -649,10 +669,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     });
                 });
             }
+            // The panel is built once and then stays hidden between uses. A
+            // hidden WebView2 renderer still holds 60-100 MB; the watcher pages
+            // the idle renderers out after 8 s and closes the panel after 60 s,
+            // so the next open costs one build instead of an all-day renderer.
+            crate::panel::start_idle_watch(app.handle());
             // One trim after the last startup surface is built (panel at 450 ms,
-            // tooltip at 4 s): the pages touched only while those windows were
-            // created go back to the pagefile, and a tray utility that then sits
-            // idle for hours does not need them resident.
+            // settings on demand): the pages touched only while those windows
+            // were created go back to the pagefile, and a tray utility that then
+            // sits idle for hours does not need them resident.
             std::thread::spawn(|| {
                 std::thread::sleep(std::time::Duration::from_millis(7000));
                 crate::metrics::trim_working_set();
@@ -661,6 +686,41 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Last line of defence: a stalled UI thread is what freezes
             // Explorer's taskbar, so it is watched and released from here.
             hangguard::start(app.handle());
+            // Verification hook: show the native hover label with a fixed
+            // payload, so a screenshot can prove the GDI pill without fighting
+            // the real pointer. Off unless VOV_HOVER_TEST is set.
+            if std::env::var_os("VOV_HOVER_TEST").is_some() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let log = |line: &str| {
+                        use std::io::Write;
+                        let path = std::env::current_exe()
+                            .ok()
+                            .and_then(|exe| exe.parent().map(|dir| dir.join("hover-test.log")))
+                            .unwrap_or_else(|| std::path::PathBuf::from("hover-test.log"));
+                        if let Ok(mut file) =
+                            std::fs::OpenOptions::new().create(true).append(true).open(path)
+                        {
+                            let _ = writeln!(file, "{line}");
+                        }
+                    };
+                    log("hook: thread started");
+                    // The hover thread and the 4 s ensure job land after boot;
+                    // wait past both so the label window exists.
+                    std::thread::sleep(std::time::Duration::from_millis(7000));
+                    log("hook: calling show");
+                    let _ = tooltip::show(
+                        &handle,
+                        "hover-test",
+                        "ROG 战刃 3 AP · 84% · 已休眠",
+                        "asleep",
+                        Some((1832, 1528)),
+                    );
+                    log("hook: show returned");
+                    std::thread::sleep(std::time::Duration::from_secs(12));
+                    tooltip::hide(&handle);
+                });
+            }
             // Verification hook: switch the persisted skin without a click, on
             // the same command path the settings cards call.
             if let Ok(skin) = std::env::var("VOV_SKIN_TEST") {

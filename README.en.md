@@ -106,7 +106,7 @@ Four forms, one set of dimensions per skin:
 
 | Form | Draws | Slot (VOID / AURORA / PORCELAIN) | Height |
 | --- | --- | --- | --- |
-| Icon + number | Brand mark + numeral + unit; VOID adds a type watermark | 62 / 65 / 66 px | 22 px |
+| Icon + number | Brand mark + numeral + unit; a 17% type-outline watermark sits behind the figure in all three skins | 62 / 65 / 66 px | 22 px |
 | Capsule | Brand mark + numeral + state + level bar | 78 / 96 / 74 px | 20 px |
 | Ring | One arc + centred numeral | 24 px | 24 px |
 | Dial | Ticks + needle + centred numeral | 26 px | 26 px |
@@ -115,6 +115,24 @@ Four forms, one set of dimensions per skin:
 - Layout is re-checked at most every 6 seconds; zero frames when nothing changes.
 - The chip is display-only and does not respond to clicks. Hover is driven by a dedicated low-level mouse hook and the label reads name · level · state.
 - An absent read is —; a sleeping chip keeps its last level, dims and shows a hollow ring. It never invents 0%.
+
+## Icon + figure: type watermark and sleep
+
+<img src="assets/readme/chips-en.png" width="100%" alt="Taskbar icon + figure chips in three skins: 17% type-outline watermark, sleep ring, charging bolt and full check">
+
+<sub>1:1 crops of real 150% captures; zooms are NEAREST 3x. Left to right: a sleeping mouse at 85%, a sleeping keyboard at 77%, a full headset at 100%.</sub>
+
+A chip is not "an icon plus a percentage". The brand mark sits on the left, the figure in the middle, and an 18px outline of the device type sits behind the figure at the right end - mouse, keyboard, headset and gamepad each have their own contour at 17% ink. A same-size logo and outline cross each other into a smudge, so the type cue steps behind the number: recognise the type first, read the number second, and neither fights the other.
+
+Sleep is a first-class state, not "no reading": the trim (brand mark, arc, rule, bolt, check) drops to 38%, the figure keeps its last real reading, and a 4px hollow ring appears in the top-left corner. Full is a check, charging is a bolt, and only a missing reading shows an em dash.
+
+Three skins typeset the same facts in three ways:
+
+- **VOID**: 22px, monospaced figures, a 2px rule under the digits; 18px watermark.
+- **AURORA**: 22px, thin figures, a 1px continuous arc under the digits; 17px watermark; when asleep the arc and dot fade to 38% while the figure stays mid-grey.
+- **PORCELAIN**: 22px, serif figures, a 1px ink rule directly under the digits; 18px watermark, printed in pale ink.
+
+The watermark, the hollow ring, the bolt and the check are positioned layers: they never change the slot width, so a chip does not reflow when a device falls asleep or starts charging.
 
 ## Tray
 
@@ -209,42 +227,12 @@ VOV only sends query reports. All four read paths live in Rust, and every protoc
 
 **Charging detection**: a device that says "not charging" leaves charging/full on that same sample. Hardware without a charge pin is inferred from a rise of at least 1 percentage point within six hours, with at least two samples at least 60 s apart. Three minutes without new evidence voids the conclusion. A falling level never produces "charging".
 
-## Startup and performance
-
-<img src="assets/readme/startup.png" width="100%" alt="VOV cold-start timeline: process, tray, band window, band chips, first new read">
-
-<sub>Release, 150%, five devices, one complete boot.log trace. The band's first frame uses the last known read.</sub>
-
-Measured on this machine (0.9.4.0.1.4, range over three launches):
-
-| Mark | Measured | Decided by |
-| --- | --- | --- |
-| Process created → <code>run()</code> | 18–55 ms | Windows loading the exe / DLLs / runtime |
-| Tray icon | 30–40 ms | One native <code>Shell_NotifyIcon</code> |
-| Band window | 356–397 ms | The first WebView2 window |
-| Band chips | 461–538 ms | Cached snapshot + first page frame |
-| Widget window | 0.9–1.0 s | Built after the band, avoiding the first WebView2 |
-| First new reading | 0.75–0.89 s | Device reply time; sleeping devices take longer |
-
-0.9.4.0.1.4 changed four things:
-
-1. **Cached first frame**: <code>RP</code> keeps the last display-only snapshot in the local WebView profile; the band and widget paint before the bootstrap IPC answers.
-2. **Band first**: panel prebuild and widget build wait for <code>band-paint</code> / <code>band-attached</code> instead of competing for the first WebView2.
-3. **Earlier ordering**: tray and band are scheduled first; notification seeding, autostart reconciliation, theme watch and the mouse hook move behind them.
-4. **Diagnostics**: <code>--boot-trace</code> now records <code>process-age</code>, separating Windows loading from VOV's own work.
-
-<img src="assets/readme/about.png" width="70%" alt="VOV About page: version 0.9.4.0.1.4, 12.1 MB image, 8.4 MB resident, 0.16% idle CPU, 0 network requests, 0 writes">
-
-<sub>The About page puts version, image size, resident memory, idle CPU, background requests and device writes on the surface; the numbers come from a live <code>vov_app_metrics</code> sample.</sub>
-
-**The honest boundary**: the tray is already in the millisecond range. The band is still bounded by the first WebView2 window. Getting the band below 150 ms means rendering the first frame natively (GDI/D2D) for three skins × four forms, which is a second renderer. This release did not half-do it; the reasons, options and expected gain are in [PERFORMANCE.md](PERFORMANCE.md).
-
 ## Quick start
 
 | Download | Best for |
 | --- | --- |
-| [VOV installer](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (<code>VOV0.9.4.0.1.4.exe</code>) | Start-menu launch after install; per-user, no admin |
-| [Portable zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (<code>VOV-0.9.4.0.1.4-win64.zip</code>) | Unzip anywhere and run <code>vov.exe</code> |
+| [VOV installer](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (<code>VOV0.9.4.1.0.0.exe</code>) | Start-menu launch after install; per-user, no admin |
+| [Portable zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (<code>VOV-0.9.4.1.0.0-win64.zip</code>) | Unzip anywhere and run <code>vov.exe</code> |
 
 Windows 10 / 11 x64 with the system **WebView2** runtime (bundled with Windows 11; usually present on Windows 10 through Edge).
 
@@ -283,6 +271,7 @@ node tools/linkage-check.mjs
 ~~~
 
 - <code>linkage-check.mjs</code> is a 15-point linkage gate: i18n parity, every device page subscribes to <code>vov://state</code>, <code>chipShow/widgetShow</code> is judged only in <code>rp.js</code>, the three settings/widget/menu/panel surfaces offer the same actions, every preference is written and read, every tooltip state has a colour, and a missing file fails immediately.
+- Memory and hover: <code>--hover-test --hover-debug</code> shows the native hover label with a fixed payload; <code>--panel-idle=&lt;seconds&gt;</code> reproduces the idle panel close (60 s in production); the About page reports main / tree.
 - Startup: <code>vov.exe --boot-trace --autostart</code>, then read <code>%LOCALAPPDATA%\VOV\boot.log</code>.
 - Tray icons: <code>vov.exe --dump-icons=&lt;dir&gt;</code> exports the real 24px bitmaps.
 - Visual evidence: three skins × Devices / Appearance / Widgets / Panels; screenshots and the timeline are in [VERIFICATION.md](VERIFICATION.md).

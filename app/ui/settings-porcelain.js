@@ -1020,7 +1020,8 @@
     var m = ui.metrics;
     if (!m) return '\u2014';
     if (kind === 'exe') return m.exeMb > 0 ? m.exeMb.toFixed(1) + ' MB' : '\u2014';
-    if (kind === 'mem') return m.memMb == null ? '\u2014' : Math.round(m.memMb) + ' MB';
+    if (kind === 'mem') return (m.memMb == null ? '\u2014' : Math.round(m.memMb)) + ' / ' +
+      (m.memTreeMb == null ? '\u2014' : Math.round(m.memTreeMb)) + ' MB';
     if (kind === 'cpu') return m.cpuPct == null ? '\u2014' : m.cpuPct.toFixed(1) + '%';
     return '\u2014';
   }
@@ -1032,7 +1033,7 @@
     h += '<div class="facts" style="margin-top:18px">' +
       '<div><em>' + esc(T('aboutVersion')) + '</em><b>' + esc(app.version || '\u2014') + '</b></div>' +
       '<div><em>' + esc(T('aboutSize')) + '</em><b data-metric="exe">' + esc(metricText('exe')) + '</b></div>' +
-      '<div><em>' + esc(T('aboutMem')) + '</em><b data-metric="mem">' + esc(metricText('mem')) + '</b></div>' +
+      '<div><em>' + esc(L('内存', 'Memory')) + ' \u00b7 ' + esc(L('主进程 / 整树', 'main / tree')) + '</em><b data-metric="mem">' + esc(metricText('mem')) + '</b></div>' +
       '<div><em>' + esc(T('aboutCpu')) + '</em><b data-metric="cpu">' + esc(metricText('cpu')) + '</b></div></div>';
     h += '<div class="cx" style="margin-top:18px">';
     h += cl(lab('promiseTitle'), '<span class="badge ink">' + esc(T('promiseAudit')) + '</span>');

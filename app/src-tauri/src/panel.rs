@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
@@ -22,6 +23,102 @@ static AUTO_HIDE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 /// destroyed) so WebView2 tears them down on its own turn, exactly like the
 /// settings window, instead of blocking the event loop inside `destroy`.
 static CLOSE_OK: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+/// When the panel was last hidden. The idle watcher closes the panel window
+/// after a full minute off screen, which retires its WebView2 renderer; the
+/// next open pays the 100-200 ms build again instead of keeping 60-100 MB
+/// resident all day. Only set after a panel was actually shown, so a process
+/// that never opened one never trims or closes anything.
+static HIDDEN_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// One idle watcher per process.
+static IDLE_WATCH: OnceLock<()> = OnceLock::new();
+/// One close job may be queued at a time; the watcher ticks once a second and
+/// must not pile up a job per tick while the event loop is busy.
+static CLOSE_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Page out the idle renderers a few seconds after the panel hides. Closing at
+/// 60 s removes them anyway; this is the interim relief for a panel that was
+/// opened once and then left hidden while the user keeps working.
+const PANEL_IDLE_TRIM: Duration = Duration::from_secs(8);
+/// Close (not hide) the panel after this long off screen.
+const PANEL_IDLE_CLOSE: Duration = Duration::from_secs(60);
+
+fn hidden_since() -> Option<Instant> {
+    *HIDDEN_AT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn note_shown() {
+    *HIDDEN_AT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    CLOSE_PENDING.store(false, Ordering::SeqCst);
+}
+
+fn note_hidden() {
+    *HIDDEN_AT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
+}
+
+/// Start the idle watcher. Called once from setup; it does nothing until a
+/// panel has been shown and hidden.
+pub fn start_idle_watch(app: &AppHandle) {
+    if IDLE_WATCH.set(()).is_err() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut trimmed = false;
+        let close_after = std::env::var("VOV_PANEL_IDLE_SECS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .map(Duration::from_secs)
+            .unwrap_or(PANEL_IDLE_CLOSE);
+        loop {
+            std::thread::sleep(Duration::from_millis(1000));
+            let Some(since) = hidden_since() else {
+                trimmed = false;
+                continue;
+            };
+            let idle = since.elapsed();
+            if !trimmed && idle >= PANEL_IDLE_TRIM {
+                trimmed = true;
+                let trimmed = crate::memtrim::trim_children();
+                crate::boot::mark_t(&format!("panel-idle-trim:{trimmed}"));
+            }
+            if idle < close_after || CLOSE_PENDING.swap(true, Ordering::SeqCst) {
+                continue;
+            }
+            crate::boot::mark_t(&format!("panel-idle-post:{}", idle.as_secs()));
+            crate::uiop::defer_named(&app, "panel-idle-close", 0, move |app| {
+                CLOSE_PENDING.store(false, Ordering::SeqCst);
+                // A show that landed while this job was queued wins.
+                if PANEL_VISIBLE.load(Ordering::SeqCst) {
+                    crate::boot::mark("panel-idle-skip-visible");
+                    return;
+                }
+                let Some(since) = hidden_since() else { return };
+                if since.elapsed() < close_after {
+                    crate::boot::mark("panel-idle-skip-reset");
+                    return;
+                }
+                for (_, label) in PANELS {
+                    if let Some(window) = app.get_webview_window(label) {
+                        allow_close(label);
+                        let _ = window.close();
+                        crate::boot::mark("panel-idle-close");
+                    }
+                }
+                *HIDDEN_AT
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+                crate::boot::mark("panel-idle-closed");
+            });
+        }
+    });
+}
 
 pub fn allow_close(label: &str) {
     let set = CLOSE_OK.get_or_init(|| Mutex::new(HashSet::new()));
@@ -52,6 +149,11 @@ fn ensure_auto_hide(window: &tauri::WebviewWindow) {
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::Focused(false) = event {
             let _ = target.hide();
+            // The hide path has to clear the tracked visibility too: leaving it
+            // true made the tray toggle think a hidden panel was still up, and
+            // the idle watcher refused to close a panel it believed visible.
+            PANEL_VISIBLE.store(false, Ordering::SeqCst);
+            note_hidden();
         }
     });
 }
@@ -293,16 +395,23 @@ fn present_window(
         .set_focus()
         .map_err(|error| format!("E_PANEL: cannot focus panel: {error}"))?;
     PANEL_VISIBLE.store(true, Ordering::SeqCst);
+    note_shown();
     let _ = window.emit("vov://panel-shown", ());
     Ok(())
 }
 
 pub fn hide_all(app: &AppHandle) {
+    let had_panel = PANEL_VISIBLE.load(Ordering::SeqCst);
     PANEL_VISIBLE.store(false, Ordering::SeqCst);
+    let mut any = had_panel;
     for (_, label) in PANELS {
         if let Some(window) = app.get_webview_window(label) {
             let _ = window.hide();
+            any = true;
         }
+    }
+    if any {
+        note_hidden();
     }
 }
 

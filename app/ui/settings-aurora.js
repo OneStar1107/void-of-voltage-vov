@@ -1362,8 +1362,9 @@
       '<div class="fact"><em>' + esc(t('aboutSize')) + '</em><b>' + esc(metric(function (m) {
         return typeof m.exeMb === 'number' && m.exeMb > 0 ? m.exeMb.toFixed(1) + ' MB' : '\u2014';
       })) + '</b></div>' +
-      '<div class="fact"><em>' + esc(t('aboutMem')) + '</em><b>' + esc(metric(function (m) {
-        return m.memMb == null ? '\u2014' : m.memMb.toFixed(1) + ' MB';
+      '<div class="fact"><em>' + esc(L('内存', 'Memory')) + ' \u00b7 ' + esc(L('主进程 / 整树', 'main / tree')) + '</em><b>' + esc(metric(function (m) {
+        return (m.memMb == null ? '\u2014' : m.memMb.toFixed(1)) + ' / ' +
+          (m.memTreeMb == null ? '\u2014' : Math.round(m.memTreeMb)) + ' MB';
       })) + '</b></div>' +
       '<div class="fact"><em>' + esc(t('aboutCpu')) + '</em><b>' + esc(metric(function (m) {
         return m.cpuPct == null ? '\u2014' : m.cpuPct.toFixed(1) + '%';

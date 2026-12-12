@@ -106,7 +106,7 @@ VOV 把鼠标、键盘、耳机、手柄的电量放到你已经在看的地方�
 
 | 形态 | 画什么 | 槽位宽（VOID / AURORA / PORCELAIN） | 高 |
 | --- | --- | --- | --- |
-| 图标 + 数字 | 品牌标 + 数字 + 单位；VOID 额外带类型水印 | 62 / 65 / 66 px | 22 px |
+| 图标 + 数字 | 品牌标 + 数字 + 单位；17% 类型轮廓水印压在三套皮肤的数字后面 | 62 / 65 / 66 px | 22 px |
 | 胶囊条 | 品牌标 + 数字 + 状态词 + 电量条 | 78 / 96 / 74 px | 20 px |
 | 数字环 | 一段弧 + 中心数字 | 24 px | 24 px |
 | 刻度表盘 | 刻度 + 指针 + 中心数字 | 26 px | 26 px |
@@ -115,6 +115,24 @@ VOV 把鼠标、键盘、耳机、手柄的电量放到你已经在看的地方�
 - 布局最多每 6 秒复核一次；静止时零帧，不常驻轮询。
 - 芯片只显示，不响应点击；悬停由独立低层鼠标钩子驱动，标签写「名字 · 电量 · 状态」。
 - 读不到电量显示 —；休眠芯片保留上次读数并变暗，左上角一个空心环，不伪造 0%。
+
+## 图标 + 数字：类型水印与休眠
+
+<img src="assets/readme/chips.png" width="100%" alt="三套皮肤的任务栏图标+数字芯片：17% 类型轮廓水印、休眠空心环、充电闪电与满电勾">
+
+<sub>150% 真实界面截图的 1:1 裁切；放大图为 NEAREST 3×。左起：休眠的鼠标 85%、休眠的键盘 77%、满电的耳机 100%。</sub>
+
+芯片不是「一个图标加一个百分数」。品牌标在左，数字在中间，数字后面压着一枚 18px 的设备类型轮廓——鼠标、键盘、耳机、手柄各一副外轮廓，17% 墨，只放在右端。同尺寸的 logo 和轮廓放在一起会缠成一团，所以类型提示退到数字背后：先认类型，再读数字，两件事互不抢。
+
+休眠是一等状态，不是「读不到」：修饰（品牌标、弧、直尺、墨线、闪电、勾）降到 38%，数字保留最后一次真实读数，左上角亮起一个 4px 空心环。充满画勾，充电画闪电，读不到才显示 —。
+
+三套皮肤用三种排印画同一件事：
+
+- **VOID**：22px，等宽数字，数字下 2px 直尺；水印 18px。
+- **AURORA**：22px，细体数字，数字下 1px 连续弧；水印 17px，休眠时弧与圆点一起退到 38%，数字仍是中灰。
+- **PORCELAIN**：22px，衬线数字，数字正下方 1px 墨线；水印 18px，像盖在纸上的浅墨。
+
+水印、空心环、闪电与勾都是绝对定位层，不占槽位宽度：设备睡着或开始充电时，芯片宽度不变。
 
 ## 通知区托盘
 
@@ -209,42 +227,12 @@ VOV 只发查询报文，不写设备。四条读取路径都在 Rust 侧，协�
 
 **充电识别**：设备自己报「不在充电」时当次采样就退出充电/满电；没有充电位的硬件靠「6 小时内上升 ≥1 个百分点、至少 2 次采样且间隔 ≥60 秒」推断；3 分钟没有新证据就作废结论。下降永远不会产生「正在充电」。
 
-## 启动与性能
-
-<img src="assets/readme/startup.png" width="100%" alt="VOV 冷启动实测时间线：进程创建、托盘、带区窗口、带区首帧、第一份新读数">
-
-<sub>release、150%、5 台设备，一次完整启动的 boot.log 打点。带区首帧用的是上一份真实读数的缓存。</sub>
-
-本机实测（0.9.4.0.1.4，三次启动的范围）：
-
-| 节点 | 实测 | 说明 |
-| --- | --- | --- |
-| 进程创建 → <code>run()</code> | 18–55 ms | Windows 加载 exe / DLL / 运行时，应用代码改不了 |
-| 托盘图标 | 30–40 ms | 一个原生 <code>Shell_NotifyIcon</code>，不经过 WebView2 |
-| 任务栏带窗口 | 356–389 ms | 第一个 WebView2 窗口，整段占住主线程 |
-| 带区首帧 | 461–538 ms | 缓存快照先画，真实快照随后覆盖 |
-| 小组件窗口 | 0.9–1.0 s | 带区首帧后构建；比旧版固定 1.2 s 更早，且不与带区抢第一个 WebView2 |
-| 第一份新读数 | 0.75–0.89 s | 设备回包时间；睡着的设备会更久 |
-
-0.9.4.0.1.4 做了四件事：
-
-1. **缓存首帧**：<code>RP</code> 把上一份只含显示字段的快照写进本地 WebView profile；任务栏和小组件在 bootstrap IPC 返回前就能画。
-2. **带区优先**：面板预建和小组件构建都等 <code>band-paint</code>，不再在带区页面加载时抢同一个 WebView2。
-3. **顺序前移**：托盘和带区先调度，通知种子、自启对账、主题监听、鼠标钩子全部后移。
-4. **诊断**：<code>--boot-trace</code> 多记一条 <code>process-age</code>，区分「Windows 加载」和「VOV 自己」。
-
-<img src="assets/readme/about.png" width="70%" alt="VOV 关于页：版本 0.9.4.0.1.4、体积 12.1 MB、常驻 8.4 MB、空闲 CPU 0.16%、0 次请求、0 次写入">
-
-<sub>关于页把版本、体积、常驻内存、空闲 CPU、后台网络与只读写入次数直接放在界面上；数字来自 <code>vov_app_metrics</code> 的实时采样。</sub>
-
-**诚实的边界**：托盘已经在毫秒级；带区仍受第一个 WebView2 窗口限制。要让带区稳定在 150 ms 内，必须把首屏从 WebView2 换成原生 GDI/D2D 绘制，等于为三套皮肤 × 四种形态再做一套渲染器。本轮没有偷偷做一半，原因、方案和预期收益见 [PERFORMANCE.md](PERFORMANCE.md)。
-
 ## 快速开始
 
 | 下载 | 适合 |
 | --- | --- |
-| [VOV 安装包](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（<code>VOV0.9.4.0.1.4.exe</code>） | 装完从开始菜单启动；当前用户安装，不需要管理员 |
-| [免安装 zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（<code>VOV-0.9.4.0.1.4-win64.zip</code>） | 解压任意目录，双击 <code>vov.exe</code> |
+| [VOV 安装包](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（<code>VOV0.9.4.1.0.0.exe</code>） | 装完从开始菜单启动；当前用户安装，不需要管理员 |
+| [免安装 zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（<code>VOV-0.9.4.1.0.0-win64.zip</code>） | 解压任意目录，双击 <code>vov.exe</code> |
 
 Windows 10 / 11 x64，需要系统自带的 **WebView2**（Windows 11 自带；Windows 10 一般也已随 Edge 安装）。
 
@@ -283,6 +271,7 @@ node tools/linkage-check.mjs
 ~~~
 
 - <code>linkage-check.mjs</code> 是 15 项联动门禁：中英 key 一致、每个设备页面订阅 <code>vov://state</code>、<code>chipShow/widgetShow</code> 只在 <code>rp.js</code> 判定、三套设置页/小组件/菜单/面板动作一致、偏好有写有读、悬停标签状态色齐全、缺文件直接失败。
+- 内存与悬停：<code>--hover-test --hover-debug</code> 固定载荷实拍原生悬停标签；<code>--panel-idle=&lt;秒&gt;</code> 复现面板闲置关闭（生产 60 秒）；关于页内存读「主进程 / 整树」。
 - 启动验证：<code>vov.exe --boot-trace --autostart</code>，读 <code>%LOCALAPPDATA%\VOV\boot.log</code>。
 - 托盘图标：<code>vov.exe --dump-icons=&lt;dir&gt;</code>，导出真实的 24px 位图。
 - 界面证据：三套皮肤 × 我的设备 / 外观 / 小组件 / 面板；本次截图与时间线在 [VERIFICATION.md](VERIFICATION.md)。

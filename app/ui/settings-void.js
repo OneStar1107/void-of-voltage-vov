@@ -1410,7 +1410,8 @@
       '<div class="stat-grid four" style="margin-top:14px">' +
       '<div class="fact"><em>' + esc(t('aboutVersion')) + '</em><b>' + esc(version) + '</b></div>' +
       '<div class="fact"><em>' + esc(t('aboutSize')) + '</em><b>' + esc(metricText(metrics.exeMb > 0 ? metrics.exeMb : null, ' MB', 1)) + '</b></div>' +
-      '<div class="fact"><em>' + esc(t('aboutMem')) + '</em><b>' + esc(metricText(metrics.memMb, ' MB', 1)) + '</b></div>' +
+      '<div class="fact"><em>' + esc(L('内存', 'Memory')) + ' \u00b7 ' + esc(L('主进程 / 整树', 'main / tree')) + '</em><b>' +
+        esc(metricText(metrics.memMb, ' MB', 1) + ' / ' + metricText(metrics.memTreeMb, ' MB', 0)) + '</b></div>' +
       '<div class="fact"><em>' + esc(t('aboutCpu')) + '</em><b>' + esc(metricText(metrics.cpuPct, '%', 2)) + '</b></div>' +
       '</div>' +
       (ui.metricsError
