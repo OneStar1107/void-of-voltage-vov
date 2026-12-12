@@ -30,8 +30,8 @@
 
 - 安装：静默覆盖安装到 `E:\Void Of Voltage`，注册表 DisplayVersion = **0.9.4.1.0.4**；安装后的 vov.exe SHA-256 = `9fc2d538743028a79d6588ebd9fc55da1ea52f56861ef65e8790e8085f6030fb`，与 target\release\vov.exe 一致。
 - 开机自启：`"E:\Void Of Voltage\vov.exe" --autostart`。
-- zip：5,112,031 字节，扁平 10 文件（含 TASKBAR-BAND-CONTRACT.md），sha256 `826007c64e0fb1924ad871ee554b3b2f6f810264f4472467c4d2add296e45d99`。
-- setup：3,829,215 字节，sha256 `173873a338f7e596e7c4e6692fbcdb62781e7b33443f6cb1c6c54ad5e925dd86`。
+- zip：5,112,032 字节，扁平 10 文件（含 TASKBAR-BAND-CONTRACT.md），sha256 `e8de1432b3658439f25f7c3f1acda5e5f1b101edafadbd81332d33ebae81d911`。
+- setup：3,827,457 字节，sha256 `2c730aded572f8247fd68a726cd9205d6d8d3b96e92625b22ebd5ab50548b7f8`。
 - Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.4.1.0.4>（待发布后核对 GitHub digest）。
 
 ## 2026-12-13 · 0.9.4.1.0.2
