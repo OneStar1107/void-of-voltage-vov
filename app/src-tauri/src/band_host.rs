@@ -186,6 +186,8 @@ struct BandBox {
     tray_left: i32,
     taskbar_top: i32,
     taskbar_h: i32,
+    /// "taskbar" or "dock": which bar this box is anchored to.
+    anchor: &'static str,
 }
 
 /// What one placement round decided.
@@ -261,9 +263,72 @@ fn contract_edges(
 /// the tray on this machine), so VOV positions its own window against the real
 /// taskbar children instead. Everything here is a pure read of Win32 rects.
 fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
+    // A fullscreen window leaves the taskbar exactly where it is, so none of the
+    // rect checks below can see it. Ask the shell and the foreground window
+    // instead (see fullscreen.rs); one 500 ms relayout round is the most a
+    // fullscreen app that just started can overlap the strip. This check runs
+    // first, before any bar is looked for: a game in front must lose the strip
+    // even when the desk also runs a dock.
+    if crate::fullscreen::active() {
+        return Placement::Fullscreen;
+    }
+    match shell_box(side, scale, height_px) {
+        ShellBar::Place(target) => return Placement::Place(target),
+        // The Windows bar is there and simply full. Do not fall through to a
+        // dock: the bar the owner is looking at is this one.
+        ShellBar::NoFreeStrip => return Placement::NoFreeStrip,
+        ShellBar::Missing => {}
+    }
+    // The Windows bar is gone (auto-hidden, replaced by a dock, or Explorer is
+    // rebuilding) and something bar-shaped sits at the bottom of the screen.
+    if let Some(bar) = crate::dock::find() {
+        if let Some((x, y, w, h)) =
+            crate::dock::strip_box(&bar, side, current_scale(), height_dip(height_px, current_scale()))
+        {
+            return Placement::Place(BandBox {
+                x,
+                y,
+                w,
+                h,
+                region_left: x,
+                region_right: x + w,
+                apps_left: bar.left,
+                apps_right: bar.right,
+                apps_neighbor: None,
+                tray_left: bar.right,
+                taskbar_top: bar.top,
+                taskbar_h: bar.bottom - bar.top,
+                anchor: "dock",
+            });
+        }
+    }
+    Placement::NoTaskbar
+}
+
+fn height_dip(height_px: i32, scale: f64) -> f64 {
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    f64::from(height_px.max(1)) / scale
+}
+
+/// What the Windows taskbar itself can offer this round.
+enum ShellBar {
+    Place(BandBox),
+    NoFreeStrip,
+    Missing,
+}
+
+/// The taskbar's box, in the taskbar's client coordinates.
+///
+/// * height: the taskbar's content strip, centred vertically.
+/// * horizontal: see contract_edges; the chip edge is flush with the Windows
+///   control it faces.
+///
+/// Everything here is a pure read of Win32 rects plus the UIA sample for a
+/// left-aligned bar's app group.
+fn shell_box(side: &str, scale: f64, height_px: i32) -> ShellBar {
     let taskbar = taskbar_window();
     if taskbar.is_null() {
-        return Placement::NoTaskbar;
+        return ShellBar::Missing;
     }
     let mut tb = RECT {
         left: 0,
@@ -280,21 +345,15 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
     if unsafe { GetWindowRect(taskbar, &mut tb) } == 0
         || unsafe { GetClientRect(taskbar, &mut client) } == 0
     {
-        return Placement::NoTaskbar;
+        return ShellBar::Missing;
     }
     let taskbar_h = client.bottom - client.top;
     // An auto-hidden taskbar slides below the screen; the overlay must go with
-    // it instead of floating over the desktop.
+    // it instead of floating over the desktop - and that is exactly the moment
+    // a dock may take the strip's place (see dock.rs).
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    if taskbar_h < 8 || tb.top >= screen_h - 2 || tb.bottom <= 0 {
-        return Placement::NoTaskbar;
-    }
-    // A fullscreen window leaves the taskbar exactly where it is, so none of the
-    // rect checks above can see it. Ask the shell and the foreground window
-    // instead (see fullscreen.rs); one 500 ms relayout round is the most a
-    // fullscreen app that just started can overlap the strip.
-    if crate::fullscreen::active() {
-        return Placement::Fullscreen;
+    if taskbar_h < 8 || tb.top >= screen_h - 2 || tb.bottom <= 0 || unsafe { IsWindowVisible(taskbar) } == 0 {
+        return ShellBar::Missing;
     }
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
@@ -337,13 +396,12 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
         crate::apps_edge::cached()
     };
     let Some(apps) = apps else {
-        return Placement::NoFreeStrip;
+        return ShellBar::NoFreeStrip;
     };
-    let Some((left, right)) = contract_edges(side, scale, tb.left, &apps, tray_left, RIGHT_GAP_PX)
-    else {
-        return Placement::NoFreeStrip;
+    let Some((left, right)) = contract_edges(side, scale, tb.left, &apps, tray_left, RIGHT_GAP_PX) else {
+        return ShellBar::NoFreeStrip;
     };
-    Placement::Place(BandBox {
+    ShellBar::Place(BandBox {
         // Top-level window: both axes are screen coordinates.
         x: left,
         y: tb.top + (taskbar_h - h) / 2,
@@ -357,6 +415,7 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
         tray_left: tray.map(|rect| rect.left).unwrap_or(tb.right),
         taskbar_top: tb.top,
         taskbar_h,
+        anchor: "taskbar",
     })
 }
 
@@ -391,8 +450,8 @@ fn hide_band(index: i32, generation: u64, record: &BandState, reason: Placement)
             Placement::Place(_) => "unreachable",
         };
         trace(&format!(
-            "hide: idx={index} gen={generation} {why} (quns={:?})",
-            crate::fullscreen::last_shell_state()
+            "hide: idx={index} gen={generation} {why} ({})",
+            crate::fullscreen::details_text()
         ));
     }
 }
@@ -464,7 +523,8 @@ fn place_band(index: i32, generation: u64) -> bool {
     });
     if debug_on() {
         trace(&format!(
-            "place: idx={index} gen={generation} region={}..{} apps={}..{} neighbor={:?} tray_left={} taskbar_top={} taskbar_h={} ({},{}) {}x{} dip={:.1}x{:.1}",
+            "place: idx={index} gen={generation} anchor={} region={}..{} apps={}..{} neighbor={:?} tray_left={} taskbar_top={} taskbar_h={} ({},{}) {}x{} dip={:.1}x{:.1}",
+            target.anchor,
             target.region_left,
             target.region_right,
             target.apps_left,

@@ -4,6 +4,7 @@ mod autostart;
 mod band_host;
 mod boot;
 mod commands;
+mod dock;
 mod elevation;
 mod fullscreen;
 mod instance;

@@ -85,9 +85,36 @@ pub(crate) fn window_is_fullscreen(
         && ex_style & (WS_EX_WINDOWEDGE | WS_EX_TOOLWINDOW) == 0
 }
 
-/// Either signal is enough, exactly like Chromium's `IsFullScreenMode()`.
-pub(crate) fn hides_the_band(shell_says_fullscreen: bool, window_is_fullscreen: bool) -> bool {
-    shell_says_fullscreen || window_is_fullscreen
+/// Either signal is enough - with one guard the real machine forced on us.
+///
+/// `SHQueryUserNotificationState` reports `QUNS_RUNNING_D3D_FULL_SCREEN` for
+/// **any** borderless topmost window that spans the screen width and touches the
+/// bottom edge, a 96 px dock included (measured on the owner's desk: a
+/// synthetic bottom bar in front reported state 2). Hiding there would delete
+/// the strip on exactly the desks that run such a bar, so the shell's claim only
+/// counts while the foreground window is actually large: 90 % of its monitor in
+/// both axes, or no readable foreground window at all. The window-rect signal
+/// needs no such guard - it is the geometry itself.
+pub(crate) fn hides_the_band(
+    shell_says_fullscreen: bool,
+    window_is_fullscreen: bool,
+    foreground_is_large: Option<bool>,
+) -> bool {
+    window_is_fullscreen || (shell_says_fullscreen && foreground_is_large.unwrap_or(true))
+}
+
+/// True when `rect` covers at least 90 % of `monitor` on both axes.
+///
+/// Pure. A dock bar is full width but a fraction of the height; a game is both.
+pub(crate) fn covers_most(rect: (i32, i32, i32, i32), monitor: (i32, i32, i32, i32)) -> bool {
+    let w = rect.2 - rect.0;
+    let h = rect.3 - rect.1;
+    let mw = monitor.2 - monitor.0;
+    let mh = monitor.3 - monitor.1;
+    if w <= 0 || h <= 0 || mw <= 0 || mh <= 0 {
+        return false;
+    }
+    w as f64 >= mw as f64 * 0.9 && h as f64 >= mh as f64 * 0.9
 }
 
 fn now_ms() -> u64 {
@@ -119,9 +146,48 @@ pub(crate) fn last_shell_state() -> Option<i32> {
 }
 
 fn probe() -> bool {
+    let shell_fullscreen = shell_says_fullscreen();
+    let fg = foreground_info();
+    let window_full = fg
+        .map(|info| window_is_fullscreen(info.rect, info.monitor, info.style, info.ex_style))
+        .unwrap_or(false);
+    let large = fg.and_then(|info| {
+        if info.monitor.2 > info.monitor.0 {
+            Some(covers_most(info.rect, info.monitor))
+        } else {
+            None
+        }
+    });
+    hides_the_band(shell_fullscreen, window_full, large)
+}
+
+/// Signal 1 on its own, for the evidence line and for the tests that pin which
+/// signal fired on a real machine.
+pub(crate) fn shell_says_fullscreen() -> bool {
+    shell_state().map(shell_state_is_fullscreen).unwrap_or(false)
+}
+
+/// Every input the decision used, as one line for band.log. Computed on demand:
+/// it is written once per hide, never per frame.
+pub(crate) fn details_text() -> String {
     let shell = shell_state();
-    let shell_fullscreen = shell.map(shell_state_is_fullscreen).unwrap_or(false);
-    hides_the_band(shell_fullscreen, foreground_fullscreen())
+    let shell_full = shell.map(shell_state_is_fullscreen).unwrap_or(false);
+    let fg = unsafe { GetForegroundWindow() };
+    let class = if fg.is_null() { String::from("-") } else { class_of(fg) };
+    let info = foreground_info();
+    let window_full = info
+        .map(|info| window_is_fullscreen(info.rect, info.monitor, info.style, info.ex_style))
+        .unwrap_or(false);
+    let large = info
+        .map(|info| covers_most(info.rect, info.monitor))
+        .map(|value| if value { "1" } else { "0" })
+        .unwrap_or("-");
+    format!(
+        "quns={:?} shell={} window={} large={large} fg={class}",
+        shell,
+        u8::from(shell_full),
+        u8::from(window_full)
+    )
 }
 
 fn shell_state() -> Option<i32> {
@@ -158,18 +224,27 @@ fn class_of(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buffer[..len as usize])
 }
 
-fn foreground_fullscreen() -> bool {
+/// Everything the decision needs about the window in front.
+#[derive(Clone, Copy)]
+struct Foreground {
+    rect: (i32, i32, i32, i32),
+    monitor: (i32, i32, i32, i32),
+    style: u32,
+    ex_style: u32,
+}
+
+fn foreground_info() -> Option<Foreground> {
     let wnd = unsafe { GetForegroundWindow() };
     if wnd.is_null() {
-        return false;
+        return None;
     }
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(wnd, &mut pid) };
     if pid == std::process::id() {
-        return false;
+        return None;
     }
     if is_shell_class(&class_of(wnd)) {
-        return false;
+        return None;
     }
     let mut rect = RECT {
         left: 0,
@@ -178,11 +253,11 @@ fn foreground_fullscreen() -> bool {
         bottom: 0,
     };
     if unsafe { GetWindowRect(wnd, &mut rect) } == 0 {
-        return false;
+        return None;
     }
     let monitor = unsafe { MonitorFromWindow(wnd, MONITOR_DEFAULTTONULL) };
     if monitor.is_null() {
-        return false;
+        return None;
     }
     let mut info = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
@@ -191,21 +266,19 @@ fn foreground_fullscreen() -> bool {
         dwFlags: 0,
     };
     if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
-        return false;
+        return None;
     }
-    let style = unsafe { GetWindowLongW(wnd, GWL_STYLE) } as u32;
-    let ex_style = unsafe { GetWindowLongW(wnd, GWL_EXSTYLE) } as u32;
-    window_is_fullscreen(
-        (rect.left, rect.top, rect.right, rect.bottom),
-        (
+    Some(Foreground {
+        rect: (rect.left, rect.top, rect.right, rect.bottom),
+        monitor: (
             info.rcMonitor.left,
             info.rcMonitor.top,
             info.rcMonitor.right,
             info.rcMonitor.bottom,
         ),
-        style,
-        ex_style,
-    )
+        style: unsafe { GetWindowLongW(wnd, GWL_STYLE) } as u32,
+        ex_style: unsafe { GetWindowLongW(wnd, GWL_EXSTYLE) } as u32,
+    })
 }
 
 #[cfg(test)]
@@ -265,10 +338,41 @@ mod tests {
 
     #[test]
     fn either_signal_is_enough() {
-        assert!(hides_the_band(true, false));
-        assert!(hides_the_band(false, true));
-        assert!(hides_the_band(true, true));
-        assert!(!hides_the_band(false, false));
+        assert!(hides_the_band(true, false, None));
+        assert!(hides_the_band(false, true, Some(false)));
+        assert!(hides_the_band(true, true, Some(true)));
+        assert!(!hides_the_band(false, false, Some(true)));
+    }
+
+    /// The owner's desk grew a bottom bar during the 0.9.4.1.0.6 test round: a
+    /// full-width, 96 px, borderless topmost window. The shell called that
+    /// `QUNS_RUNNING_D3D_FULL_SCREEN` (state 2) and the strip vanished on a desk
+    /// that was not fullscreen at all.
+    #[test]
+    fn a_full_width_bar_in_front_does_not_count_as_fullscreen() {
+        let bar = (0, 1504, 2560, 1600);
+        assert!(!covers_most(bar, MONITOR));
+        // The shell still says fullscreen, the window is not, and it is small:
+        // the strip must stay.
+        assert!(!hides_the_band(true, false, Some(covers_most(bar, MONITOR))));
+    }
+
+    #[test]
+    fn a_game_one_pixel_off_the_monitor_still_hides() {
+        let game = (0, 0, 2559, 1600);
+        assert!(!window_is_fullscreen(game, MONITOR, 0, 0));
+        assert!(covers_most(game, MONITOR));
+        // The window rule misses it, the shell rule catches it.
+        assert!(hides_the_band(true, false, Some(covers_most(game, MONITOR))));
+    }
+
+    #[test]
+    fn covers_most_needs_both_axes() {
+        assert!(covers_most((0, 0, 2560, 1600), MONITOR));
+        assert!(covers_most((-128, -72, 2688, 1672), MONITOR));
+        assert!(!covers_most((0, 0, 2560, 1400), MONITOR));
+        assert!(!covers_most((0, 0, 2000, 1600), MONITOR));
+        assert!(!covers_most((0, 0, 0, 0), MONITOR));
     }
 
     #[test]
