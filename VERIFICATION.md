@@ -31,10 +31,13 @@
 
 ### 发版检查
 
-- [ ] 安装包静默安装、启动后带区为原生渲染
-- [ ] zip 解压即用
-- [ ] Release 附件 SHA-256 与 GitHub digest 一致
-- [ ] 卸载回归
+- [x] 安装包静默安装到 <code>E:\Void Of Voltage</code>，注册表 DisplayVersion = 0.9.4.1.0.1；启动后带区是 <code>VovBandHost</code> 原生窗口，About 页显示 0.9.4.1.0.1
+- [x] zip 解压即用（9 个扁平文件，解压直接得到 <code>vov.exe</code> + <code>deskband11lib.dll</code>）
+- [x] Release 附件 SHA-256 与 GitHub digest 一致（zip e334ff5b…，setup 475e35c9…）
+- [ ] 卸载回归（会删除程序目录与开始菜单项，保留 %APPDATA%\VOV）
+- [x] 安装后 Run 键仍为 <code>"E:\Void Of Voltage\vov.exe" --autostart</code>
+
+Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.4.1.0.1>（tag 指向 677abd7）。
 
 ## 2026-12-12 · 0.9.4.0.1.4
 
