@@ -574,9 +574,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut store = StateStore::open_default()?;
     boot::mark("store-open");
-    // The taskbar's real app-button edge, sampled while WebView2 boots. The band
-    // reads only the cached number; the UIA thread never touches the event loop.
-    apps_edge::start();
+    // UIA is only needed for a left-aligned Windows taskbar; a centered one can
+    // derive the app group's right edge geometrically (mirror of Start), which
+    // also cannot wedge when Explorer's accessibility provider stops answering.
+    if !taskbar::windows_taskbar_centered() {
+        apps_edge::start();
+    }
     let offset_minutes = chrono::Local::now().offset().local_minus_utc() / 60;
     store.set_utc_offset_minutes(offset_minutes);
     tauri::Builder::default()

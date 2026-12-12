@@ -199,8 +199,42 @@ fn build_now(app: &AppHandle, skin: &str) -> Result<tauri::WebviewWindow, String
         .minimizable(false)
         .closable(false)
         .visible(false)
+        .focused(false)
         .build()
         .map_err(|error| format!("E_PANEL: cannot build {label}: {error}"))?;
+    // The builder's skip_taskbar does not always survive a hidden prebuild on
+    // Windows (measured: the hidden panel still got an APPWINDOW taskbar button
+    // titled "Void Of Voltage"). Fix the extended style on the real HWND too.
+    let _ = window.set_skip_taskbar(true);
+    #[cfg(windows)]
+    if let Ok(raw) = window.hwnd() {
+        let hwnd = raw.0 as *mut core::ffi::c_void;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, SWP_FRAMECHANGED,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_APPWINDOW,
+            WS_EX_TOOLWINDOW,
+        };
+        let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+        let cleaned = (ex & !(WS_EX_APPWINDOW as isize)) | WS_EX_TOOLWINDOW as isize;
+        if cleaned != ex {
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, cleaned);
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED
+                        | SWP_NOMOVE
+                        | SWP_NOSIZE
+                        | SWP_NOZORDER
+                        | SWP_NOACTIVATE,
+                );
+            }
+        }
+    }
     forget_auto_hide(label);
     /* Verification hook (--panel-sticky): the panel normally hides the moment it
        loses focus, and a headless screenshot cannot hold the foreground. With

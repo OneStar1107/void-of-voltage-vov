@@ -61,7 +61,7 @@ Four rules hold across every surface: **an absent reading is —, never 0%**; **
 | Capability | What was actually built | Evidence you can check |
 | --- | --- | --- |
 | **Four taskbar forms** | Icon + number, capsule, ring, dial; each skin has its own dimensions and drawing; fits fewer devices instead of clipping | Real captures of 3 skins × 4 forms; native band window 43–92 ms (0.9.4.1.0.1) |
-| **Taskbar box contract** | The band fills the taskbar content strip; chips sit flush with Start / the tray, the right strip is right-aligned only, and a crowded taskbar drops devices or hides the band | In effect from 0.9.4.1.0.3; rules in [the next section](#taskbar-box-contract) |
+| **Taskbar box contract** | The band fills the taskbar content strip; chips sit flush with Start and leave 2px to the tray, the right strip is right-aligned only, and a crowded taskbar drops devices or hides the band | In effect from 0.9.4.1.0.4; rules in [the next section](#taskbar-box-contract) |
 | **Three tray icon skins** | Brand mark as a progress fill, three level bands, charge bolt, blank base without a reading; white ink on dark, black ink on light | `--dump-icons` exports real 24px bitmaps from a running VOV |
 | **Three panel structures** | VOID instrument list / AURORA card grid / PORCELAIN receipt; same search, pin, rename, hide and surface switches | 308×480 / 396×460 / 320×320 at 150% on real hardware |
 | **Six widget forms** | Multi, ring, squircle, capsule, battery, digits; S/M/L and four placements | All six are real widget-page iframes, not mockups |
@@ -70,7 +70,7 @@ Four rules hold across every surface: **an absent reading is —, never 0%**; **
 | **Eight settings pages** | Devices / Appearance / Widgets / Alerts / Reading / General / Stats / About; writes immediately, no Save button | All three skins share 1120×780; a skin swap only swaps the document: AURORA/PORCELAIN 64–65 ms, VOID first frame 152 ms (0.9.2.4.0) |
 | **Follows Windows light/dark** | Taskbar strip and tray icons re-ink live; panels and settings keep their skin | The same icon captured on dark and light taskbars |
 | **Bilingual and accessible** | One i18n set for three skins; Esc closes, focus wraps, reduced motion has two channels, aria/title are hydrated | 305 / 305 i18n keys; 120 focusable controls wrap front-to-back |
-| **Idle cost** | The native band no longer keeps a WebView2 surface; zero frames at rest | 0.52% idle CPU on one core, including the taskbar UIA sample (0.9.4.1.0.3) |
+| **Idle cost** | The native band no longer keeps a WebView2 surface; zero frames at rest | 0.52% idle CPU on one core (0.9.4.1.0.3 baseline; a click runs a 16 ms raise burst, nothing at rest) |
 
 ## Three skins
 
@@ -103,13 +103,13 @@ Four rules hold across every surface: **an absent reading is —, never 0%**; **
 
 ## Taskbar box contract
 
-0.9.4.1.0.3 turns the taskbar strip into an explicit box and fixes three boundary problems: flush edges, z-order, and space.
+0.9.4.1.0.4 turns the taskbar strip into an explicit box and fixes three boundary problems: flush edges, z-order, and space.
 
 - **The box is the taskbar content strip**: 32 DIP high. The Windows 11 taskbar is 48 DIP thick with 8 DIP above and below, so the content strip is exactly 32 DIP; at 150% that is 48px, centered vertically.
-- **Chips sit flush with the control they face**: in left mode the box runs from the taskbar's left edge + 8 DIP to the Start button's left edge, and the chips end on Start. In right mode from the real app-button right edge + 8 DIP to TrayNotifyWnd's left edge, and the chips end on the "show hidden icons" button. The old 21px gutter (150%) is now 0 on the right and 2px on the left (Start's own 1px border).
+- **Chips sit flush with the control they face**: in left mode the box runs from the taskbar's left edge + 8 DIP to the Start button's left edge, and the chips end on Start. In right mode from the real app-button right edge + 8 DIP to 2px before TrayNotifyWnd, leaving a 2px optical gap between the rail ink and the "show hidden icons" border. The old 0/21px gutter (150%) is now 2px on the right and 2px on the left (Start's own 1px border).
 - **The right strip is right-aligned only**: the right side is fixed to right alignment and defaults to it; the menu no longer offers centre/left there, and an old saved value is rewritten at startup. The left strip still offers left / centre / right and defaults to right.
-- **Z-order**: the band is a top-level transparent overlay kept above Shell_TrayWnd and below taskbar flyouts. Opening the tray overflow panel, Start or the calendar no longer hides the whole strip. The watchdog re-checks z-order every 500 ms and geometry every 1.5 s.
-- **Space**: the app-button edge comes from UI Automation (ReBarWindow32 is measured 1–2 buttons short), and the band drops 4 → 3 → 2 → 1 devices as the free strip narrows. Below 120 DIP it hides completely and clears its hit rectangles, then returns when the space does.
+- **Z-order**: the band is a non-topmost transparent overlay owned by Shell_TrayWnd (owner = the taskbar, band 1), not a topmost window. In 0.9.4.1.0.3 the topmost flag made Windows promote the taskbar into the higher MOGO band, which no third-party topmost window can beat; every Start/tray/calendar click covered the strip and the watchdog had to win it back, producing the blink or the long disappearance. Without topmost the band and taskbar stay in the same band; a click starts a 16 ms × 800 ms re-raise burst for the taskbar animation, and geometry is checked every 500 ms. The band is rebuilt with the taskbar after an Explorer restart.
+- **Space**: on a centered taskbar the app-button right edge is the mirror of Start (left + right − Start.left; UI Automation is used only for a left-aligned taskbar, and ReBarWindow32 is measured 1–2 buttons short). The band drops 4 → 3 → 2 → 1 devices as the strip narrows; below 88 DIP (exactly one chip) it hides completely and clears its hit rectangles, then returns when the space does.
 - **Three skins × four forms, one contract**: VOV measures the box against the taskbar's own windows and places it with a top-level transparent overlay; the skin only draws type, brand marks, waterline and state trim inside the box. No skin may change the box size.
 
 In-box dimensions per form (DIP; 1 DIP = 1px at 100%; slot width by VOID / AURORA / PORCELAIN):
@@ -268,8 +268,8 @@ Environment: Windows 11, 2560×1600 @150%, release build, three connected device
 
 | Download | Best for |
 | --- | --- |
-| [VOV installer](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (`VOV0.9.4.1.0.3.exe`) | Start-menu launch after install; per-user, no admin |
-| [Portable zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (`VOV-0.9.4.1.0.3-win64.zip`) | Unzip anywhere and run `vov.exe` |
+| [VOV installer](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (`VOV0.9.4.1.0.4.exe`) | Start-menu launch after install; per-user, no admin |
+| [Portable zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (`VOV-0.9.4.1.0.4-win64.zip`) | Unzip anywhere and run `vov.exe` |
 
 Windows 10 / 11 x64 with the system **WebView2** runtime (bundled with Windows 11; usually present on Windows 10 through Edge).
 
@@ -300,7 +300,7 @@ npx @tauri-apps/cli build --bundles nsis
 
 ## Verification
 
-The final 0.9.4.1.0.3 release build was checked with:
+The final 0.9.4.1.0.4 release build was checked with:
 
 ~~~powershell
 cargo test --workspace
@@ -309,13 +309,13 @@ node tools/linkage-check.mjs
 
 | Check | Result |
 | --- | --- |
-| `cargo test --workspace` | 67 + 26 + 187 + 37 + 9 = **326 passed, 0 failed** |
+| `cargo test --workspace` | 68 + 26 + 187 + 37 + 9 = **327 passed, 0 failed** |
 | `node tools/linkage-check.mjs` | **20 / 20 passed** (305 / 305 i18n keys) |
 | `cargo check -p vov` | Passed, no warnings |
 
-- Flush: the right chips' rail ink ends at 2103, the UIA "show hidden icons" button's left edge; on the left it ends at 1178 against Start at 1180, a 2px optical gap.
-- Z-order: 1.5 s after opening the tray overflow panel the band is still above Shell_TrayWnd (z=16 / 17); after sending it to the bottom manually it is back within 500 ms.
-- Space: 20 app buttons leave 78 DIP, the band hides and clears its hits; closing them restores the three chips and the z-order.
+- Flush: the right chips' rail ink ends at 2101 with the "show hidden icons" border at 2103, a 2px optical gap; on the left it ends at 1178 against Start at 1180, also 2px.
+- Z-order: the band and Shell_TrayWnd are both in band 1 and `GetWindow(band, GW_OWNER) = Shell_TrayWnd`; 16 ms sampling during Start, tray, clock and app-icon clicks found no covered sample; the band is still there after an Explorer restart.
+- Space: 90 DIP still draws one chip; 78 DIP hides the band and clears its hits; closing the apps restores it. The centered formula and the 88 DIP threshold have unit tests.
 - Forms/skins: real captures of 3 skins × 4 forms × dark; three skins on a light taskbar; compared one by one with the settings VOVBand preview.
 - Hover: real cursor on a chip shows "ROG Falchion X · 76% · Asleep" directly above it; moving away hides it.
 - Visual evidence: three skins × Devices / Appearance / Widgets / Panels; the screenshot list and timeline are in [VERIFICATION.md](VERIFICATION.md).

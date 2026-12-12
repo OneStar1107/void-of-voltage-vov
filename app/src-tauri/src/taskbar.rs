@@ -243,6 +243,10 @@ fn spawn_hook_worker(rx: Receiver<(bool, i32, i32)>) {
     std::thread::spawn(move || loop {
         match rx.recv_timeout(Duration::from_millis(16)) {
             Ok((released, x, y)) => {
+                // A taskbar click can raise Shell_TrayWnd during its animation;
+                // keep the band on top for the next 800 ms instead of letting the
+                // 500 ms watchdog show a blink. Both press and release count.
+                crate::band_host::start_raise_burst();
                 if released {
                     on_global_click(x, y);
                 }
@@ -317,6 +321,18 @@ fn explorer_taskbar_responding() -> bool {
         return false;
     }
     unsafe { IsHungAppWindow(hwnd) == 0 }
+}
+
+/// True when Windows' own taskbar alignment is center (the default) rather
+/// than left. Read from the same value the Settings app writes; a missing value
+/// means the Windows 11 default, center.
+pub fn windows_taskbar_centered() -> bool {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced")
+        .ok()
+        .and_then(|key| key.get_value::<u32, _>("TaskbarAl").ok())
+        .map(|value| value != 0)
+        .unwrap_or(true)
 }
 
 pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
@@ -615,7 +631,7 @@ pub(crate) fn available_width_logical() -> f64 {
     } else {
         (tray_left - apps_right) as f64 / scale
     };
-    region.max(120.0)
+    region.max(crate::band_host::MIN_STRIP_DIP)
 }
 
 fn taskbar() -> Option<Taskbar> {

@@ -1,5 +1,39 @@
 # 验证记录
 
+## 2026-12-13 · 0.9.4.1.0.4
+
+环境：Windows 11 26H2，2560×1600 @150%，release 构建，3 台已连接设备（ROG 夜魔 X、ROG 战刃 3 AP、西伯利亚 T7 GT）。
+
+### 自动检查
+
+| 检查 | 结果 |
+| --- | --- |
+| cargo test --workspace | 68 + 26 + 187 + 37 + 9 = **327 passed, 0 failed** |
+| node tools/linkage-check.mjs | **20 / 20 passed**（band-contract 增加 owner/非置顶/点击补位规则） |
+| cargo check --workspace | 通过（仅 deskband11lib 未使用依赖警告，旧账） |
+
+### 层级与点击
+
+- 0.9.4.1.0.3 的 topmost 带区会让 `Shell_TrayWnd` 进入 **band 6（MOGO）**：topmost 时 band band=0、tray band=6，带区不可见；去掉 topmost 并设 owner 后 band/tray 都是 **band 1**。
+- 实测 `GetWindow(VovBandHost, GW_OWNER) = Shell_TrayWnd`；点击开始、托盘、时钟、应用图标时以 16ms 采样，未出现被遮挡样本（0 次）。
+- Explorer 重启后 VOV 进程存活，带区重新落位并可见。
+- 隐藏面板不再留下 APPWINDOW 任务栏按钮（EX 0x198，含 TOOLWINDOW；启动后前台仍是用户原窗口）。
+
+### 贴边与避让
+
+- 右侧：盒 1394..2102（708×48px）；最后一枚轨道墨止于 2101，「显示隐藏的图标」按钮边框 2103，光学间隙 **2px**。
+- 左侧：盒 12..1179；轨道墨 1178，Start 1180，间隙 2px。
+- 几何单测：90 DIP 仍画 1 枚；78 DIP 返回 None（隐藏）；4→3→2→1 的 fit_count 不变。
+- 0.9.4.1.0.3 的 20 应用按钮实测（空当 78 DIP → hide、hits 清空、关闭后恢复）仍是本阈值的下界证据；0.9.4.1.0.4 未重新凑满 20 个应用按钮，只做了 90/88/78 DIP 的确定性单测。
+
+### 发版
+
+- 安装：静默覆盖安装到 `E:\Void Of Voltage`，注册表 DisplayVersion = **0.9.4.1.0.4**；安装后的 vov.exe SHA-256 = `9fc2d538743028a79d6588ebd9fc55da1ea52f56861ef65e8790e8085f6030fb`，与 target\release\vov.exe 一致。
+- 开机自启：`"E:\Void Of Voltage\vov.exe" --autostart`。
+- zip：5,112,031 字节，扁平 10 文件（含 TASKBAR-BAND-CONTRACT.md），sha256 `826007c64e0fb1924ad871ee554b3b2f6f810264f4472467c4d2add296e45d99`。
+- setup：3,829,215 字节，sha256 `173873a338f7e596e7c4e6692fbcdb62781e7b33443f6cb1c6c54ad5e925dd86`。
+- Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.4.1.0.4>（待发布后核对 GitHub digest）。
+
 ## 2026-12-13 · 0.9.4.1.0.2
 
 环境：Windows 11，2560×1600 @150%，release 构建，3 台已连接设备（ROG 夜魔 X、ROG 战刃 3 AP、西伯利亚 T7 GT）。

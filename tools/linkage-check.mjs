@@ -302,14 +302,17 @@ const boxRules = [
   ['height is the 32 DIP content strip', /HEIGHT_DIP:\s*f64\s*=\s*32\.0/.test(hostText)],
   ['the 8 DIP inset is a constant', /TASKBAR_INSET_DIP:\s*f64\s*=\s*8\.0/.test(hostText)],
   ['placement centres the window vertically', /\(taskbar_h\s*-\s*h\)\s*\/\s*2/.test(hostText)],
-  ['the right edge is flush with the tray', hostText.includes('tray_left.unwrap_or(tb_right)')],
+  ['the right edge keeps the 2 px optical gap', /right_gap_px\.max\(0\)/.test(hostText)
+    && /RIGHT_GAP_PX/.test(hostText)],
   ['the left strip stops exactly at Start (no inner inset)', /\(tb_left\s*\+\s*inset,\s*left_edge\)/.test(hostText)
     && !/left_edge\s*-\s*inset/.test(hostText)],
-  ['the right strip starts after the app buttons', /\(apps_right\s*\+\s*inset,\s*tray_left/.test(hostText)],
+  ['the right strip starts after the app buttons', /\(\s*apps_right\s*\+\s*inset,\s*tray_left/.test(hostText)],
+  ['the band is owned by the taskbar, not topmost', /SetWindowLongPtrW\(hwnd, GWLP_HWNDPARENT/.test(hostText)
+    && !/HWND_TOPMOST/.test(hostText)],
   ['the z-order keeper exists and is called', /fn keep_above_taskbar/.test(hostText)
     && /keep_above_taskbar\(hwnd\)/.test(hostText)],
-  ['the watchdog re-checks z-order between geometry passes', /fn raise_all/.test(hostText)
-    && /tick\s*%\s*3/.test(hostText)],
+  ['a click starts the fast z-order burst', /fn start_raise_burst/.test(hostText)
+    && /fn raise_now/.test(hostText)],
   ['a band with no free strip is hidden and loses its hits', /hidden_for_space/.test(hostText)
     && /record\.hits\.clear\(\)/.test(hostText)],
   ['the watchdog re-asserts the box', /fn start_watch/.test(hostText)]
