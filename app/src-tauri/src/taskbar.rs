@@ -372,6 +372,9 @@ pub(crate) fn setup_locked(app: &AppHandle, dual_screen: bool) -> Result<(), Str
     // them.
     crate::band_host::trim_above(secondary_count);
     crate::band_host::start_watch(app);
+    // React to foreground / window-geometry changes instead of waiting for the
+    // 500 ms watchdog: a mode switch must move the strip in one frame.
+    crate::fullscreen::start_watch(app);
     crate::boot::mark_t("band-setup-turn");
     if failures.is_empty() {
         crate::boot::mark_t("band-setup-done");

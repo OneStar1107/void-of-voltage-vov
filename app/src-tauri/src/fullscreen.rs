@@ -38,9 +38,12 @@ use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL,
 };
 use windows_sys::Win32::UI::Shell::SHQueryUserNotificationState;
+use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
-    GWL_EXSTYLE, GWL_STYLE,
+    DispatchMessageW, GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowLongW,
+    GetWindowRect, GetWindowThreadProcessId, TranslateMessage, EVENT_OBJECT_LOCATIONCHANGE,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE,
+    GWL_STYLE, MSG, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 
 /// `QUNS_RUNNING_D3D_FULL_SCREEN`: a fullscreen D3D application owns the screen.
@@ -57,6 +60,8 @@ const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const CACHE_MS: u64 = 250;
 
 static CHECKED_AT: AtomicU64 = AtomicU64::new(0);
+static WATCH_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+static LAST_POST: AtomicU64 = AtomicU64::new(0);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static LAST_STATE: AtomicU64 = AtomicU64::new(u32::MAX as u64);
 
@@ -142,6 +147,113 @@ pub(crate) fn last_shell_state() -> Option<i32> {
     match LAST_STATE.load(Ordering::Relaxed) {
         value if value > i32::MAX as u64 => None,
         value => Some(value as i32),
+    }
+}
+
+/// Forget the cached verdict. Called by the event watcher the moment the
+/// foreground window or its geometry changes, so the next band_box asks the
+/// shell again instead of trusting a value up to 250 ms old.
+pub(crate) fn invalidate() {
+    CHECKED_AT.store(0, Ordering::Relaxed);
+}
+
+/// Watch the two events that change the answer, instead of polling for them.
+///
+/// The band re-places itself every 500 ms, so a mode switch used to be noticed
+/// up to 750 ms late (500 ms tick + 250 ms probe cache): the strip stayed on top
+/// of a fullscreen video for about a second, and came back about a second after
+/// the video ended. That is the flicker the owner reported.
+///
+/// `SetWinEventHook` delivers, out of context, on this thread's message queue:
+///
+/// * `EVENT_SYSTEM_FOREGROUND` - another window took the front;
+/// * `EVENT_SYSTEM_MINIMIZESTART/END` - the game was minimised or restored;
+/// * `EVENT_OBJECT_LOCATIONCHANGE` - filtered to the foreground window, which
+///   is what a game's own "windowed -> fullscreen" switch changes (the window
+///   stays in front, only its rectangle and styles move).
+///
+/// The hook only invalidates the cache and posts one relayout, so a transition
+/// is decided in the next few milliseconds. If the hook cannot be installed the
+/// 500 ms watchdog still covers it, just slower.
+pub(crate) fn start_watch(app: &tauri::AppHandle) {
+    if WATCH_APP.set(app.clone()).is_err() {
+        return;
+    }
+    std::thread::spawn(move || unsafe {
+        let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+        let foreground = SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_MINIMIZEEND,
+            std::ptr::null_mut(),
+            Some(on_event),
+            0,
+            0,
+            flags,
+        );
+        // Window events (0x8000 range) are not inside the session-event range
+        // above, so a resize needs its own hook.
+        let window = SetWinEventHook(
+            EVENT_OBJECT_LOCATIONCHANGE,
+            EVENT_OBJECT_LOCATIONCHANGE,
+            std::ptr::null_mut(),
+            Some(on_event),
+            0,
+            0,
+            flags,
+        );
+        if foreground.is_null() && window.is_null() {
+            return;
+        }
+        // Out-of-context events arrive through this thread's message queue.
+        let mut message = std::mem::zeroed::<MSG>();
+        while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    });
+}
+
+/// The hook callback: decide whether the band's answer may have changed, then
+/// post one relayout. Runs on the hook thread; the throttle keeps a dragging
+/// window from posting hundreds of relayouts per second.
+unsafe extern "system" fn on_event(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    let relevant = match event {
+        EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND => true,
+        // A window being moved is only interesting while it is the one in front:
+        // that is the game resizing itself from windowed to fullscreen.
+        EVENT_OBJECT_LOCATIONCHANGE => hwnd == unsafe { GetForegroundWindow() },
+        _ => false,
+    };
+    if !relevant || hwnd.is_null() {
+        return;
+    }
+    invalidate();
+    post_relayout();
+}
+
+/// One relayout, at most one per 40 ms.
+fn post_relayout() {
+    // Before start_watch there is nothing to relayout.
+    let Some(app) = WATCH_APP.get() else {
+        return;
+    };
+    let now = now_ms();
+    let last = LAST_POST.load(Ordering::Relaxed);
+    if now.saturating_sub(last) < 40 {
+        return;
+    }
+    LAST_POST.store(now, Ordering::Relaxed);
+    {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || crate::band_host::relayout(&handle));
     }
 }
 

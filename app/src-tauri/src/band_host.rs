@@ -28,7 +28,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CYSCREEN};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
 use windows_sys::Win32::UI::Input::Ime::{ImmAssociateContext, ImmGetContext, ImmReleaseContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW, FindWindowW, GetClientRect,
@@ -282,9 +282,15 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
     // The Windows bar is gone (auto-hidden, replaced by a dock, or Explorer is
     // rebuilding) and something bar-shaped sits at the bottom of the screen.
     if let Some(bar) = crate::dock::find() {
-        if let Some((x, y, w, h)) =
-            crate::dock::strip_box(&bar, side, current_scale(), height_dip(height_px, current_scale()))
-        {
+        let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+        let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        if let Some((x, y, w, h)) = crate::dock::strip_box(
+            &bar,
+            side,
+            current_scale(),
+            height_dip(height_px, current_scale()),
+            (screen_w, screen_h),
+        ) {
             return Placement::Place(BandBox {
                 x,
                 y,

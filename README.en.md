@@ -112,7 +112,8 @@ Four rules hold across every surface: **an absent reading is —, never 0%**; **
 - **Space**: on a centered taskbar the app-button right edge is the mirror of Start (left + right − Start.left). A left-aligned taskbar reads the real children of the accessibility tree's taskbar frame instead (Start → app buttons → tray), so both edges and any button sitting right of the group come from there; `ReBarWindow32` is measured 1–2 buttons short and is no longer used. **When that sample is unknown the band hides** instead of guessing. The band drops 4 → 3 → 2 → 1 devices as the strip narrows; below 88 DIP (exactly one chip) it hides completely and clears its hit rectangles, then returns when the space does.
 - **Fullscreen**: nothing is painted while a real fullscreen window is in front — either the shell reports its own fullscreen state (D3D exclusive, presenter view) or the foreground window equals a whole monitor and carries no caption or frame. The desktop, the taskbar and VOV's own windows never count. The band is back within one 500 ms relayout round after the fullscreen window goes away.
 - **The shell's "fullscreen" claim needs a guard**: a full-width, borderless 96 px topmost window glued to the bottom edge (the shape of a dock) makes `SHQueryUserNotificationState` report a fullscreen app, so a desk with such a bar used to lose the strip entirely. The shell's answer now only counts while the foreground window covers 90 % of its monitor on both axes.
-- **Third-party taskbars / docks**: when the Windows bar is not on screen (replaced by a cosmetic dock, or auto-hidden and not revealed), the strip docks on the bottom bar instead — the right end for a right-side strip, the left end for a left one, at most three plates, 8 DIP from each edge. With no such bar the strip does not draw at all rather than float over the desktop.
+- **Third-party taskbars / docks**: when the Windows bar is not on screen (replaced by a cosmetic dock, or auto-hidden and not revealed), the strip docks on the bottom bar instead — the right end for a right-side strip, the left end for a left one, at most three plates, 8 DIP from each edge. A screen-wide bar keeps the strip **inside** its end padding; a floating dock gets the strip **just above** it (4 DIP gap) so its icon row is never covered. With no such bar the strip does not draw at all rather than float over the desktop.
+- **Fullscreen switches land in one frame**: instead of re-checking the screen state every 0.5 s, the band now reacts to the shell's own notifications (foreground change, window geometry change, minimise/restore). Measured on the same machine, windowed ↔ fullscreen: hide **35–60 ms** (was 561 ms) and return **36–72 ms** (was 590 ms) — that lag was the flicker.
 - **Three skins × four forms, one contract**: VOV measures the box against the taskbar's own windows and places it with a top-level transparent overlay; the skin only draws type, brand marks, waterline and state trim inside the box. No skin may change the box size.
 
 In-box dimensions per form (DIP; 1 DIP = 1px at 100%; slot width by VOID / AURORA / PORCELAIN):
@@ -134,6 +135,8 @@ Measured samples (2560×1600 @150%, 3 devices):
 - Left strip, three alignments (0.9.4.1.0.6): box 12..1080 (712 DIP); left alignment starts the row at x=0, centred puts the first plate at 242 (= (712−228)/2), right alignment ends the row at 712 (the app group's left edge). None covers an icon.
 - Auto-hide (0.9.4.1.0.6): bar off-screen at `trayTop=1598` hides the strip (`vis=False`); moving the pointer to the bottom edge brings the bar back at 112 ms and the strip at 348 ms (236 ms later); leaving hides both again, with only two state changes in a 40 ms sample (no flicker).
 - Synthetic dock (0.9.4.1.0.6): a 2560×96 bottom bar with twelve centred fake icons — with the taskbar hidden the strip logs `place: anchor=dock region=2188..2548` (360 px = 240 DIP, 12 px from the right edge, vertically centred); left side gives `region=12..372`; the screenshot shows three plates fully clear of the icons.
+- Fullscreen switch latency (0.9.4.1.0.7): a WinForms window growing in place from 900×600 to 2560×1600 — 0.6 hid at 561 ms and returned at 590 ms; 0.7 hides at 35 ms and returns at 36 ms (debug); the installed build measured 43 / 72 / 60 / 61 ms (16 ms sampling, same machine, same script).
+- Floating dock (0.9.4.1.0.7): a 900×110 dock floating 40 px above the bottom edge gives `place: anchor=dock region=1358..1718 taskbar_top=1450 taskbar_h=110`, strip at y=1396 (6 px above the dock's top edge), fully clear of its eight icons.
 - Left-aligned taskbar (0.9.4.1.0.5 hardware): app group 0..479 (Start at the far left), box 491..2102 = 1074 DIP with four chips against the tray; ten more apps move the group to 0..1073 and the box to 1085..2102, so the chips always keep 12 px clear of the group.
 
 **How to check**: `band.log` `place:` lines print the box in px and DIP; `cargo test -p vov-band` covers boundary assertions for 3 skins × 4 forms × 3 alignments.
@@ -318,7 +321,7 @@ node tools/linkage-check.mjs
 
 | Check | Result |
 | --- | --- |
-| `cargo test --workspace` | 98 + 26 + 187 + 37 + 9 = **357 passed, 0 failed** |
+| `cargo test --workspace` | 100 + 26 + 187 + 37 + 9 = **359 passed, 0 failed** |
 | `node tools/linkage-check.mjs` | **20 / 20 passed** (305 / 305 i18n keys) |
 | `cargo check -p vov` | Passed, no warnings |
 
@@ -329,7 +332,7 @@ node tools/linkage-check.mjs
 - Hover: real cursor on a chip shows "ROG Falchion X · 76% · Asleep" directly above it; moving away hides it.
 - Visual evidence: three skins × Devices / Appearance / Widgets / Panels; the screenshot list and timeline are in [VERIFICATION.md](VERIFICATION.md).
 
-**Not verified**: dual monitors, non-150% DPI, real screen-reader speech, real-human rapid clicking, Windows 10 hardware, Logitech HID++ hardware; no real third-party dock is installed here (verified with a same-shape synthetic bar, and a dock whose icons sit at the right end can still be covered); 《枪神纪》's "windowed" and "exclusive fullscreen" modes need the in-game menu (injected Alt+Enter is ignored), so only its "fullscreen window" mode was measured; the UIA app-button edge was measured only on this machine's Windows 11 26H2.
+**Not verified**: dual monitors, non-150% DPI, real screen-reader speech, real-human rapid clicking, Windows 10 hardware, Logitech HID++ hardware; no real third-party dock is installed here (verified with a same-shape synthetic bar, and a dock whose icons sit at the right end can still be covered); 《枪神纪》's "windowed" and "exclusive fullscreen" modes need the in-game menu, and the game ignores injected mouse/keyboard input (Raw Input), so those two were covered with a window that switches to fullscreen in place while "fullscreen window" was measured on the real game; the UIA app-button edge was measured only on this machine's Windows 11 26H2.
 
 ## Documentation map
 

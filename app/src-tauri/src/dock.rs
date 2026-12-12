@@ -190,12 +190,25 @@ pub(crate) fn find() -> Option<DockBar> {
     FOUND.with(|slot| *slot.borrow())
 }
 
-/// The strip's box inside a bar, in screen pixels.
+/// Where the strip goes on a third-party bar.
 ///
-/// Same shape as the taskbar box: the bar's content strip, right-aligned, with
-/// the contract's 8 DIP inset on both sides and the plate row inside. `scale` is
-/// the display scale (DIP -> px).
-pub(crate) fn strip_box(bar: &DockBar, side: &str, scale: f64, height_dip: f64) -> Option<(i32, i32, i32, i32)> {
+/// A bar that spans the screen (a taskbar replacement) keeps its own padding at
+/// both ends, so the strip sits **inside** it at the end the side names, exactly
+/// like the Windows taskbar's strip. A **floating** bar - the macOS-style dock
+/// that hovers a few pixels above the bottom with its icons centred and only a
+/// few pixels of padding - has no free space inside, and drawing over its icons
+/// would be worse than anything else, so the strip sits **above** it, aligned to
+/// the dock's same edge with a 4 DIP gap.
+///
+/// Pure, so both placements are testable without a desktop. `screen` is the
+/// primary display in physical pixels.
+pub(crate) fn strip_box(
+    bar: &DockBar,
+    side: &str,
+    scale: f64,
+    height_dip: f64,
+    screen: (i32, i32),
+) -> Option<(i32, i32, i32, i32)> {
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let inset = (DOCK_INSET_DIP * scale).round() as i32;
     let max_w = (DOCK_STRIP_DIP * scale).round() as i32;
@@ -206,13 +219,34 @@ pub(crate) fn strip_box(bar: &DockBar, side: &str, scale: f64, height_dip: f64) 
     if w <= 0 || h < 8 {
         return None;
     }
-    let x = if side == "left" {
-        bar.left + inset
-    } else {
-        bar.right - inset - w
-    };
-    let y = bar.top + (bar_h - h) / 2;
-    Some((x, y, w, h))
+    let (screen_w, _screen_h) = screen;
+    // "Spans the screen" within one plate of padding: a taskbar replacement.
+    let full_width = bar.left <= inset + 8 && bar.right >= screen_w - inset - 8;
+    let gap = (4.0 * scale).round() as i32;
+    let above = if full_width { None } else { Some(bar.top - gap - h) };
+    match above {
+        // Floating bar with room above it: sit above the bar, aligned to the
+        // same edge, so the dock's icon row is never covered.
+        Some(y) if y >= 0 => {
+            let x = if side == "left" {
+                bar.left + inset
+            } else {
+                bar.right - inset - w
+            };
+            Some((x, y, w, h))
+        }
+        // A screen-wide bar, or a floating one glued to the top of the screen:
+        // there is no outside to sit in, so use the bar's own end padding.
+        _ => {
+            let x = if side == "left" {
+                bar.left + inset
+            } else {
+                bar.right - inset - w
+            };
+            let y = bar.top + (bar_h - h) / 2;
+            Some((x, y, w, h))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -272,7 +306,7 @@ mod tests {
     #[test]
     fn the_strip_sits_in_the_bars_right_end() {
         let b = bar((0, 1492, 2560, 1588));
-        let (x, y, w, h) = strip_box(&b, "right", 1.5, 32.0).expect("a box");
+        let (x, y, w, h) = strip_box(&b, "right", 1.5, 32.0, SCREEN).expect("a box");
         assert_eq!(x + w, 2560 - 12);
         assert_eq!(h, 48);
         assert_eq!(y, 1492 + (96 - 48) / 2);
@@ -282,7 +316,7 @@ mod tests {
     #[test]
     fn the_left_side_puts_the_strip_in_the_bars_left_end() {
         let b = bar((0, 1492, 2560, 1588));
-        let (x, _y, w, _h) = strip_box(&b, "left", 1.5, 32.0).expect("a box");
+        let (x, _y, w, _h) = strip_box(&b, "left", 1.5, 32.0, SCREEN).expect("a box");
         assert_eq!(x, 12);
         assert!(w > 0);
     }
@@ -290,15 +324,36 @@ mod tests {
     #[test]
     fn a_narrow_bar_gets_a_narrower_strip() {
         let b = bar((0, 1550, 400, 1600));
-        let (x, _y, w, _h) = strip_box(&b, "right", 1.0, 32.0).expect("a box");
+        let (x, _y, w, _h) = strip_box(&b, "right", 1.0, 32.0, SCREEN).expect("a box");
         assert_eq!(x + w, 392);
         assert_eq!(w, DOCK_STRIP_DIP as i32);
+    }
+
+    /// The macOS-style dock floats above the screen edge with centred icons and
+    /// almost no padding: the strip must go **above** it, not on top of it.
+    #[test]
+    fn a_floating_dock_gets_the_strip_above_it() {
+        let b = bar((880, 1450, 1680, 1560));
+        let (x, y, w, h) = strip_box(&b, "right", 1.5, 32.0, SCREEN).expect("a box");
+        assert_eq!(x + w, 1680 - 12);
+        assert_eq!(h, 48);
+        // 4 DIP (6 px) above the dock's top edge.
+        assert_eq!(y, 1450 - 6 - 48);
+    }
+
+    /// A screen-wide bar is a taskbar replacement: its end padding is the place.
+    #[test]
+    fn a_screen_wide_bar_keeps_the_strip_inside() {
+        let b = bar((0, 1504, 2560, 1600));
+        let (_x, y, _w, h) = strip_box(&b, "right", 1.5, 32.0, SCREEN).expect("a box");
+        assert_eq!(y, 1504 + (96 - 48) / 2);
+        assert_eq!(h, 48);
     }
 
     #[test]
     fn a_bar_thinner_than_the_strip_still_gets_a_box() {
         let b = bar((0, 1560, 1200, 1590));
-        let (_x, _y, _w, h) = strip_box(&b, "right", 1.0, 32.0).expect("a box");
+        let (_x, _y, _w, h) = strip_box(&b, "right", 1.0, 32.0, SCREEN).expect("a box");
         assert_eq!(h, 30 - 16);
     }
 }
