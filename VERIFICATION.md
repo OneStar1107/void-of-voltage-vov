@@ -27,10 +27,14 @@
 
 ### 发版检查
 
-- [ ] 安装包静默安装到 E:\Void Of Voltage，DisplayVersion 0.9.4.1.0.2
-- [ ] zip 解压即用（扁平文件）
-- [ ] Release 附件 SHA-256 与本地一致
-- [ ] 卸载回归
+- [x] 安装包静默安装到 E:\Void Of Voltage，注册表 DisplayVersion = 0.9.4.1.0.2；安装后的 vov.exe SHA-256 与 target\release\vov.exe 一致（A1C3B5EA…）
+- [x] 安装后任务栏带实测：83 / 76（休眠）/ 100，右对齐到通知区前 12px，垂直居中
+- [x] 悬停标签实测：DPI 感知光标移到第三枚芯片（2047,1564），hover.log 出现 under=hid-36f9… 与 shown=hid-36f9…
+- [x] zip 5,112,687 字节，扁平 9 文件（含 TASKBAR-BAND-CONTRACT.md），sha256 c2923d2b…
+- [x] Release 资产 sha256（zip c2923d2b… / setup 8239c168…）与本地一致
+- [ ] 卸载回归（保留 %APPDATA%\VOV）
+
+Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.4.1.0.2>（tag → c38cdad）。
 
 ## 2026-12-13 · 0.9.4.1.0.1
 
