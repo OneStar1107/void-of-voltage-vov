@@ -1260,7 +1260,16 @@ fn dashed_circle(
     }
 }
 
-fn draw_rail(c: &mut Canvas, rail: Rail, p: &Paint, x: f64, y: f64, w: f64, h: f64) {
+fn draw_rail(
+    c: &mut Canvas,
+    rail: Rail,
+    p: &Paint,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    right_inset: Option<f64>,
+) {
     match rail {
         Rail::Gauge {
             left,
@@ -1269,6 +1278,7 @@ fn draw_rail(c: &mut Canvas, rail: Rail, p: &Paint, x: f64, y: f64, w: f64, h: f
             h: bar_h,
             radius,
         } => {
+            let right = right_inset.unwrap_or(right);
             let gx = x + left;
             let gw = (w - left - right).max(0.0);
             let gy = y + h - bottom - bar_h;
@@ -1294,6 +1304,7 @@ fn draw_rail(c: &mut Canvas, rail: Rail, p: &Paint, x: f64, y: f64, w: f64, h: f
             bottom,
             h: box_h,
         } => {
+            let right = right_inset.unwrap_or(right);
             let bx = x + left;
             let bw = (w - left - right).max(0.0);
             let by = y + h - bottom - box_h;
@@ -1600,6 +1611,7 @@ fn draw_item(
     x: f64,
     y: f64,
     dev: &BandDevice,
+    flush_right: bool,
 ) {
     let paint = paint_for(model, ink, dev);
     if model.form == Form::Ring {
@@ -1649,7 +1661,20 @@ fn draw_item(
         );
     }
     if let Some(rail) = item.spec.rail {
-        draw_rail(c, rail, &paint, x, y, item.w, h);
+        // The last chip of a right-aligned row lets its rail run to the band's
+        // edge, which the host puts exactly on Start / TrayNotifyWnd. Without
+        // this the rail stopped 5-8 DIP short and image 2's gutter came back,
+        // even though the slot itself was flush.
+        draw_rail(
+            c,
+            rail,
+            &paint,
+            x,
+            y,
+            item.w,
+            h,
+            if flush_right { Some(0.0) } else { None },
+        );
     }
     let border = if item.spec.border { 1.0 } else { 0.0 };
     let content_h = (h - item.spec.pad[0] - item.spec.pad[2] - border * 2.0).max(0.0);
@@ -1754,20 +1779,28 @@ pub fn render(model: &BandModel) -> BandFrame {
             if !items.is_empty() {
                 let row_width = items.iter().map(|item| item.w).sum::<f64>()
                     + row_gap(model.skin) * items.len().saturating_sub(1) as f64;
+                // The row is flush on the edge alignment names: left-aligned
+                // chips start at the window's left edge, right-aligned chips end
+                // on its right edge (which the host places exactly on Start or
+                // TrayNotifyWnd). Only a centred row keeps symmetric air. The
+                // old 6 DIP trailing pad on every edge was the second half of the
+                // 21 px gutter the owner measured at 150%.
                 let x0 = match model.align {
-                    Align::Left => 6.0,
+                    Align::Left => 0.0,
                     Align::Center => (model.width_dip - row_width) / 2.0,
-                    Align::Right => model.width_dip - 6.0 - row_width,
+                    Align::Right => model.width_dip - row_width,
                 }
                 .max(0.0);
                 let mut cursor = x0;
-                for item in &items {
+                let last = items.len().saturating_sub(1);
+                for (position, item) in items.iter().enumerate() {
                     let device = &model.devices[item.index];
                     // Each instrument centres itself in the band: a 30 DIP dial
                     // still has a pixel of air in a 32 DIP band, and no row is
                     // clipped to a fixed 36 DIP box.
                     let top = (model.height_dip - item.spec.h) / 2.0;
-                    draw_item(c, model, ink, item, cursor, top, device);
+                    let flush_right = model.align == Align::Right && position == last;
+                    draw_item(c, model, ink, item, cursor, top, device, flush_right);
                     hits.push(BandHit {
                         id: device.id.clone(),
                         x: round1(cursor),
@@ -2130,23 +2163,61 @@ mod tests {
     }
 
     #[test]
-    fn align_keeps_the_row_in_place() {
+    fn align_keeps_the_row_flush_on_its_named_edge() {
         let mut left = model(Form::Chip, Skin::Void, Theme::Dark, sample());
         left.devices.truncate(1);
         left.align = Align::Left;
         let left = render(&left);
-        assert!((left.hits[0].x - 6.0).abs() < 0.2);
+        // Flush left: the first plate starts at pixel 0, not at the old 6 DIP pad.
+        assert!(left.hits[0].x.abs() < 0.2);
         let mut right = model(Form::Chip, Skin::Void, Theme::Dark, sample());
         right.devices.truncate(1);
         right.align = Align::Right;
         let right = render(&right);
-        assert!((right.hits[0].x + right.hits[0].w - (420.0 - 6.0)).abs() < 0.2);
+        // Flush right: the last plate ends exactly on the window edge the host
+        // puts on Start / TrayNotifyWnd. This is the 0.9.4.1.0.3 contract; the
+        // old assertion required a 6 DIP trailing pad.
+        assert!((right.hits[0].x + right.hits[0].w - 420.0).abs() < 0.2);
     }
 
     /// The band's alignment contract, on the real 32 DIP row: three skins, four
     /// forms, three alignments and one to four devices. Every hit stays inside
     /// the 6 DIP side pad, and every instrument centres itself vertically in the
     /// band instead of being clipped by a fixed row height.
+
+    #[test]
+    fn the_last_right_aligned_chip_rail_reaches_the_band_edge() {
+        // Image 2's gutter: the slot was flush but the rail stopped 5 DIP short.
+        // The last chip of a right-aligned row now draws its rail to the edge;
+        // the muted track is ~34% alpha, well above the 17% type watermark that
+        // also lives near the right edge.
+        let mut m = model(
+            Form::Chip,
+            Skin::Void,
+            Theme::Dark,
+            vec![device("d", "logitech", "mouse", Some(100.0), State::Ok)],
+        );
+        m.width_dip = 200.0;
+        m.height_dip = 32.0;
+        m.align = Align::Right;
+        let frame = render(&m);
+        let scale = frame.height as f64 / 32.0;
+        // 100% fills the whole gauge. The gauge centre is below the 17% type
+        // watermark, whose alpha is 41 like the track; the bright fill is 255,
+        // so only the flushed rail can put opaque pixels this close to the edge.
+        let y = ((3.0 + 26.0 - 4.0 - 2.5 / 2.0) * scale) as u32;
+        let mut max_alpha = 0u8;
+        for x in (frame.width.saturating_sub(6))..frame.width {
+            let index = ((y.min(frame.height - 1) * frame.width + x) * 4 + 3) as usize;
+            max_alpha = max_alpha.max(frame.pixels[index]);
+        }
+        assert!(
+            max_alpha >= 200,
+            "the last rail stopped before the edge: max alpha {max_alpha} near x={}",
+            frame.width
+        );
+    }
+
     #[test]
     fn every_skin_form_and_align_keeps_the_row_inside_the_band() {
         let width = 720.0;
@@ -2170,12 +2241,12 @@ mod tests {
                         );
                         for hit in &frame.hits {
                             assert!(
-                                hit.x >= 6.0 - 0.5,
+                                hit.x >= -0.5,
                                 "{skin:?} {form:?} {align:?} starts at {}",
                                 hit.x
                             );
                             assert!(
-                                hit.x + hit.w <= width - 6.0 + 0.5,
+                                hit.x + hit.w <= width + 0.5,
                                 "{skin:?} {form:?} {align:?} ends at {}",
                                 hit.x + hit.w
                             );
@@ -2193,12 +2264,12 @@ mod tests {
                         let last = frame.hits.last().expect("a hit");
                         match align {
                             Align::Left => assert!(
-                                (first.x - 6.0).abs() <= 0.5,
+                                first.x.abs() <= 0.5,
                                 "{skin:?} {form:?} left row starts at {}",
                                 first.x
                             ),
                             Align::Right => assert!(
-                                (last.x + last.w - (width - 6.0)).abs() <= 0.5,
+                                (last.x + last.w - width).abs() <= 0.5,
                                 "{skin:?} {form:?} right row ends at {}",
                                 last.x + last.w
                             ),

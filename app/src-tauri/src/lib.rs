@@ -1,4 +1,5 @@
 mod app_logo;
+mod apps_edge;
 mod autostart;
 mod band_host;
 mod boot;
@@ -573,6 +574,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut store = StateStore::open_default()?;
     boot::mark("store-open");
+    // The taskbar's real app-button edge, sampled while WebView2 boots. The band
+    // reads only the cached number; the UIA thread never touches the event loop.
+    apps_edge::start();
     let offset_minutes = chrono::Local::now().offset().local_minus_utc() / 60;
     store.set_utc_offset_minutes(offset_minutes);
     tauri::Builder::default()

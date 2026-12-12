@@ -331,6 +331,10 @@ pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
 
 /// The body of setup. Runs on the event loop, inside a window-gate job.
 pub(crate) fn setup_locked(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
+    // A right-side band is right-aligned by definition. Migrating the file here
+    // fixes a state written by an older build (side=right, align=left) before
+    // the first frame is drawn.
+    normalize_align();
     // "每块显示器都显示": one native band per real taskbar. Off means the
     // primary taskbar only; bands for a display that is gone are closed below.
     if !explorer_taskbar_responding() {
@@ -398,8 +402,36 @@ pub fn current_side() -> String {
 }
 
 /// The alignment the band currently uses.
+///
+/// The right-hand strip has exactly one correct reading: chips flush with the
+/// tray. Centre or left would start the row next to the app buttons, which is
+/// the visual overlap the owner reported in image 4. The menu no longer offers
+/// the other two there, and this clamp keeps an older saved value from
+/// resurrecting them.
 pub fn current_align() -> String {
-    read_align().unwrap_or_else(|| "left".to_string())
+    effective_align(&current_side(), read_align().as_deref())
+}
+
+/// The alignment the band and the menu must agree on. Pure, so the rule can be
+/// tested without a state file: a right strip is always right-aligned, a left
+/// strip keeps the saved choice and falls back to right (next to Start).
+fn effective_align(side: &str, saved: Option<&str>) -> String {
+    if side == "right" {
+        "right".to_string()
+    } else {
+        saved.unwrap_or("right").to_string()
+    }
+}
+
+/// Rewrite an alignment that the current side does not allow. Called once at
+/// startup and after a side switch, so the menu's pressed state, the band and
+/// the saved file never disagree.
+pub fn normalize_align() {
+    let saved = read_align();
+    let effective = effective_align(&current_side(), saved.as_deref());
+    if saved.as_deref() != Some(effective.as_str()) {
+        save_align(&effective);
+    }
 }
 
 /// True while at least one taskbar band window exists.
@@ -505,7 +537,7 @@ pub fn metrics() -> Result<TaskbarMetrics, String> {
                 .or_else(|| child_rect(taskbar.hwnd, "ReBarWindow32"))
                 .map(|rect| rect.right)
                 .unwrap_or(taskbar.rect.left);
-            let available = ((tray_left - apps_right) as f64 / scale - 12.0).max(80.0);
+            let available = ((tray_left - apps_right) as f64 / scale).max(80.0);
             (available, taskbar.rect.height() as f64 / scale)
         }
         _ => (fallback_width, crate::band_host::HEIGHT_DIP),
@@ -529,7 +561,7 @@ pub fn metrics() -> Result<TaskbarMetrics, String> {
         fixed,
         band_width,
         side,
-        align: read_align().unwrap_or_else(|| "left".to_string()),
+        align: current_align(),
     })
 }
 
@@ -570,15 +602,18 @@ pub(crate) fn available_width_logical() -> f64 {
         .or_else(|| child_rect(taskbar.hwnd, "ReBarWindow32"))
         .map(|rect| rect.right)
         .unwrap_or(taskbar.rect.left);
+    // The chips now sit flush on the edge that faces Start (left strip) or the
+    // tray (right strip), so the free width is the distance between the two
+    // real controls, without the old inner 8 / 12 DIP reservation.
     let region = if let Some(start_left) = start_left {
         let logical = (start_left as f64) / scale;
         if logical > 220.0 {
-            logical - 8.0
+            logical
         } else {
-            (tray_left - apps_right) as f64 / scale - 12.0
+            (tray_left - apps_right) as f64 / scale
         }
     } else {
-        (tray_left - apps_right) as f64 / scale - 12.0
+        (tray_left - apps_right) as f64 / scale
     };
     region.max(120.0)
 }

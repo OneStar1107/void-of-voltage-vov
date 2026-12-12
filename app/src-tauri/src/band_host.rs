@@ -32,10 +32,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CYSCREEN}
 use windows_sys::Win32::UI::Input::Ime::{ImmAssociateContext, ImmGetContext, ImmReleaseContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW, FindWindowW, GetClientRect,
-    GetCursorPos, GetWindowRect, IsWindow, IsWindowVisible, RegisterClassW, SetWindowPos,
-    ShowWindow,
+    GetAncestor, GetCursorPos, GetTopWindow, GetWindow, GetWindowRect, IsWindow, IsWindowVisible,
+    RegisterClassW, SetWindowPos, ShowWindow, WindowFromPoint,
     UpdateLayeredWindow,
-    HTTRANSPARENT, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    GA_ROOT, HTTRANSPARENT, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW,
     SW_SHOWNOACTIVATE,
     ULW_ALPHA, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WNDCLASSW,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
@@ -100,6 +101,11 @@ struct BandState {
     /// The side this window was created for ("left"/"right").
     side: String,
     attached: bool,
+    /// The taskbar had no room for the band (too many app buttons, a flyout
+    /// layout pass, an auto-hidden bar). While true the chips are not painted
+    /// and the hit rectangles are empty, so the hover label cannot fire over an
+    /// app button the band no longer owns.
+    hidden_for_space: bool,
     /// Something has been uploaded to this window (possibly before attaching).
     painted: bool,
     /// The visible-first-frame mark has been written.
@@ -131,6 +137,11 @@ static CACHE: Mutex<Option<CachedFrame>> = Mutex::new(None);
 fn taskbar_window() -> HWND {
     let class: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
     unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) }
+}
+
+/// The taskbar HWND for the UIA sampler (0 when Explorer is not up).
+pub(crate) fn taskbar_hwnd() -> isize {
+    taskbar_window() as isize
 }
 
 fn child_class_rect(parent: HWND, class: &str) -> Option<RECT> {
@@ -167,13 +178,53 @@ struct BandBox {
     taskbar_h: i32,
 }
 
+/// The contract's horizontal rule, in device pixels, without touching Win32 so
+/// it can be tested at 100% and 150%:
+///
+/// * side "left": from the taskbar's left content edge (8 DIP inset) to the
+///   Start button's left edge. The chips are flush with Start.
+/// * side "right": from the app buttons (8 DIP inset) to TrayNotifyWnd's left
+///   edge, which is the "show hidden icons" button's border (UIA measured it at
+///   x=2151 while TrayNotifyWnd starts at 2152 at 150%). The chips are flush
+///   with the tray.
+/// * A free strip narrower than 120 DIP is not painted at all: the app buttons
+///   won the space, and an overlay must not sit on them.
+fn contract_edges(
+    side: &str,
+    scale: f64,
+    tb_left: i32,
+    tb_right: i32,
+    start: Option<(i32, i32)>,
+    rebar: Option<(i32, i32)>,
+    tray_left: Option<i32>,
+) -> Option<(i32, i32)> {
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let inset = (TASKBAR_INSET_DIP * scale).round() as i32;
+    let apps_right = rebar
+        .map(|rect| rect.1)
+        .or_else(|| start.map(|rect| rect.1))
+        .unwrap_or(tb_left);
+    let left_edge = start
+        .map(|rect| rect.0)
+        .filter(|left| ((*left - tb_left) as f64) / scale > 220.0)
+        .or_else(|| rebar.map(|rect| rect.0))
+        .unwrap_or(tb_right);
+    let (left, right) = if side == "right" {
+        (apps_right + inset, tray_left.unwrap_or(tb_right))
+    } else {
+        (tb_left + inset, left_edge)
+    };
+    if right - left < (120.0 * scale) as i32 {
+        return None;
+    }
+    Some((left, right))
+}
+
 /// The contract's one geometry rule, in device pixels.
 ///
 /// * height: the taskbar's content strip, centred vertically.
-/// * side "left": from the taskbar's left content edge to the Start button.
-/// * side "right": from the app buttons to the notification area.
-/// * 8 DIP on both ends, which is exactly the inset Windows uses for its own
-///   taskbar buttons (12 px at 150%).
+/// * horizontal: see contract_edges; the chip edge is flush with the Windows
+///   control it faces.
 ///
 /// The hosted library measures its own slot (and leaves a 250 px hole before
 /// the tray on this machine), so VOV positions its own window against the real
@@ -213,30 +264,33 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Option<BandBox> {
         1.0
     };
     let h = height_px.max(1).min(taskbar_h);
-    let inset = (TASKBAR_INSET_DIP * scale).round() as i32;
 
     let start = child_class_rect(taskbar, "Start");
     let rebar = child_class_rect(taskbar, "ReBarWindow32");
     let tray = child_class_rect(taskbar, "TrayNotifyWnd");
 
-    let apps_right = rebar
-        .map(|rect| rect.right)
-        .or_else(|| start.map(|rect| rect.right))
-        .unwrap_or(tb.left);
-    let left_edge = start
-        .map(|rect| rect.left)
-        .filter(|left| ((*left - tb.left) as f64) / scale > 220.0)
-        .or_else(|| rebar.map(|rect| rect.left))
-        .unwrap_or(tb.right);
-
-    let (left, right) = if side == "right" {
-        (apps_right + inset, tray.map(|r| r.left).unwrap_or(tb.right) - inset)
+    // ReBarWindow32 is a legacy remnant in Windows 11: it lags the real XAML app
+    // group by one to several buttons (measured: 4 buttons left ReBar 132 px
+    // short of the last icon). The UIA sampler is the truthful edge; ReBar is
+    // only the fallback for the first ~50 ms and for a shell that refuses UIA.
+    let uia_right = crate::apps_edge::cached();
+    let apps_right = if uia_right > tb.left {
+        uia_right
     } else {
-        (tb.left + inset, left_edge - inset)
+        rebar
+            .map(|rect| rect.right)
+            .or_else(|| start.map(|rect| rect.right))
+            .unwrap_or(tb.left)
     };
-    if right - left < (120.0 * scale) as i32 {
-        return None;
-    }
+    let (left, right) = contract_edges(
+        side,
+        scale,
+        tb.left,
+        tb.right,
+        start.map(|rect| (rect.left, rect.right)),
+        rebar.map(|rect| (rect.left, apps_right)),
+        tray.map(|rect| rect.left),
+    )?;
     Some(BandBox {
         // Top-level window: both axes are screen coordinates.
         x: left,
@@ -261,12 +315,26 @@ fn place_band(index: i32, generation: u64) -> bool {
     let hwnd = record.hwnd as HWND;
     let Some(target) = band_box(&record.side, current_scale(), (record.height_dip * record.scale).round() as i32)
     else {
-        // Explorer is rebuilding the bar, the taskbar is auto-hidden, or the
-        // display went away: an overlay must not float over a bar that is not
-        // there.
-        unsafe { ShowWindow(hwnd, 0) };
+        // Explorer is rebuilding the bar, the taskbar is auto-hidden, the
+        // display went away, or the app buttons filled the free strip: an
+        // overlay must not float over a bar that is not there, and it must not
+        // leave hit rectangles over app buttons it no longer owns.
+        if !record.hidden_for_space {
+            unsafe { ShowWindow(hwnd, 0) };
+            update_state(generation, |record| {
+                record.hidden_for_space = true;
+                record.hits.clear();
+                record.meta.clear();
+            });
+            if debug_on() {
+                trace(&format!(
+                    "hide: idx={index} gen={generation} the taskbar has no free strip"
+                ));
+            }
+        }
         return false;
     };
+    update_state(generation, |record| record.hidden_for_space = false);
     let mut outer = RECT {
         left: 0,
         top: 0,
@@ -285,6 +353,10 @@ fn place_band(index: i32, generation: u64) -> bool {
         && (current_w - target.w).abs() <= 1
         && (current_h - target.h).abs() <= 1
     {
+        // Opening a taskbar flyout raises Shell_TrayWnd above every third-party
+        // topmost overlay. Geometry alone would never notice, which is how the
+        // chips stayed hidden in image 1 until the next layout change.
+        keep_above_taskbar(hwnd);
         return false;
     }
     unsafe {
@@ -298,6 +370,7 @@ fn place_band(index: i32, generation: u64) -> bool {
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         )
     };
+    keep_above_taskbar(hwnd);
     update_state(generation, |record| {
         record.scale = current_scale();
         record.width_dip = f64::from(target.w) / record.scale;
@@ -323,24 +396,154 @@ fn place_band(index: i32, generation: u64) -> bool {
     true
 }
 
+/// The z-order constant GetWindow uses to walk towards the bottom of the
+/// desktop: the window below the one passed in.
+const GW_HWNDNEXT: u32 = 2;
+
+/// Keep the overlay directly above the taskbar, never above its flyouts.
+///
+/// Shell_TrayWnd is a topmost window itself. When Explorer opens one of its
+/// flyouts (the tray overflow panel, Start, the calendar) it raises the whole
+/// taskbar above third-party topmost windows, and a SetWindowPos done at
+/// creation time is not enough: nothing put the band back. The old watchdog
+/// only re-positioned when the geometry changed, so the chips stayed behind the
+/// bar until the tray width happened to move.
+///
+/// Walking the z-order is cheap. When the taskbar sits above the band, insert
+/// the band *below whatever sits directly above the taskbar*: that is exactly
+/// "above the bar, below its flyout". The band never fights a menu for the top
+/// spot, and a flyout that overlaps the strip still paints over the chips.
+fn keep_above_taskbar(hwnd: HWND) {
+    let tray = taskbar_window();
+    if tray.is_null() || hwnd.is_null() || tray == hwnd {
+        return;
+    }
+    // Walk DOWN from the top of the z-order and stop at whichever of the two
+    // comes first. The band normally sits within the first ~20 windows, so this
+    // is far cheaper than walking up from the band through every hidden IME and
+    // helper window on the desktop (548 on this machine), which was enough to
+    // show up in idle CPU when repeated every 500 ms.
+    let mut cursor = unsafe { GetTopWindow(std::ptr::null_mut()) };
+    let mut steps = 0;
+    let mut covered = false;
+    while !cursor.is_null() && steps < 10_000 {
+        if cursor == hwnd {
+            break;
+        }
+        if cursor == tray {
+            covered = true;
+            break;
+        }
+        cursor = unsafe { GetWindow(cursor, GW_HWNDNEXT) };
+        steps += 1;
+    }
+    if !covered {
+        return;
+    }
+    // Inserting after "whatever sits above the taskbar" is not enough: the
+    // window above the bar can be a non-topmost IME helper, and a topmost window
+    // inserted after it lands at the bottom of the topmost band, still below the
+    // taskbar (measured: the band re-shown after the app buttons took the strip
+    // stayed invisible). Raise to the top of the topmost band only when this
+    // patch of taskbar is actually what a click would hit; a flyout or a
+    // fullscreen window over the strip keeps the band below it.
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+        return;
+    }
+    let point = POINT {
+        x: (rect.left + rect.right) / 2,
+        y: (rect.top + rect.bottom) / 2,
+    };
+    let under = unsafe { WindowFromPoint(point) };
+    if under.is_null() {
+        return;
+    }
+    // WindowFromPoint skips this click-through window, so `under` is the taskbar
+    // (or one of its children) when the strip is clear, and the flyout / game
+    // when something is deliberately on top of it.
+    let root = unsafe { GetAncestor(under, GA_ROOT) };
+    if under != tray && root != tray {
+        return;
+    }
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+    if debug_on() {
+        trace(&format!(
+            "z-order: hwnd={:#x} raised above Shell_TrayWnd (under=#{} root=#{})",
+            hwnd as usize, under as usize, root as usize
+        ));
+    }
+}
+
 static WATCHING: AtomicBool = AtomicBool::new(false);
 
-/// Start the one placement watchdog: once every 1.5 s on the event loop, put
-/// every band back on its contract box. A new app button narrows the free strip,
-/// an Explorer layout pass can move the window, and a display change can resize
-/// it; this is the cheap net under all three. It exits with the process.
+/// Start the one placement watchdog: every 1.5 s on the event loop, put every
+/// band back on its contract box. A new app button narrows the free strip, an
+/// Explorer layout pass can move the window, and a display change can resize
+/// it; this is the cheap net under all three. Every 500 ms it also checks the
+/// z-order (three times lighter than a full rect pass) so a taskbar flyout can
+/// only cover the chips for half a second. It exits with the process.
 pub(crate) fn start_watch(app: &AppHandle) {
     if WATCHING.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(1500));
-        let handle = app.clone();
-        let for_job = app.clone();
-        let _ = app.run_on_main_thread(move || relayout(&for_job));
-        drop(handle);
+    std::thread::spawn(move || {
+        let mut tick: u64 = 0;
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            tick += 1;
+            let handle = app.clone();
+            let for_job = app.clone();
+            let full = tick % 3 == 0;
+            let _ = app.run_on_main_thread(move || {
+                if full {
+                    relayout(&for_job);
+                } else {
+                    raise_all();
+                }
+            });
+            drop(handle);
+        }
     });
+}
+
+/// Re-assert only the z-order of every visible band. Runs on the event loop and
+/// reads a handful of window handles; it never repaints or resizes.
+fn raise_all() {
+    let bands: Vec<(i32, u64)> = STATE
+        .lock()
+        .map(|records| {
+            records
+                .iter()
+                .filter(|record| !record.hidden_for_space)
+                .map(|record| (record.index, record.generation))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (_, generation) in bands {
+        if let Some(record) = with_state(generation) {
+            let hwnd = record.hwnd as HWND;
+            if unsafe { IsWindowVisible(hwnd) } != 0 {
+                keep_above_taskbar(hwnd);
+            }
+        }
+    }
 }
 
 /// Re-assert the box on every band. Cheap (a handful of rect reads) and safe to
@@ -357,7 +560,10 @@ pub(crate) fn relayout(app: &AppHandle) {
         .unwrap_or_default();
     for (index, generation) in bands {
         if place_band(index, generation) {
-            paint_index(app, index, false);
+            // A band that was hidden for space has to upload again the moment it
+            // is shown: the layered surface may have been resized or the frame
+            // may belong to an older geometry.
+            paint_index(app, index, true);
         }
     }
 }
@@ -940,6 +1146,7 @@ pub(crate) fn create_locked(app: &AppHandle, index: i32) -> Result<(), String> {
         hits: Vec::new(),
         meta: Vec::new(),
         attached: false,
+        hidden_for_space: false,
         painted: false,
         first_frame_done: false,
         created_ms: boot_ms(),
@@ -966,6 +1173,7 @@ pub(crate) fn create_locked(app: &AppHandle, index: i32) -> Result<(), String> {
     place_band(index, generation);
     paint_index(app, index, false);
     unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    keep_above_taskbar(hwnd);
     trace_geometry(hwnd, "shown");
     trace(&format!(
         "create: idx={index} gen={generation} dip={width_dip:.1}x{height_dip:.1} scale={scale:.3}"
@@ -1091,6 +1299,12 @@ fn paint_all(app: &AppHandle, force: bool) {
 }
 
 fn paint_record(snapshot: &Snapshot, record: &BandState, force: bool) {
+    // No room on the taskbar: the window is hidden and its rectangles are empty.
+    // Uploading now would leave hover targets over app buttons the band does not
+    // own, and the next placement repaints from the current snapshot anyway.
+    if record.hidden_for_space {
+        return;
+    }
     let width_dip = if record.width_dip.is_finite() && record.width_dip > 0.0 {
         record.width_dip
     } else {
@@ -1188,9 +1402,10 @@ fn paint_record(snapshot: &Snapshot, record: &BandState, force: bool) {
                     frame.empty
                 ));
                 // The contract's evidence line: every hit rectangle in DIPs.
-                // tests/shoot-band-matrix reads this to prove the first/last
-                // plate sits 6 DIP inside the box and that the box itself is
-                // the region, not the content width.
+                // tests/shoot-band-matrix reads this to prove the chip row is
+                // flush on its named edge (left edge for align=left, right edge
+                // for align=right) and that the box itself is the region, not
+                // the content width.
                 let places: Vec<String> = frame
                     .hits
                     .iter()
@@ -1244,5 +1459,72 @@ fn first_frame(record: &BandState, from_cache: bool, render_ms: u128, upload_ms:
         "first-frame: idx={} cache={from_cache} created_at={}ms attach_at={}ms render={render_ms}ms upload={upload_ms}ms",
         record.index, record.created_ms, record.attach_ms
     ));
+}
+#[cfg(test)]
+mod tests {
+    use super::contract_edges;
+
+    // The real picture at 150% (measured on the owner's machine): Start
+    // 1179..1248, ReBarWindow32 1248..1314, TrayNotifyWnd starts at 2152, and
+    // UIA puts the "show hidden icons" button's left border at 2151.
+    fn real_150() -> Option<(i32, i32)> {
+        contract_edges(
+            "right",
+            1.5,
+            0,
+            2560,
+            Some((1179, 1248)),
+            Some((1248, 1314)),
+            Some(2152),
+        )
+    }
+
+    #[test]
+    fn the_right_strip_is_flush_with_the_tray() {
+        assert_eq!(real_150(), Some((1326, 2152)));
+    }
+
+    #[test]
+    fn the_left_strip_is_flush_with_start() {
+        let edges = contract_edges(
+            "left",
+            1.5,
+            0,
+            2560,
+            Some((1179, 1248)),
+            Some((1248, 1314)),
+            Some(2152),
+        );
+        // 8 DIP outer inset on the screen edge; 0 gap on the Start edge.
+        assert_eq!(edges, Some((12, 1179)));
+    }
+
+    #[test]
+    fn a_strip_narrower_than_120_dip_is_not_painted() {
+        let edges = contract_edges(
+            "right",
+            1.5,
+            0,
+            2560,
+            Some((1179, 1248)),
+            Some((1900, 2001)),
+            Some(2050),
+        );
+        assert!(edges.is_none(), "a 149 px strip must be hidden, got {edges:?}");
+    }
+
+    #[test]
+    fn a_100_percent_left_strip_keeps_only_the_outer_inset() {
+        let edges = contract_edges(
+            "left",
+            1.0,
+            0,
+            1920,
+            Some((700, 760)),
+            Some((760, 820)),
+            Some(1700),
+        );
+        assert_eq!(edges, Some((8, 700)));
+    }
 }
 

@@ -167,7 +167,12 @@ pub fn vov_taskbar_side(app: AppHandle, side: String) -> CmdResult<()> {
         return Err("E_TASKBAR: side must be left or right".to_string());
     }
     crate::taskbar::save_side(&side);
-    crate::taskbar::save_align(if side == "right" { "right" } else { "left" });
+    // A right strip is right-aligned by definition and the saved file is
+    // rewritten here, not just clamped at read time. A left strip keeps the
+    // alignment the owner already chose (right when there is no file yet, which
+    // puts the chips next to Start - image 3); centre/left remain available
+    // there through the menu.
+    crate::taskbar::normalize_align();
     let dual = app
         .state::<crate::AppState>()
         .store
@@ -224,6 +229,9 @@ fn rebuild_band(app: &AppHandle, dual: bool) -> CmdResult<()> {
 pub fn vov_taskbar_align(app: AppHandle, align: String) -> CmdResult<Snapshot> {
     if align != "left" && align != "center" && align != "right" {
         return Err("E_TASKBAR: align must be left, center or right".to_string());
+    }
+    if crate::taskbar::current_side() == "right" && align != "right" {
+        return Err("E_TASKBAR: the right strip can only be right-aligned".to_string());
     }
     crate::taskbar::save_align(&align);
     let _ = app.emit("vov://taskbar-align", &align);

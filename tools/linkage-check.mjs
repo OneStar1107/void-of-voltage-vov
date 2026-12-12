@@ -302,8 +302,16 @@ const boxRules = [
   ['height is the 32 DIP content strip', /HEIGHT_DIP:\s*f64\s*=\s*32\.0/.test(hostText)],
   ['the 8 DIP inset is a constant', /TASKBAR_INSET_DIP:\s*f64\s*=\s*8\.0/.test(hostText)],
   ['placement centres the window vertically', /\(taskbar_h\s*-\s*h\)\s*\/\s*2/.test(hostText)],
-  ['the right edge stops at the notification area', hostText.includes('tray.map(|r| r.left)')],
-  ['the left edge stops at Start', /left_edge\s*-\s*inset/.test(hostText)],
+  ['the right edge is flush with the tray', hostText.includes('tray_left.unwrap_or(tb_right)')],
+  ['the left strip stops exactly at Start (no inner inset)', /\(tb_left\s*\+\s*inset,\s*left_edge\)/.test(hostText)
+    && !/left_edge\s*-\s*inset/.test(hostText)],
+  ['the right strip starts after the app buttons', /\(apps_right\s*\+\s*inset,\s*tray_left/.test(hostText)],
+  ['the z-order keeper exists and is called', /fn keep_above_taskbar/.test(hostText)
+    && /keep_above_taskbar\(hwnd\)/.test(hostText)],
+  ['the watchdog re-checks z-order between geometry passes', /fn raise_all/.test(hostText)
+    && /tick\s*%\s*3/.test(hostText)],
+  ['a band with no free strip is hidden and loses its hits', /hidden_for_space/.test(hostText)
+    && /record\.hits\.clear\(\)/.test(hostText)],
   ['the watchdog re-asserts the box', /fn start_watch/.test(hostText)]
 ];
 const brokenBox = boxRules.filter(([, ok]) => !ok).map(([name]) => name);
@@ -314,6 +322,33 @@ check('band-contract',
     ...slotMismatch,
     ...brokenBox.map((name) => 'band_host.rs: ' + name)
   ]);
+
+/* The chip row is flush on the edge its alignment names. The host puts that edge
+   exactly on Start (left strip) or TrayNotifyWnd (right strip), so a trailing
+   6 DIP pad in the renderer would reintroduce the gutter in image 2/3. */
+const renderRs = fs.existsSync(path.join(ROOT, 'app/src-tauri/crates/vov-band/src/render.rs'))
+  ? read('app/src-tauri/crates/vov-band/src/render.rs') : '';
+check('band-chips-are-flush',
+  /Align::Left\s*=>\s*0\.0/.test(renderRs)
+    && /Align::Right\s*=>\s*model\.width_dip\s*-\s*row_width/.test(renderRs)
+    && !/model\.width_dip\s*-\s*6\.0\s*-\s*row_width/.test(renderRs),
+  ['render.rs must start a left row at 0 and end a right row on width_dip']);
+
+/* A right strip may only be right-aligned; the clamp has to exist in Rust (the
+   menu hides the choices, the command rejects them, and the band reads the
+   normalized value) and in all three menu pages. */
+const taskbarRs = shellSources.find(([f]) => f === 'taskbar.rs');
+const taskbarText = taskbarRs ? taskbarRs[1] : '';
+const menuPages = uiFiles.filter((f) => /^menu-(void|aurora|porcelain)\.js$/.test(f));
+check('right-strip-is-right-aligned',
+  /fn effective_align/.test(taskbarText)
+    && /if side == "right"/.test(taskbarText)
+    && menuPages.length === 3
+    && menuPages.every((name) => {
+      const text = readUI(name);
+      return text.includes("state.side === 'right'") && text.includes('align:left') && text.includes('align:center');
+    }),
+  ['taskbar.rs effective_align + three menu pages hiding align:left/center on the right strip']);
 
 /* 7. status colours ------------------------------------------------------ */
 const states = ['ok', 'low', 'charging', 'full', 'asleep', 'unknown', 'connecting'];

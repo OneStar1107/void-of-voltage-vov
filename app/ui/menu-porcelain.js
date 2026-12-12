@@ -48,6 +48,14 @@
       el.setAttribute('aria-checked', state[el.getAttribute('data-act')] ? 'true' : 'false');
     });
 
+    // The right strip can only be right-aligned: centre and left would start the
+    // row next to the app buttons. Hide those two choices instead of offering a
+    // command the band will refuse (0.9.4.1.0.3).
+    var rightOnly = state.side === 'right';
+    all('[data-act="align:left"], [data-act="align:center"]').forEach(function (el) {
+      el.hidden = rightOnly;
+    });
+
     all('[data-dep]').forEach(function (el) {
       var on = state[el.getAttribute('data-dep')] === el.getAttribute('data-val');
       el.classList.toggle('on', on);

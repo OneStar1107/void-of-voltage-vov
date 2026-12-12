@@ -55,7 +55,10 @@
        promising a slot the real band would never draw. */
     bandWidth: 0,
     bandSide: 'left',
-    bandAlign: 'left',
+    /* The band's own default is right (chips next to Start / the tray); starting
+       the preview on 'left' made the first frame disagree with Rust for one
+       paint after opening the page. */
+    bandAlign: 'right',
     bandErr: '',
     pvBuilt: false,
     widgetSig: '',
@@ -885,7 +888,7 @@
     h += card(t('lookTray'),
       row('trayForm', '', '<div class="ctlleft">' + seg('trayForm', 'seg', prefs.trayForm, forms) + '</div>', '', true) +
       '<div class="bandcap">' + esc(t('taskbar')) + '</div>' +
-      '<div class="bandbar" data-theme="' + bandTheme + '" data-align="' + (state.bandAlign || 'left') + '">' +
+      '<div class="bandbar" data-theme="' + bandTheme + '" data-align="' + (state.bandAlign || 'right') + '">' +
       '<span class="tbwin" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
       '<span class="vovband-wrap" data-theme="' + bandTheme + '">' + band + '</span>' +
       '<span class="clock" data-clock aria-hidden="true">' + esc(RP.time(Date.now())) + '</span>' +
