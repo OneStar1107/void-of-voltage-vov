@@ -4,6 +4,9 @@
    Tokens mirror app/ui/aurora.css so both windows read as one skin.
    ========================================================================== */
 :root {
+  /* A light page: keep native time/text inputs and scrollbars light when
+     Windows is in dark app mode. */
+  color-scheme: light;
   --bg: #f5f5f7;
   --card: #ffffff;
   --ink: #1d1d1f;
@@ -11,10 +14,12 @@
   --mut2: #6b6b72;
   --line: #e8e8ed;
   --line2: #dcdce3;
-  --ok: #34c759;
-  --warn: #ff9f0a;
-  --bad: #ff3b30;
+  --ok: #1d7a35;
+  --warn: #a86600;
+  --bad: #d22f27;
   --accent: #6e8bff;
+  /* The focus ring needs 3 : 1 on #f5f5f7; --accent is 2.84 : 1 there. */
+  --focus: #3a56cf;
   --r: 18px;
   --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --disp: "Segoe UI Variable Display", "Segoe UI", "PingFang SC", system-ui, sans-serif;
@@ -34,7 +39,7 @@ body {
 }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
 input { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 ::selection { background: rgba(110, 139, 255, .24); }
 
 /* reduce-motion: system preference + the app's own reduceMotion pref */
@@ -126,7 +131,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(29, 29, 31, .08), 0 0 0 1px rgba(29, 29, 31, .035);
 }
-.navpill.on svg { color: var(--accent); opacity: 1; }
+.navpill.on svg { color: var(--focus); opacity: 1; }
 .navfoot {
   margin-top: 14px;
   padding: 12px 11px 0;
@@ -245,7 +250,9 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   position: relative;
   transition: var(--t);
   flex: 0 0 40px;
-  border: 1px solid rgba(29, 29, 31, .05);
+  /* Off, the ring is the only boundary of this control; #8e8e96 clears 3 : 1
+     on white where rgba(29,29,31,.05) did not. */
+  border: 1px solid #8e8e96;
 }
 .switch i {
   position: absolute;
@@ -258,13 +265,14 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   box-shadow: 0 1px 3px rgba(29, 29, 31, .24);
   transition: left .3s var(--spring), width .16s ease;
 }
-.switch.on { background: var(--accent); }
+.switch.on { background: var(--accent); border-color: var(--accent); }
 .switch.on i { left: 18px; }
 .switch.locked { opacity: .62; cursor: not-allowed; }
 
 .timeinput {
   background: #f3f3f6;
-  border: 1px solid transparent;
+  /* A filled field still needs a 3 : 1 boundary on white. */
+  border: 1px solid #8e8e96;
   border-radius: 8px;
   padding: 5px 7px;
   font: 500 11.5px/1 var(--sans);
@@ -272,10 +280,10 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   outline: none;
   width: 78px;
 }
-.timeinput:focus { background: #fff; border-color: var(--line2); box-shadow: 0 0 0 3px rgba(110, 139, 255, .16); }
+.timeinput:focus { background: #fff; border-color: var(--focus); outline: 2px solid var(--focus); outline-offset: 2px; }
 .textinput {
   background: #f3f3f6;
-  border: 1px solid transparent;
+  border: 1px solid #8e8e96;
   border-radius: 8px;
   padding: 6px 9px;
   width: 100%;
@@ -284,7 +292,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   font: 500 12/1.3 var(--sans);
   user-select: text;
 }
-.textinput:focus { background: #fff; border-color: var(--line2); box-shadow: 0 0 0 3px rgba(110, 139, 255, .16); }
+.textinput:focus { background: #fff; border-color: var(--focus); outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .btn {
   display: inline-flex;
@@ -293,16 +301,18 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   gap: 6px;
   padding: 8px 12px;
   border-radius: 9px;
-  border: 1px solid var(--line2);
+  /* The button's own outline is what identifies it on white: #dcdce3 was
+     1.36 : 1. */
+  border: 1px solid #8e8e96;
   background: #fff;
   font: 500 12px/1.2 var(--sans);
   color: var(--ink);
   transition: var(--t);
   white-space: nowrap;
 }
-.btn:hover { border-color: #c9c9d2; box-shadow: 0 4px 12px -6px rgba(29, 29, 31, .24); }
+.btn:hover { border-color: var(--ink); box-shadow: 0 4px 12px -6px rgba(29, 29, 31, .24); }
 .btn.solid { background: var(--ink); border-color: var(--ink); color: #fff; }
-.btn.danger { color: var(--bad); border-color: rgba(255, 59, 48, .28); }
+.btn.danger { color: var(--bad); }
 .btn[disabled] { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .iconbtn {
   width: 26px;
@@ -336,8 +346,8 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   color: var(--mut);
   white-space: nowrap;
 }
-.tag.ver { border-color: rgba(52, 199, 89, .45); color: #2e9e50; background: rgba(52, 199, 89, .08); }
-.tag.doc { border-color: rgba(110, 139, 255, .4); color: #4e6ad8; background: rgba(110, 139, 255, .08); }
+.tag.ver { border-color: rgba(52, 199, 89, .45); color: #1d7a35; background: rgba(52, 199, 89, .08); }
+.tag.doc { border-color: rgba(110, 139, 255, .4); color: #3a56cf; background: rgba(110, 139, 255, .08); }
 .tag.unk { border-style: dashed; color: var(--mut2); }
 
 .mini { font-size: 11.5px; line-height: 1.5; color: var(--mut); }
@@ -355,10 +365,10 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   background: rgba(110, 139, 255, .06);
   border: 1px solid rgba(110, 139, 255, .2);
   font: 400 11px/1.6 var(--sans);
-  color: #4e6ad8;
+  color: #3a56cf;
   overflow-wrap: anywhere;
 }
-.snote.warn { background: rgba(255, 159, 10, .07); border-color: rgba(255, 159, 10, .24); color: #a86600; }
+.snote.warn { background: rgba(255, 159, 10, .07); border-color: rgba(255, 159, 10, .24); color: #8a5600; }
 .snote b { font-weight: 600; }
 .note {
   display: flex;
@@ -373,7 +383,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   color: var(--mut);
   overflow-wrap: anywhere;
 }
-.note svg { width: 13px; height: 13px; flex: 0 0 13px; color: var(--accent); margin-top: 1px; }
+.note svg { width: 13px; height: 13px; flex: 0 0 13px; color: var(--focus); margin-top: 1px; }
 .note b { color: var(--ink); font-weight: 600; }
 .note.warn { background: rgba(255, 159, 10, .07); border-color: rgba(255, 159, 10, .22); }
 .note.warn svg { color: var(--warn); }
@@ -436,7 +446,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   border-radius: 5px;
   transition: var(--t);
 }
-.nmbtn:hover { color: var(--accent); }
+.nmbtn:hover { color: var(--focus); }
 .sinfo .sub {
   display: block;
   margin-top: 2px;
@@ -454,7 +464,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   min-width: 42px;
 }
 .spct.ok { color: #17864a; }
-.spct.mid { color: #b26a00; }
+.spct.mid { color: #a86600; }
 .spct.bad { color: #d22f27; }
 .spct.unk { color: var(--mut2); }
 .sacts { display: flex; gap: 2px; align-items: center; }
@@ -464,11 +474,11 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   border-radius: 7px;
   display: grid;
   place-items: center;
-  color: #8e8e96;
+  color: #7a7a80;
   transition: var(--t);
 }
 .sacts button:hover { background: #f3f3f6; color: var(--ink); }
-.sacts button.on { color: var(--accent); background: rgba(110, 139, 255, .11); }
+.sacts button.on { color: var(--focus); background: rgba(110, 139, 255, .11); }
 .sacts svg { width: 15px; height: 15px; }
 /* A hidden device's restore control is a labelled button: the crossed-eye icon
    read as a state, not as the way back, which is why AURORA looked like it had
@@ -480,10 +490,10 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   border-radius: 6px;
   border: 1px solid var(--line2);
   background: #fff;
-  color: var(--accent);
+  color: var(--focus);
   font: 600 10.5px/1 var(--sans);
 }
-.sdev.hid .unhide:hover { background: rgba(110, 139, 255, .1); color: var(--accent); }
+.sdev.hid .unhide:hover { background: rgba(110, 139, 255, .1); color: var(--focus); }
 
 /* Per-device surface chips: three capsules stacked in the row own column, at
    the same 9.5px the row already uses for its secondary line, so the label
@@ -496,17 +506,17 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   padding: 4px 6px;
   min-width: 42px;
   border-radius: 6px;
-  border: 1px solid var(--line2);
+  border: 1px solid #8e8e96;
   background: #fff;
   color: var(--mut);
   text-align: center;
   white-space: nowrap;
   transition: color var(--t), background 160ms ease, border-color 160ms ease;
 }
-.srf:hover { color: var(--ink); border-color: #c3c3cd; }
+.srf:hover { color: var(--ink); border-color: var(--ink); }
 .srf.on {
   color: #3a56cf;
-  border-color: rgba(110, 139, 255, .5);
+  border-color: var(--focus);
   background: rgba(110, 139, 255, .12);
 }
 .srf.on:hover { background: rgba(110, 139, 255, .18); }
@@ -585,7 +595,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   min-width: 0;
 }
 .formtile:hover { border-color: var(--line2); box-shadow: 0 1px 3px rgba(20, 24, 40, .05); }
-.formtile.on { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(110, 139, 255, .18); background: #fff; }
+.formtile.on { border-color: var(--focus); box-shadow: 0 0 0 2px rgba(58, 86, 207, .18); background: #fff; }
 .formtile .fmini { height: 74px; display: flex; align-items: flex-start; justify-content: center; margin-bottom: 4px; pointer-events: none; overflow: hidden; }
 .formtile b { display: block; font: 500 10.5px/1.3 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The six tiles draw the widget page itself. A frame moved in the DOM reloads, so
@@ -1090,7 +1100,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .vovwiz .dpn { min-width: 0; display: block; }
 .vovwiz .wiznm { display: block; font: 600 12/1.4 var(--sans); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vovwiz .dpn > span { display: block; font: 400 11px/1.5 var(--mono); color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vovwiz .wizflag { font: 500 10px/1 var(--mono); color: #a86600; border: 1px solid rgba(255, 159, 10, .4); border-radius: 4px; padding: 2px 4px; }
+.vovwiz .wizflag { font: 500 10px/1 var(--mono); color: #8a5600; border: 1px solid rgba(255, 159, 10, .4); border-radius: 4px; padding: 2px 4px; }
 .vovwiz .wiznote { white-space: normal; color: var(--mut2); }
 .vovwiz .wiztr { font: 500 10.5px/1 var(--mono); color: var(--mut); border: 1px solid var(--line); border-radius: 999px; padding: 4px 8px; }
 
@@ -1123,7 +1133,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 .vovwiz .wtx span { display: block; margin-top: 3px; font: 400 11px/1.5 var(--sans); color: var(--mut); }
 .vovwiz .wrec {
   grid-column: 1 / -1; justify-self: start;
-  font: 600 9.5px/1 var(--mono); letter-spacing: .08em; color: #4e6ad8;
+  font: 600 9.5px/1 var(--mono); letter-spacing: .08em; color: #3a56cf;
   border: 1px solid rgba(110, 139, 255, .42); border-radius: 999px; padding: 3px 7px;
   background: rgba(110, 139, 255, .08);
 }
@@ -1137,7 +1147,7 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
   width: 100%; border: 1px solid var(--line2); border-radius: 9px; background: #fff;
   padding: 7px 10px; font: 400 12.5px/1.6 var(--sans); color: var(--ink);
 }
-.vovwiz .wizin:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vovwiz .wizin:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
 .vovwiz input.wizin { width: 110px; }
 .vovwiz textarea.wizin { resize: vertical; min-height: 62px; }
 .vovwiz .wizmono { font: 400 11px/1.7 var(--mono); color: var(--mut); }

@@ -19,9 +19,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use deskband11lib::{
-    HostEvent, TaskbarContentHost, TaskbarContentHostOptions, TaskbarContentPlacement,
-};
 use tauri::{AppHandle, Manager};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -31,13 +28,17 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CYSCREEN};
 use windows_sys::Win32::UI::Input::Ime::{ImmAssociateContext, ImmGetContext, ImmReleaseContext};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetCursorPos, GetWindowRect,
-    IsWindow, RegisterClassW, ShowWindow, UpdateLayeredWindow, HTTRANSPARENT,
-    MA_NOACTIVATE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST,
-    WM_PAINT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW, FindWindowW, GetClientRect,
+    GetCursorPos, GetWindowRect, IsWindow, IsWindowVisible, RegisterClassW, SetWindowPos,
+    ShowWindow,
+    UpdateLayeredWindow,
+    HTTRANSPARENT, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    SW_SHOWNOACTIVATE,
+    ULW_ALPHA, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use vov_band::{
@@ -46,10 +47,20 @@ use vov_band::{
 use vov_core::Snapshot;
 
 /// Client height the band asks the host for, in DIPs.
-pub(crate) const HEIGHT_DIP: f64 = 54.0;
+///
+/// This is the taskbar's **content strip**, not the taskbar: a Windows 11
+/// taskbar is 48 DIP thick and reserves 8 DIP of breathing room above and
+/// below, so every native taskbar button is 32 DIP tall. The band used to ask
+/// for 54 DIP, which the host clamped to 48 *pixels* and anchored at the
+/// taskbar's top edge (the plates sat 12px too high at 150%). Asking for the
+/// strip itself and centring the window in the taskbar is the fix; the contract
+/// is written down in docs/taskbar-band-contract.md.
+pub(crate) const HEIGHT_DIP: f64 = 32.0;
 /// The right-hand strip is sized for four plates (device cap 4).
 pub(crate) const WIDTH_RIGHT_DIP: f64 = 420.0;
 pub(crate) const WIDTH_LEFT_DIP: f64 = 543.0;
+/// Distance between the taskbar's own edges and its content strip, in DIPs.
+pub(crate) const TASKBAR_INSET_DIP: f64 = 8.0;
 
 /// Class name of the band window, UTF-16, NUL terminated.
 const CLASS: &[u16] = &[
@@ -67,17 +78,7 @@ const CLASS: &[u16] = &[
     0,
 ];
 
-/// A live host, kept on the thread that created it: TaskbarContentHost is
-/// !Send, and its events are delivered from this thread's message loop.
-struct HostSlot {
-    index: i32,
-    generation: u64,
-    hwnd: isize,
-    host: TaskbarContentHost,
-}
-
 thread_local! {
-    static HOSTS: RefCell<Vec<HostSlot>> = const { RefCell::new(Vec::new()) };
     static DIBS: RefCell<Vec<(isize, Dib)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -114,10 +115,6 @@ static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 /// same millisecond; only the first one posts, and the run re-reads the store so
 /// it always paints the newest snapshot.
 static REFRESH_QUEUED: AtomicBool = AtomicBool::new(false);
-/// Attempts spent on a band that fails to attach, so a hung Explorer does not
-/// leave a retry loop running forever.
-static ATTACH_FAILS: AtomicU64 = AtomicU64::new(0);
-
 struct CachedFrame {
     sig: u64,
     width: u32,
@@ -131,31 +128,237 @@ struct CachedFrame {
 /// skipped entirely.
 static CACHE: Mutex<Option<CachedFrame>> = Mutex::new(None);
 
-/// The last geometry the host actually gave us, per side. A recreated band
-/// (Explorer restart, DPI change) has to ask for the size the previous one had:
-/// during a shell restart the taskbar is still being measured, so asking "how
-/// much free room is there now" answered 160 DIPs for a strip that settles at
-/// 328 and the recreated band stayed narrow.
-static LAST_GEOMETRY: Mutex<Option<(String, f64, f64)>> = Mutex::new(None);
-
-fn remembered_geometry(side: &str) -> Option<(f64, f64)> {
-    LAST_GEOMETRY
-        .lock()
-        .ok()
-        .and_then(|last| {
-            last.as_ref().and_then(|(last_side, width, height)| {
-                (last_side == side && *width > 80.0 && *height > 8.0)
-                    .then_some((*width, *height))
-            })
-        })
+fn taskbar_window() -> HWND {
+    let class: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
+    unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) }
 }
 
-fn remember_geometry(side: &str, width_dip: f64, height_dip: f64) {
-    if !width_dip.is_finite() || width_dip <= 0.0 || height_dip <= 0.0 {
+fn child_class_rect(parent: HWND, class: &str) -> Option<RECT> {
+    let wide: Vec<u16> = class.encode_utf16().chain(std::iter::once(0)).collect();
+    let hwnd = unsafe { FindWindowExW(parent, std::ptr::null_mut(), wide.as_ptr(), std::ptr::null()) };
+    if hwnd.is_null() {
+        return None;
+    }
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+        return None;
+    }
+    Some(rect)
+}
+
+/// The band's box, in the taskbar's client coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct BandBox {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    /// Screen-space region edges, kept for the evidence line.
+    region_left: i32,
+    region_right: i32,
+    apps_right: i32,
+    tray_left: i32,
+    taskbar_top: i32,
+    taskbar_h: i32,
+}
+
+/// The contract's one geometry rule, in device pixels.
+///
+/// * height: the taskbar's content strip, centred vertically.
+/// * side "left": from the taskbar's left content edge to the Start button.
+/// * side "right": from the app buttons to the notification area.
+/// * 8 DIP on both ends, which is exactly the inset Windows uses for its own
+///   taskbar buttons (12 px at 150%).
+///
+/// The hosted library measures its own slot (and leaves a 250 px hole before
+/// the tray on this machine), so VOV positions its own window against the real
+/// taskbar children instead. Everything here is a pure read of Win32 rects.
+fn band_box(side: &str, scale: f64, height_px: i32) -> Option<BandBox> {
+    let taskbar = taskbar_window();
+    if taskbar.is_null() {
+        return None;
+    }
+    let mut tb = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    let mut client = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if unsafe { GetWindowRect(taskbar, &mut tb) } == 0
+        || unsafe { GetClientRect(taskbar, &mut client) } == 0
+    {
+        return None;
+    }
+    let taskbar_h = client.bottom - client.top;
+    // An auto-hidden taskbar slides below the screen; the overlay must go with
+    // it instead of floating over the desktop.
+    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    if taskbar_h < 8 || tb.top >= screen_h - 2 || tb.bottom <= 0 {
+        return None;
+    }
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let h = height_px.max(1).min(taskbar_h);
+    let inset = (TASKBAR_INSET_DIP * scale).round() as i32;
+
+    let start = child_class_rect(taskbar, "Start");
+    let rebar = child_class_rect(taskbar, "ReBarWindow32");
+    let tray = child_class_rect(taskbar, "TrayNotifyWnd");
+
+    let apps_right = rebar
+        .map(|rect| rect.right)
+        .or_else(|| start.map(|rect| rect.right))
+        .unwrap_or(tb.left);
+    let left_edge = start
+        .map(|rect| rect.left)
+        .filter(|left| ((*left - tb.left) as f64) / scale > 220.0)
+        .or_else(|| rebar.map(|rect| rect.left))
+        .unwrap_or(tb.right);
+
+    let (left, right) = if side == "right" {
+        (apps_right + inset, tray.map(|r| r.left).unwrap_or(tb.right) - inset)
+    } else {
+        (tb.left + inset, left_edge - inset)
+    };
+    if right - left < (120.0 * scale) as i32 {
+        return None;
+    }
+    Some(BandBox {
+        // Top-level window: both axes are screen coordinates.
+        x: left,
+        y: tb.top + (taskbar_h - h) / 2,
+        w: right - left,
+        h,
+        region_left: left,
+        region_right: right,
+        apps_right,
+        tray_left: tray.map(|rect| rect.left).unwrap_or(tb.right),
+        taskbar_top: tb.top,
+        taskbar_h,
+    })
+}
+
+/// Move one band onto the contract box. Returns true when the window size
+/// changed, so the caller knows the frame has to be rendered again.
+fn place_band(index: i32, generation: u64) -> bool {
+    let Some(record) = with_state(generation) else {
+        return false;
+    };
+    let hwnd = record.hwnd as HWND;
+    let Some(target) = band_box(&record.side, current_scale(), (record.height_dip * record.scale).round() as i32)
+    else {
+        // Explorer is rebuilding the bar, the taskbar is auto-hidden, or the
+        // display went away: an overlay must not float over a bar that is not
+        // there.
+        unsafe { ShowWindow(hwnd, 0) };
+        return false;
+    };
+    let mut outer = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if unsafe { GetWindowRect(hwnd, &mut outer) } == 0 {
+        return false;
+    }
+    let current_w = outer.right - outer.left;
+    let current_h = outer.bottom - outer.top;
+    let visible = unsafe { IsWindowVisible(hwnd) } != 0;
+    if visible
+        && (outer.left - target.x).abs() <= 1
+        && (outer.top - target.y).abs() <= 1
+        && (current_w - target.w).abs() <= 1
+        && (current_h - target.h).abs() <= 1
+    {
+        return false;
+    }
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            target.x,
+            target.y,
+            target.w,
+            target.h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+    };
+    update_state(generation, |record| {
+        record.scale = current_scale();
+        record.width_dip = f64::from(target.w) / record.scale;
+        record.height_dip = f64::from(target.h) / record.scale;
+    });
+    if debug_on() {
+        trace(&format!(
+            "place: idx={index} gen={generation} region={}..{} apps_right={} tray_left={} taskbar_top={} taskbar_h={} ({},{}) {}x{} dip={:.1}x{:.1}",
+            target.region_left,
+            target.region_right,
+            target.apps_right,
+            target.tray_left,
+            target.taskbar_top,
+            target.taskbar_h,
+            target.x,
+            target.y,
+            target.w,
+            target.h,
+            f64::from(target.w) / record.scale,
+            f64::from(target.h) / record.scale
+        ));
+    }
+    true
+}
+
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
+/// Start the one placement watchdog: once every 1.5 s on the event loop, put
+/// every band back on its contract box. A new app button narrows the free strip,
+/// an Explorer layout pass can move the window, and a display change can resize
+/// it; this is the cheap net under all three. It exits with the process.
+pub(crate) fn start_watch(app: &AppHandle) {
+    if WATCHING.swap(true, Ordering::SeqCst) {
         return;
     }
-    if let Ok(mut last) = LAST_GEOMETRY.lock() {
-        *last = Some((side.to_string(), width_dip, height_dip));
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(1500));
+        let handle = app.clone();
+        let for_job = app.clone();
+        let _ = app.run_on_main_thread(move || relayout(&for_job));
+        drop(handle);
+    });
+}
+
+/// Re-assert the box on every band. Cheap (a handful of rect reads) and safe to
+/// call from a short timer: it only calls SetWindowPos when something moved.
+pub(crate) fn relayout(app: &AppHandle) {
+    let bands: Vec<(i32, u64)> = STATE
+        .lock()
+        .map(|records| {
+            records
+                .iter()
+                .map(|record| (record.index, record.generation))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (index, generation) in bands {
+        if place_band(index, generation) {
+            paint_index(app, index, false);
+        }
     }
 }
 
@@ -692,8 +895,8 @@ pub(crate) fn create_locked(app: &AppHandle, index: i32) -> Result<(), String> {
     let side = side();
     // A recreated band asks for the size it had; a first launch asks the
     // taskbar how much room there is.
-    let (width_dip, height_dip) =
-        remembered_geometry(&side).unwrap_or_else(|| (desired_width_dip(&side), HEIGHT_DIP));
+    let width_dip = desired_width_dip(&side);
+    let height_dip = HEIGHT_DIP;
     let scale = current_scale();
     let width_px = (width_dip * scale).round().max(1.0) as i32;
     let height_px = (height_dip * scale).round().max(1.0) as i32;
@@ -746,207 +949,40 @@ pub(crate) fn create_locked(app: &AppHandle, index: i32) -> Result<(), String> {
         records.push(record);
     }
 
-    let placement = if side == "right" {
-        TaskbarContentPlacement::BeforeNotificationArea
-    } else {
-        TaskbarContentPlacement::LeftEdge
-    };
-    let options = TaskbarContentHostOptions {
-        preferred_width: Some(width_dip * scale),
-        preferred_height: Some(height_dip * scale),
-        preferred_monitor_identity: Some(index),
-        placement: Some(placement),
-        animate_layout_changes: Some(false),
-        // The band's geometry only moves when the taskbar does. Six seconds is
-        // the old band's interval; the host is native now, so it can stay.
-        layout_refresh_interval: Some(Duration::from_millis(6000)),
-        allow_fixed_slot_resize: Some(true),
-        track_taskbar_buttons: Some(true),
-        track_notification_area: Some(true),
-        ..Default::default()
-    };
-    let host = match TaskbarContentHost::new(hwnd as isize, &options) {
-        Ok(host) => host,
-        Err(error) => {
-            unsafe { DestroyWindow(hwnd) };
-            if let Ok(mut records) = STATE.lock() {
-                records.retain(|record| record.generation != generation);
-            }
-            return Err(format!("E_BAND: host creation failed: {error}"));
-        }
-    };
-    {
-        let app = app.clone();
-        host.set_event_handler(move |event| {
-            on_host_event(&app, index, generation, hwnd as isize, event)
-        });
-    }
-    HOSTS.with_borrow_mut(|hosts| {
-        hosts.push(HostSlot {
-            index,
-            generation,
-            hwnd: hwnd as isize,
-            host,
-        })
+    // A top-level, no-activate, click-through overlay — not a child of the
+    // taskbar. Windows 11's taskbar paints its own composition over every child
+    // window except the one slot the deskband host reserved; a child window that
+    // fills the whole strip is therefore invisible outside that slot (measured:
+    // a solid green child at 1359,12 stayed invisible; the same window as a
+    // top-level overlay is visible). The overlay paints ink only, never a plate,
+    // and passes every click through to the taskbar, so it behaves like the old
+    // child while it can own the full contract box.
+    update_state(generation, |record| {
+        record.attached = true;
+        record.attach_ms = boot_ms();
     });
-
-    // First paint while the window is still a top-level window: the cache can
-    // answer it, and the window is shown after that.
+    crate::boot::mark("band-attach");
+    crate::note_band_attached();
+    place_band(index, generation);
     paint_index(app, index, false);
     unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
     trace_geometry(hwnd, "shown");
-    if let Err(error) = host_attach(index, generation) {
-        return Err(error);
-    }
     trace(&format!(
         "create: idx={index} gen={generation} dip={width_dip:.1}x{height_dip:.1} scale={scale:.3}"
     ));
     Ok(())
 }
 
-fn host_attach(index: i32, generation: u64) -> Result<(), String> {
-    let result = HOSTS.with_borrow(|hosts| {
-        hosts
-            .iter()
-            .find(|slot| slot.index == index && slot.generation == generation)
-            .map(|slot| slot.host.attach_when_layout_ready())
-    });
-    match result {
-        Some(Ok(())) => Ok(()),
-        Some(Err(error)) => Err(format!("E_BAND: attach failed: {error}")),
-        None => Err("E_BAND: attach: no host".to_string()),
-    }
-}
-
-fn on_host_event(app: &AppHandle, index: i32, generation: u64, hwnd: isize, event: &HostEvent) {
-    match event {
-        HostEvent::Attached => {
-            crate::boot::mark("band-attach");
-            let scale = unsafe { GetDpiForWindow(hwnd as HWND) } as f64 / 96.0;
-            update_state(generation, |record| {
-                record.attached = true;
-                record.attach_ms = boot_ms();
-                if scale.is_finite() && scale > 0.0 {
-                    record.scale = scale;
-                }
-            });
-            crate::note_band_attached();
-            trace_geometry(hwnd as HWND, "attached");
-            trace(&format!("attach: idx={index} gen={generation}"));
-            // Reparenting runs Explorer's own window setup; re-assert the IME
-            // dissociation here as well, and log the context so the proof is
-            // after the window is really inside the taskbar.
-            unbind_ime(hwnd as HWND);
-            // The window was reparented: re-upload what it already had so the
-            // pixels are guaranteed to survive the parent change.
-            paint_index(app, index, true);
-        }
-        HostEvent::ContentBoundsChanged {
-            max_width,
-            width,
-            height,
-        } => {
-            let width = *width;
-            let height = *height;
-            let max_width = *max_width;
-            let scale = unsafe { GetDpiForWindow(hwnd as HWND) } as f64 / 96.0;
-            let scale = if scale.is_finite() && scale > 0.0 {
-                scale
-            } else {
-                current_scale()
-            };
-            if debug_on() {
-                trace(&format!(
-                    "bounds: idx={index} gen={generation} {width:.1}x{height:.1} max_width={max_width:.1} scale={scale:.3}"
-                ));
-            }
-            let side = with_state(generation).map(|record| record.side);
-            update_state(generation, |record| {
-                record.scale = scale;
-                if width.is_finite() && width > 0.0 {
-                    record.width_dip = width / scale;
-                }
-                if height.is_finite() && height > 0.0 {
-                    record.height_dip = height / scale;
-                }
-            });
-            if let (Some(side), true, true) = (side, width > 0.0, height > 0.0) {
-                remember_geometry(&side, width / scale, height / scale);
-            }
-            paint_index(app, index, false);
-        }
-        HostEvent::TaskbarEdgeChanged(edge) => {
-            trace(&format!("edge: idx={index} gen={generation} {edge:?}"));
-            // A vertical taskbar swaps the box the row lives in; the geometry
-            // arrives through ContentBoundsChanged, this just makes sure the
-            // current frame is re-uploaded after the move.
-            paint_index(app, index, true);
-        }
-        HostEvent::TaskbarWindowRecreationRequired => {
-            schedule_recreate(app, index, generation, 300);
-        }
-        HostEvent::AttachFailed(error) => {
-            eprintln!("E_BAND: attach failed for {index}/{generation}: {error}");
-            trace(&format!("attach-failed: idx={index} gen={generation}: {error}"));
-            // Give up after a bounded number of recreations: a hung Explorer
-            // must not leave a retry loop running for the life of the process.
-            if ATTACH_FAILS.fetch_add(1, Ordering::SeqCst) >= 15 {
-                eprintln!("E_BAND: giving up on the taskbar after 15 attach failures");
-                return;
-            }
-            schedule_recreate(app, index, generation, 700);
-        }
-        HostEvent::LayoutError(error) => {
-            eprintln!("E_BAND: layout error: {error}");
-            trace(&format!("layout-error: idx={index} gen={generation}: {error}"));
-        }
-        other => {
-            trace(&format!("event: idx={index} gen={generation} {other:?}"));
-        }
-    }
-}
-
-/// Recreate a band on a later turn, inside the window gate.
-///
-/// Two turns on purpose: destroy and create never share one turn (the rule the
-/// WebView windows needed). The old host is closed and its window destroyed in
-/// this job; a second job, 220 ms later, creates the replacement.
-fn schedule_recreate(app: &AppHandle, index: i32, generation: u64, delay_ms: u64) {
-    crate::uiop::defer_named(app, "band-recreate", delay_ms, move |app| {
-        if with_state(generation).is_none() {
-            return;
-        }
-        trace(&format!("recreate: idx={index} gen={generation}"));
-        teardown_generation(index, generation);
-        crate::uiop::defer_named(app, "band-create", 220, move |app| {
-            if has_band(index) {
-                return;
-            }
-            match create_locked(app, index) {
-                Ok(()) => ATTACH_FAILS.store(0, Ordering::SeqCst),
-                Err(error) => {
-                    eprintln!("E_BAND: recreate failed: {error}");
-                    crate::boot::mark("band-recreate-failed");
-                    // Hand the retry to the one attach loop the app already has
-                    // (bounded attempts, Explorer-hung guard) instead of growing
-                    // a second one here.
-                    crate::respawn_bands(app);
-                }
-            }
-        });
-    });
-}
-
 fn teardown_generation(index: i32, generation: u64) {
-    let hwnd = HOSTS.with_borrow_mut(|hosts| {
-        let position = hosts
+    let _ = index;
+    // The overlay is not owned by a host: the record is the only place its HWND
+    // lives.
+    let hwnd = STATE.lock().ok().and_then(|records| {
+        records
             .iter()
-            .position(|slot| slot.index == index && slot.generation == generation);
-        let slot = position.map(|position| hosts.remove(position));
-        slot.map(|slot| slot.hwnd)
+            .find(|record| record.generation == generation)
+            .map(|record| record.hwnd)
     });
-    // Dropping the host detaches the window from the taskbar and restores its
-    // original parent/style. Then the window itself goes.
     if let Some(hwnd) = hwnd {
         release_dib(hwnd);
         unsafe {
@@ -963,8 +999,6 @@ fn teardown_generation(index: i32, generation: u64) {
 /// Tear down every band (the window-gate body used by taskbar::teardown_locked).
 pub(crate) fn teardown_locked(_app: &AppHandle) {
     crate::boot::mark("band-teardown");
-    let slots = HOSTS.with_borrow_mut(|hosts| hosts.drain(..).collect::<Vec<_>>());
-    drop(slots);
     let records: Vec<BandState> = STATE
         .lock()
         .map(|mut records| records.drain(..).collect())
@@ -1152,6 +1186,22 @@ fn paint_record(snapshot: &Snapshot, record: &BandState, force: bool) {
                     frame.height,
                     frame.hits.len(),
                     frame.empty
+                ));
+                // The contract's evidence line: every hit rectangle in DIPs.
+                // tests/shoot-band-matrix reads this to prove the first/last
+                // plate sits 6 DIP inside the box and that the box itself is
+                // the region, not the content width.
+                let places: Vec<String> = frame
+                    .hits
+                    .iter()
+                    .map(|hit| format!("{}=({:.1},{:.1},{:.1},{:.1})", hit.id, hit.x, hit.y, hit.w, hit.h))
+                    .collect();
+                trace(&format!(
+                    "hits: idx={} box={:.1}x{:.1} [{}]",
+                    record.index,
+                    model.width_dip,
+                    model.height_dip,
+                    places.join(" ")
                 ));
             }
             first_frame(record, false, render_ms, upload_ms);

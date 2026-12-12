@@ -1,13 +1,19 @@
 :root {
+  /* A paper surface: native controls and scrollbars stay light even when
+     Windows is in dark app mode. */
+  color-scheme: light;
   --paper: #fafaf8;
   --card: #ffffff;
   --ink: #141414;
-  --mut: #7a7a78;
-  --mut2: #8a8a85;
+  /* #7a7a78 / #8a8a85 are 4.12 / 3.32 : 1 on paper; these lift the 8-10.5 px
+     receipt labels and placeholders above 4.5. */
+  --mut: #5e5e5b;
+  --mut2: #6c6c67;
   --link: #4c6b7e;
   --line: #e6e6e2;
   --line2: #d5d5cf;
-  --red: #e4442f;
+  /* The text red, not the stamp red: #e4442f is 3.89 : 1 on paper. */
+  --red: #c03a26;
   --accent: #141414;
   --r: 6px;
   --serif: Georgia, "Songti SC", "Times New Roman", "SimSun", serif;
@@ -64,6 +70,7 @@ input { font: inherit; color: inherit; }
 
 .r-search { display: flex; align-items: center; gap: 7px; padding: 6px 14px; border-bottom: 1px solid var(--line); flex: 0 0 auto; }
 .r-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: 400 10.5px/1.5 var(--sans); color: var(--ink); }
+.r-search:focus-within { outline: 1.5px solid var(--ink); outline-offset: 2px; }
 .r-search input::placeholder { color: var(--mut2); }
 .r-search kbd { font: 500 7.5px/1 var(--sans); letter-spacing: .06em; color: var(--mut2); border: 1px solid var(--line); padding: 2px 3px; border-radius: 2px; white-space: nowrap; }
 
@@ -90,7 +97,7 @@ input { font: inherit; color: inherit; }
 .r-row:last-child { border-bottom: 0; }
 .r-row:focus-visible { outline: 1.5px solid var(--ink); outline-offset: -2px; }
 .r-row.hl::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--ink); }
-.rk { width: 13px; height: 13px; border: 1px solid var(--line2); display: grid; place-items: center; border-radius: 2px; margin-top: 0; transition: border-color var(--t), background var(--t); }
+.rk { width: 13px; height: 13px; border: 1px solid #8a8a85; display: grid; place-items: center; border-radius: 2px; margin-top: 0; transition: border-color var(--t), background var(--t); }
 .rk i { width: 6px; height: 6px; background: transparent; display: block; }
 .r-row.pin .rk { border-color: var(--ink); }
 .r-row.pin .rk i { background: var(--ink); }
@@ -101,7 +108,9 @@ input { font: inherit; color: inherit; }
 .rn .rv { font-family: var(--serif); font-size: 15px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; }
 .rn .rv u { text-decoration: none; font-size: 8px; color: var(--mut2); }
 .r-row.low .rv, .r-row.low .rv u { color: var(--red); }
-.r-row.asleep { opacity: .55; }
+/* Asleep text stays readable; only the pin mark and the icon dim. */
+.r-row.asleep .rn b, .r-row.asleep .rv, .r-row.asleep .rv u { color: var(--mut); }
+.r-row.asleep .rk { opacity: .55; }
 /* Waiting is printed as three dots and the word lives in the label: a paper
    receipt still has to look like a receipt, not a spinner. */
 .r-row.link .rv { color: var(--link); }
@@ -153,7 +162,7 @@ input { font: inherit; color: inherit; }
 .pempty-act:focus-visible { outline: 1.5px solid currentColor; outline-offset: 2px; }
 .teeth { height: 7px; flex: 0 0 7px; background: none; }
 
-.menu { position: absolute; right: 12px; bottom: 48px; z-index: 3; width: 116px; padding: 4px; background: #fff; border: 1px solid var(--line2); border-radius: var(--r); box-shadow: 0 10px 24px -16px rgba(20, 20, 20, .4); }
+.menu { position: absolute; right: 12px; bottom: 48px; z-index: 3; width: 116px; padding: 4px; background: #fff; border: 1px solid #8a8a85; border-radius: var(--r); box-shadow: 0 10px 24px -16px rgba(20, 20, 20, .4); }
 .menu[hidden] { display: none; }
 .menu button { display: block; width: 100%; padding: 6px 7px; text-align: left; font: 400 10.5px/1.45 var(--sans); color: var(--ink); border-radius: 3px; }
 .menu button:hover { background: #f4f3ef; }

@@ -1,4 +1,7 @@
 :root {
+  /* A dark surface: native controls and scrollbars must not turn light when
+     Windows is in light app mode. */
+  color-scheme: dark;
   --bg: #0a0a0c;
   --card: #101013;
   --card2: #151518;
@@ -6,7 +9,8 @@
   --line2: rgba(255, 255, 255, .14);
   --fg: #f2f2f5;
   --mut: #8a8a93;
-  --mut2: #6a6a72;
+  /* #6a6a72 is 3.54 : 1 on the panel; the panel's 8-10.5 px labels need more. */
+  --mut2: #86868f;
   /* The link tone: neither the level scale nor the charging bolt. 7.9:1 on the
      panel surface, so the waiting dots read at a glance. */
   --link: #a8c0d0;
@@ -108,6 +112,9 @@ input { font: inherit; color: inherit; }
   font: 500 11px/1.4 var(--sans);
   color: var(--fg);
 }
+/* The input's outline is off; draw the ring on the field so keyboard focus is
+   visible (the row itself never receives focus). */
+.psearch:focus-within { outline: 1px solid var(--fg); outline-offset: 1px; }
 .psearch input::placeholder { color: var(--mut2); }
 .psearch kbd {
   font: 500 8.5px/1 var(--mono);
@@ -139,7 +146,7 @@ input { font: inherit; color: inherit; }
   z-index: 2;
 }
 .plist::-webkit-scrollbar { width: 6px; }
-.plist::-webkit-scrollbar-thumb { background: var(--line2); }
+.plist::-webkit-scrollbar-thumb { background: var(--mut2); }
 
 .prow {
   display: grid;
@@ -218,7 +225,10 @@ input { font: inherit; color: inherit; }
 }
 .prow .pv i { font: 600 8px/1 var(--disp); font-style: normal; color: var(--mut2); margin-left: 1px; }
 .prow.low .pv, .prow.low .pv i { color: var(--red); }
-.prow.asleep { opacity: .55; }
+/* Asleep keeps its text at full ink; the row is muted by colour, not by fading
+   the whole line under 4.5 : 1. The icon is the only graphic that dims. */
+.prow.asleep .pn b, .prow.asleep .pv, .prow.asleep .pv i { color: var(--mut); }
+.prow.asleep .dic { opacity: .55; }
 .prow.unk .pv, .prow.unk .pv i { color: var(--mut2); }
 /* The waiting row keeps full opacity (it is not asleep) and replaces the figure
    with three dots, so the stale percentage is never the thing a glance reads. */

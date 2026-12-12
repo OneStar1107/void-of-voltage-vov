@@ -1,5 +1,37 @@
 # 验证记录
 
+## 2026-12-13 · 0.9.4.1.0.2
+
+环境：Windows 11，2560×1600 @150%，release 构建，3 台已连接设备（ROG 夜魔 X、ROG 战刃 3 AP、西伯利亚 T7 GT）。
+
+### 自动检查
+
+| 检查 | 结果 |
+| --- | --- |
+| cargo test --workspace | 63 + 25 + 187 + 37 + 9 = **321 passed, 0 failed** |
+| node tools/linkage-check.mjs | **18 / 18 passed**（新增 band-contract：Rust / JS / 文档三处 slot 表一致） |
+| node tools/verify-band-matrix.mjs | **36 / 36 passed**（3 皮肤 × 4 形态 × 3 对齐） |
+
+### 任务栏盒契约
+
+- 实测盒：733×48 px @ (1359,1540)，DIP 488.7×32；右缘 2092，通知区左缘 2104，差 12px = 8 DIP；y = 任务栏顶 1528 + 12px。
+- 36 组几何矩阵逐项断言：盒宽 = 区域宽；左/中/右首末件分别 6 DIP / 居中 / 盒宽-6；每件垂直中心 = 16 DIP；1..4 台都不裁切。
+- 深浅两套任务栏各 3 皮肤 × 4 形态截图：24 张，保存在本地 .dsh-meow/band-matrix（不进仓库）。
+- 覆盖窗：顶层 WS_EX_LAYERED | NOACTIVATE | TOOLWINDOW | TRANSPARENT，HWND_TOPMOST；任务栏自动隐藏时收起；Explorer 重启后 1.5s 看门狗重新落位。
+
+### 深浅模式
+
+- 浅色系统下实拍：PORCELAIN 设置「外观」1702×1183、PORCELAIN 面板 480×480、三皮肤托盘菜单、悬停标签 296×45、浅色任务栏带 12 张。
+- 修复：浅色文字 token（aurora --mut 3.62→6.33、porcelain --mut 4.12→6.23 等）、状态色、电池/环形水位、焦点环、输入框边框、滚动条、皮肤卡边框；VOID 品牌标 100 处硬编码 fill 改 currentColor。
+- 主题已恢复为原值（SystemUsesLightTheme=0）。
+
+### 发版检查
+
+- [ ] 安装包静默安装到 E:\Void Of Voltage，DisplayVersion 0.9.4.1.0.2
+- [ ] zip 解压即用（扁平文件）
+- [ ] Release 附件 SHA-256 与本地一致
+- [ ] 卸载回归
+
 ## 2026-12-13 · 0.9.4.1.0.1
 
 环境：Windows 11，2560×1600 @150%，release 构建，3 台已连接设备（ROG 夜魔 X、ROG 战刃 3 AP、西伯利亚 T7 GT）。

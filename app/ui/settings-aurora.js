@@ -137,11 +137,13 @@
     return list[0] || null;
   }
   function stColor(d) {
-    if (!d || d.battery == null) return '#B4B4BC';
+    if (!d || d.battery == null) return '#8E8E96';
     var s = RP.stateOf(d);
-    if (s === 'low') return d.battery <= 10 ? '#FF3B30' : '#FF9F0A';
-    if (s === 'charging' || s === 'full') return '#34C759';
-    if (s === 'asleep') return '#B4B4BC';
+    /* Gauge arcs are graphics (3 : 1), and these are also the only state ink
+       on the preview: the old #FF9F0A / #34C759 were 2.06 / 2.22 : 1. */
+    if (s === 'low') return d.battery <= 10 ? '#D22F27' : '#A86600';
+    if (s === 'charging' || s === 'full') return '#1D7A35';
+    if (s === 'asleep') return '#8E8E96';
     return '#1D1D1F';
   }
   function needle(p) {

@@ -270,19 +270,6 @@ fn spawn_taskbar_host(app: tauri::AppHandle, dual_screen: bool) {
     });
 }
 
-/// Ask the attach retry loop to rebuild the native bands. Used when a band
-/// recreation inside the event loop fails: recovery belongs to the one place
-/// that already retries and already knows how to skip a hung Explorer.
-pub(crate) fn respawn_bands(app: &tauri::AppHandle) {
-    let dual = app
-        .state::<AppState>()
-        .store
-        .lock()
-        .map(|store| store.prefs().dual_screen)
-        .unwrap_or(false);
-    spawn_taskbar_host(app.clone(), dual);
-}
-
 /// Command-line switches. They exist so a build can be verified from a terminal
 /// (and so a user can drop a shortcut that opens one surface) without scripting a
 /// click. Each one sets the same environment hook the development builds already
@@ -409,6 +396,13 @@ fn apply_cli() {
             // --taskbar-side command path (no second implementation).
             if value == "left" || value == "right" {
                 std::env::set_var("VOV_TASKBAR_SIDE_TEST", value);
+            }
+        } else if let Some(value) = argument.strip_prefix("--band-align=") {
+            // Verification hook: the tray menu's align switch without a click.
+            // It writes the same taskbar-align.txt and repaints through the same
+            // command, so a 3 x 3 screenshot matrix needs no menu automation.
+            if matches!(value, "left" | "center" | "right") {
+                std::env::set_var("VOV_TASKBAR_ALIGN_TEST", value);
             }
         } else if let Some(value) = argument.strip_prefix("--band-form=") {
             // View override, not a preference: the same VOV_TASKBAR_FORM the
@@ -805,6 +799,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let target = handle.clone();
                     let _ = handle.run_on_main_thread(move || {
                         let _ = commands::vov_taskbar_side(target, side);
+                    });
+                });
+            }
+            // Verification hook: run the tray menu's align switch without a click.
+            if let Ok(align) = std::env::var("VOV_TASKBAR_ALIGN_TEST") {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                    let target = handle.clone();
+                    let _ = handle.run_on_main_thread(move || {
+                        let _ = commands::vov_taskbar_align(target, align);
                     });
                 });
             }

@@ -42,7 +42,10 @@
      card instead of one hero ring. */
   function smallRing(device) {
     var fill = W.unknown(device) ? 0 : W.fill(device);
-    var color = W.low(device) ? '#ff3b30' : (W.charging(device) ? '#34c759' : '#6e8bff');
+    /* The ring is a graphic: each colour must clear 3 : 1 against the #eef0f4
+       track (4.44 / 4.77 / 4.24 : 1), which the old #ff3b30 / #34c759 /
+       #6e8bff did not. */
+    var color = W.low(device) ? '#d22f27' : (W.charging(device) ? '#1d7a35' : '#4e6ad8');
     var segmented = W.prefs().ringStyle === 'segmented';
     var dash = (fill / 100) * SMALL_C;
     var body = segmented

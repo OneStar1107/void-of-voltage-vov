@@ -1,9 +1,12 @@
 :root {
+  /* A dark widget: native widgets stay dark under a light Windows app mode. */
+  color-scheme: dark;
   --bg: #101013;
   --bg2: #151518;
   --fg: #f2f2f5;
   --mut: #8a8a93;
-  --mut2: #6a6a72;
+  /* #6a6a72 is 3.54 : 1 on the card; these 8 px labels need 4.5. */
+  --mut2: #86868f;
   --link: #a8c0d0;
   --line: rgba(255, 255, 255, .10);
   --line2: rgba(255, 255, 255, .16);

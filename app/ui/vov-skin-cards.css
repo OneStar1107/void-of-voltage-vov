@@ -7,13 +7,15 @@
   gap: 7px;
   padding: 0;
   text-align: left;
-  border: 1px solid var(--line, rgba(128, 128, 128, .28));
+  /* A clickable card needs a boundary that survives both page grounds. --line
+     is 1.2 : 1 on the AURORA page and 1.4 : 1 on VOID; #8A8A8A is 3.2 / 4.9. */
+  border: 1px solid #8A8A8A;
   border-radius: 5px;
   background: transparent;
   overflow: hidden;
   min-width: 0;
 }
-.skincard:hover { border-color: var(--line2, rgba(128, 128, 128, .46)); }
+.skincard:hover { border-color: var(--fg, var(--ink, #1D1D1F)); }
 .skincard:focus-visible { outline: 1.5px solid var(--fg, var(--ink, #1D1D1F)); outline-offset: 2px; }
 .skincard.cur { border-color: var(--fg, var(--ink, #8A8A8A)); }
 .sc-surface {

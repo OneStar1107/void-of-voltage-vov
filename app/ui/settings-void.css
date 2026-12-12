@@ -4,6 +4,9 @@
    document / sticky desktop preview). Tokens follow app/ui/panel.css.
    ========================================================================== */
 :root {
+  /* A dark page: native controls and scrollbars stay dark under a light
+     Windows app mode. */
+  color-scheme: dark;
   --bg: #0a0a0c;
   --card: #101013;
   --card2: #151518;
@@ -237,8 +240,8 @@ kbd {
 }
 .doc::-webkit-scrollbar { width: 8px; }
 .doc::-webkit-scrollbar-track { background: transparent; }
-.doc::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 0; }
-.doc::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .24); }
+.doc::-webkit-scrollbar-thumb { background: var(--mut2); border-radius: 0; }
+.doc::-webkit-scrollbar-thumb:hover { background: var(--mut); }
 .doc:focus { outline: none; }
 
 .sec { padding: 22px 0 28px; border-bottom: 1px solid var(--line); }
@@ -468,7 +471,7 @@ kbd {
   max-width: 240px;
   outline: none;
 }
-.dn input:focus { border-color: #f2f2f5; }
+.dn input:focus { border-color: #f2f2f5; outline: 1px solid #f2f2f5; outline-offset: 1px; }
 .dspark { width: 48px; flex: 0 0 48px; opacity: .42; transition: opacity .25s; }
 .drow:hover .dspark { opacity: .9; }
 .dspark svg { display: block; overflow: visible; }
@@ -706,7 +709,7 @@ kbd {
 /* ---------- log ---------- */
 .logbox { border: 1px solid var(--line); border-radius: 4px; max-height: 172px; overflow: auto; margin-top: 10px; }
 .logbox::-webkit-scrollbar { width: 6px; }
-.logbox::-webkit-scrollbar-thumb { background: var(--line2); }
+.logbox::-webkit-scrollbar-thumb { background: var(--mut2); }
 .logbox div {
   display: grid;
   grid-template-columns: 46px 1fr;
@@ -769,7 +772,7 @@ kbd {
   left: 12px;
   bottom: 54px;
   font: 500 9px/1.7 var(--mono);
-  color: rgba(255, 255, 255, .2);
+  color: rgba(255, 255, 255, .5);
   letter-spacing: .1em;
   pointer-events: none;
   max-width: 60%;

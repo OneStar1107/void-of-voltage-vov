@@ -1,4 +1,4 @@
-Void Of Voltage (VOV) 0.9.4.1.0.1 - portable build
+Void Of Voltage (VOV) 0.9.4.1.0.2 - portable build
 
 1. Unzip anywhere.
 2. Run vov.exe. No admin rights, no services, no device writes.
@@ -26,5 +26,5 @@ Void Of Voltage (VOV) 0.9.4.1.0.1 - portable build
    "check for updates" button downloads, installs and restarts VOV in place.
    Turn the launch check off in Settings > General > Updates.
 9. State lives in %APPDATA%\VOV; delete that folder for a clean start.
-10. License: see LICENSE. Brand assets are not part of the code license
-    (TRADEMARK.md). Commercial licensing: hyx110702@163.com.
+10. License: GNU GPL v3.0 only (GPL-3.0-only); see LICENSE. Brand assets are
+    not licensed under the GPL (TRADEMARK.md).

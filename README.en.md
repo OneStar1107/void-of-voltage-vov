@@ -4,18 +4,18 @@
 
 **Every peripheral's battery, right on the taskbar. Read-only, no admin, no service, zero telemetry.**
 
-[Demo](#demo) · [Quick start](#quick-start) · [Capabilities](#capabilities) · [Three skins](#three-skins) · [Recognition](#recognition-and-reading) · [Docs](#documentation-map) · [Verification](#verification) · [中文](README.md)
+[Demo](#demo) · [Quick start](#quick-start) · [Capabilities](#capabilities) · [Three skins](#three-skins) · [Taskbar box](#taskbar-box-contract) · [Recognition](#recognition-and-reading) · [Settings](#settings-wizard-notifications-hover) · [Verification](#verification) · [Docs](#documentation-map) · [中文](README.md)
 
 ![release](https://img.shields.io/github/v/release/OneStar1107/void-of-voltage-vov?label=release&color=FF002C)
 ![platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563EB)
 ![stack](https://img.shields.io/badge/Tauri%202-Rust-4F46E5)
-![license](https://img.shields.io/badge/license-Personal%201.0-8A8A93)
+![license](https://img.shields.io/badge/license-GPL--3.0--only-007EC6)
 ![readonly](https://img.shields.io/badge/read--only-no%20device%20writes-37D67A)
 ![telemetry](https://img.shields.io/badge/telemetry-zero-37D67A)
 
 <img src="assets/readme/hero.png" width="100%" alt="VOV three skins: VOID, AURORA and PORCELAIN device pages">
 
-<sub>VOID / AURORA / PORCELAIN: one device truth, three structures, not three recolours.</sub>
+<sub>VOID / AURORA / PORCELAIN: one device truth, three structures, not three recolors. 150%, real windows.</sub>
 
 </div>
 
@@ -25,9 +25,7 @@
 
 VOV puts the battery level of your mouse, keyboard, headset and controller where you already look: the taskbar, the notification area, a desktop widget, and a panel that opens in place.
 
-It only sends query reports. It never writes lighting, DPI, polling rate or macros. It installs no service and no driver, asks for no administrator rights, ships zero telemetry, and stays offline except for the update check you allow.
-
-One process, four surfaces:
+It only sends query reports. It never writes lighting, DPI, polling rate or macros. It installs no service and no driver, asks for no administrator rights, ships zero telemetry, and stays offline except for the update check you allow. One process, four surfaces:
 
 | Surface | What you see | How the three skins differ |
 | --- | --- | --- |
@@ -37,6 +35,8 @@ One process, four surfaces:
 | **Desktop widget** | Six forms, three sizes, four placements, pets and a charge animation | Each form has its own material and type in each skin |
 
 Settings collects all of it into 8 pages. The wizard covers devices without a public protocol. The tray menu keeps five items.
+
+Four rules hold across every surface: **an absent reading is —, never 0%**; **queries only, no device writes**; **zero frames at rest, no resident polling**; **never steals focus, never enters Alt+Tab**.
 
 ## Demo
 
@@ -58,18 +58,19 @@ Settings collects all of it into 8 pages. The wizard covers devices without a pu
 
 ## Capabilities
 
-| Capability | What was actually built |
-| --- | --- |
-| **Four taskbar forms** | Icon + number, capsule, ring, dial; each skin has its own dimensions and drawing; fits fewer devices instead of clipping |
-| **Three tray icon skins** | Brand mark as a progress fill, three level bands, charge bolt, blank base without a reading; white ink on dark, black ink on light |
-| **Three panel structures** | VOID instrument list / AURORA card grid / PORCELAIN receipt; same search, pin, rename, hide and surface switches |
-| **Six widget forms** | Multi, ring, squircle, capsule, battery, digits; S/M/L and four placements |
-| **Real read-only reads** | ASUS Omni, XIBERIA T7 / T7 GT, Logitech HID++ 2.0, Windows Bluetooth battery; queries only |
-| **State vocabulary** | Normal / low / charging / full / asleep / connecting / unknown / disconnected; an absent read is —, never 0% |
-| **Hot-plug and sleep** | HID arrival is read at once; 2.4G channels fall asleep by sampling cadence; a wake shows the last read first |
-| **Eight settings pages** | Devices / Appearance / Widgets / Alerts / Reading / General / Stats / About; writes immediately, no Save button |
-| **Follows Windows light/dark** | Taskbar strip and tray icons re-ink live; panels and settings keep their skin |
-| **Bilingual and accessible** | One i18n set for three skins; Esc closes, focus wraps, reduced motion has two channels, aria/title are hydrated |
+| Capability | What was actually built | Evidence you can check |
+| --- | --- | --- |
+| **Four taskbar forms** | Icon + number, capsule, ring, dial; each skin has its own dimensions and drawing; fits fewer devices instead of clipping | Real captures of 3 skins × 4 forms; native band window 43–92 ms (0.9.4.1.0.1) |
+| **Taskbar box contract** | The band fills the taskbar content strip, all four forms center vertically, and left / center / right share one box | In effect from 0.9.4.1.0.2; rules in [the next section](#taskbar-box-contract) |
+| **Three tray icon skins** | Brand mark as a progress fill, three level bands, charge bolt, blank base without a reading; white ink on dark, black ink on light | `--dump-icons` exports real 24px bitmaps from a running VOV |
+| **Three panel structures** | VOID instrument list / AURORA card grid / PORCELAIN receipt; same search, pin, rename, hide and surface switches | 308×480 / 396×460 / 320×320 at 150% on real hardware |
+| **Six widget forms** | Multi, ring, squircle, capsule, battery, digits; S/M/L and four placements | All six are real widget-page iframes, not mockups |
+| **Real read-only reads** | ASUS Omni, XIBERIA T7 / T7 GT, Logitech HID++ 2.0, Windows Bluetooth battery; queries only | Five devices on this machine: Falchion X, Gladius III AP, T7 GT, Xbox controller, FlyDigi BS2 Pro |
+| **Six states + two transitions** | Normal / low / charging / full / asleep / unknown; plus connecting / disconnected | `status.png` covers eight words; a missing read is — |
+| **Eight settings pages** | Devices / Appearance / Widgets / Alerts / Reading / General / Stats / About; writes immediately, no Save button | All three skins share 1120×780; a skin swap only swaps the document: AURORA/PORCELAIN 64–65 ms, VOID first frame 152 ms (0.9.2.4.0) |
+| **Follows Windows light/dark** | Taskbar strip and tray icons re-ink live; panels and settings keep their skin | The same icon captured on dark and light taskbars |
+| **Bilingual and accessible** | One i18n set for three skins; Esc closes, focus wraps, reduced motion has two channels, aria/title are hydrated | 305 / 305 i18n keys; 120 focusable controls wrap front-to-back |
+| **Idle cost** | The native band no longer keeps a WebView2 surface; zero frames at rest | 94.2 MiB private working set for the tree, 0.07% idle CPU (0.9.4.1.0.1) |
 
 ## Three skins
 
@@ -81,7 +82,7 @@ Settings collects all of it into 8 pages. The wizard covers devices without a pu
 
 - A 01–08 index rail on the left, live preview on the right; monospaced numerals, small caps, a 2px red tick.
 - The panel is a single-column instrument list: wireframe device icon, large numeral, pin/hide only on hover.
-- The taskbar chip is 22px with a 17% type watermark; capsule 20px, ring 24px, dial 26px.
+- The taskbar chip is 26 DIP with a 17% type watermark; capsule 26 DIP, ring 28 DIP, dial 30 DIP.
 - Built for long stares at data: low-contrast ground, only numbers and state take ink.
 
 ### AURORA · light glass
@@ -98,21 +99,31 @@ Settings collects all of it into 8 pages. The wizard covers devices without a pu
 - The taskbar chip is a brand mark, a serif numeral and an ink rule directly underneath; PLATE 01 is its specimen.
 - Built for people who like print: no glow, no gradient, only ink and margin.
 
-> All three share the same <code>RP</code> device truth and surface rules. A skin swap only swaps the document: no window rebuild, no jump, no white flash, and the current section is kept.
+> All three share the same `RP` device truth and surface rules. A skin swap only swaps the document: no window rebuild, no jump, no white flash, and the current section is kept.
 
-## Taskbar strip
+## Taskbar box contract
 
-Four forms, one set of dimensions per skin:
+0.9.4.1.0.2 turns the taskbar strip into an explicit box. The four forms used to draw against the taskbar's top edge; because each skin has its own type size, ring diameter and tick height, the optical center drifted up and down. The contract fixes the box first, then lets the skin draw inside it:
 
-| Form | Draws | Slot (VOID / AURORA / PORCELAIN) | Height |
+- **The box is the taskbar content strip**: 32 DIP high. The Windows 11 taskbar is 48 DIP thick with 8 DIP above and below, so the content strip is exactly 32 DIP; at 150% that is 48px, centered vertically in the taskbar. Horizontally the box takes the available run for its side, with 8 DIP at each end (12px at 150%), matching Windows' own taskbar button inset.
+- **Two sides, one box**: in left mode the box runs from the taskbar's left edge + 8 DIP to the Start button's left edge - 8 DIP; in right mode from the app buttons' right edge + 8 DIP to the notification area's left edge - 8 DIP. Left / center / right alignment is computed inside this box.
+- **Three skins × four forms, one contract**: VOV measures the box against the taskbar's own child windows (Start, app buttons, notification area) and places it with a top-level transparent overlay. The taskbar's composition only shows its own hosted slot, so a child window cannot cover the whole run (measured in 0.9.4.1.0.2); the skin only draws type, brand marks, waterline and state trim inside the box. No skin may change the box size.
+
+In-box dimensions per form (DIP; 1 DIP = 1px at 100%; slot width by VOID / AURORA / PORCELAIN):
+
+| Form | Draws | Single slot (VOID / AURORA / PORCELAIN) | Height |
 | --- | --- | --- | --- |
-| Icon + number | Brand mark + numeral + unit; a 17% type-outline watermark sits behind the figure in all three skins | 62 / 65 / 66 px | 22 px |
-| Capsule | Brand mark + numeral + state + level bar | 78 / 96 / 74 px | 20 px |
-| Ring | One arc + centred numeral | 24 px | 24 px |
-| Dial | Ticks + needle + centred numeral | 26 px | 26 px |
+| Icon + number (chip) | Brand mark + numeral + unit; a 17% type-outline watermark sits behind the figure in all three skins | 74 / 78 / 78 | 26 |
+| Capsule | Brand mark + numeral + state + level bar | 92 / 112 / 88 | 26 |
+| Ring | One arc + centered numeral | 28 | 28 |
+| Dial | Ticks + needle + centered numeral | 30 | 30 |
 
-- Left or right side, left/centre/right alignment; up to 4 devices, fewer plates instead of clipping or overlapping.
-- Layout is re-checked at most every 6 seconds; zero frames when nothing changes.
+Measured sample (2560×1600 @150%, 3 devices, right side + right alignment): box = 733×48 px at (1359,1540); the box's right edge is 2092 and the notification area's left edge is 2104, a 12px = 8 DIP gap. This checks the contract; it is not a pixel baseline.
+
+**How to check**: `band.log` `place:` lines print the box in px and DIP; `cargo test -p vov-band` covers boundary assertions for 3 skins × 4 forms × 3 alignments.
+
+- Left or right side, left/center/right alignment; up to 4 devices, fewer plates instead of clipping or overlapping.
+- The box is re-checked every 1.5 seconds; a frame is drawn only when the window really moves or resizes, so idle stays at zero frames.
 - The chip is display-only and does not respond to clicks. Hover is driven by a dedicated low-level mouse hook and the label reads name · level · state.
 - An absent read is —; a sleeping chip keeps its last level, dims and shows a hollow ring. It never invents 0%.
 
@@ -122,15 +133,15 @@ Four forms, one set of dimensions per skin:
 
 <sub>1:1 crops of real 150% captures; zooms are NEAREST 3x. Left to right: a sleeping mouse at 85%, a sleeping keyboard at 77%, a full headset at 100%.</sub>
 
-A chip is not "an icon plus a percentage". The brand mark sits on the left, the figure in the middle, and an 18px outline of the device type sits behind the figure at the right end - mouse, keyboard, headset and gamepad each have their own contour at 17% ink. A same-size logo and outline cross each other into a smudge, so the type cue steps behind the number: recognise the type first, read the number second, and neither fights the other.
+A chip is not "an icon plus a percentage". The brand mark sits on the left, the figure in the middle, and a 21px outline of the device type sits behind the figure at the right end — mouse, keyboard, headset and gamepad each have their own contour at 17% ink. A same-size logo and outline cross each other into a smudge, so the type cue steps behind the number: recognize the type first, read the number second, and neither fights the other.
 
 Sleep is a first-class state, not "no reading": the trim (brand mark, arc, rule, bolt, check) drops to 38%, the figure keeps its last real reading, and a 4px hollow ring appears in the top-left corner. Full is a check, charging is a bolt, and only a missing reading shows an em dash.
 
 Three skins typeset the same facts in three ways:
 
-- **VOID**: 22px, monospaced figures, a 2px rule under the digits; 18px watermark.
-- **AURORA**: 22px, thin figures, a 1px continuous arc under the digits; 17px watermark; when asleep the arc and dot fade to 38% while the figure stays mid-grey.
-- **PORCELAIN**: 22px, serif figures, a 1px ink rule directly under the digits; 18px watermark, printed in pale ink.
+- **VOID**: 26px tall, monospaced figures, a 2.5px rule under the digits; 21px watermark.
+- **AURORA**: 26px tall, thin figures, a 1px continuous arc under the digits; 20px watermark; when asleep the arc and dot fade to 38% while the figure stays mid-grey.
+- **PORCELAIN**: 26px tall, serif figures, a 1px ink rule directly under the digits; 21px watermark, printed in pale ink.
 
 The watermark, the hollow ring, the bolt and the check are positioned layers: they never change the slot width, so a chip does not reflow when a device falls asleep or starts charging.
 
@@ -138,11 +149,11 @@ The watermark, the hollow ring, the bolt and the check are positioned layers: th
 
 <img src="assets/readme/tray-icons.png" width="72%" alt="Three skins' real 24px tray device icons: plain, thin ring, double square">
 
-<sub>Real 24px icons exported from a running VOV with <code>--dump-icons</code>, dark taskbar. Keyboard, mouse and headset.</sub>
+<sub>Real 24px icons exported from a running VOV with `--dump-icons`, dark taskbar. Keyboard, mouse and headset.</sub>
 
 <img src="assets/readme/tray-theme.png" width="100%" alt="Tray icons under dark and light taskbars">
 
-<sub>The same icon on dark and light taskbars, including the three level colours. White ink does not disappear on a light bar.</sub>
+<sub>The same icon on dark and light taskbars, including the three level colors. White ink does not disappear on a light bar.</sub>
 
 - The app icon is a 24px ghost + bolt. Device icons use the brand mark as the progress bar.
 - Three level bands: ≤20% red, 21–50% amber, 51–100% green. Charging shrinks the mark to 18px and floats a bolt top-right.
@@ -183,7 +194,7 @@ All three support:
 | Digits | A large numeral, one device |
 
 - Three sizes S / M / L (0.8 / 1 / 1.25), all six forms; up to 4 devices.
-- Four placements: card window / centred above the taskbar / right screen edge / top-right floating number. Fixed placements cannot be dragged.
+- Four placements: card window / centered above the taskbar / right screen edge / top-right floating number. Fixed placements cannot be dragged.
 - Free dragging snaps to an 8px grid, clamps to the work area and eases back when it overshoots; the position survives a restart.
 - Lock, click-through and charge animation switches; four built-in pixel pets whose mood follows the primary device; import your own PNG / GIF / WebP / JPEG (≤4 MB).
 - Transparent, borderless, never steals focus, no Alt+Tab entry; zero frames at rest, no infinite blink.
@@ -196,7 +207,7 @@ All three support:
 | **Eight settings pages** | Devices / Appearance / Widgets / Alerts / Reading / General / Stats / About; each skin has its own structure; the window is 1120×780, and a skin swap only swaps the document |
 | **Wizard** | Pick a device → pick a method (estimate / capture / AI) → verify; estimates are marked estimated and replaced by real reads |
 | **Notifications** | Low / full / charging, each with its own switch; six-hour memory survives a restart; no emoji, only the fact and the next step |
-| **Hover label** | Name · level · state in each skin's ink; driven by the low-level hook, not DOM hover |
+| **Hover label** | Name · level · state in each skin's ink; a native window driven by the low-level hook, not DOM hover |
 | **Tray menu** | Five items, follows the saved skin; AURORA/PORCELAIN card heights are tuned so the last item is never clipped |
 
 > Whether a system notification appears depends on Windows notification settings, Do Not Disturb and full-screen state. VOV sends it; it does not claim it was shown.
@@ -207,11 +218,11 @@ VOV only sends query reports. All four read paths live in Rust, and every protoc
 
 | Path | Device / transport | Query and evidence | Verified here |
 | --- | --- | --- | --- |
-| **ASUS Omni** | ROG Falchion X / Gladius III AP, 2.4G; <code>0xFF00</code> keyboard, <code>0xFF01</code> mouse | 14-byte vendor report; paired PIDs <code>0x1C25</code> / <code>0x1A72</code>; must read with <code>FILE_FLAG_OVERLAPPED</code>, <code>HidD_GetInputReport</code> returns all zeroes on these channels | Both channels stable on this machine |
-| **XIBERIA T7** | 36F9:F008, <code>0xFF00</code> | <code>55 65 00</code>, 300 ms timeout, byte[3] level | Real hardware |
-| **XIBERIA T7 GT** | 36F9:F009, <code>0xFF90</code> | <code>55 10 01 00</code>, 900 ms timeout, byte[7] level; <code>55 10 01 08 00 64 36 00</code> (link down) means the dock or USB cable is powering it | Real hardware, 100%, matches the official HUB |
-| **Logitech HID++ 2.0** | <code>0x1000</code> / <code>0x1001</code> / <code>0x1004</code> | Byte-level parser and unit tests | No Logitech hardware here; **not verified on hardware** |
-| **Windows Bluetooth battery** | Standard Bluetooth battery property <code>{104EA319-6EE2-4701-BD47-8DDBF425BBE5}</code> | Only HID / audio-profile devices, or devices whose name looks like a peripheral; phones are excluded | FlyDigi BS2 Pro / Xbox controller |
+| **ASUS Omni** | ROG Falchion X / Gladius III AP, 2.4G; `0xFF00` keyboard, `0xFF01` mouse | 14-byte vendor report; paired PIDs `0x1C25` / `0x1A72`; must read with `FILE_FLAG_OVERLAPPED`, `HidD_GetInputReport` returns all zeroes on these channels | Both channels stable on this machine |
+| **XIBERIA T7** | 36F9:F008, `0xFF00` | `55 65 00`, 300 ms timeout, byte[3] level | Real hardware |
+| **XIBERIA T7 GT** | 36F9:F009, `0xFF90` | `55 10 01 00`, 900 ms timeout, byte[7] level; `55 10 01 08 00 64 36 00` (link down) means the dock or USB cable is powering it | Real hardware, 100%, matches the official HUB |
+| **Logitech HID++ 2.0** | `0x1000` / `0x1001` / `0x1004` | Byte-level parser and unit tests | No Logitech hardware here; **not verified on hardware** |
+| **Windows Bluetooth battery** | Standard Bluetooth battery property `{104EA319-6EE2-4701-BD47-8DDBF425BBE5}` | Only HID / audio-profile devices, or devices whose name looks like a peripheral; phones are excluded | FlyDigi BS2 Pro / Xbox controller |
 
 **Cadence**
 
@@ -227,25 +238,44 @@ VOV only sends query reports. All four read paths live in Rust, and every protoc
 
 **Charging detection**: a device that says "not charging" leaves charging/full on that same sample. Hardware without a charge pin is inferred from a rise of at least 1 percentage point within six hours, with at least two samples at least 60 s apart. Three minutes without new evidence voids the conclusion. A falling level never produces "charging".
 
+## Startup and idle cost
+
+Environment: Windows 11, 2560×1600 @150%, release build, three connected devices, marks from `--boot-trace` and `band.log` (0.9.4.1.0.1):
+
+| Mark | Measured | Note |
+| --- | --- | --- |
+| Process create → `run()` | 18–55 ms | Windows loads the exe / DLLs / runtime |
+| Tray icon | 30–40 ms | One native `Shell_NotifyIcon` |
+| Band window | 43–92 ms | Native `CreateWindowEx`; pixels ready in 22–57 ms |
+| Band attached to the taskbar | 1.08–1.35 s | Waiting for Explorer's first layout receipt, not VOV drawing |
+| First new reading | 0.75–0.89 s | Device reply; a sleeping device is slower |
+| Widget window | 0.9–1.0 s | Built after the band, so it does not race for the first WebView2 |
+| Private working set, whole tree | 94.2 MiB | 8 s after launch; the native band saves 25.7 MiB over the WebView band |
+| Idle CPU | 0.07% | 20 logical cores; `band.log` gained 0 lines in 15 s |
+
+- The band is a GDI+ layered window; three skins × four forms are all drawn natively. After a skin swap, side switch, DPI change or Explorer restart it paints the previous frame at once, then updates: cache hit 7 ms, 0 repaints.
+- Creating or re-attaching the native band unbinds its IME context (`hIMC 0x34e106ed → 0x0`), so an input method never injects into a window that only shows battery levels.
+- These are warm-cache consecutive launches. The first launch after a reboot also pays disk and logon-storm time; see [PERFORMANCE.md](PERFORMANCE.md).
+
 ## Quick start
 
 | Download | Best for |
 | --- | --- |
-| [VOV installer](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (<code>VOV0.9.4.1.0.1.exe</code>) | Start-menu launch after install; per-user, no admin |
-| [Portable zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (<code>VOV-0.9.4.1.0.1-win64.zip</code>) | Unzip anywhere and run <code>vov.exe</code> |
+| [VOV installer](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (`VOV0.9.4.1.0.2.exe`) | Start-menu launch after install; per-user, no admin |
+| [Portable zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (`VOV-0.9.4.1.0.2-win64.zip`) | Unzip anywhere and run `vov.exe` |
 
 Windows 10 / 11 x64 with the system **WebView2** runtime (bundled with Windows 11; usually present on Windows 10 through Edge).
 
 1. Run the installer or unzip the portable build.
-2. Double-click <code>vov.exe</code>; the first launch scans attached peripherals and the taskbar/tray appear.
+2. Double-click `vov.exe`; the first launch scans attached peripherals and the taskbar/tray appear.
 3. Right-click the tray → Settings, or left-click the tray to open the panel.
 4. On settings 01 choose tray / taskbar / widget per device; on 02 choose the taskbar form, position and skin.
 5. Start with Windows is on the tray menu or settings 06.
 
 - One instance only: a second launch exits immediately, so there are never two taskbar bands.
-- Uninstall from Settings → Apps. The program folder and Start-menu entry are removed; <code>%APPDATA%\VOV</code> keeps preferences and names. Delete that folder for a clean slate.
+- Uninstall from Settings → Apps. The program folder and Start-menu entry are removed; `%APPDATA%\VOV` keeps preferences and names. Delete that folder for a clean slate.
 - The installer is not code-signed, so SmartScreen may show "Unknown publisher" on another PC; "Run anyway" is expected.
-- The updater only accepts the GitHub HTTPS release and the <code>VOV-&lt;version&gt;-win64.zip</code> layout; download, replace and restart all happen inside VOV.
+- The updater only accepts the GitHub HTTPS release and the `VOV-<version>-win64.zip` layout; download, replace and restart all happen inside VOV.
 
 ## Build from source
 
@@ -257,26 +287,32 @@ npx @tauri-apps/cli build --bundles nsis
 ~~~
 
 - Requires the Rust MSVC toolchain, Visual Studio 2022 C++ build tools and the Windows 10/11 SDK.
-- <code>cargo test --workspace</code> covers the shell and <code>vov-core</code>; <code>vov-core</code> has no Tauri dependency and can be tested alone.
-- The data contract is <code>app/data/*.json</code>, generated from <code>design/prototypes/core.js</code> by <code>tools/extract-data.mjs</code>; do not edit it by hand.
-- Local acceptance hooks: <code>--boot-trace</code>, <code>--settings=&lt;page&gt;</code>, <code>--panel=&lt;skin&gt;</code>, <code>--widget=&lt;form&gt;</code>, <code>--dump-icons=&lt;dir&gt;</code>, <code>--report</code>.
+- `cargo test --workspace` covers the shell and `vov-core`; `vov-core` has no Tauri dependency and can be tested alone.
+- The data contract is `app/data/*.json`, generated from `design/prototypes/core.js` by `tools/extract-data.mjs`; do not edit it by hand.
+- Local acceptance hooks: `--boot-trace`, `--settings=<page>`, `--panel=<skin>`, `--widget=<form>`, `--band-align=left|center|right`, `--dump-icons=<dir>`, `--report`.
 
 ## Verification
 
-Every release at least runs:
+The final 0.9.4.1.0.2 release build was checked with:
 
 ~~~powershell
 cargo test --workspace
 node tools/linkage-check.mjs
 ~~~
 
-- <code>linkage-check.mjs</code> is a 15-point linkage gate: i18n parity, every device page subscribes to <code>vov://state</code>, <code>chipShow/widgetShow</code> is judged only in <code>rp.js</code>, the three settings/widget/menu/panel surfaces offer the same actions, every preference is written and read, every tooltip state has a colour, and a missing file fails immediately.
-- Memory and hover: <code>--hover-test --hover-debug</code> shows the native hover label with a fixed payload; <code>--panel-idle=&lt;seconds&gt;</code> reproduces the idle panel close (60 s in production); the About page reports main / tree.
-- Startup: <code>vov.exe --boot-trace --autostart</code>, then read <code>%LOCALAPPDATA%\VOV\boot.log</code>.
-- Tray icons: <code>vov.exe --dump-icons=&lt;dir&gt;</code> exports the real 24px bitmaps.
-- Visual evidence: three skins × Devices / Appearance / Widgets / Panels; screenshots and the timeline are in [VERIFICATION.md](VERIFICATION.md).
+| Check | Result |
+| --- | --- |
+| `cargo test --workspace` | 63 + 25 + 187 + 37 + 9 = **321 passed, 0 failed** |
+| `node tools/linkage-check.mjs` | **18 / 18 passed** (305 / 305 i18n keys) |
+| `cargo check -p vov` | Passed, no warnings |
 
-**Not verified**: dual monitors, non-150% DPI, real screen-reader speech, real-human rapid clicking, Windows 10 hardware, Logitech HID++ hardware. Known differences are listed in [VERIFICATION.md](VERIFICATION.md).
+- Band transparency: six points between chips sampled before and after hiding the window are identical (Δ=0), proving per-pixel alpha rather than an opaque patch.
+- First-frame cache: 7 ms hit and 0 repaints after an Explorer restart; `--band-no-cache` renders in 1 ms plus 3 follow-up renders.
+- Forms/skins: real captures of 3 skins × 4 forms × dark; three skins on a light taskbar; compared one by one with the settings VOVBand preview.
+- Hover: real cursor on a chip shows "ROG Gladius III Wireless AP · 83% · Asleep" directly above it; moving away hides it.
+- Visual evidence: three skins × Devices / Appearance / Widgets / Panels; the screenshot list and timeline are in [VERIFICATION.md](VERIFICATION.md).
+
+**Not verified**: dual monitors, non-150% DPI, real screen-reader speech, real-human rapid clicking, Windows 10 hardware, Logitech HID++ hardware; the native band has only been tested on one 150% single-screen machine. The 0.9.4.1.0.2 box measurements and installer regression are completed before release. Known differences are listed in [VERIFICATION.md](VERIFICATION.md).
 
 ## Documentation map
 
@@ -288,25 +324,27 @@ node tools/linkage-check.mjs
 | [SECURITY.md](SECURITY.md) | Vulnerability reports, read-only boundary, update checks |
 | [RELEASING.md](RELEASING.md) | Version, build, package, tag, release |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Current layout, module boundaries, window gate, data flow |
-| [LICENSE](LICENSE) / [TRADEMARK.md](TRADEMARK.md) | Personal-use licence and brand-asset boundary |
+| [LICENSE](LICENSE) / [TRADEMARK.md](TRADEMARK.md) | GPL-3.0 code license and brand-asset boundary |
 
 ## Privacy and security
 
 - **Read-only**: query reports only; no lighting, DPI, polling-rate, macro or firmware writes.
 - **No admin, no service, no driver**: HID queries run in the current user session; the taskbar band is a Deskband child of Explorer.
 - **Zero telemetry**: no analytics, no crash upload, no background network requests.
-- **The only network call**: one GitHub Release API check at launch (can be turned off) and the manual "Check for updates" that downloads our own <code>win64.zip</code>.
-- **Data stays local**: <code>%APPDATA%\VOV\state.json</code> keeps preferences, names, hidden/pinned state, logs and notification memory. Delete the folder to clear it.
+- **The only network call**: one GitHub Release API check at launch (can be turned off) and the manual "Check for updates" that downloads our own `win64.zip`.
+- **Data stays local**: `%APPDATA%\VOV\state.json` keeps preferences, names, hidden/pinned state, logs and notification memory. Delete the folder to clear it.
 - **What it never does**: screenshot, read chats, scan other folders, or write device settings.
 
 Report a security issue to hyx110702@163.com; do not put credentials or private source in a public issue. See [SECURITY.md](SECURITY.md).
 
 ## License
 
-Code is under the [VOV Personal Use Licence 1.0](LICENSE): personal, non-commercial use only; no redistribution or organisational use. The name, logo, wordmark, app icon and screenshots are not part of the code licence; see [TRADEMARK.md](TRADEMARK.md). Commercial licensing: hyx110702@163.com.
+Code is released under the [GNU General Public License v3.0](LICENSE), SPDX identifier `GPL-3.0-only`. You may run, study, modify and redistribute the code; if you distribute a modified version, keep the license and copyright notices and publish the corresponding source under the same license.
 
-Third-party dependencies keep their own licences. Brand marks come from Simple Icons (CC0 graphic data) and remain the trademarks of their owners; they are used only to say which brand a device belongs to.
+The name, logo, wordmark, app icon and screenshots are **not covered by the code license** and remain all rights reserved; the GPL grants no trademark rights. Remove and replace those brand assets when you redistribute a modified version; see [TRADEMARK.md](TRADEMARK.md).
+
+Third-party dependencies keep their own licenses. Brand marks come from Simple Icons (CC0 graphic data) and remain the trademarks of their owners; they are used only to say which brand a device belongs to.
 
 ---
 
-Made by [OneStar1107](https://github.com/OneStar1107) · [VOV Personal Use Licence 1.0](LICENSE)
+Made by [OneStar1107](https://github.com/OneStar1107) · [GPL-3.0-only](LICENSE)

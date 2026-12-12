@@ -1,16 +1,24 @@
 :root {
+  /* AURORA is a light surface. Declaring it keeps native form controls and
+     scrollbars light when Windows itself is in dark app mode. */
+  color-scheme: light;
   --bg: #f5f5f7;
   --card: #ffffff;
   --ink: #1d1d1f;
-  --mut: #86868b;
-  --mut2: #a6a6ad;
+  /* Text inks, not swatch greys: the panel is read at 9-13 px and #86868b /
+     #a6a6ad sit at 3.62 / 2.42 : 1 on white. These match settings-aurora. */
+  --mut: #5f5f66;
+  --mut2: #6b6b72;
   --link: #4c6b7e;
   --line: #e8e8ed;
   --line2: #dcdce3;
-  --ok: #34c759;
-  --warn: #ff9f0a;
-  --bad: #ff3b30;
+  --ok: #1d7a35;
+  --warn: #a86600;
+  --bad: #d22f27;
   --accent: #6e8bff;
+  /* #6e8bff is 2.84 : 1 on the #f5f5f7 page, just under the 3 : 1 a focus
+     indicator needs; the focus ring uses the darker link ink instead. */
+  --focus: #3a56cf;
   --r: 18px;
   --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --disp: "Segoe UI Variable Display", "Segoe UI", "PingFang SC", system-ui, sans-serif;
@@ -80,14 +88,16 @@ input { font: inherit; color: inherit; }
   margin: 0 14px 12px;
   padding: 8px 11px;
   background: #f3f3f6;
-  border: 1px solid transparent;
+  /* A filled field needs a 3 : 1 boundary; #f3f3f6 vs #fff is 1.1. */
+  border: 1px solid #8e8e96;
   border-radius: 11px;
   transition: var(--t);
   flex: 0 0 auto;
 }
-.psearch:focus-within { background: #fff; border-color: var(--line2); box-shadow: 0 0 0 3px rgba(110, 139, 255, .16); }
 .psearch svg { width: 13px; height: 13px; color: var(--mut); flex: 0 0 13px; }
 .psearch input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font: 400 12px/1.4 var(--sans); color: var(--ink); }
+/* The input's own outline is off, so the field's focus ring is drawn here. */
+.psearch:focus-within { background: #fff; border-color: var(--focus); box-shadow: 0 0 0 3px rgba(110, 139, 255, .16); outline: 2px solid var(--focus); outline-offset: 1px; }
 .psearch input::placeholder { color: var(--mut2); }
 .psearch kbd { font: 500 8.5px/1 ui-monospace, Consolas, monospace; color: var(--mut); border: 1px solid var(--line2); border-radius: 4px; padding: 3px 4px; background: #fff; }
 
@@ -140,7 +150,11 @@ input { font: inherit; color: inherit; }
 .devcard:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -16px rgba(29, 29, 31, .28); border-color: var(--line2); }
 .devcard.on { border-color: var(--line2); box-shadow: none; }
 .devcard.chg { border-color: var(--line2); box-shadow: none; }
-.devcard.sleep { opacity: .62; }
+/* Asleep is not a disabled control: keep the text at full ink and mute it with
+   --mut instead of fading the whole card below 4.5 : 1. */
+.devcard.sleep { opacity: 1; }
+.devcard.sleep .dcicon { opacity: .55; }
+.devcard.sleep .dcpct, .devcard.sleep .dcname { color: var(--mut); }
 .devcard.low .dcpct { color: var(--bad); }
 .devcard.warn .dcpct { color: var(--warn); }
 .devcard.unk .dcpct { color: var(--mut2); }
@@ -152,14 +166,14 @@ input { font: inherit; color: inherit; }
 .devcard.link .au-wait i:nth-child(2) { animation-delay: .16s; }
 .devcard.link .au-wait i:nth-child(3) { animation-delay: .32s; }
 @keyframes auwait { 0%, 62%, 100% { opacity: .22; } 18% { opacity: 1; } }
-.devcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.devcard:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .devcard .dcicon { height: 38px; display: grid; place-items: center; margin-bottom: 4px; color: var(--bc, #86868b); }
 .devcard .dcicon svg { width: 30px; height: 30px; }
 .devcard .dcpct { font: 300 31px/1 var(--disp); letter-spacing: -.05em; font-variant-numeric: tabular-nums; color: var(--ink); display: flex; align-items: flex-start; gap: 1px; }
 .devcard .dcpct i { font: 600 10px/1 var(--disp); font-style: normal; color: var(--mut); margin-top: 5px; }
 .devcard .dcname { font: 500 11px/1.35 var(--sans); margin-top: 8px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .devcard .star { position: absolute; top: 8px; right: 8px; width: 12px; height: 12px; color: var(--accent); opacity: .95; }
-.devcard .pinplus { position: absolute; top: 7px; right: 8px; font: 600 11px/1 var(--sans); color: var(--line2); opacity: 0; transition: var(--t); }
+.devcard .pinplus { position: absolute; top: 7px; right: 8px; font: 600 11px/1 var(--sans); color: var(--focus); opacity: 0; transition: var(--t); }
 .devcard:hover .pinplus { opacity: 1; }
 .devcard.flash { animation: flash 420ms var(--spring); }
 @keyframes flash { 0% { transform: scale(1); } 45% { transform: scale(.97); } 100% { transform: scale(1); } }

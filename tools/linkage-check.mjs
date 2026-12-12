@@ -249,6 +249,72 @@ check('band-previews-keep-the-shared-renderer',
   uiFiles.includes('vov-band.js') && uiFiles.includes('vov-band.css') && has(js('vov-band.js'), 'global.VOVBand ='),
   ['vov-band.js/css are the preview renderer']);
 
+/* 8. taskbar band contract ---------------------------------------------- */
+/* The band's box and its four plate sizes are one contract, written down in
+   TASKBAR-BAND-CONTRACT.md. Three files carry the same numbers (the Rust
+   model, the preview renderer in JS, and the stylesheet), and a future change
+   that edits one of them must fail here instead of shipping a band that is
+   smaller than its own region again. The old 0.9.4.1.0.1 defect: a 54 DIP
+   request clamped to a 48 px slot anchored at the taskbar's top edge, leaving a
+   242 px hole before the notification area. */
+const contractPath = 'TASKBAR-BAND-CONTRACT.md';
+const contract = fs.existsSync(path.join(ROOT, contractPath)) ? read(contractPath) : '';
+const CONTRACT = {
+  void: { chip: 74, capsule: 92, ring: 28, dial: 30 },
+  aurora: { chip: 78, capsule: 112, ring: 28, dial: 30 },
+  porcelain: { chip: 78, capsule: 88, ring: 28, dial: 30 }
+};
+const modelRs = fs.existsSync(path.join(ROOT, 'app/src-tauri/crates/vov-band/src/model.rs'))
+  ? read('app/src-tauri/crates/vov-band/src/model.rs') : '';
+const rustSlots = {};
+for (const [, form, skin, value] of modelRs.matchAll(/\(Form::(Chip|Capsule|Ring|Dial),\s*Skin::(Void|Aurora|Porcelain)\)\s*=>\s*([0-9.]+)/g)) {
+  rustSlots[skin.toLowerCase()] = rustSlots[skin.toLowerCase()] || {};
+  rustSlots[skin.toLowerCase()][form.toLowerCase()] = Number(value);
+}
+/* Ring and dial are written as (Form::Ring, _) => 28.0. */
+for (const [, form, value] of modelRs.matchAll(/\(Form::(Ring|Dial),\s*_\)\s*=>\s*([0-9.]+)/g)) {
+  for (const skin of ['void', 'aurora', 'porcelain']) {
+    rustSlots[skin] = rustSlots[skin] || {};
+    rustSlots[skin][form.toLowerCase()] = Number(value);
+  }
+}
+const jsBand = js('vov-band.js');
+const slotBlock = (jsBand.match(/var SLOT = \{([\s\S]*?)\};/) || [])[1] || '';
+const jsSlots = {};
+for (const [, skin, body] of slotBlock.matchAll(/(void|aurora|porcelain):\s*\{([^}]*)\}/g)) {
+  jsSlots[skin] = {};
+  for (const [, form, value] of body.matchAll(/(chip|capsule|ring|dial):\s*(\d+)/g)) {
+    jsSlots[skin][form] = Number(value);
+  }
+}
+const slotMismatch = [];
+for (const skin of ['void', 'aurora', 'porcelain']) {
+  for (const form of ['chip', 'capsule', 'ring', 'dial']) {
+    const want = CONTRACT[skin][form];
+    if (!rustSlots[skin] || rustSlots[skin][form] !== want) slotMismatch.push('model.rs ' + skin + '.' + form + ' = ' + (rustSlots[skin] || {})[form] + ', want ' + want);
+    if (!jsSlots[skin] || jsSlots[skin][form] !== want) slotMismatch.push('vov-band.js ' + skin + '.' + form + ' = ' + (jsSlots[skin] || {})[form] + ', want ' + want);
+    if (!contract.includes(String(want))) slotMismatch.push('contract doc has no ' + want);
+  }
+}
+const bandHostRs = shellSources.find(([name]) => name === 'band_host.rs');
+const hostText = bandHostRs ? bandHostRs[1] : '';
+const boxRules = [
+  ['height is the 32 DIP content strip', /HEIGHT_DIP:\s*f64\s*=\s*32\.0/.test(hostText)],
+  ['the 8 DIP inset is a constant', /TASKBAR_INSET_DIP:\s*f64\s*=\s*8\.0/.test(hostText)],
+  ['placement centres the window vertically', /\(taskbar_h\s*-\s*h\)\s*\/\s*2/.test(hostText)],
+  ['the right edge stops at the notification area', hostText.includes('tray.map(|r| r.left)')],
+  ['the left edge stops at Start', /left_edge\s*-\s*inset/.test(hostText)],
+  ['the watchdog re-asserts the box', /fn start_watch/.test(hostText)]
+];
+const brokenBox = boxRules.filter(([, ok]) => !ok).map(([name]) => name);
+check('band-contract',
+  contract.length > 0 && slotMismatch.length === 0 && brokenBox.length === 0,
+  [
+    contract.length ? 'contract doc present' : 'contract doc MISSING: ' + contractPath,
+    ...slotMismatch,
+    ...brokenBox.map((name) => 'band_host.rs: ' + name)
+  ]);
+
 /* 7. status colours ------------------------------------------------------ */
 const states = ['ok', 'low', 'charging', 'full', 'asleep', 'unknown', 'connecting'];
 const tooltip = readUI('tooltip.html');

@@ -233,16 +233,18 @@ pub struct BandFrame {
 /// Width one item of a form occupies in a row, per skin, in DIPs. These are the
 /// fixed plates' min-widths from vov-band.css; the renderer grows a plate that
 /// needs more room, and the safety pass drops a device rather than clipping one.
+/// The table is the enlarged one: 26 DIP chip / capsule plates and 28 / 30 DIP
+/// instruments, sized so the band's 32 DIP row carries them without cropping.
 pub fn slot(form: Form, skin: Skin) -> f64 {
     match (form, skin) {
-        (Form::Chip, Skin::Void) => 62.0,
-        (Form::Chip, Skin::Aurora) => 65.0,
-        (Form::Chip, Skin::Porcelain) => 66.0,
-        (Form::Capsule, Skin::Void) => 78.0,
-        (Form::Capsule, Skin::Aurora) => 96.0,
-        (Form::Capsule, Skin::Porcelain) => 74.0,
-        (Form::Ring, _) => 24.0,
-        (Form::Dial, _) => 26.0,
+        (Form::Chip, Skin::Void) => 74.0,
+        (Form::Chip, Skin::Aurora) => 78.0,
+        (Form::Chip, Skin::Porcelain) => 78.0,
+        (Form::Capsule, Skin::Void) => 92.0,
+        (Form::Capsule, Skin::Aurora) => 112.0,
+        (Form::Capsule, Skin::Porcelain) => 88.0,
+        (Form::Ring, _) => 28.0,
+        (Form::Dial, _) => 30.0,
     }
 }
 
@@ -341,18 +343,38 @@ mod tests {
     #[test]
     fn the_cap_is_four_and_the_width_loop_drops_one_at_a_time() {
         assert_eq!(fit_count(9, Form::Chip, Skin::Void, 4000.0), 4);
-        // 4 x 62 + 3 x 3 = 257; the room is width - 12.
-        assert_eq!(fit_count(4, Form::Chip, Skin::Void, 12.0 + 257.0), 4);
-        assert_eq!(fit_count(4, Form::Chip, Skin::Void, 12.0 + 256.0), 3);
+        // 4 x 74 + 3 x 3 = 305; the room is width - 12.
+        assert_eq!(fit_count(4, Form::Chip, Skin::Void, 12.0 + 305.0), 4);
+        assert_eq!(fit_count(4, Form::Chip, Skin::Void, 12.0 + 304.0), 3);
         // Every narrower band still draws one item instead of an empty row.
         assert_eq!(fit_count(4, Form::Chip, Skin::Void, 10.0), 1);
         assert_eq!(fit_count(0, Form::Chip, Skin::Void, 900.0), 0);
     }
 
     #[test]
-    fn the_widest_capsule_fits_the_reserved_right_strip() {
-        // Four AURORA capsules are 4*96 + 3*6 + 12 = 414 <= 420.
-        assert_eq!(fit_count(4, Form::Capsule, Skin::Aurora, 420.0), 4);
+    fn the_slot_table_is_the_enlarged_one() {
+        assert_eq!(slot(Form::Chip, Skin::Void), 74.0);
+        assert_eq!(slot(Form::Chip, Skin::Aurora), 78.0);
+        assert_eq!(slot(Form::Chip, Skin::Porcelain), 78.0);
+        assert_eq!(slot(Form::Capsule, Skin::Void), 92.0);
+        assert_eq!(slot(Form::Capsule, Skin::Aurora), 112.0);
+        assert_eq!(slot(Form::Capsule, Skin::Porcelain), 88.0);
+        assert_eq!(slot(Form::Ring, Skin::Void), 28.0);
+        assert_eq!(slot(Form::Dial, Skin::Porcelain), 30.0);
+    }
+
+    #[test]
+    fn the_reserved_right_strip_holds_what_the_new_slots_promise() {
+        // The right strip still reserves 420 DIP (WIDTH_RIGHT_DIP). Four VOID
+        // capsules are 4*92 + 3*3 + 12 = 389 <= 420; four AURORA capsules are
+        // 4*112 + 3*6 + 12 = 478, so that strip draws three of them until the
+        // host widens the reservation.
+        assert_eq!(fit_count(4, Form::Capsule, Skin::Void, 420.0), 4);
+        assert_eq!(fit_count(4, Form::Capsule, Skin::Aurora, 420.0), 3);
+        // The default width still carries four of every flat form.
+        assert_eq!(fit_count(4, Form::Capsule, Skin::Aurora, 544.0), 4);
+        assert_eq!(fit_count(4, Form::Ring, Skin::Aurora, 544.0), 4);
+        assert_eq!(fit_count(4, Form::Dial, Skin::Aurora, 544.0), 4);
     }
 
     #[test]

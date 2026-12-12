@@ -31,7 +31,8 @@
 
   function smallRing(device) {
     var fill = W.unknown(device) ? 0 : W.fill(device);
-    var color = W.low(device) ? '#e4442f' : '#141414';
+    /* Low ink is the text red (#e4442f was 3.25 : 1 on the #e6e6e2 track). */
+    var color = W.low(device) ? '#c03a26' : '#141414';
     var segmented = W.prefs().ringStyle === 'segmented';
     var dash = (fill / 100) * SMALL_C;
     var body = segmented

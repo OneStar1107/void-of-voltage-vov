@@ -1,12 +1,17 @@
 :root {
+  /* A paper widget: keep native widgets light under a dark Windows app mode. */
+  color-scheme: light;
   --paper: #fbfaf7;
   --ink: #141414;
-  --mut: #7a7a78;
-  --mut2: #8a8a85;
+  /* #7a7a78 / #8a8a85 are 4.12 / 3.32 : 1 on paper; these are the panel's
+     readable ink steps. */
+  --mut: #5e5e5b;
+  --mut2: #6c6c67;
   --link: #4c6b7e;
   --line: #e6e6e2;
   --line2: #d5d5cf;
-  --red: #e4442f;
+  /* Text red: #e4442f is 3.89 : 1 on paper. */
+  --red: #c03a26;
   --serif: Georgia, "Songti SC", "Times New Roman", "SimSun", serif;
   --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
 }
@@ -360,7 +365,7 @@ body.has-charge .wbolt { color: var(--ink); }
   gap: 3px;
   place-content: center;
   cursor: move;
-  border: 1px solid var(--line2);
+  border: 1px solid #8a8a85;
   background: var(--paper);
 }
 .grip i { width: 4px; height: 3px; background: rgba(20, 20, 20, .55); }

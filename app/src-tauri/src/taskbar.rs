@@ -351,6 +351,7 @@ pub(crate) fn setup_locked(app: &AppHandle, dual_screen: bool) -> Result<(), Str
     // extra bands, not leave them painting over a taskbar that no longer owns
     // them.
     crate::band_host::trim_above(secondary_count);
+    crate::band_host::start_watch(app);
     crate::boot::mark_t("band-setup-turn");
     if failures.is_empty() {
         crate::boot::mark_t("band-setup-done");

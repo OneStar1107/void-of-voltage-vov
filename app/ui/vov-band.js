@@ -145,7 +145,7 @@
      logo and an outline at the same size cross each other into a smudge. */
   function watermark(device, skin) {
     if (!global.typeMark) return '';
-    var size = skin === 'aurora' ? 17 : 18;
+    var size = skin === 'aurora' ? 20 : 21;
     return '<span class="vb-wm" aria-hidden="true">' + global.typeMark(device.type, size) + '</span>';
   }
 
@@ -193,7 +193,7 @@
 
   function chip(device, skin, opts) {
     var ghost = opts && opts.watermark ? watermark(device, skin) : '';
-    var mark = '<span class="vb-mark">' + RP.brandMark(device.brand, skin === 'aurora' ? 14 : 13) + '</span>';
+    var mark = '<span class="vb-mark">' + RP.brandMark(device.brand, skin === 'aurora' ? 16 : 15) + '</span>';
     if (skin === 'porcelain') {
       /* The figure and its rule are one vertical stack (a printed column), so
          the ink line sits 1-2px under the digits instead of on the plate edge. */
@@ -228,7 +228,7 @@
        printed rule under the digits (the chip's .vb-rule, which grows with the
        reading) instead of a bar after the number — a printed label has an
        underline, not a gauge. */
-    var mark = skin === 'aurora' ? 15 : (skin === 'porcelain' ? 14 : 13);
+    var mark = skin === 'aurora' ? 17 : (skin === 'porcelain' ? 16 : 15);
     var figure = skin === 'aurora' ? numHtml(device) : numHtml(device, true);
     if (skin === 'porcelain') {
       return '<span' + attrs(device, 'cap') + '>' +
@@ -259,13 +259,13 @@
       var deg = segmented ? (-90 + group * 120 + 6 + index * 24) : (-90 + i * 30);
       var angle = deg * Math.PI / 180;
       var lit = (i + 1) / 12 <= frac + 0.02;
-      out += '<line class="vb-tick' + (lit ? ' on' : '') + '" x1="' + (12 + 9.3 * Math.cos(angle)).toFixed(2) +
-        '" y1="' + (12 + 9.3 * Math.sin(angle)).toFixed(2) + '" x2="' + (12 + 10.9 * Math.cos(angle)).toFixed(2) +
-        '" y2="' + (12 + 10.9 * Math.sin(angle)).toFixed(2) + '"/>';
+      out += '<line class="vb-tick' + (lit ? ' on' : '') + '" x1="' + (14 + 10.85 * Math.cos(angle)).toFixed(2) +
+        '" y1="' + (14 + 10.85 * Math.sin(angle)).toFixed(2) + '" x2="' + (14 + 12.72 * Math.cos(angle)).toFixed(2) +
+        '" y2="' + (14 + 12.72 * Math.sin(angle)).toFixed(2) + '"/>';
     }
     return out;
   }
-  function segArcs(frac, r, width) {
+  function segArcs(frac, r, width, center) {
     var circ = 2 * Math.PI * r;
     var span = circ / 3 - circ * 8 / 360;
     var out = '';
@@ -274,65 +274,65 @@
       /* Rotate each arc to its own start (12 o'clock + i*120 + half the gap)
          instead of shifting the dash pattern with dashoffset, so the fill always
          begins where its track begins. */
-      var rot = 'rotate(' + (-90 + i * 120 + 4).toFixed(2) + ' 12 12)';
-      out += '<circle class="vb-arc-track" cx="12" cy="12" r="' + r + '" fill="none" stroke-width="' + width +
+      var rot = 'rotate(' + (-90 + i * 120 + 4).toFixed(2) + ' ' + center + ' ' + center + ')';
+      out += '<circle class="vb-arc-track" cx="' + center + '" cy="' + center + '" r="' + r + '" fill="none" stroke-width="' + width +
         '" stroke-dasharray="' + span.toFixed(1) + ' ' + (circ - span).toFixed(1) + '" transform="' + rot + '"/>';
       if (part > 0.004) {
-        out += '<circle class="vb-arc-fill" cx="12" cy="12" r="' + r + '" fill="none" stroke-width="' + width +
+        out += '<circle class="vb-arc-fill" cx="' + center + '" cy="' + center + '" r="' + r + '" fill="none" stroke-width="' + width +
           '" stroke-dasharray="' + (span * part).toFixed(1) + ' ' + (circ - span * part).toFixed(1) +
           '" transform="' + rot + '"/>';
       }
     }
     return out;
   }
-  function radialArc(frac, r, width, cls, cap) {
+  function radialArc(frac, r, width, cls, cap, center) {
     var circ = 2 * Math.PI * r;
     var len = circ * frac;
     if (len < 0.2) return '';
-    return '<circle class="' + cls + '" cx="12" cy="12" r="' + r + '" fill="none" stroke-width="' + width +
+    return '<circle class="' + cls + '" cx="' + center + '" cy="' + center + '" r="' + r + '" fill="none" stroke-width="' + width +
       '" stroke-linecap="' + (cap || 'round') + '" stroke-dasharray="' + len.toFixed(2) + ' ' + circ.toFixed(2) +
-      '" transform="rotate(-90 12 12)"/>';
+      '" transform="rotate(-90 ' + center + ' ' + center + ')"/>';
   }
   /* The waiting ring: a short arc orbits a muted scale. It is the same signal as
      the chip's three dots (a link being acquired) in each skin's own line weight:
      VOID square-cut, AURORA round with its halo habit, PORCELAIN hairline. */
   function waitRingSvg(skin) {
-    var radius = skin === 'aurora' ? 9.1 : skin === 'porcelain' ? 8.4 : 9.6;
-    var width = skin === 'aurora' ? 1.6 : skin === 'porcelain' ? 1.1 : 1.3;
-    var out = '<svg class="vb-rings vb-wait" viewBox="0 0 24 24" aria-hidden="true" focusable="false">';
+    var radius = skin === 'aurora' ? 10.62 : skin === 'porcelain' ? 9.8 : 11.2;
+    var width = skin === 'aurora' ? 1.73 : skin === 'porcelain' ? 1.19 : 1.4;
+    var out = '<svg class="vb-rings vb-wait" viewBox="0 0 28 28" aria-hidden="true" focusable="false">';
     if (skin === 'porcelain') {
-      out += '<circle class="vb-arc-outline" cx="12" cy="12" r="11.1" fill="none" stroke-width=".55"/>';
+      out += '<circle class="vb-arc-outline" cx="14" cy="14" r="12.95" fill="none" stroke-width=".59"/>';
     }
-    out += '<circle class="vb-arc-track" cx="12" cy="12" r="' + radius + '" fill="none" stroke-width="' + width + '"/>';
-    out += '<g class="vb-wait-spin"><circle class="vb-arc-wait" cx="12" cy="12" r="' + radius +
-      '" fill="none" stroke-width="' + (width + 0.7).toFixed(2) + '" stroke-linecap="' +
-      (skin === 'void' ? 'butt' : 'round') + '" stroke-dasharray="6 12"/></g>';
+    out += '<circle class="vb-arc-track" cx="14" cy="14" r="' + radius + '" fill="none" stroke-width="' + width + '"/>';
+    out += '<g class="vb-wait-spin"><circle class="vb-arc-wait" cx="14" cy="14" r="' + radius +
+      '" fill="none" stroke-width="' + (width + 0.76).toFixed(2) + '" stroke-linecap="' +
+      (skin === 'void' ? 'butt' : 'round') + '" stroke-dasharray="7 14"/></g>';
     return out + '</svg>';
   }
   function ringSvg(device, skin) {
     if (connecting(device)) return waitRingSvg(skin);
     var frac = fracOf(device);
     var segmented = pref('ringStyle') === 'segmented';
-    var out = '<svg class="vb-rings" viewBox="0 0 24 24" aria-hidden="true" focusable="false">';
+    var out = '<svg class="vb-rings" viewBox="0 0 28 28" aria-hidden="true" focusable="false">';
     if (skin === 'void') {
       return out + tickRing(frac, segmented) + '</svg>';
     }
     if (skin === 'aurora') {
       if (segmented) {
-        out += segArcs(frac, 8.9, 1.6);
+        out += segArcs(frac, 10.38, 1.73, 14);
       } else {
-        out += '<circle class="vb-arc-track" cx="12" cy="12" r="9.1" fill="none" stroke-width="1.6"/>';
-        out += radialArc(frac, 9.1, 3.8, 'vb-arc-halo');
-        out += radialArc(frac, 9.1, 1.6, 'vb-arc-fill');
+        out += '<circle class="vb-arc-track" cx="14" cy="14" r="10.62" fill="none" stroke-width="1.73"/>';
+        out += radialArc(frac, 10.62, 4.1, 'vb-arc-halo', 'round', 14);
+        out += radialArc(frac, 10.62, 1.73, 'vb-arc-fill', 'round', 14);
       }
       return out + '</svg>';
     }
-    out += '<circle class="vb-arc-outline" cx="12" cy="12" r="11.1" fill="none" stroke-width=".55"/>';
+    out += '<circle class="vb-arc-outline" cx="14" cy="14" r="12.95" fill="none" stroke-width=".59"/>';
     if (segmented) {
-      out += segArcs(frac, 8.4, 1.4);
+      out += segArcs(frac, 9.8, 1.51, 14);
     } else {
-      out += '<circle class="vb-arc-track" cx="12" cy="12" r="8.4" fill="none" stroke-width="1.1"/>';
-      out += radialArc(frac, 8.4, 1.5, 'vb-arc-fill');
+      out += '<circle class="vb-arc-track" cx="14" cy="14" r="9.8" fill="none" stroke-width="1.19"/>';
+      out += radialArc(frac, 9.8, 1.62, 'vb-arc-fill', 'round', 14);
     }
     return out + '</svg>';
   }
@@ -348,24 +348,24 @@
     var count = 12;
     var start = 150;
     var sweep = 240;
-    var center = 13;
-    var out = '<svg class="vb-dials vb-wait" viewBox="0 0 26 26" aria-hidden="true" focusable="false">';
+    var center = 15;
+    var out = '<svg class="vb-dials vb-wait" viewBox="0 0 30 30" aria-hidden="true" focusable="false">';
     if (skin === 'porcelain') {
-      out += '<circle class="vb-arc-outline" cx="13" cy="13" r="12.1" fill="none" stroke-width=".5"/>';
+      out += '<circle class="vb-arc-outline" cx="15" cy="15" r="13.95" fill="none" stroke-width=".54"/>';
     }
     for (var i = 0; i < count; i += 1) {
       var angle = (start + sweep * i / count) * Math.PI / 180;
       var major = (i % 3 === 0) || (i === count - 1);
-      var inner = major ? 8.4 : 9.6;
-      var outer = skin === 'porcelain' ? 11.4 : 11.2;
+      var inner = major ? 9.7 : 11.1;
+      var outer = skin === 'porcelain' ? 13.15 : 12.9;
       out += '<line class="vb-tick" x1="' + (center + inner * Math.cos(angle)).toFixed(2) +
         '" y1="' + (center + inner * Math.sin(angle)).toFixed(2) + '" x2="' +
         (center + outer * Math.cos(angle)).toFixed(2) + '" y2="' +
         (center + outer * Math.sin(angle)).toFixed(2) + '"/>';
     }
-    out += '<g class="vb-wait-spin"><circle class="vb-arc-wait" cx="13" cy="13" r="7.2" fill="none" ' +
-      'stroke-width="1.5" stroke-linecap="' + (skin === 'void' ? 'butt' : 'round') +
-      '" stroke-dasharray="7 12"/></g>';
+    out += '<g class="vb-wait-spin"><circle class="vb-arc-wait" cx="15" cy="15" r="8.3" fill="none" ' +
+      'stroke-width="1.6" stroke-linecap="' + (skin === 'void' ? 'butt' : 'round') +
+      '" stroke-dasharray="8 14"/></g>';
     return out + '</svg>';
   }
   function dialSvg(device, skin) {
@@ -376,30 +376,30 @@
     var count = 12;
     var start = 150;
     var sweep = 240;
-    var center = 13;
+    var center = 15;
     var frac = fracOf(device);
-    var out = '<svg class="vb-dials" viewBox="0 0 26 26" aria-hidden="true" focusable="false">';
+    var out = '<svg class="vb-dials" viewBox="0 0 30 30" aria-hidden="true" focusable="false">';
     if (skin === 'aurora') {
       /* The trail is the same continuous-arc language as the chip, drawn on the
          tick radius so it sits just inside the scale. */
-      var circ = 2 * Math.PI * 9.4;
+      var circ = 2 * Math.PI * 10.85;
       var len = circ * frac * (240 / 360);
       if (len > 0.2) {
-        out += '<circle class="vb-dial-trail" cx="13" cy="13" r="9.4" fill="none" stroke-width="2.2"' +
+        out += '<circle class="vb-dial-trail" cx="15" cy="15" r="10.85" fill="none" stroke-width="2.4"' +
           ' stroke-linecap="round" stroke-dasharray="' + len.toFixed(2) + ' ' + circ.toFixed(2) +
-          '" transform="rotate(150 13 13)"/>';
+          '" transform="rotate(150 15 15)"/>';
       }
     }
     if (skin === 'porcelain') {
-      out += '<circle class="vb-arc-outline" cx="13" cy="13" r="12.1" fill="none" stroke-width=".5"/>';
+      out += '<circle class="vb-arc-outline" cx="15" cy="15" r="13.95" fill="none" stroke-width=".54"/>';
     }
     for (var i = 0; i < count; i += 1) {
       var angle = (start + sweep * i / count) * Math.PI / 180;
       /* The last tick closes the 100% end of the sweep, so it is a major tick
          too: without it the scale stops one step short of full. */
       var major = (i % 3 === 0) || (i === count - 1);
-      var inner = major ? 8.4 : 9.6;
-      var outer = skin === 'porcelain' ? 11.4 : 11.2;
+      var inner = major ? 9.7 : 11.1;
+      var outer = skin === 'porcelain' ? 13.15 : 12.9;
       out += '<line class="vb-tick' + (major ? ' major' : '') + '" x1="' +
         (center + inner * Math.cos(angle)).toFixed(2) + '" y1="' + (center + inner * Math.sin(angle)).toFixed(2) +
         '" x2="' + (center + outer * Math.cos(angle)).toFixed(2) + '" y2="' +
@@ -431,9 +431,9 @@
      the fixed box each form declares in vov-band.css (1:1, no zoom):
 
        skin        chip  capsule  ring  dial
-       void         62     59      24    26
-       aurora       65     64      24    26
-       porcelain    66     66      24    26
+       void         74     92      28    30
+       aurora       78    112      28    30
+       porcelain    78     88      28    30
 
      Chip and capsule are fixed plates, not content-sized: a row of them never
      changes width as the readings do, so the hit rectangles reported to Rust
@@ -452,12 +452,12 @@
     // The capsule carries a 1px border on each side now, so its slot includes
     // the two pixels (box-sizing: border-box in vov-band.css).
     // The capsule is a content-sized plate now (mark + figure + state + bar),
-    // so its slot is the measured worst case per skin: 13/10.5 mono + 16 bar
-    // (VOID), 15/11.5+s% + 20 bar (AURORA), 14/11 serif + 15 bar (PORCELAIN),
+     // so its slot is the measured worst case per skin: 15/12.5 mono + 19 bar
+     // (VOID), 17/13.5+s% + 23.5 bar (AURORA), 16/13 serif + 18 bar (PORCELAIN),
     // plus each one's padding and the 2px border.
-    void: { chip: 62, capsule: 78, ring: 24, dial: 26 },
-    aurora: { chip: 65, capsule: 96, ring: 24, dial: 26 },
-    porcelain: { chip: 66, capsule: 74, ring: 24, dial: 26 }
+    void: { chip: 74, capsule: 92, ring: 28, dial: 30 },
+    aurora: { chip: 78, capsule: 112, ring: 28, dial: 30 },
+    porcelain: { chip: 78, capsule: 88, ring: 28, dial: 30 }
   };
   var GAP = { void: 3, aurora: 6, porcelain: 4 };
   var BAND_PAD = 12;
@@ -484,9 +484,10 @@
      the same ceiling the desktop widget draws, so the two surfaces never
      disagree about how many devices a desk has. That is a product decision, not
      a width one, so it is enforced here as a hard ceiling before the width loop
-     gets a say. Four capsules of the widest skin are 4 * 96 + 3 * 6 + 12 = 414
-     CSS px, which is why the right strip reserves 420 (WIDTH_LOGICAL_RIGHT in
-     taskbar.rs). The loop below still drops a plate that does not fit at the
+     gets a say. Four AURORA capsules are 4 * 112 + 3 * 6 + 12 = 478 CSS px; the
+     right strip still reserves 420 (WIDTH_RIGHT_DIP in band_host.rs), so that
+     side draws three until the host widens it. The loop below still drops a
+     plate that does not fit at the
      measured width, so the cap is a ceiling, never a promise to draw four
      overlapping chips. */
   var DEVICE_CAP = 4;

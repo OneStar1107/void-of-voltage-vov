@@ -32,8 +32,11 @@ use crate::text::{self, Face, TextParams};
 pub(crate) const PIXEL_FORMAT_32BPP_ARGB: i32 = 0x0026_200A;
 const FILL_WINDING: i32 = 1;
 const UNIT_PIXEL: i32 = 2;
-/// The row's height (vov-band.css: the band is 54 tall and the row 36).
-const ROW_H: f64 = 36.0;
+/// Ring and dial boxes in DIPs (vov-band.css `.vb-ring» / `.vb-dial»). The item
+/// height is its own diameter, so the row centres it in whatever height the host
+/// reports instead of clipping a fixed 36 DIP row.
+const RING_SIZE: f64 = 28.0;
+const DIAL_SIZE: f64 = 30.0;
 /// The bolt glyph from vov-band.js, 24x24.
 const BOLT: &str = "M13.4 2 5 13.2h4.9L8.6 22 19 10.4h-5.2L13.4 2Z";
 /// AURORA's chip arc, from vov-band.js: viewBox 100x7.
@@ -569,18 +572,18 @@ fn push_state(els: &mut Vec<El>, dev: &BandDevice, num_px: f64, bolt: f64) {
 
 fn num_params(skin: Skin, form: Form) -> TextParams {
     match (skin, form) {
-        (Skin::Void, Form::Capsule) => TextParams::new(Face::Mono, 10.5, 600),
-        (Skin::Void, Form::Ring) => TextParams::new(Face::Mono, 7.4, 600),
-        (Skin::Void, Form::Dial) => TextParams::new(Face::Mono, 7.2, 600),
-        (Skin::Void, _) => TextParams::new(Face::Mono, 11.0, 600),
-        (Skin::Aurora, Form::Capsule) => TextParams::new(Face::Sans, 11.5, 300),
-        (Skin::Aurora, Form::Ring) => TextParams::new(Face::Sans, 7.6, 500),
-        (Skin::Aurora, Form::Dial) => TextParams::new(Face::Sans, 7.4, 500),
-        (Skin::Aurora, _) => TextParams::new(Face::Sans, 12.0, 300),
-        (Skin::Porcelain, Form::Capsule) => TextParams::new(Face::Serif, 11.0, 400),
-        (Skin::Porcelain, Form::Ring) => TextParams::new(Face::Serif, 7.8, 400),
-        (Skin::Porcelain, Form::Dial) => TextParams::new(Face::Serif, 7.8, 400),
-        (Skin::Porcelain, _) => TextParams::new(Face::Serif, 12.5, 400),
+        (Skin::Void, Form::Capsule) => TextParams::new(Face::Mono, 12.5, 600),
+        (Skin::Void, Form::Ring) => TextParams::new(Face::Mono, 8.6, 600),
+        (Skin::Void, Form::Dial) => TextParams::new(Face::Mono, 8.4, 600),
+        (Skin::Void, _) => TextParams::new(Face::Mono, 13.0, 600),
+        (Skin::Aurora, Form::Capsule) => TextParams::new(Face::Sans, 13.5, 300),
+        (Skin::Aurora, Form::Ring) => TextParams::new(Face::Sans, 8.9, 500),
+        (Skin::Aurora, Form::Dial) => TextParams::new(Face::Sans, 8.7, 500),
+        (Skin::Aurora, _) => TextParams::new(Face::Sans, 14.0, 300),
+        (Skin::Porcelain, Form::Capsule) => TextParams::new(Face::Serif, 13.0, 400),
+        (Skin::Porcelain, Form::Ring) => TextParams::new(Face::Serif, 9.1, 400),
+        (Skin::Porcelain, Form::Dial) => TextParams::new(Face::Serif, 9.1, 400),
+        (Skin::Porcelain, _) => TextParams::new(Face::Serif, 14.5, 400),
     }
 }
 
@@ -598,7 +601,7 @@ fn item_spec(model: &BandModel, dev: &BandDevice) -> ItemSpec {
     let spacing = num.px * num_spacing(skin);
     let mut els: Vec<El> = Vec::new();
     let mut spec = ItemSpec {
-        h: 22.0,
+        h: 26.0,
         min_w: 0.0,
         pad: [0.0, 0.0, 0.0, 0.0],
         gap: 0.0,
@@ -618,125 +621,125 @@ fn item_spec(model: &BandModel, dev: &BandDevice) -> ItemSpec {
     };
     match (model.form, skin) {
         (Form::Chip, Skin::Void) => {
-            spec.h = 22.0;
-            spec.min_w = 62.0;
-            spec.pad = [0.0, 15.0, 3.0, 5.0];
-            spec.gap = 3.0;
+            spec.h = 26.0;
+            spec.min_w = 74.0;
+            spec.pad = [0.0, 18.0, 4.0, 6.0];
+            spec.gap = 3.5;
             spec.rail = Some(Rail::Gauge {
-                left: 4.0,
-                right: 4.0,
-                bottom: 3.0,
-                h: 2.0,
-                radius: 1.0,
+                left: 5.0,
+                right: 5.0,
+                bottom: 4.0,
+                h: 2.5,
+                radius: 1.25,
             });
-            spec.wm = Some(18.0);
-            els.push(El::Mark { size: 13.0 });
+            spec.wm = Some(21.0);
+            els.push(El::Mark { size: 15.0 });
             els.push(El::Figure {
                 font: num,
                 spacing,
                 unit: Some(unit(0.62, 0.06, 0.0)),
                 stack: None,
             });
-            push_state(&mut els, dev, num.px, 8.0);
+            push_state(&mut els, dev, num.px, 9.5);
         }
         (Form::Chip, Skin::Aurora) => {
-            spec.h = 22.0;
-            spec.min_w = 62.0;
-            spec.pad = [0.0, 17.0, 4.0, 5.0];
-            spec.gap = 4.0;
+            spec.h = 26.0;
+            spec.min_w = 78.0;
+            spec.pad = [0.0, 20.0, 5.0, 6.0];
+            spec.gap = 4.5;
             spec.rail = Some(Rail::Arc {
-                left: 7.0,
-                right: 7.0,
-                bottom: 2.0,
-                h: 4.0,
+                left: 8.0,
+                right: 8.0,
+                bottom: 2.5,
+                h: 4.5,
             });
-            spec.wm = Some(17.0);
-            els.push(El::Mark { size: 14.0 });
+            spec.wm = Some(20.0);
+            els.push(El::Mark { size: 16.0 });
             els.push(El::Figure {
                 font: num,
                 spacing,
                 unit: Some(unit(0.56, 0.08, 0.16)),
                 stack: None,
             });
-            push_state(&mut els, dev, num.px, 8.0);
+            push_state(&mut els, dev, num.px, 9.5);
         }
         (Form::Chip, Skin::Porcelain) => {
-            spec.h = 22.0;
-            spec.min_w = 64.0;
-            spec.pad = [0.0, 16.0, 0.0, 5.0];
-            spec.gap = 4.0;
-            spec.wm = Some(18.0);
-            els.push(El::Mark { size: 13.0 });
+            spec.h = 26.0;
+            spec.min_w = 78.0;
+            spec.pad = [0.0, 19.0, 0.0, 6.0];
+            spec.gap = 4.5;
+            spec.wm = Some(21.0);
+            els.push(El::Mark { size: 15.0 });
             els.push(El::Figure {
                 font: num,
                 spacing,
                 unit: Some(unit(0.68, 0.04, 0.0)),
-                stack: Some(1.0),
+                stack: Some(1.2),
             });
-            push_state(&mut els, dev, num.px, 8.0);
+            push_state(&mut els, dev, num.px, 9.5);
         }
         (Form::Capsule, Skin::Void) => {
-            spec.h = 20.0;
-            spec.min_w = 72.0;
-            spec.pad = [0.0, 6.0, 0.0, 3.0];
-            spec.gap = 3.0;
+            spec.h = 26.0;
+            spec.min_w = 92.0;
+            spec.pad = [0.0, 7.0, 0.0, 3.5];
+            spec.gap = 3.5;
             spec.border = true;
-            els.push(El::Mark { size: 13.0 });
+            els.push(El::Mark { size: 15.0 });
             els.push(El::Figure {
                 font: num,
                 spacing,
                 unit: None,
                 stack: None,
             });
-            push_state(&mut els, dev, num.px, 7.5);
+            push_state(&mut els, dev, num.px, 9.0);
             els.push(El::Bar {
-                w: 16.0,
-                h: 2.0,
+                w: 19.0,
+                h: 2.5,
                 radius: 0.0,
             });
         }
         (Form::Capsule, Skin::Aurora) => {
-            spec.h = 22.0;
-            spec.min_w = 88.0;
-            spec.pad = [0.0, 8.0, 0.0, 6.0];
-            spec.gap = 4.0;
+            spec.h = 26.0;
+            spec.min_w = 112.0;
+            spec.pad = [0.0, 9.5, 0.0, 7.0];
+            spec.gap = 4.5;
             spec.border = true;
             spec.ground = true;
-            els.push(El::Mark { size: 15.0 });
+            els.push(El::Mark { size: 17.0 });
             els.push(El::Figure {
                 font: num,
                 spacing,
                 unit: Some(unit(0.5, 0.08, 0.2)),
                 stack: None,
             });
-            push_state(&mut els, dev, num.px, 8.0);
+            push_state(&mut els, dev, num.px, 9.5);
             els.push(El::Bar {
-                w: 20.0,
-                h: 2.5,
-                radius: 1.25,
+                w: 23.5,
+                h: 3.0,
+                radius: 1.5,
             });
         }
         (Form::Capsule, Skin::Porcelain) => {
-            spec.h = 22.0;
+            spec.h = 26.0;
             spec.min_w = 0.0;
-            spec.pad = [0.0, 8.0, 0.0, 3.0];
-            spec.gap = 4.0;
+            spec.pad = [0.0, 9.5, 0.0, 3.5];
+            spec.gap = 4.5;
             spec.border = true;
-            els.push(El::Mark { size: 14.0 });
+            els.push(El::Mark { size: 16.0 });
             els.push(El::Figure {
                 font: num,
                 spacing,
                 unit: None,
-                stack: Some(2.0),
+                stack: Some(2.4),
             });
-            push_state(&mut els, dev, num.px, 8.0);
+            push_state(&mut els, dev, num.px, 9.5);
         }
         (Form::Ring, _) => {
-            spec.h = 24.0;
+            spec.h = RING_SIZE;
             spec.min_w = slot(Form::Ring, skin);
         }
         (Form::Dial, _) => {
-            spec.h = 26.0;
+            spec.h = DIAL_SIZE;
             spec.min_w = slot(Form::Dial, skin);
         }
     }
@@ -756,24 +759,24 @@ struct Dots {
 fn dots_for(form: Form, skin: Skin) -> Dots {
     match form {
         Form::Ring | Form::Dial => Dots {
-            dot: 2.6,
-            gap: 1.5,
-            min_w: 13.0,
+            dot: 3.0,
+            gap: 1.8,
+            min_w: 15.0,
             square: false,
         },
         _ => {
             if skin == Skin::Porcelain {
                 Dots {
-                    dot: 2.5,
-                    gap: 2.5,
-                    min_w: 22.0,
+                    dot: 3.0,
+                    gap: 3.0,
+                    min_w: 26.0,
                     square: true,
                 }
             } else {
                 Dots {
-                    dot: 4.5,
-                    gap: 2.5,
-                    min_w: 22.0,
+                    dot: 5.3,
+                    gap: 3.0,
+                    min_w: 26.0,
                     square: false,
                 }
             }
@@ -1346,16 +1349,16 @@ fn seg_arcs(c: &mut Canvas, p: &Paint, cx: f64, cy: f64, radius: f64, width: f64
 
 fn draw_wait_ring(c: &mut Canvas, skin: Skin, p: &Paint, cx: f64, cy: f64) {
     let (radius, width) = match skin {
-        Skin::Aurora => (9.1, 1.6),
-        Skin::Porcelain => (8.4, 1.1),
-        Skin::Void => (9.6, 1.3),
+        Skin::Aurora => (10.62, 1.73),
+        Skin::Porcelain => (9.8, 1.19),
+        Skin::Void => (11.2, 1.40),
     };
     if skin == Skin::Porcelain {
         c.stroke_circle(
             cx,
             cy,
-            11.1,
-            0.55,
+            12.95,
+            0.59,
             dim(p.ink.ink.scaled_alpha(0.55), p.asleep),
             false,
         );
@@ -1373,10 +1376,10 @@ fn draw_wait_ring(c: &mut Canvas, skin: Skin, p: &Paint, cx: f64, cy: f64) {
         cx,
         cy,
         radius,
-        width + 0.7,
+        width + 0.76,
         -90.0,
-        6.0,
-        12.0,
+        7.0,
+        14.0,
         dim(p.ink.link, p.asleep),
         skin != Skin::Void,
     );
@@ -1404,8 +1407,8 @@ fn draw_ring_number(
 }
 
 fn draw_ring(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: f64, y: f64) {
-    let cx = x + 12.0;
-    let cy = y + 12.0;
+    let cx = x + RING_SIZE / 2.0;
+    let cy = y + RING_SIZE / 2.0;
     let segmented = model.ring == RingStyle::Segmented;
     if p.connecting {
         draw_wait_ring(c, model.skin, p, cx, cy);
@@ -1430,11 +1433,11 @@ fn draw_ring(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
                     dim(p.ink.ink.scaled_alpha(0.22), p.asleep)
                 };
                 c.line(
-                    cx + 9.3 * cos,
-                    cy + 9.3 * sin,
-                    cx + 10.9 * cos,
-                    cy + 10.9 * sin,
-                    1.35,
+                    cx + 10.85 * cos,
+                    cy + 10.85 * sin,
+                    cx + 12.72 * cos,
+                    cy + 12.72 * sin,
+                    1.46,
                     color,
                     false,
                 );
@@ -1443,27 +1446,27 @@ fn draw_ring(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
         Skin::Aurora => {
             let track = dim(p.ink.mut_.scaled_alpha(0.34), p.asleep);
             if segmented {
-                seg_arcs(c, p, cx, cy, 8.9, 1.6, track);
+                seg_arcs(c, p, cx, cy, 10.38, 1.73, track);
             } else {
-                c.stroke_circle(cx, cy, 9.1, 1.6, track, false);
+                c.stroke_circle(cx, cy, 10.62, 1.73, track, false);
                 if p.frac > 0.0 {
                     c.arc(
                         cx,
                         cy,
-                        9.1,
+                        10.62,
                         -90.0,
                         360.0 * p.frac,
-                        3.8,
+                        4.10,
                         dim(p.lv.scaled_alpha(0.16), p.asleep),
                         true,
                     );
                     c.arc(
                         cx,
                         cy,
-                        9.1,
+                        10.62,
                         -90.0,
                         360.0 * p.frac,
-                        1.6,
+                        1.73,
                         dim(p.lv, p.asleep),
                         true,
                     );
@@ -1474,24 +1477,24 @@ fn draw_ring(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
             c.stroke_circle(
                 cx,
                 cy,
-                11.1,
-                0.55,
+                12.95,
+                0.59,
                 dim(p.ink.ink.scaled_alpha(0.55), p.asleep),
                 false,
             );
             let track = dim(p.ink.mut_.scaled_alpha(0.34), p.asleep);
             if segmented {
-                seg_arcs(c, p, cx, cy, 8.4, 1.4, track);
+                seg_arcs(c, p, cx, cy, 9.8, 1.51, track);
             } else {
-                c.stroke_circle(cx, cy, 8.4, 1.1, track, false);
+                c.stroke_circle(cx, cy, 9.8, 1.19, track, false);
                 if p.frac > 0.0 {
                     c.arc(
                         cx,
                         cy,
-                        8.4,
+                        9.8,
                         -90.0,
                         360.0 * p.frac,
-                        1.5,
+                        1.62,
                         dim(p.lv, p.asleep),
                         true,
                     );
@@ -1504,17 +1507,17 @@ fn draw_ring(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
 
 fn draw_dial(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: f64, y: f64) {
     let skin = model.skin;
-    let cx = x + 13.0;
-    let cy = y + 13.0;
+    let cx = x + DIAL_SIZE / 2.0;
+    let cy = y + DIAL_SIZE / 2.0;
     if !p.connecting {
         if skin == Skin::Aurora && p.frac > 0.0 {
             c.arc(
                 cx,
                 cy,
-                9.4,
+                10.85,
                 150.0,
                 240.0 * p.frac,
-                2.2,
+                2.4,
                 dim(p.lv.scaled_alpha(0.34), p.asleep),
                 true,
             );
@@ -1523,8 +1526,8 @@ fn draw_dial(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
             c.stroke_circle(
                 cx,
                 cy,
-                12.1,
-                0.5,
+                13.95,
+                0.54,
                 dim(p.ink.ink.scaled_alpha(0.55), p.asleep),
                 false,
             );
@@ -1533,9 +1536,9 @@ fn draw_dial(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
     for i in 0..12 {
         let angle = (150.0 + 240.0 * i as f64 / 12.0).to_radians();
         let major = i % 3 == 0 || i == 11;
-        let inner = if major { 8.4 } else { 9.6 };
-        let outer = if skin == Skin::Porcelain { 11.4 } else { 11.2 };
-        let width = if major { 1.3 } else { 0.85 };
+        let inner = if major { 9.7 } else { 11.1 };
+        let outer = if skin == Skin::Porcelain { 13.15 } else { 12.9 };
+        let width = if major { 1.4 } else { 0.9 };
         let alpha = if major { 0.82 } else { 0.42 };
         let (sin, cos) = angle.sin_cos();
         c.line(
@@ -1553,18 +1556,18 @@ fn draw_dial(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
             c,
             cx,
             cy,
-            7.2,
-            1.5,
+            8.3,
+            1.6,
             -90.0,
-            7.0,
-            12.0,
+            8.0,
+            14.0,
             dim(p.ink.link, p.asleep),
             skin != Skin::Void,
         );
     } else if dev.pct.is_some() {
         let angle = (240.0 + 240.0 * p.frac).to_radians();
-        let length = if skin == Skin::Porcelain { 7.4 } else { 7.6 };
-        let width = if skin == Skin::Porcelain { 1.0 } else { 1.4 };
+        let length = if skin == Skin::Porcelain { 8.5 } else { 8.8 };
+        let width = if skin == Skin::Porcelain { 1.1 } else { 1.5 };
         c.line(
             cx,
             cy,
@@ -1577,7 +1580,7 @@ fn draw_dial(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
     }
     let num = num_params(skin, Form::Dial);
     let spacing = num.px * num_spacing(skin);
-    let center_y = y + 26.0 - 2.0 - num.px / 2.0;
+    let center_y = y + DIAL_SIZE - 2.5 - num.px / 2.0;
     if p.connecting {
         let dots = dots_for(Form::Dial, skin);
         let color = p.num.with_alpha((f64::from(p.num.a) * 0.55).round() as u8);
@@ -1640,7 +1643,7 @@ fn draw_item(
             c,
             data,
             x + item.w - 1.0 - size,
-            y + 2.0,
+            y + 3.0,
             size,
             ink.ink.with_alpha(alpha),
         );
@@ -1656,10 +1659,10 @@ fn draw_item(
         draw_el(c, model, &paint, el, ex, *width, center_y, dev);
     }
     if paint.asleep && model.form == Form::Chip {
-        // .vb.asleep.vb-chip::before: a 4x4 content box with a 1px border at
-        // (1,1), so the ring's outer edge is 6x6.
+        // .vb.asleep.vb-chip::before: a 5x5 content box with a 1px border at
+        // (1,1), so the ring's outer edge is 7x7.
         let lamp = ink.mut_.scaled_alpha(0.9);
-        c.stroke_circle(x + 4.0, y + 4.0, 2.5, 1.0, lamp, false);
+        c.stroke_circle(x + 4.5, y + 4.5, 3.0, 1.0, lamp, false);
     }
 }
 
@@ -1704,17 +1707,17 @@ fn draw_empty(c: &mut Canvas, model: &BandModel, ink: Ink) {
     if model.empty_text.is_empty() {
         return;
     }
-    let row_top = (model.height_dip - ROW_H) / 2.0;
-    let center_y = row_top + ROW_H / 2.0;
-    // vov-band.css .vb-empty: 10.5px, letter-spacing .01em, the UI family.
-    let params = TextParams::new(Face::Ui, 10.5, 400);
+    // The empty line is its own 26 DIP item, centred in the band the same way a
+    // plate is (vov-band.css .vb-empty: 12px, letter-spacing .01em).
+    let center_y = model.height_dip / 2.0;
+    let params = TextParams::new(Face::Ui, 12.0, 400);
     text::draw(
         c,
         params,
         &model.empty_text,
         6.0,
         center_y,
-        10.5 * 0.01,
+        12.0 * 0.01,
         ink.mut_,
     );
 }
@@ -1751,7 +1754,6 @@ pub fn render(model: &BandModel) -> BandFrame {
             if !items.is_empty() {
                 let row_width = items.iter().map(|item| item.w).sum::<f64>()
                     + row_gap(model.skin) * items.len().saturating_sub(1) as f64;
-                let row_top = (model.height_dip - ROW_H) / 2.0;
                 let x0 = match model.align {
                     Align::Left => 6.0,
                     Align::Center => (model.width_dip - row_width) / 2.0,
@@ -1761,7 +1763,10 @@ pub fn render(model: &BandModel) -> BandFrame {
                 let mut cursor = x0;
                 for item in &items {
                     let device = &model.devices[item.index];
-                    let top = row_top + (ROW_H - item.spec.h) / 2.0;
+                    // Each instrument centres itself in the band: a 30 DIP dial
+                    // still has a pixel of air in a 32 DIP band, and no row is
+                    // clipped to a fixed 36 DIP box.
+                    let top = (model.height_dip - item.spec.h) / 2.0;
                     draw_item(c, model, ink, item, cursor, top, device);
                     hits.push(BandHit {
                         id: device.id.clone(),
@@ -1906,12 +1911,12 @@ mod tests {
             Theme::Dark,
             vec![device("a", "rog", "mouse", Some(5.0), State::Low)],
         ));
-        // The chip is 62 wide and 22 tall; the gauge is inset 4 and sits 3 up
-        // from the bottom, 2 tall.
+        // The chip is 74 wide and 26 tall; the gauge is inset 5 and sits 4 up
+        // from the bottom, 2.5 tall.
         let left = full.hits[0].x;
         let top = full.hits[0].y;
-        let x = ((left + 52.0) * 1.5) as u32;
-        let y = ((top + 22.0 - 3.0 - 1.0) * 1.5) as u32;
+        let x = ((left + 74.0 - 5.0 - 3.0) * 1.5) as u32;
+        let y = ((top + 26.0 - 4.0 - 1.25) * 1.5) as u32;
         let filled = pixel(&full, x, y);
         let empty = pixel(&low, x, y);
         assert!(filled[3] > 200, "the 100% gauge is not filled: {filled:?}");
@@ -2058,13 +2063,14 @@ mod tests {
         // inside the reported hit rectangle in every skin and both flat forms.
         let minimum = |skin: Skin, form: Form| -> f64 {
             match (form, skin) {
-                (Form::Chip, Skin::Void) => 62.0,
-                (Form::Chip, Skin::Aurora) => 62.0,
-                (Form::Chip, Skin::Porcelain) => 64.0,
-                (Form::Capsule, Skin::Void) => 72.0,
-                (Form::Capsule, Skin::Aurora) => 88.0,
+                (Form::Chip, Skin::Void) => 74.0,
+                (Form::Chip, Skin::Aurora) => 78.0,
+                (Form::Chip, Skin::Porcelain) => 78.0,
+                (Form::Capsule, Skin::Void) => 92.0,
+                (Form::Capsule, Skin::Aurora) => 112.0,
                 (Form::Capsule, Skin::Porcelain) => 0.0,
-                _ => 24.0,
+                (Form::Ring, _) => 28.0,
+                (Form::Dial, _) => 30.0,
             }
         };
         for skin in [Skin::Void, Skin::Aurora, Skin::Porcelain] {
@@ -2135,6 +2141,118 @@ mod tests {
         right.align = Align::Right;
         let right = render(&right);
         assert!((right.hits[0].x + right.hits[0].w - (420.0 - 6.0)).abs() < 0.2);
+    }
+
+    /// The band's alignment contract, on the real 32 DIP row: three skins, four
+    /// forms, three alignments and one to four devices. Every hit stays inside
+    /// the 6 DIP side pad, and every instrument centres itself vertically in the
+    /// band instead of being clipped by a fixed row height.
+    #[test]
+    fn every_skin_form_and_align_keeps_the_row_inside_the_band() {
+        let width = 720.0;
+        let height = 32.0;
+        for skin in [Skin::Void, Skin::Aurora, Skin::Porcelain] {
+            for form in [Form::Chip, Form::Capsule, Form::Ring, Form::Dial] {
+                for align in [Align::Left, Align::Center, Align::Right] {
+                    for count in 1..=4 {
+                        let mut m =
+                            model(form, skin, Theme::Dark, sample()[..count].to_vec());
+                        m.width_dip = width;
+                        m.height_dip = height;
+                        m.align = align;
+                        m.scale = 1.0;
+                        let frame = render(&m);
+                        assert_eq!(
+                            frame.hits.len(),
+                            count,
+                            "{skin:?} {form:?} {align:?} drew {} of {count}",
+                            frame.hits.len()
+                        );
+                        for hit in &frame.hits {
+                            assert!(
+                                hit.x >= 6.0 - 0.5,
+                                "{skin:?} {form:?} {align:?} starts at {}",
+                                hit.x
+                            );
+                            assert!(
+                                hit.x + hit.w <= width - 6.0 + 0.5,
+                                "{skin:?} {form:?} {align:?} ends at {}",
+                                hit.x + hit.w
+                            );
+                            assert!(hit.y >= -0.5, "negative top: {hit:?}");
+                            assert!(
+                                hit.y + hit.h <= height + 0.5,
+                                "{skin:?} {form:?} {align:?} overflows the band: {hit:?}"
+                            );
+                            assert!(
+                                (hit.y + hit.h / 2.0 - height / 2.0).abs() <= 0.5,
+                                "{skin:?} {form:?} {align:?} is not vertically centred: {hit:?}"
+                            );
+                        }
+                        let first = &frame.hits[0];
+                        let last = frame.hits.last().expect("a hit");
+                        match align {
+                            Align::Left => assert!(
+                                (first.x - 6.0).abs() <= 0.5,
+                                "{skin:?} {form:?} left row starts at {}",
+                                first.x
+                            ),
+                            Align::Right => assert!(
+                                (last.x + last.w - (width - 6.0)).abs() <= 0.5,
+                                "{skin:?} {form:?} right row ends at {}",
+                                last.x + last.w
+                            ),
+                            Align::Center => {
+                                let row_center =
+                                    (first.x + last.x + last.w) / 2.0;
+                                assert!(
+                                    (row_center - width / 2.0).abs() <= 0.5,
+                                    "{skin:?} {form:?} centre row sits at {row_center}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The host's real box: 488.7 x 32 DIP at 150%. This is the frame that the
+    /// taskbar uploads, so it must carry ink for every skin and form and every
+    /// hit must be centred in the 32 DIP row (a 30 DIP dial leaves 1 DIP above
+    /// and below instead of being clipped by the deleted 36 DIP row).
+    #[test]
+    fn a_thirty_two_dip_band_draws_ink_for_every_skin_and_form() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/vov-band-frames");
+        std::fs::create_dir_all(&root).expect("frame directory");
+        for skin in [Skin::Void, Skin::Aurora, Skin::Porcelain] {
+            for form in [Form::Chip, Form::Capsule, Form::Ring, Form::Dial] {
+                let mut m = model(form, skin, Theme::Dark, sample());
+                m.width_dip = 488.67;
+                m.height_dip = 32.0;
+                m.scale = 1.5;
+                let frame = render(&m);
+                assert_eq!(frame.width, 733);
+                assert_eq!(frame.height, 48);
+                let inked = frame.pixels.chunks_exact(4).filter(|px| px[3] > 0).count();
+                assert!(
+                    inked > 200,
+                    "{skin:?} {form:?} drew only {inked} pixels in the real band box"
+                );
+                for hit in &frame.hits {
+                    assert!(
+                        (hit.y + hit.h / 2.0 - 16.0).abs() <= 0.5,
+                        "{skin:?} {form:?} is not centred in the 32 DIP box: {hit:?}"
+                    );
+                }
+                crate::bmp::write_bmp(
+                    &root.join(format!("{}-{}.bmp", skin.key(), form.key())),
+                    &frame,
+                )
+                .expect("write band frame");
+            }
+        }
     }
 
     #[test]

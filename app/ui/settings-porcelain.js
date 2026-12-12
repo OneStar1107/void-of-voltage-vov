@@ -349,8 +349,10 @@
       maj = (i % 3 === 0 || i === 11);
       p1 = pt(C, maj ? 9.15 : 9.75, a);
       p2 = pt(C, 11.85, a);
+      /* Minor ticks are the dial's scale, not decoration: #ADADA6 was
+         2.2 : 1 on paper, this clears 3 : 1. */
       s += '<line x1="' + p1[0].toFixed(2) + '" y1="' + p1[1].toFixed(2) + '" x2="' + p2[0].toFixed(2) + '" y2="' + p2[1].toFixed(2) +
-        '" stroke="' + (maj ? '#3A3A37' : '#ADADA6') + '" stroke-width="' + (maj ? 1.7 : 1.15) + '" stroke-linecap="butt"/>';
+        '" stroke="' + (maj ? '#3A3A37' : '#8A8A85') + '" stroke-width="' + (maj ? 1.7 : 1.15) + '" stroke-linecap="butt"/>';
     }
     s += '<circle cx="15" cy="15" r="0.85" fill="currentColor"/>';
     return s + '</svg>';

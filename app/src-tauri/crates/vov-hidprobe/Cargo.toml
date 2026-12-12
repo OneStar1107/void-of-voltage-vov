@@ -3,7 +3,7 @@ name = "vov-hidprobe"
 version = "0.6.0"
 edition = "2021"
 description = "Developer probe for the VOV M6 readers: list HID collections, read the Bluetooth battery property, run a full scan"
-license = "LicenseRef-VOV-Personal-1.0"
+license = "GPL-3.0-only"
 publish = false
 
 [dependencies]

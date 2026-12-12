@@ -3,7 +3,7 @@ name = "vov-band"
 version = "0.1.0"
 edition = "2021"
 description = "VOV native taskbar band: layout, palettes and a GDI+ renderer (no WebView)"
-license = "LicenseRef-VOV-Personal-1.0"
+license = "GPL-3.0-only"
 
 [dependencies]
 windows-sys = { version = "0.61", features = [

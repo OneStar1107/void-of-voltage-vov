@@ -3,7 +3,7 @@ name = "vov-hid"
 version = "0.6.0"
 edition = "2021"
 description = "VOV M6 transport: Win32 HID reports and the Windows Bluetooth battery property"
-license = "LicenseRef-VOV-Personal-1.0"
+license = "GPL-3.0-only"
 publish = false
 
 [dependencies]

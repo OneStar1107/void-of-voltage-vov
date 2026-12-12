@@ -7,8 +7,11 @@
    pages need.
    ========================================================================== */
 :root{
+  /* A light page: keep native time/text inputs light under a dark Windows app
+     mode. */
+  color-scheme:light;
   --paper:#FAFAF8; --card:#FFFFFF; --ink:#141414; --mut:#5E5E5B; --mut2:#6C6C67;
-  --line:#E6E6E2; --line2:#D5D5CF; --red:#E4442F; --accent:#141414;
+  --line:#E6E6E2; --line2:#D5D5CF; --red:#C03A26; --accent:#141414;
   --r:6px;
   --serif:Georgia,"Songti SC","Times New Roman","SimSun",serif;
   --sans:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
@@ -102,7 +105,7 @@ h1.title{font: 400 44/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;te
 .cl-r.wide{display:block}
 
 /* ---------- controls ---------- */
-.ck{position:relative;width:15px;height:15px;border:1px solid var(--line2);border-radius:2px;display:grid;place-items:center;background:#fff;flex:0 0 15px;
+.ck{position:relative;width:15px;height:15px;border:1px solid #8A8A85;border-radius:2px;display:grid;place-items:center;background:#fff;flex:0 0 15px;
   font: 600 10px/1 var(--sans);color:#fff;transition:background var(--t),border-color var(--t)}
 /* 15px is the printed mark, not the target: the button keeps its pixel size and
    gains a 24px hit box so a mouse does not have to land on 15 pixels. */
@@ -121,7 +124,7 @@ h1.title{font: 400 44/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;te
 .nums button.on{color:var(--ink)}
 .nums button.on:after{background:var(--ink)}
 .nums button .nmx{display:inline-block;max-width:96px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
-.btn{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line2);border-radius:3px;background:#fff;
+.btn{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid #8A8A85;border-radius:3px;background:#fff;
   font: 400 11.5px/1.35 var(--sans);color:var(--ink);transition:border-color var(--t),background var(--t);white-space:nowrap}
 .btn:hover{border-color:var(--ink)}
 .btn.solid{background:var(--ink);border-color:var(--ink);color:#FAFAF8}
@@ -134,7 +137,7 @@ h1.title{font: 400 44/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;te
 .tin{-webkit-appearance:none;appearance:none;background:none;border:0;border-bottom:1px solid var(--line2);border-radius:0;padding:2px 2px 2px 4px;
   font: 400 12px/1.4 var(--sans);color:var(--ink);outline:none;text-align:left;width:64px}
 .tin::-webkit-calendar-picker-indicator{width:9px;height:9px;opacity:.45;cursor:pointer}
-.tin:focus{border-bottom-color:var(--ink)}
+.tin:focus{border-bottom-color:var(--ink);outline:1.5px solid var(--ink);outline-offset:2px}
 
 /* honest inline message (real reason / capability boundary) */
 .msg{display:block;flex:1 1 100%;margin-top:7px;padding-left:9px;border-left:1px solid var(--line2);
@@ -167,10 +170,11 @@ h1.title{font: 400 44/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;te
 .l-name{display:flex;align-items:baseline;gap:8px;min-width:0;line-height:1.3}
 .l-name .nm{flex:0 1 auto;min-width:0;font: 400 12.5/1.45 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   border-bottom:1px solid transparent;transition:border-color var(--t);max-width:100%;text-align:left}
-.l-name .nm:hover{border-bottom-color:var(--line2)}
+.l-name .nm:hover{border-bottom-color:#8A8A85}
 .l-name .ld{flex:1 1 auto;min-width:10px;border-bottom:1px dotted #CFCFC8;transform:translateY(-3px)}
 .l-name input{width:100%;max-width:240px;border:0;border-bottom:1px solid var(--ink);background:none;outline:none;
   font: 400 12.5/1.45 var(--sans);padding:0 0 1px;user-select:text}
+.l-name input:focus{outline:1.5px solid var(--ink);outline-offset:2px}
 .l-sub{display:flex;align-items:center;gap:6px;margin-top:2px;font: 400 10.5px/1.5 var(--sans);color:var(--mut2);white-space:nowrap;overflow:hidden}
 .l-sub .bmk-w{width:10px;height:10px;flex:0 0 10px;opacity:.8;display:grid;place-items:center}
 .l-num{font-family:var(--serif);font-size: 26;line-height:1;text-align:right;letter-spacing:-.02em;font-variant-numeric:tabular-nums}

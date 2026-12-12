@@ -5,6 +5,7 @@
    alignment as segmented controls. The only hard edges are the text.
    ========================================================================== */
 :root {
+  color-scheme: light;
   --ink: #1d1d1f;
   --mut: #6b6b70;
   --mut2: #6f6f74;
@@ -84,7 +85,9 @@ button:focus { outline: 0; }
   flex: 0 0 20px;
   height: 20px;
   border-radius: 50%;
-  border: 1px solid rgba(29, 29, 31, .22);
+  /* Off: the ring is the only thing that identifies the control, so it uses a
+     3 : 1 boundary instead of .22 (1.6 : 1). */
+  border: 1px solid rgba(29, 29, 31, .50);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -94,7 +97,7 @@ button:focus { outline: 0; }
   transition: background 180ms ease, border-color 180ms ease;
 }
 .sw.on {
-  background: linear-gradient(180deg, #8fb4ff, #5e7ef5);
+  background: linear-gradient(180deg, #5e7ef5, #3a56cf);
   border-color: transparent;
   box-shadow: 0 2px 6px -2px rgba(94, 126, 245, .7);
 }

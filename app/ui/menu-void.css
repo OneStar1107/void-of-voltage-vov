@@ -5,13 +5,14 @@
    commands with 1px separators, which is the only shape VOID ever uses.
    ========================================================================== */
 :root {
+  color-scheme: dark;
   --bg: #0a0a0c;
   --card: #101013;
   --line: rgba(255, 255, 255, .09);
   --line2: rgba(255, 255, 255, .16);
   --fg: #f2f2f5;
   --mut: #8a8a93;
-  --mut2: #6a6a72;
+  --mut2: #86868f;
   --red: #ff002c;
   /* The marker keeps the brand red; text at 9px uses a lighter ink so an error
      can actually be read on a #101013 card. */
@@ -103,7 +104,9 @@ button:focus { outline: 0; }
 .chip {
   height: 19px;
   padding: 0 7px;
-  border: 1px solid var(--line2);
+  /* The idle chip is an interactive control: its boundary must clear 3 : 1,
+     and --line2 (1.6 : 1) did not. */
+  border: 1px solid rgba(255, 255, 255, .34);
   border-radius: 0;
   color: var(--mut);
   font: 400 10.5px/1 var(--mono);

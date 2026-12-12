@@ -6,6 +6,7 @@
    - paper does not hover above the desk.
    ========================================================================== */
 :root {
+  color-scheme: light;
   --paper: #fbfaf7;
   --ink: #141414;
   --mut: #5f5f5c;
