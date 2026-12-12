@@ -484,6 +484,7 @@ pub fn set_visible(app: &AppHandle, on: bool) -> Result<(), String> {
             .map_err(|error| format!("E_WIDGET: {error}"))?
     };
     let _ = app.emit("vov://state", &snapshot);
+    crate::band_host::refresh(app);
     apply(app, &snapshot);
     Ok(())
 }
@@ -505,6 +506,7 @@ pub fn reset_position(app: &AppHandle) -> Result<(), String> {
             .map_err(|error| format!("E_WIDGET: {error}"))?
     };
     let _ = app.emit("vov://state", &snapshot);
+    crate::band_host::refresh(app);
     if let Some(window) = app.get_webview_window(LABEL) {
         place(&window, &snapshot)?;
     }

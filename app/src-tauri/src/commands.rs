@@ -49,6 +49,11 @@ fn apply_snapshot(app: &AppHandle, snapshot: &Snapshot) {
     let _guard = surfaces_lock();
     let _ = app.emit("vov://state", snapshot);
     crate::tray::refresh(app, snapshot);
+    // The native taskbar band reads the store again when this pass runs, so a
+    // skin, form, language, reduce-motion or device change reaches the taskbar
+    // without a rebuild (and without a polling timer: the band is frame-still
+    // until something here changes).
+    crate::band_host::refresh(app);
     // The display surfaces follow the snapshot too: a device can be switched
     // off for the tray (or the whole tray switched off) in the same gesture.
     crate::apply_surfaces(app, snapshot);
@@ -222,6 +227,9 @@ pub fn vov_taskbar_align(app: AppHandle, align: String) -> CmdResult<Snapshot> {
     }
     crate::taskbar::save_align(&align);
     let _ = app.emit("vov://taskbar-align", &align);
+    // The alignment is part of the frame signature, so the native band only has
+    // to repaint - no window rebuild.
+    crate::band_host::refresh(&app);
     let state = app.state::<AppState>();
     let store = state
         .store
@@ -274,8 +282,8 @@ pub fn vov_panel_skin() -> String {
 }
 
 #[tauri::command]
-pub fn vov_taskbar_metrics(window: WebviewWindow) -> CmdResult<crate::taskbar::TaskbarMetrics> {
-    crate::taskbar::metrics(&window)
+pub fn vov_taskbar_metrics() -> CmdResult<crate::taskbar::TaskbarMetrics> {
+    crate::taskbar::metrics()
 }
 
 #[tauri::command]
@@ -655,33 +663,6 @@ pub fn vov_boot_mark(name: String, at: Option<u64>) {
 #[tauri::command]
 pub fn vov_panel_hide(app: AppHandle) -> CmdResult<()> {
     crate::panel::hide(&app)
-}
-
-#[tauri::command]
-pub fn vov_taskbar_hits(window: WebviewWindow, hits: Vec<crate::taskbar::TaskbarHit>) {
-    if std::env::var_os("VOV_T7_TRACE").is_some() {
-        for hit in &hits {
-            if hit.id.contains("36f9") {
-                crate::probe::t7_trace(&format!(
-                    "ui-render id={} state={} tip={}",
-                    hit.id, hit.state, hit.tip
-                ));
-            }
-        }
-    }
-    crate::taskbar::note_hits(window.label(), hits.len());
-    crate::taskbar::set_hits(window.label(), hits);
-}
-
-/// One line into the same `%LOCALAPPDATA%\VOV\hover.log` the hover debug pass
-/// writes, from the page itself. A hover that produces nothing has two very
-/// different causes — the page never reported its chips, or the host never
-/// reported its rectangle — and only the page can say which side it is on.
-#[tauri::command]
-pub fn vov_hover_trace(message: String) {
-    if std::env::var_os("VOV_DEBUG_HOVER").is_some() {
-        crate::tooltip::trace(&message);
-    }
 }
 
 #[tauri::command]

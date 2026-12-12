@@ -12,10 +12,10 @@ build = "build.rs"
 # while the release the user asked for is 0.9.1.4. Both build scripts read this
 # value, and it is what the About page and the updater compare.
 [package.metadata]
-release-version = "0.9.4.1.0.0"
+release-version = "0.9.4.1.0.1"
 
 [workspace]
-members = ["crates/vov-core", "crates/vov-hid", "crates/vov-hidprobe"]
+members = ["crates/vov-core", "crates/vov-hid", "crates/vov-hidprobe", "crates/vov-band"]
 resolver = "2"
 
 [lib]
@@ -31,7 +31,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 vov-core = { path = "crates/vov-core" }
 vov-hid = { path = "crates/vov-hid" }
+vov-band = { path = "crates/vov-band" }
+deskband11lib = "1.6.1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Memory", "Win32_Security", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Memory", "Win32_Security", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Ime"] }
 winreg = "0.56"
-tauri-plugin-deskband11lib = "1.6.1"

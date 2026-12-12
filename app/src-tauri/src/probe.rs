@@ -408,6 +408,7 @@ pub async fn vov_wizard_finish(
         .map_err(|error| format!("E_WIZARD: {error}"))?;
     let snapshot = store.snapshot().map_err(|error| format!("E_SNAPSHOT: {error}"))?;
     let _ = app.emit("vov://state", &snapshot);
+    crate::band_host::refresh(&app);
     crate::tray::refresh(&app, &snapshot);
     Ok(snapshot)
 }
@@ -662,6 +663,7 @@ pub fn watch_wake(app: AppHandle) {
                 };
                 if let Some(snapshot) = snapshot {
                     let _ = app.emit("vov://state", &snapshot);
+                    crate::band_host::refresh(&app);
                     crate::tray::refresh(&app, &snapshot);
                     // A wake is a real reading, so it is also an alert moment: a
                     // device that woke below the threshold, or that came back onto
@@ -799,6 +801,7 @@ pub fn kick_transition(app: &AppHandle) {
                 };
                 if let Some(snapshot) = snapshot {
                     let _ = app.emit("vov://state", &snapshot);
+                    crate::band_host::refresh(&app);
                     crate::tray::refresh(&app, &snapshot);
                     crate::notify::after_read(&app, &snapshot);
                 }
@@ -1092,6 +1095,7 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
     let snapshot = store.snapshot().map_err(|error| format!("E_SNAPSHOT: {error}"))?;
     drop(store);
     let _ = app.emit("vov://state", &snapshot);
+    crate::band_host::refresh(app);
     crate::tray::refresh(app, &snapshot);
     // The notification engine runs on every read, after the store lock is gone:
     // this is the consumer notifyEnabled / threshold / fullAlert / dnd /

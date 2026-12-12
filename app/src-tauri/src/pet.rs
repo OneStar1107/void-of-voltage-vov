@@ -189,6 +189,8 @@ trait EmitState {
 impl EmitState for AppHandle {
     fn emit_state(&self, snapshot: &Snapshot) -> tauri::Result<()> {
         use tauri::Emitter;
-        self.emit("vov://state", snapshot)
+        let result = self.emit("vov://state", snapshot);
+        crate::band_host::refresh(self);
+        result
     }
 }

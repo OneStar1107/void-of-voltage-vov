@@ -1,5 +1,41 @@
 # 验证记录
 
+## 2026-12-13 · 0.9.4.1.0.1
+
+环境：Windows 11，2560×1600 @150%，release 构建，3 台已连接设备（ROG 夜魔 X、ROG 战刃 3 AP、西伯利亚 T7 GT）。
+
+### 自动检查
+
+| 检查 | 结果 |
+| --- | --- |
+| <code>cargo test --workspace</code> | 63 + 22 + 187 + 37 + 9 = **318 passed, 0 failed** |
+| <code>node tools/linkage-check.mjs</code> | **17 / 17 passed**（中英 key 305 / 305；新增 native-band 两项） |
+| <code>cargo check -p vov</code> | 通过，无警告 |
+
+### 任务栏带区（原生）
+
+- 窗口：<code>VovBandHost</code>，<code>Shell_TrayWnd</code> 的分层子窗口，release 实测 rect 482×48 @ (1380,1528)，exstyle = <code>WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT</code>。
+- 逐像素透明：把带区 <code>ShowWindow(SW_HIDE)</code> 前后采样芯片之间的 6 个点，颜色完全相同（<code>#232932 / #24272F / #25252C / #25262F / #222933 / #232831</code>，Δ=0），证明是逐像素 alpha 合成而不是不透明贴片。
+- 首帧：窗口 43–92 ms；像素准备好 22–57 ms（首次 630×81 绘制 14 ms，之后 0–2 ms）；挂进任务栏的布局回执 1.08–1.35 s。
+- 缓存：Explorer 重启后 <code>band-cache-hit</code> 7 ms、0 次重绘；<code>--band-no-cache</code> 对照为 1 ms 渲染 + 3 次后续渲染。
+- 形态/皮肤：3 皮肤 × 4 形态 × 深色全部真机截图；浅色任务栏下 3 皮肤截图；与设置页 VOVBand 预览逐张对照。
+- 悬停：真实光标停在芯片上，标签显示「ROG 战刃 3 AP · 83% · 已休眠」，位置在芯片正上方；移开后收起。
+- 换边/重建：<code>--band-side=left|right</code> 同进程重建，只有一个 <code>VovBandHost</code>；Explorer 重启后带区重新出现，不重复。
+- 输入法：创建时 <code>himc 0x34e106ed → 0x0</code>，重挂后复检 <code>0x0</code>；ctfmon / TextInputHost 的启动前后差值为 −0.02 [−0.47..0.00] MiB（基线）与 0 [−0.02..0.00] MiB（原生），属于噪声。
+- 内存：启动 8 秒后整树私有工作集 **119.9 → 94.2 MiB**，WebView2 渲染进程 **2 → 1**（剩下的一个是面板）。
+- 空闲：15 秒内 <code>band.log</code> 新增 0 行；整树 CPU 0.07%（20 逻辑核口径）。
+
+### 界面证据
+
+12 张深色形态（3 皮肤 × 4 形态）、3 张浅色芯片、1 张悬停标签、1 张设置「外观」页，全部来自最终 release 构建的真机截图（保存在本地验证目录，不进仓库）。
+
+### 发版检查
+
+- [ ] 安装包静默安装、启动后带区为原生渲染
+- [ ] zip 解压即用
+- [ ] Release 附件 SHA-256 与 GitHub digest 一致
+- [ ] 卸载回归
+
 ## 2026-12-12 · 0.9.4.0.1.4
 
 环境：Windows 11，2560×1600 @150%，release 构建，5 台已连接设备（ROG 夜魔 X、ROG 战刃 3 AP、西伯利亚 T7 GT、Xbox 无线手柄、飞智 BS2 Pro）。
@@ -65,4 +101,6 @@ Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.
 - **Windows 10 实机**：只在 Windows 11 上验证；WebView2 与任务栏行为可能有差异。
 - **罗技 HID++ 实机**：字节级单测通过，本机没有罗技硬件。
 - **冷启动第一次**：本轮数字是热缓存连续启动；重启后的第一次启动会受磁盘与登录洪峰影响。
-- **原生占位带**：没有做；带区仍受第一个 WebView2 窗口限制。
+- **双屏 / 非 150% DPI / 运行中缩放**：原生带区只在一台 150% 单屏机器上实测；这几条走同一条重建路径，但没有逐项真机复测。
+- **屏幕阅读器**：任务栏带区是非交互显示元素，只保留了 aria 等价物在面板/设置里，没有做真人语音转写。
+- **带区即时挂载**：试过不等 Explorer 布局的 <code>attach()</code>，会让带区先出现在左端再跳位，已回退；当前仍等布局回执（1.1–1.3 s）。

@@ -256,6 +256,9 @@ fn notify() {
     }
     let theme = if light { "light" } else { "dark" };
     let _ = app.emit("vov://theme", theme);
+    // The native band paints its ink following the taskbar, so a Windows mode
+    // flip has to reach it without a restart.
+    crate::band_host::on_theme_changed(&app);
     std::thread::spawn(move || {
         let state = app.state::<crate::AppState>();
         let snapshot = match state.store.lock() {

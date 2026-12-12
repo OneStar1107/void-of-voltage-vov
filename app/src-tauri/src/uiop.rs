@@ -51,10 +51,6 @@ pub(crate) fn enter() -> Option<Permit> {
     Some(Permit)
 }
 
-pub(crate) fn busy() -> bool {
-    BUSY.load(Ordering::SeqCst)
-}
-
 /// Milliseconds the operation in flight has been running, or 0 when the gate is
 /// free. A creation that takes seconds is normal on a cold start; one that takes
 /// tens of seconds is the hang this module exists to make visible.
@@ -64,11 +60,6 @@ pub(crate) fn stall_ms() -> u64 {
         return 0;
     }
     now_ms().saturating_sub(started)
-}
-
-/// Run the job on the event loop, once no other window operation is in flight.
-pub(crate) fn defer(app: &AppHandle, delay_ms: u64, job: impl FnOnce(&AppHandle) + Send + 'static) {
-    defer_named(app, "window-op", delay_ms, job)
 }
 
 /// The same with a name, so a stall names the operation the owner waited on.
@@ -111,8 +102,6 @@ fn schedule(app: AppHandle, name: String, delay_ms: u64, job: Job, attempt: u32)
 
 #[cfg(test)]
 mod tests {
-    use super::{busy, enter, stall_ms};
-
     /// Every defer_named(..) call body in one source file.
     ///
     /// The gate is not re-entrant, so a job that calls a builder taking the gate

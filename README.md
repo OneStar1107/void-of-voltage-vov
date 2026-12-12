@@ -231,8 +231,8 @@ VOV 只发查询报文，不写设备。四条读取路径都在 Rust 侧，协�
 
 | 下载 | 适合 |
 | --- | --- |
-| [VOV 安装包](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（<code>VOV0.9.4.1.0.0.exe</code>） | 装完从开始菜单启动；当前用户安装，不需要管理员 |
-| [免安装 zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（<code>VOV-0.9.4.1.0.0-win64.zip</code>） | 解压任意目录，双击 <code>vov.exe</code> |
+| [VOV 安装包](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（<code>VOV0.9.4.1.0.1.exe</code>） | 装完从开始菜单启动；当前用户安装，不需要管理员 |
+| [免安装 zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（<code>VOV-0.9.4.1.0.1-win64.zip</code>） | 解压任意目录，双击 <code>vov.exe</code> |
 
 Windows 10 / 11 x64，需要系统自带的 **WebView2**（Windows 11 自带；Windows 10 一般也已随 Edge 安装）。
 

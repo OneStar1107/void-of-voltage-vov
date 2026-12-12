@@ -231,8 +231,8 @@ VOV only sends query reports. All four read paths live in Rust, and every protoc
 
 | Download | Best for |
 | --- | --- |
-| [VOV installer](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (<code>VOV0.9.4.1.0.0.exe</code>) | Start-menu launch after install; per-user, no admin |
-| [Portable zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (<code>VOV-0.9.4.1.0.0-win64.zip</code>) | Unzip anywhere and run <code>vov.exe</code> |
+| [VOV installer](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (<code>VOV0.9.4.1.0.1.exe</code>) | Start-menu launch after install; per-user, no admin |
+| [Portable zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (<code>VOV-0.9.4.1.0.1-win64.zip</code>) | Unzip anywhere and run <code>vov.exe</code> |
 
 Windows 10 / 11 x64 with the system **WebView2** runtime (bundled with Windows 11; usually present on Windows 10 through Edge).
 

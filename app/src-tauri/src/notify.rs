@@ -383,6 +383,7 @@ fn deliver(app: &AppHandle, alert: &Alert) {
     };
     if let Some(snapshot) = snapshot {
         let _ = app.emit("vov://state", &snapshot);
+        crate::band_host::refresh(app);
     }
 }
 

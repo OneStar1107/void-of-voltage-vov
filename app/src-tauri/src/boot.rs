@@ -105,6 +105,12 @@ pub fn mark(name: &str) {
     }
 }
 
+/// Milliseconds since [start], for code that wants a timestamp without writing
+/// a mark (the band's create/attach/first-frame deltas).
+pub fn elapsed_ms() -> u128 {
+    ORIGIN.get_or_init(Instant::now).elapsed().as_millis()
+}
+
 /// Record a milestone together with the thread that took it.
 ///
 /// [mark] alone cannot answer the one question a window-lifecycle stall asks:

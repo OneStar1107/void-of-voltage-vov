@@ -81,7 +81,7 @@
                            by the featured filter, multi drawing the first four —
                            and here it is that very page inside #wpreview. */
 
-  /* Exactly the list taskbar.js hands to VOVBand.fit. */
+  /* Exactly the list the band hands to VOVBand.fit. */
   function bandDevices() {
     return RP.bandScope();
   }

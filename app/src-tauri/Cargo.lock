@@ -3139,18 +3139,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tauri-plugin-deskband11lib"
-version = "1.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb3956ec5a834466e5d5f69e31d1930264b77add2e29e1a4dfcb9f786af05879"
-dependencies = [
- "deskband11lib",
- "log",
- "serde",
- "tauri",
-]
-
-[[package]]
 name = "tauri-runtime"
 version = "2.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3606,15 +3594,23 @@ name = "vov"
 version = "0.9.2"
 dependencies = [
  "chrono",
+ "deskband11lib",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
- "tauri-plugin-deskband11lib",
+ "vov-band",
  "vov-core",
  "vov-hid",
  "windows-sys 0.61.2",
  "winreg",
+]
+
+[[package]]
+name = "vov-band"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

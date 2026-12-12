@@ -1,5 +1,6 @@
 mod app_logo;
 mod autostart;
+mod band_host;
 mod boot;
 mod commands;
 mod elevation;
@@ -219,20 +220,19 @@ pub fn rebuild_taskbar_bands(app: &tauri::AppHandle) {
     spawn_taskbar_host(app.clone(), dual);
 }
 
-/// Attach the taskbar host off the setup path: WebView2 rejects a concurrent
-/// environment creation with ERROR_BUSY (0x800700AA), which is what a release
-/// build hits because it reaches the host creation faster than a debug build.
+/// Attach the taskbar host off the setup path. The band is a native window now
+/// (no WebView2 environment to collide with), but the attach still hits a
+/// cross-process SetParent that has to wait for Explorer's layout, so it keeps
+/// the same retry loop and the same "Explorer is not answering" skip.
 fn spawn_taskbar_host(app: tauri::AppHandle, dual_screen: bool) {
     if ATTACHING.swap(true, Ordering::SeqCst) {
         return;
     }
     std::thread::spawn(move || {
         for attempt in 0..12u32 {
-            // Attach on the first tick. The old 500 ms head start was a guess at
-            // "let WebView2 settle"; the retry loop below already handles the only
-            // real failure (ERROR_BUSY while another environment is being built),
-            // and a band that appears 500 ms late is a band that is not there when
-            // the desktop appears.
+            // Attach on the first tick: a band that appears 500 ms late is a band
+            // that is not there when the desktop appears. The retry loop covers
+            // the only real failure (a taskbar whose layout is not ready yet).
             if attempt > 0 {
                 std::thread::sleep(std::time::Duration::from_millis(120 + u64::from(attempt) * 380));
             }
@@ -268,6 +268,19 @@ fn spawn_taskbar_host(app: tauri::AppHandle, dual_screen: bool) {
         ATTACHING.store(false, Ordering::SeqCst);
         eprintln!("E_TASKBAR: giving up after retries");
     });
+}
+
+/// Ask the attach retry loop to rebuild the native bands. Used when a band
+/// recreation inside the event loop fails: recovery belongs to the one place
+/// that already retries and already knows how to skip a hung Explorer.
+pub(crate) fn respawn_bands(app: &tauri::AppHandle) {
+    let dual = app
+        .state::<AppState>()
+        .store
+        .lock()
+        .map(|store| store.prefs().dual_screen)
+        .unwrap_or(false);
+    spawn_taskbar_host(app.clone(), dual);
 }
 
 /// Command-line switches. They exist so a build can be verified from a terminal
@@ -391,6 +404,31 @@ fn apply_cli() {
             if value == "left" || value == "right" {
                 std::env::set_var("VOV_TASKBAR_SIDE_TEST", value);
             }
+        } else if let Some(value) = argument.strip_prefix("--band-side=") {
+            // The native band's name for the same switch: it reuses the exact
+            // --taskbar-side command path (no second implementation).
+            if value == "left" || value == "right" {
+                std::env::set_var("VOV_TASKBAR_SIDE_TEST", value);
+            }
+        } else if let Some(value) = argument.strip_prefix("--band-form=") {
+            // View override, not a preference: the same VOV_TASKBAR_FORM the
+            // page band read, so a skin/form screenshot needs no state write.
+            if matches!(value, "chip" | "capsule" | "ring" | "dial") {
+                std::env::set_var("VOV_TASKBAR_FORM", value);
+            }
+        } else if let Some(value) = argument.strip_prefix("--band-skin=") {
+            // Only for a screenshot run: this writes the preference through the
+            // same command the settings cards call, never a second store.
+            if value == "void" || value == "aurora" || value == "porcelain" {
+                std::env::set_var("VOV_SKIN_TEST", value);
+            }
+        } else if argument == "--band-debug" {
+            // One line per band decision into %LOCALAPPDATA%\VOV\band.log:
+            // window/client rects, scale, signature, cache hits, ImmGetContext.
+            std::env::set_var("VOV_BAND_DEBUG", "1");
+        } else if argument == "--band-no-cache" {
+            // First-frame cache off, for an A/B boot measurement.
+            std::env::set_var("VOV_BAND_NO_CACHE", "1");
         }
     }
 }
@@ -544,7 +582,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let offset_minutes = chrono::Local::now().offset().local_minus_utc() / 60;
     store.set_utc_offset_minutes(offset_minutes);
     tauri::Builder::default()
-        .plugin(tauri_plugin_deskband11lib::init())
         .manage(AppState {
             store: Mutex::new(store),
         })
@@ -579,9 +616,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_export_log,
                     commands::vov_panel_focus_target,
             commands::vov_panel_hide,
-                    commands::vov_panel_skin,
+            commands::vov_panel_skin,
             commands::vov_taskbar_metrics,
-            commands::vov_taskbar_hits,
             commands::vov_set_device_surface,
             commands::vov_settings_show,
             commands::vov_settings_hide,
@@ -601,7 +637,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_boot_mark,
             commands::vov_tooltip_show,
             commands::vov_tooltip_hide,
-            commands::vov_hover_trace,
             menu::vov_menu_state,
             menu::vov_menu_close,
             menu::vov_menu_pick,

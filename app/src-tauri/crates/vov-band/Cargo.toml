@@ -1,0 +1,14 @@
+[package]
+name = "vov-band"
+version = "0.1.0"
+edition = "2021"
+description = "VOV native taskbar band: layout, palettes and a GDI+ renderer (no WebView)"
+license = "LicenseRef-VOV-Personal-1.0"
+
+[dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_GdiPlus",
+  "Win32_System_LibraryLoader",
+] }

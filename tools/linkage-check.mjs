@@ -27,7 +27,9 @@
  *   5. Preferences: every key a settings page writes exists in
  *      prefs.default.json, and every key in it is read somewhere. A key with no
  *      reader is a switch that does nothing.
- *   6. Status colours: every state the shell emits has a rule in tooltip.html.
+ *   6. The native taskbar band is wired: band_host.rs hosts a GDI+ renderer, the old
+ *      page is gone, and every vov://state broadcast is followed by a band refresh.
+ *   7. Status colours: every state the shell emits has a rule in tooltip.html.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -104,7 +106,6 @@ const subscribed = {
   'settings-void.js': /RP\.(on|subscribe)\(/,
   'settings-aurora.js': /RP\.(on|subscribe)\(/,
   'settings-porcelain.js': /RP\.(on|subscribe)\(/,
-  'taskbar.js': /RP\.on\(/,
   'widget-void.js': /W\.boot\(/,
   'widget-aurora.js': /W\.boot\(/,
   'widget-porcelain.js': /W\.boot\(/
@@ -115,7 +116,7 @@ check('every-surface-hears-state', noSub.length === 0, noSub);
 /* 3. one scope definition ------------------------------------------------ */
 /* The settings pages own the switches, so they are the one place allowed to read
    the flags; every surface that LISTS devices must ask RP instead. */
-const scopeFiles = [...PANELS, 'taskbar.js', 'widget-common.js', 'vov-band.js'];
+const scopeFiles = [...PANELS, 'widget-common.js', 'vov-band.js'];
 const scopeLeaks = [];
 for (const f of scopeFiles) {
   const text = code(js(f));
@@ -219,7 +220,36 @@ for (const key of prefKeys) {
 }
 check('every-pref-is-read', unread.length === 0, unread);
 
-/* 6. status colours ------------------------------------------------------ */
+/* 6. native taskbar band ------------------------------------------------- */
+/* The band used to be a page (taskbar.html). It is a GDI+ renderer now, hosted
+   by band_host.rs, so a state broadcast that forgets to repaint it would leave
+   stale chips on the taskbar with no page error to notice. The old page must
+   stay gone: a deleted capability that still ships the document is a second
+   renderer waiting to be loaded. */
+const SRC = path.join(ROOT, 'app', 'src-tauri', 'src');
+const shellSources = fs.existsSync(SRC)
+  ? fs.readdirSync(SRC).filter((f) => f.endsWith('.rs')).map((f) => [f, fs.readFileSync(path.join(SRC, f), 'utf8')])
+  : [];
+const stateEmits = shellSources.reduce((n, [, text]) => n + (text.match(/emit\("vov:\/\/state"/g) || []).length, 0);
+const bandRefreshes = shellSources.reduce((n, [, text]) => n + (text.match(/band_host::refresh/g) || []).length, 0);
+const bandHost = shellSources.find(([f]) => f === 'band_host.rs');
+const renderer = fs.existsSync(path.join(ROOT, 'app', 'src-tauri', 'crates', 'vov-band', 'src', 'render.rs'));
+const oldPages = ['taskbar.html', 'taskbar.js', 'taskbar.css'].filter((f) => uiFiles.includes(f));
+check('native-band-is-wired',
+  !!bandHost && renderer && oldPages.length === 0 && stateEmits > 0 && bandRefreshes >= stateEmits
+    && has(bandHost[1], 'UpdateLayeredWindow') && has(bandHost[1], 'vov_band::render'),
+  [
+    'state emits ' + stateEmits + ', band refreshes ' + bandRefreshes,
+    'band_host.rs ' + (bandHost ? 'present' : 'MISSING') + ', renderer ' + (renderer ? 'present' : 'MISSING'),
+    oldPages.length ? 'old page still present: ' + oldPages.join(', ') : 'old page removed'
+  ]);
+/* The previews still draw the same row with VOVBand, so the shared stylesheet
+   and renderer script must stay part of the shipped UI. */
+check('band-previews-keep-the-shared-renderer',
+  uiFiles.includes('vov-band.js') && uiFiles.includes('vov-band.css') && has(js('vov-band.js'), 'global.VOVBand ='),
+  ['vov-band.js/css are the preview renderer']);
+
+/* 7. status colours ------------------------------------------------------ */
 const states = ['ok', 'low', 'charging', 'full', 'asleep', 'unknown', 'connecting'];
 const tooltip = readUI('tooltip.html');
 const missingStates = states.filter((s) => !new RegExp('\\.d\\.' + s + '\\b').test(tooltip));

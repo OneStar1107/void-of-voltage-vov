@@ -213,7 +213,7 @@
 
      and the multi widget draws the first four of that scope on both sides. */
 
-  /* Exactly the list taskbar.js hands to VOVBand.fit: snapshot order, minus the
+  /* Exactly the list the band hands to VOVBand.fit: snapshot order, minus the
      devices the user switched off for the taskbar. */
   function bandDevices() {
     return RP.bandScope();
@@ -231,7 +231,7 @@
      doing. This strip sits inside the skin's own dark surface, and the earlier
      build let the system mode flip it to light ink on that dark plate: in light
      Windows the reading went black-on-black and disappeared (0.9.4.0.1.3). Only
-     the real hosted band follows the taskbar; see taskbar.js. */
+     the real hosted band follows the taskbar; see band_host.rs. */
   function bandThemeOf() {
     return 'dark';
   }
