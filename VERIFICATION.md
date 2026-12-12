@@ -48,9 +48,11 @@
 - [x] 安装包在本机静默安装、启动（版本 0.9.4.0.1.4，exe SHA-256 9929f589… 与构建产物一致）
 - [x] 免安装 zip 解压即用（9 个扁平文件，解压后直接得到 vov.exe）
 - [x] README / 中文 / English 的本地链接与图片路径全部存在
-- [ ] Release 附件 SHA-256 与 GitHub digest 一致（发版后核对）
-- [ ] About 的 homepage 指向 latest release（发版后核对）
+- [x] Release 附件 SHA-256 与 GitHub digest 一致（zip 6477c495…，setup bf2aeef0…）
+- [x] About 的 homepage 指向 latest release（https://github.com/OneStar1107/void-of-voltage-vov/releases/latest）
 - [ ] 卸载回归（会删除程序目录与开始菜单项，保留 %APPDATA%\VOV）
+
+Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.4.0.1.4>（tag 指向 1762fd1）。
 
 > 发版完成后把这一节的复选框按实际结果更新；没有勾的不要写成已验证。
 
