@@ -206,6 +206,8 @@ const BRAND_NAMES: &[(&str, &str)] = &[
     ("gulikit", "gulikit"),
     ("gamesir", "gamesir"),
     ("mobapad", "mobapad"),
+    ("zhidong", "zhidong"),
+    ("yihu", "yihu"),
     ("keychron", "keychron"),
     ("lemokey", "lemokey"),
     ("iqunix", "iqunix"),
