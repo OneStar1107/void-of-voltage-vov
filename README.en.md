@@ -224,6 +224,7 @@ npx @tauri-apps/cli build --bundles nsis
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Layout, module boundaries, the window gate, data flow |
 | [PERFORMANCE.md](PERFORMANCE.md) | Startup timeline, memory and idle CPU, the WebView2 floor |
 | [VERIFICATION.md](VERIFICATION.md) | Commands, evidence and known differences |
+| [ACCEPTANCE.md](ACCEPTANCE.md) | Acceptance: how to launch, what counts as a pass, what counts as a fail |
 | [CHANGELOG.md](CHANGELOG.md) | What a user can notice in each version |
 | [SECURITY.md](SECURITY.md) | Reporting, the read-only boundary, update verification |
 | [RELEASING.md](RELEASING.md) | Version numbers, build, package, tag, release |

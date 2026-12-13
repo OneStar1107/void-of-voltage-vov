@@ -224,6 +224,7 @@ npx @tauri-apps/cli build --bundles nsis
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 目录、模块边界、窗口闸门、数据流 |
 | [PERFORMANCE.md](PERFORMANCE.md) | 启动时间线、内存与空闲 CPU、WebView2 的下限 |
 | [VERIFICATION.md](VERIFICATION.md) | 命令、证据与已知差异 |
+| [ACCEPTANCE.md](ACCEPTANCE.md) | 验收说明书：怎么启动、什么算成功、什么算失败 |
 | [CHANGELOG.md](CHANGELOG.md) | 每个版本里用户能感知的变更 |
 | [SECURITY.md](SECURITY.md) | 漏洞报告、只读边界、更新校验 |
 | [RELEASING.md](RELEASING.md) | 版本号、构建、打包、打标签、发 Release |
