@@ -1,12 +1,22 @@
 name: ci
 
 # 0.8.0 added the repository's first CI. It builds and tests what a release
-# actually ships: every workspace test, the release binary, and the NSIS
-# installer (through the vendored 3.10, so no manual %TEMP% install).
+# actually ships: every workspace test and the release binary. The NSIS
+# installer (through the vendored 3.10, so no manual %TEMP% install) is only
+# built for a tag, because that is the only time a release needs it.
 
 on:
   push:
     branches: [main]
+    # A tag build is the only one that produces the installer, so releases get
+    # the artifact from CI instead of from a local build. Path filters do not
+    # apply to tag pushes.
+    tags: ['v*']
+    paths-ignore:
+      - '**/*.md'
+      - 'assets/brand-svg/**'
+      - 'assets/readme/**'
+      - 'assets/screens/**'
   pull_request:
   workflow_dispatch:
 
@@ -38,11 +48,15 @@ jobs:
         working-directory: app/src-tauri
         run: cargo build --release
 
+      # Only a tag ships an installer; everyday pushes stop after the build so
+      # the check finishes in about a minute instead of five to six.
       - name: Installer
+        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: ./tools/build-installer.ps1
 
       - name: Upload installer
+        if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v4
         with:
           name: VOV-installer
