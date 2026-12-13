@@ -34,18 +34,18 @@ export const COMPACT_IDS = [];
  *  `build-tray-marks.mjs` asserts this list matches the module at build time. */
 export const BRAND_IDS = [
   'rog', 'logitech', 'razer', 'steelseries', 'nintendo', 'xbox',
-  'sony', 'hyperx', 'coolermaster', 'microsoft', 'sennheiser', 'poly',
-  'cherry', 'zowie', 'dareu', 'rapoo', 'a4tech', 'bloody',
-  'mchose', 'atk', 'langtu', 'qianxingzhe', 'machenike', 'vgn',
-  'darmoshark', 'wooting', 'finalmouse', 'pulsar', 'xtrfy', 'qpad',
-  'mionix', 'delux', 'raijintek', 'hhkb', 'realforce', 'fl',
-  'iqunix', 'kzzi', 'royal', 'hexcore', 'ajazz', 'niz',
-  'percent', 'owlab', 'qwertykeys', 'lemokey', 'zirnex', 'keychron',
-  'matrix', 'jellykey', 'newmen', 'siberia', 'somic', 'edifier',
-  'ikf', 'beyerdynamic', 'wizzar', 'moondrop', 'roccat', 'turtlebeach',
-  'epos', '8bitdo', 'betop', 'flydigi', 'gamesir', 'zhidong',
-  'gulikit', 'scuf', 'nacon', 'powera', 'hori', 'mobapad',
-  'yihu', 'any',
+  'sony', 'kingston', 'hyperx', 'corsair', 'coolermaster', 'microsoft',
+  'sennheiser', 'poly', 'cherry', 'zowie', 'dareu', 'rapoo',
+  'a4tech', 'bloody', 'mchose', 'atk', 'langtu', 'qianxingzhe',
+  'machenike', 'vgn', 'darmoshark', 'wooting', 'finalmouse', 'pulsar',
+  'xtrfy', 'qpad', 'mionix', 'delux', 'raijintek', 'hhkb',
+  'realforce', 'fl', 'iqunix', 'kzzi', 'royal', 'hexcore',
+  'ajazz', 'niz', 'percent', 'owlab', 'qwertykeys', 'lemokey',
+  'zirnex', 'keychron', 'matrix', 'jellykey', 'newmen', 'siberia',
+  'somic', 'edifier', 'ikf', 'beyerdynamic', 'wizzar', 'moondrop',
+  'roccat', 'turtlebeach', 'epos', '8bitdo', 'betop', 'flydigi',
+  'gamesir', 'zhidong', 'gulikit', 'scuf', 'nacon', 'powera',
+  'hori', 'mobapad', 'yihu', 'any',
 ];
 
 /** A record's key: the brand id, upper-cased and space padded. */

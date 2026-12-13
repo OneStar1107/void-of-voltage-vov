@@ -199,6 +199,8 @@ const BRAND_NAMES: &[(&str, &str)] = &[
     ("nintendo", "nintendo"),
     ("microsoft", "microsoft"),
     ("hyperx", "hyperx"),
+    ("kingston", "kingston"),
+    ("corsair", "corsair"),
     ("moondrop", "moondrop"),
     ("edifier", "edifier"),
     ("gulikit", "gulikit"),
@@ -257,6 +259,7 @@ const BRAND_VIDS: &[(&str, &str)] = &[
     // brands.json entry so the row stops reading "未知".
     ("37D7", "flydigi"),
     ("046A", "cherry"),
+    ("1B1C", "corsair"),
     ("2516", "coolermaster"),
     ("0951", "hyperx"),
     ("047F", "poly"),

@@ -39,7 +39,9 @@
     microsoft: { zh: '微软', en: 'Microsoft', abbr: 'MS', color: '#5E5E5E' },
     /* 国际一线 */
     hyperx: { zh: '极度未知', en: 'HyperX', abbr: 'HPX', color: '#E0002A' },
+    kingston: { zh: '金士顿', en: 'Kingston', abbr: 'KGS', color: '#C8102E' },
     coolermaster: { zh: '酷冷至尊', en: 'Cooler Master', abbr: 'CM', color: '#1E9BD7' },
+    corsair: { zh: '海盗船', en: 'Corsair', abbr: 'CRS', color: '#FFC400' },
     sennheiser: { zh: '森海塞尔', en: 'Sennheiser', abbr: 'SEN', color: '#0B5CFF' },
     poly: { zh: '缤特力', en: 'Poly', abbr: 'PLY', color: '#C8102E' },
     cherry: { zh: '樱桃', en: 'Cherry', abbr: 'CH', color: '#E4002B' },

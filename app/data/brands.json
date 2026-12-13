@@ -53,11 +53,23 @@
     "abbr": "HPX",
     "color": "#E0002A"
   },
+  "kingston": {
+    "zh": "金士顿",
+    "en": "Kingston",
+    "abbr": "KGS",
+    "color": "#C8102E"
+  },
   "coolermaster": {
     "zh": "酷冷至尊",
     "en": "Cooler Master",
     "abbr": "CM",
     "color": "#1E9BD7"
+  },
+  "corsair": {
+    "zh": "海盗船",
+    "en": "Corsair",
+    "abbr": "CRS",
+    "color": "#FFC400"
   },
   "sennheiser": {
     "zh": "森海塞尔",
