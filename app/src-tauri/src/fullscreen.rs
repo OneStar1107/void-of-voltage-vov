@@ -31,7 +31,8 @@
 //! shell call every 16 ms of the click burst is not.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -40,8 +41,9 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::Shell::SHQueryUserNotificationState;
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowLongW,
-    GetWindowRect, GetWindowThreadProcessId, TranslateMessage, EVENT_OBJECT_LOCATIONCHANGE,
+    DispatchMessageW, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW, GetShellWindow,
+    GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, TranslateMessage,
+    EVENT_OBJECT_LOCATIONCHANGE,
     EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE,
     GA_ROOT, GWL_STYLE, MSG, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
@@ -244,6 +246,11 @@ pub(crate) fn start_watch(app: &tauri::AppHandle) {
     if WATCH_APP.set(app.clone()).is_err() {
         return;
     }
+    // One coalescer for the life of the process. 0.9.4.1.0.8 spawned a thread
+    // per event instead; a burst of clicks then created and tore down tens of
+    // threads a second, and a failed spawn panics - which aborts, because this
+    // runs on an `extern "system"` callback.
+    std::thread::spawn(relayout_daemon);
     std::thread::spawn(move || unsafe {
         let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
         let foreground = SetWinEventHook(
@@ -278,49 +285,245 @@ pub(crate) fn start_watch(app: &tauri::AppHandle) {
     });
 }
 
-/// The hook callback: decide whether the band's answer may have changed, then
-/// post one relayout. Runs on the hook thread; the throttle keeps a dragging
-/// window from posting hundreds of relayouts per second.
+/// Every event this hook treats as "the scene changed".
+///
+/// Pure, so the rule that typing and clicking must not blink the strip is pinned
+/// by a test instead of by a comment.
+pub(crate) fn is_scene_event(event: u32, object: i32) -> bool {
+    match event {
+        EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND => true,
+        // `OBJID_WINDOW` (0) is the window box itself. The text caret reports
+        // `OBJID_CARET` (-8) on that same front window, which is why every
+        // keystroke used to hide and re-place the strip.
+        EVENT_OBJECT_LOCATIONCHANGE => object == OBJID_WINDOW,
+        _ => false,
+    }
+}
+
+/// The smallest movement of the front window's own box worth a relayout, in
+/// physical pixels. The strip is 48 px tall at 150 %; nothing below a fifth of
+/// that can uncover or cover it.
+const SCENE_MIN_DELTA_PX: i32 = 8;
+
+/// `OBJID_WINDOW`: the event is about the window, not about an object in it.
+const OBJID_WINDOW: i32 = 0;
+
+/// One relayout is never asked for sooner than this.
+const RELAYOUT_MIN_GAP_MS: u64 = 12;
+
+/// While a strip is off screen it is re-checked this often, so it comes back
+/// within a couple of frames of the cover leaving instead of waiting for the
+/// six-second watchdog.
+const RELAYOUT_RETRY_MS: u64 = 80;
+
+/// How many retries a hide may cost before the watchdog takes over. A real
+/// fullscreen video stays down for minutes, and a tray utility must not spin.
+const RELAYOUT_RETRIES: u32 = 15;
+
+/// Did a window box move by at least `min` on any edge?
+pub(crate) fn rect_moved_enough(before: [i32; 4], after: [i32; 4], min: i32) -> bool {
+    (0..4).any(|edge| (after[edge] - before[edge]).abs() >= min)
+}
+
+/// The last box seen for the front window, so a stream of `LOCATIONCHANGE`
+/// records can be reduced to the few that are real scene changes.
+static SCENE_RECT: Mutex<Option<(isize, [i32; 4])>> = Mutex::new(None);
+
+/// True when `hwnd`'s own rectangle moved enough to be a scene change.
+///
+/// A movement below the threshold does not refresh the cache, so a slow drift
+/// still adds up instead of being lost.
+fn scene_rect_changed(hwnd: HWND) -> bool {
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+        return false;
+    }
+    let now = [rect.left, rect.top, rect.right, rect.bottom];
+    let mut last = match SCENE_RECT.lock() {
+        Ok(last) => last,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if let Some((seen, before)) = *last {
+        // A different window is a change by definition: its box cannot be
+        // compared with the previous one.
+        if seen == hwnd as isize && !rect_moved_enough(before, now, SCENE_MIN_DELTA_PX) {
+            return false;
+        }
+    }
+    *last = Some((hwnd as isize, now));
+    true
+}
+
+/// True when this window could be covering the strip right now.
+///
+/// Cheap on purpose: no shell query (`SHQueryUserNotificationState` is a
+/// cross-process call waiting on Explorer's UI thread), only the window's own
+/// rectangle and styles - the same geometry test `probe` uses. The shell's claim
+/// is only needed when there is no readable foreground window at all, and a
+/// window event always names one.
+fn covers_the_bar(wnd: HWND) -> bool {
+    if wnd.is_null() {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(wnd, &mut pid) };
+    if pid == std::process::id() || is_shell_class(&class_of(wnd)) || belongs_to_shell(wnd) {
+        return false;
+    }
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if unsafe { GetWindowRect(wnd, &mut rect) } == 0 {
+        return false;
+    }
+    let monitor = unsafe { MonitorFromWindow(wnd, MONITOR_DEFAULTTONULL) };
+    if monitor.is_null() {
+        return false;
+    }
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        rcMonitor: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+        rcWork: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+        dwFlags: 0,
+    };
+    if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+        return false;
+    }
+    let monitor = (
+        info.rcMonitor.left,
+        info.rcMonitor.top,
+        info.rcMonitor.right,
+        info.rcMonitor.bottom,
+    );
+    let rect = (rect.left, rect.top, rect.right, rect.bottom);
+    let style = unsafe { GetWindowLongW(wnd, GWL_STYLE) } as u32;
+    let ex_style = unsafe { GetWindowLongW(wnd, GWL_EXSTYLE) } as u32;
+    window_is_fullscreen(rect, monitor, style, ex_style)
+        || window_hides_bar(rect, monitor, style, ex_style)
+}
+
+/// The hook callback. Runs on the hook thread; it never creates a thread of its
+/// own, and it only touches a window when the front window really could cover
+/// the bar.
 unsafe extern "system" fn on_event(
     _hook: HWINEVENTHOOK,
     event: u32,
     hwnd: HWND,
-    _object: i32,
+    object: i32,
     _child: i32,
     _thread: u32,
     _time: u32,
 ) {
-    let relevant = match event {
-        EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND => true,
-        // A window being moved is only interesting while it is the one in front:
-        // that is the game resizing itself from windowed to fullscreen.
-        EVENT_OBJECT_LOCATIONCHANGE => {
-            // WinForms and many engines report the resize on a child window, so
-            // comparing the raw hwnd misses the very change we need. The root
-            // ancestor is the window that actually covers the screen.
-            let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
-            root == unsafe { GetForegroundWindow() }
-        }
-        _ => false,
-    };
-    if !relevant || hwnd.is_null() {
+    if hwnd.is_null() || !is_scene_event(event, object) {
         return;
     }
+    // A window that is minimising is leaving the screen. Asking what it covers
+    // would hide the strip on its way out and show it again a frame later.
+    let leaving = event == EVENT_SYSTEM_MINIMIZESTART;
+    let front = if event == EVENT_OBJECT_LOCATIONCHANGE {
+        // The event names *a* window, not the front one: the root ancestor is
+        // the window that can actually cover the screen, and it has to be the
+        // one in front.
+        let root = GetAncestor(hwnd, GA_ROOT);
+        if root.is_null() || root != GetForegroundWindow() || !scene_rect_changed(root) {
+            return;
+        }
+        root
+    } else {
+        hwnd
+    };
     invalidate();
-    // Hide before deciding: the overlay sits above every normal window (owned by
-    // the topmost taskbar), so a single late frame is chips drawn on top of a
-    // fullscreen video. Hiding costs nothing; it comes back ~10 ms later if the
-    // bar is actually clear.
-    crate::band_host::hide_all_now();
+    // Hide before deciding, but only when this window really could be covering
+    // the bar. 0.8 hid unconditionally and re-placed 12 ms later: at 60 Hz that
+    // is a one-to-two frame hole, which the owner saw as a blink on every click,
+    // every keystroke and every window switch.
+    if !leaving && covers_the_bar(front) {
+        crate::band_host::hide_all_now();
+    }
     post_relayout_soon();
 }
 
-/// One relayout, at most one per 40 ms.
+/// One relayout, at most one per `RELAYOUT_MIN_GAP_MS`.
 fn post_relayout_soon() {
-    // Re-decide in one frame rather than after the 40 ms throttle: the strip has
-    // just been hidden, and showing it again fast is what keeps normal window
-    // switching from looking like a blink.
-    schedule_trailing(12);
+    note_relayout(RELAYOUT_MIN_GAP_MS);
+}
+
+/// When the next relayout is due. `0` means nothing is pending and the daemon is
+/// parked on the condition variable: an idle tray utility must not wake up.
+static RELAYOUT_AT: Mutex<u64> = Mutex::new(0);
+static RELAYOUT_WAKE: Condvar = Condvar::new();
+
+/// Ask for one relayout no later than `after_ms` from now.
+///
+/// Earliest wins: a burst of events must not push the answer further out. A
+/// deadline set while a pass is running survives it, so the last state still
+/// ends up on screen.
+fn note_relayout(after_ms: u64) {
+    let at = now_ms().saturating_add(after_ms.max(1));
+    let mut deadline = match RELAYOUT_AT.lock() {
+        Ok(deadline) => deadline,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if *deadline == 0 || at < *deadline {
+        *deadline = at;
+        RELAYOUT_WAKE.notify_one();
+    }
+}
+
+/// The only place that ever runs a relayout from a timer.
+fn relayout_daemon() {
+    let mut retries: u32 = 0;
+    loop {
+        {
+            let mut deadline = match RELAYOUT_AT.lock() {
+                Ok(deadline) => deadline,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            loop {
+                if *deadline == 0 {
+                    deadline = match RELAYOUT_WAKE.wait(deadline) {
+                        Ok(deadline) => deadline,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    continue;
+                }
+                let now = now_ms();
+                if now >= *deadline {
+                    *deadline = 0;
+                    break;
+                }
+                let wait = Duration::from_millis(*deadline - now);
+                deadline = match RELAYOUT_WAKE.wait_timeout(deadline, wait) {
+                    Ok((deadline, _)) => deadline,
+                    Err(poisoned) => poisoned.into_inner().0,
+                };
+            }
+        }
+        LAST_POST.store(now_ms(), Ordering::Relaxed);
+        if let Some(app) = WATCH_APP.get() {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || crate::band_host::relayout(&handle));
+        }
+        // The strip is down: keep looking at the scene a few times a second so a
+        // fullscreen video closing is followed by the strip in ~80 ms, not by the
+        // six-second watchdog. The budget stops a long video from spinning.
+        if crate::band_host::any_hidden() {
+            retries += 1;
+            if retries <= RELAYOUT_RETRIES {
+                note_relayout(RELAYOUT_RETRY_MS);
+            }
+        } else {
+            retries = 0;
+        }
+    }
 }
 
 fn post_relayout() {
@@ -335,32 +538,12 @@ fn post_relayout() {
         // Trailing edge, not a dropped event: a burst of transitions must end
         // with the *last* state on screen. Dropping the tail is what left the
         // strip stale after rapid fullscreen toggles.
-        schedule_trailing(wait);
+        note_relayout(wait);
         return;
     }
     LAST_POST.store(now, Ordering::Relaxed);
-    {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || crate::band_host::relayout(&handle));
-    }
-}
-
-/// One pending trailing relayout at most, so a burst cannot spawn a thread per
-/// event.
-fn schedule_trailing(after_ms: u64) {
-    static PENDING: AtomicBool = AtomicBool::new(false);
-    if PENDING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(after_ms.max(1)));
-        PENDING.store(false, Ordering::SeqCst);
-        LAST_POST.store(now_ms(), Ordering::Relaxed);
-        if let Some(app) = WATCH_APP.get() {
-            let handle = app.clone();
-            let _ = app.run_on_main_thread(move || crate::band_host::relayout(&handle));
-        }
-    });
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || crate::band_host::relayout(&handle));
 }
 
 fn probe() -> bool {
@@ -443,6 +626,12 @@ fn shell_state() -> Option<i32> {
 /// Class names the desktop and the taskbar use. They cover the monitor by
 /// design, so they must never count as a fullscreen application.
 fn is_shell_class(class: &str) -> bool {
+    // The Windows 11 26H2 switcher also appears as
+    // `XamlExplorerHostIslandWindow_WASDK`; matching the exact name missed it,
+    // and a missed switcher hides the strip on every Alt-Tab.
+    if class.starts_with("XamlExplorerHostIslandWindow") {
+        return true;
+    }
     matches!(
         class,
         "Progman"
@@ -461,6 +650,32 @@ fn is_shell_class(class: &str) -> bool {
             | "ForegroundStaging"
             | "MultitaskingViewFrame"
     )
+}
+
+/// True when `hwnd` belongs to the Windows shell process itself.
+///
+/// Every Explorer surface - the taskbar, the desktop, the Alt-Tab switcher, Task
+/// View, the start surface, the notification centre, the tray flyouts - lives in
+/// explorer.exe, and several of them are frameless windows that cover the whole
+/// monitor for a few frames. None of them is "another application taking the
+/// screen", and a class-name list can never keep up: 0.9.4.1.0.8 missed the
+/// `_WASDK` switcher and the strip blinked on every Alt-Tab. The process
+/// boundary cannot be outrun - a real fullscreen video or game is never
+/// explorer.exe.
+fn belongs_to_shell(hwnd: HWND) -> bool {
+    if hwnd.is_null() {
+        return false;
+    }
+    let shell = unsafe { GetShellWindow() };
+    if shell.is_null() {
+        return false;
+    }
+    let mut owner = 0u32;
+    let mut shell_pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, &mut owner) };
+    // Read fresh every time: Explorer restarts hand the desktop to a new process.
+    unsafe { GetWindowThreadProcessId(shell, &mut shell_pid) };
+    owner != 0 && owner == shell_pid
 }
 
 fn class_of(hwnd: HWND) -> String {
@@ -491,7 +706,7 @@ fn foreground_info() -> Option<Foreground> {
     if pid == std::process::id() {
         return None;
     }
-    if is_shell_class(&class_of(wnd)) {
+    if is_shell_class(&class_of(wnd)) || belongs_to_shell(wnd) {
         return None;
     }
     let mut rect = RECT {
@@ -676,5 +891,63 @@ mod tests {
         }
         assert!(!is_shell_class("Chrome_WidgetWin_1"));
         assert!(!is_shell_class(""));
+    }
+
+    /// The Alt-Tab switcher ships in two flavours on Windows 11 26H2 and only
+    /// the exact name was on the list, so the `_WASDK` one counted as "another
+    /// application covering the screen" and blinked the strip on every switch.
+    #[test]
+    fn every_flavour_of_the_switcher_is_shell_furniture() {
+        assert!(is_shell_class("XamlExplorerHostIslandWindow"));
+        assert!(is_shell_class("XamlExplorerHostIslandWindow_WASDK"));
+        assert!(is_shell_class("XamlExplorerHostIslandWindowForegroundStaging"));
+        // A real application is not shell furniture, whatever it is called.
+        assert!(!is_shell_class("Chrome_WidgetWin_1"));
+        assert!(!is_shell_class("ApplicationFrameWindow"));
+        assert!(!is_shell_class("Notepad"));
+    }
+
+    /// 0.9.4.1.0.8 hid and re-placed the strip on every window event it saw, so
+    /// the owner got a blink for every character typed and every click. The text
+    /// caret reports `EVENT_OBJECT_LOCATIONCHANGE` on the *front window* with
+    /// `OBJID_CARET`, which the old "is the root the foreground window" filter
+    /// could not tell apart from a game going fullscreen.
+    #[test]
+    fn the_text_caret_and_child_objects_are_not_scene_changes() {
+        // OBJID_WINDOW: the window box itself. This is the only object id that
+        // can mean "the window resized"; a game's fullscreen switch fires it.
+        assert!(is_scene_event(EVENT_OBJECT_LOCATIONCHANGE, 0));
+        // OBJID_CARET (-8): the text cursor, one per keystroke.
+        assert!(!is_scene_event(EVENT_OBJECT_LOCATIONCHANGE, -8));
+        // OBJID_CLIENT (-4): a child control scrolling or unfolding.
+        assert!(!is_scene_event(EVENT_OBJECT_LOCATIONCHANGE, -4));
+        // OBJID_SYSMENU (-1), OBJID_MENU (-3): menus opening and closing.
+        assert!(!is_scene_event(EVENT_OBJECT_LOCATIONCHANGE, -1));
+        assert!(!is_scene_event(EVENT_OBJECT_LOCATIONCHANGE, -3));
+        // The three session events are whole-scene changes on their own.
+        assert!(is_scene_event(EVENT_SYSTEM_FOREGROUND, 0));
+        assert!(is_scene_event(EVENT_SYSTEM_MINIMIZESTART, 0));
+        assert!(is_scene_event(EVENT_SYSTEM_MINIMIZEEND, 0));
+        // Everything else in the object range is noise for this decision
+        // (EVENT_OBJECT_SHOW 0x8002, EVENT_OBJECT_NAMECHANGE 0x800C).
+        assert!(!is_scene_event(0x8002, 0));
+        assert!(!is_scene_event(0x800C, 0));
+    }
+
+    /// A window animating open, snapping into a layout or gaining focus moves by
+    /// a pixel or two and cannot uncover the bar. Only a move big enough to
+    /// change what is behind the strip may cost a relayout.
+    #[test]
+    fn a_couple_of_pixels_of_window_movement_is_not_a_scene_change() {
+        let base = [100, 100, 900, 700];
+        assert!(!rect_moved_enough(base, base, SCENE_MIN_DELTA_PX));
+        assert!(!rect_moved_enough(base, [101, 100, 900, 700], SCENE_MIN_DELTA_PX));
+        assert!(!rect_moved_enough(base, [100, 103, 903, 700], SCENE_MIN_DELTA_PX));
+        assert!(!rect_moved_enough(base, [100, 100, 907, 707], SCENE_MIN_DELTA_PX));
+        // Exactly the threshold, either direction, on any edge, is enough.
+        assert!(rect_moved_enough(base, [108, 100, 900, 700], SCENE_MIN_DELTA_PX));
+        assert!(rect_moved_enough(base, [92, 100, 900, 700], SCENE_MIN_DELTA_PX));
+        assert!(rect_moved_enough(base, [100, 100, 900, 692], SCENE_MIN_DELTA_PX));
+        assert!(rect_moved_enough(base, [0, 0, 2560, 1600], SCENE_MIN_DELTA_PX));
     }
 }

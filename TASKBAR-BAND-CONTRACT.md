@@ -239,3 +239,57 @@ post 一次 `relayout`（40ms 节流）。**不要**在这条链路上加轮询�
 
 验收：极速连切 72 次（40×无间隔 / 20×60ms / 12×15ms），98 次状态变化，`vis=True 且 quns=2` 的帧数 = **0**。
 
+## 14. 只有「场景真的变了」才可以动带区（0.9.4.1.0.9）
+
+0.8 的 hide-first 方向是对的，但它把「藏一下再画回来」绑在了**每一个窗口事件**上：
+
+| 用户动作 | 0.8 收到的 WinEvent | 0.8 的反应 |
+| --- | --- | --- |
+| 敲一个字 | `EVENT_OBJECT_LOCATIONCHANGE`（`OBJID_CARET`，文本光标，**根祖先就是前台窗口**） | 隐藏 + 12ms 后重画 |
+| 点任务栏图标 / 点桌面 / 右键桌面 | `EVENT_SYSTEM_FOREGROUND` | 隐藏 + 重画 |
+| 最大化 / 还原 / 调窗口 | `EVENT_OBJECT_LOCATIONCHANGE`（子窗口也算） | 隐藏 + 重画 |
+| Alt-Tab | `FOREGROUND` + 切窗器自身的 `LOCATIONCHANGE` | 隐藏 + 重画 |
+
+实测 band.log：745.9 秒里 **618 次 hide-now**，任意 1 秒内最多 25 次；旧版同一套交互脚本 20 秒里出现 **40 段隐藏、39 帧不可见、最长 185ms**。同时 `schedule_trailing()` 每次都在 WinEvent 回调里 `std::thread::spawn` —— 事件密集时就是线程风暴，而回调是 `extern "system"`，里面 panic 会直接 abort 进程。
+
+### 14.1 事件判据（三条同时成立才算场景变化）
+
+1. `EVENT_OBJECT_LOCATIONCHANGE` 只在 `idObject == OBJID_WINDOW(0)` 时考虑（`OBJID_CARET(-8)` / `OBJID_CLIENT(-4)` / `OBJID_SYSMENU(-1)` / `OBJID_MENU(-3)` 一律丢弃）——打字不再触发。
+2. `GetAncestor(hwnd, GA_ROOT)` 必须等于当前前台窗口——子控件不算。
+3. 该根窗口**自己的矩形**任一方向变化 ≥ `SCENE_MIN_DELTA_PX = 8` 物理像素（150% 下带区高 48px，8px 是它的六分之一）。低于阈值不刷新缓存，缓慢漂移仍会累加。
+
+`EVENT_SYSTEM_FOREGROUND / MINIMIZESTART / MINIMIZEEND` 本身就是场景变化，直接采信。
+
+### 14.2 藏不藏，看「这个窗口有没有可能盖住电量区」
+
+`covers_the_bar(hwnd)` 只做**窗口几何**（不调 `SHQueryUserNotificationState`，那是跨进程调用）：`window_is_fullscreen` 或 `window_hides_bar` 成立才 `hide_all_now()`。排除条件有三层：
+
+- 本进程自己的窗口；
+- `is_shell_class`（桌面 / 任务栏 / `VovBandHost` / `XamlExplorerHostIslandWindow*` 前缀 / `ForegroundStaging` / `TaskListThumbnailWnd` / `MultitaskingViewFrame`）；
+- **`belongs_to_shell`：与 `GetShellWindow()` 同进程（explorer.exe）的窗口一律不算遮挡**。这条是结构性的，不靠类名表：切窗器在 26H2 还有 `_WASDK` 变体，类名表永远追不上；而真正的全屏视频/游戏永远不是 explorer.exe。
+
+### 14.3 一个合并器，回调里不起线程
+
+`on_event` 只做两件事：记一个截止时间（`note_relayout`，最早者胜）、必要时藏。真正的 relayout 由一个**常驻单例线程** `relayout_daemon()` 执行，空闲时阻塞在 `Condvar` 上（静止零唤醒）。最小间隔 `RELAYOUT_MIN_GAP_MS = 12`。
+
+### 14.4 藏下去之后必须有界地快回来
+
+带区处于隐藏态时，合并器每 `RELAYOUT_RETRY_MS = 80` 复查一次，最多 `RELAYOUT_RETRIES = 15` 次（≈1.2 秒），之后交回 6 秒看门狗。这样全屏视频关掉后带区约 **29ms（2 帧）** 就回来，而不是等下一轮 6 秒复核；长时间全屏也不会空转。
+
+### 14.5 验收（2026-12-13，150%，2560×1600，同一套脚本）
+
+| 场景 | 0.9.4.1.0.8 | 0.9.4.1.0.9 |
+| --- | --- | --- |
+| 12 次 Alt-Tab（最大化窗口）+ 6 次 Win+D 切桌面，20 秒 | 98 次变化 / **39 帧不可见** / 40 段隐藏，最长 185ms | 59 次变化 / **0 帧不可见** |
+| 13 次点任务栏 + 记事本打字 6 轮 + 最大化还原 + 刷新/右键/点桌面 + 5 次 Alt-Tab，46 秒 | 189 次 hide-now / **43 帧不可见** | **0 次 hide-now / 0 帧不可见** |
+| 真无边框全屏窗口 + 22 次 Alt+Tab | — | `vis=True 且 quns=2` = **0**；全屏期间 vis=False 24 帧（正确隐藏）；隐藏后重现 **29ms** |
+| 资源 | GDI 23 / USER 44 / 句柄 388 | GDI 23 / USER 46 / 句柄 383（不涨） |
+| 空闲 CPU（交替 A/B，同一测法） | 4.06 / 2.60 % 单核 | 2.60 / 3.02 % 单核 |
+
+### 14.6 以后改这一段，按这个顺序查
+
+1. 新加的判据必须能过 `fullscreen::tests`（caret/子物体不算、8px 阈值、切窗器所有变体算 shell）。
+2. **不要**在 `on_event` 里加 `std::thread::spawn`、不要在里面做窗口操作以外的重活。
+3. `extern "system"` 回调里任何 panic 都会 abort 整个进程：新代码不许 `unwrap()` 在没有把握的地方。
+4. 改完必须跑两组：切应用/切桌面（0 帧不可见）与真全屏（`vis=True 且 quns=2` = 0），两者同时成立才算过。
+5. `%LOCALAPPDATA%\VOV\crash.log`：进程若因 panic 死掉，这里会留下 `文件:行号`。没有这行才说明是真·干净退出。

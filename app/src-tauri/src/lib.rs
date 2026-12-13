@@ -19,6 +19,7 @@ mod tooltip;
 mod panel;
 mod pet;
 mod taskbar;
+mod crashlog;
 mod hangguard;
 mod uiop;
 mod updater;
@@ -536,6 +537,8 @@ pub fn report_once() -> bool {
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    // First, so a panic during boot is recorded too.
+    crashlog::install();
     boot::start();
     let _ = MAIN_THREAD.set(std::thread::current().id());
     apply_cli();

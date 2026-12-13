@@ -955,6 +955,19 @@ pub(crate) fn hide_all_now() {
     }
 }
 
+/// Is any band currently off screen because the scene took its place?
+///
+/// The event watcher uses this to retry quickly while the strip is down: the
+/// watchdog only re-places the band every six seconds, which is far too long to
+/// wait after a fullscreen video closes. A strip that was hidden has to be able
+/// to come back in a couple of frames, not "eventually".
+pub(crate) fn any_hidden() -> bool {
+    STATE
+        .lock()
+        .map(|records| records.iter().any(|record| record.hidden_for_space))
+        .unwrap_or(false)
+}
+
 /// Re-assert the box on every band. Cheap (a handful of rect reads) and safe to
 /// call from a short timer: it only calls SetWindowPos when something moved.
 pub(crate) fn relayout(app: &AppHandle) {
