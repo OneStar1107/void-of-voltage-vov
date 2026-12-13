@@ -130,10 +130,9 @@ VOV 把鼠标、键盘、耳机、手柄的电量放到你已经在看的地方�
 
 <sub>75 个品牌，深色与浅色任务栏各一套墨色；每个标记都来自产品实际绘制的那份 24×24 路径。</sub>
 
-- 有官方简化标的品牌用官方图形（Simple Icons，CC0 图形数据）：ROG 眼、罗技 G、雷蛇、赛睿靶、Xbox、PlayStation、微软四方、森海塞尔、Poly。
-- 任天堂按官方 Switch 双 Joy-Con 轮廓重画：左环 + 点、右实心 + 镂空点。
-- 31 个品牌直接按官方图逐像素描摹成单色矢量（不是近似重画）：飞智、西伯利亚、海盗船、金士顿、达尔优、雷柏、双飞燕、机械师、达摩鲨、Wooting、HHKB、Realforce、IQUNIX、狼蛛、黑峡谷、HyperX、乌龟海岸、iKF、8BitDo、迈从、ATK、狼途、前行者、VGN、Finalmouse、Pulsar、QPAD、Mionix、酷冷至尊、多彩、雷迦。
-- 其余 31 个没有参考图的品牌用 VOV 自己的几何字标（单线字母，如 CH / ZW / RP / A4），由 `tools/make-brand-monograms.mjs` 生成：同一套笔画、同一套字高，放在这些剪影旁边不抢墨。
+- 9 个品牌用官方简化标（Simple Icons，CC0 图形数据）：ROG 眼、罗技 G、雷蛇、赛睿靶、Xbox、PlayStation、微软四方、森海塞尔、Poly。
+- 其余 66 个都按官方图逐像素描摹成 24×24 单色矢量：任天堂的 Switch 双 Joy-Con、海盗船的帆、金士顿的头、机械师的盾、Wooting 的框、HHKB、Realforce、IQUNIX、迈从、ATK、VGN、Finalmouse、Pulsar、QPAD、Keychron、珂芝、NewMen、Jelly Key、水月雨、雷迦……逐个对照原图，不做手绘近似。
+- 每个标都是 **一条 24×24 路径**，没有背景、渐变和嵌入位图；`assets/brand-svg/` 按用途给了三套导出：`<id>.svg`（`fill="currentColor"`）、`light/<id>.svg`（深墨 #1A1D25，浅色任务栏用）、`dark/<id>.svg`（浅墨 #F2F4F7，深色任务栏用）。
 - 任务栏芯片、面板、设置、小组件与托盘图标共用同一条路径数据：`app/ui/brand-marks.js` 是唯一来源，`tools/build-band-marks.mjs` 生成原生带区用的 Rust 表，`tools/build-tray-marks.mjs` 生成托盘位图。
 
 设备落在哪个品牌由产品名先判、厂商 ID 后判：同一家既做手柄又做办公鼠标时（例如微软），Xbox 手柄戴球标、办公鼠标戴四方标。
