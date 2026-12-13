@@ -1191,7 +1191,7 @@
       return card(t('statsCurve'), statsProgress(null));
     }
     var d = statsDev();
-    var hist = d ? RP.history(d, days) : [];
+    var hist = d ? RP.historySlots(d, days) : [];
     var pct = d ? RP.fmtPct(d) : '\u2014';
     var controls = row('statsRange', t('statsRange'),
       segLocal('statsRange', days, [[7, t('days7')], [14, t('days14')]])) +
@@ -1199,35 +1199,47 @@
         segLocal('statsDev', d ? d.id : '', list.slice(0, 5).map(function (x) {
           return [x.id, RP.brandOf(x).abbr];
         }), true), '');
-    // A day series carries an age; the hour ring's fallback is all day 0, which
-    // is not a seven-day curve. Show the honest empty card instead.
-    var daily = hist.some(function (point) { return point.day > 0; });
-    if (!d || pct === '\u2014' || !hist.length || !daily) {
+    var recorded = hist.filter(function (x) { return x.recorded; });
+    if (!d || pct === '\u2014' || !recorded.length) {
       return card(t('statsCurve'), controls + statsProgress(d));
     }
-    var sum = hist.reduce(function (a, b) { return a + (b.value || 0); }, 0);
-    var avg = Math.round(sum / hist.length);
+    var sum = 0;
+    var low = 100;
+    var high = 0;
+    recorded.forEach(function (x) {
+      sum += x.value;
+      if (x.min != null) low = Math.min(low, x.min);
+      if (x.max != null) high = Math.max(high, x.max);
+    });
+    var avg = Math.round(sum / recorded.length);
     var drainDay = d.drain ? d.drain * 24 : 0;
-    var busiest = list.slice().sort(function (a, b) { return (b.drain || 0) - (a.drain || 0); })[0];
+    var sleepDay = d.sleepSamples > 0 && d.sleepDrain > 0 ? d.sleepDrain * 24 : 0;
+    var totalSamples = recorded.reduce(function (n, x) { return n + (x.samples || 0); }, 0);
+    var sampleText = totalSamples > 0 ? L(' · 共 ' + totalSamples + ' 次读数', ' · ' + totalSamples + ' readings') : '';
     var threshold = Number(RP.getPref('threshold'));
+    var coverage = L('已记录 ' + recorded.length + ' / ' + days + ' 天' + sampleText +
+      '；空白表示那天没有读数，休眠或关机期间不补点',
+      recorded.length + ' / ' + days + ' days' + sampleText +
+      '; a gap means no reading (sleep or power-off adds no point)');
     var h = '';
     h += card(t('statsCurve'), controls +
-      '<div class="chart">' + hist.map(function (x, i) {
-        var low = (x.value || 0) <= threshold;
-        var cls = low ? 'low' : (i === hist.length - 1 ? 'today' : '');
-        return '<i class="' + cls + '" style="height:' + Math.max(3, Math.min(100, x.value || 0)) + '%" title="' +
-          esc(String(x.value || 0)) + '%"></i>';
+      '<div class="chartbox">' + RP.statsSvg(hist, threshold) + '</div>' +
+      '<div class="chartx">' + hist.map(function (x) {
+        return '<span>' + esc(x.today ? 'D-0' : ((days === 7 || x.age % 2 === 0) ? x.label : '')) + '</span>';
       }).join('') + '</div>' +
-      '<div class="chartx">' + hist.map(function (x, i) {
-        return '<span>' + (i === hist.length - 1 ? 'D-0' : 'D-' + (hist.length - 1 - i)) + '</span>';
-      }).join('') + '</div>' + note(honest, honest, true), t('drained'));
+      note(recorded.length < days || (totalSamples > 0 && totalSamples < recorded.length * 3) ? coverage : honest,
+        recorded.length < days || (totalSamples > 0 && totalSamples < recorded.length * 3) ? coverage : honest,
+        recorded.length < days || (totalSamples > 0 && totalSamples < recorded.length * 3)), t('drained'));
     h += card(t('statsDrain'),
       '<div class="facts">' +
-      '<div class="fact"><em>' + esc(t('statsCurve')) + '</em><b>' + esc(t('statsPct', { n: avg })) + '</b></div>' +
-      '<div class="fact"><em>' + esc(t('statsDrain')) + '</em><b>' +
-      (drainDay > 0 ? esc(t('statsPerDay', { n: drainDay.toFixed(1) })) : '\u2014') + '</b></div>' +
-      '<div class="fact"><em>' + esc(t('statsLeft')) + '</em><b>' + esc(RP.remainText(d) || '\u2014') + '</b></div>' +
-      '<div class="fact"><em>' + esc(t('statsPeak')) + '</em><b>' + esc(busiest ? RP.nameOf(busiest) : '\u2014') + '</b></div>' +
+      '<div class="fact"><em>' + esc(t('statsCurve')) + '</em><b>' + esc(t('statsPct', { n: avg })) +
+      (high > low ? ' <span class="mini">' + low + '\u2013' + high + '%</span>' : '') + '</b></div>' +
+      '<div class="fact"><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' +
+      (drainDay > 0 ? esc(t('statsPerDay', { n: drainDay.toFixed(1) })) : '\u2014') +
+      (sleepDay > 0 ? '<br><span class="mini">' + esc(L('待机 ', 'standby ')) + sleepDay.toFixed(1) + '% / ' + esc(L('天', 'day')) + '</span>' : '') +
+      '</b></div>' +
+      '<div class="fact"><em>' + esc(t('statsLeft')) + '</em><b>' + esc(RP.remainShort(d) || '\u2014') + '</b></div>' +
+      '<div class="fact"><em>' + esc(L('已记录', 'Recorded')) + '</em><b>' + recorded.length + ' / ' + days + '</b></div>' +
       '</div>', '');
     return h;
   }

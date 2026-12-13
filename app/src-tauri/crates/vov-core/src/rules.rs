@@ -78,8 +78,23 @@ pub fn remain_text(i18n: &I18n, lang: Lang, device: &Device) -> Result<String, V
         let minutes = rest.minutes.to_string();
         return i18n.t(lang, "toFull", &[("m", minutes.as_str())]);
     }
-    let days = rest.minutes / 1440;
-    let hours = (rest.minutes % 1440) / 60;
+    remain_text_minutes(i18n, lang, rest.minutes)
+}
+
+/// The "N days H hours left" sentence for a minute count.
+///
+/// Split out because the runtime forecast may come from the learned curve
+/// instead of [remaining]'s table value; the copy contract is the same either
+/// way, and keeping one formatter means the panel, the stats page and the
+/// tooltip can never word the same estimate differently.
+pub fn remain_text_minutes(
+    i18n: &I18n,
+    lang: Lang,
+    minutes: i64,
+) -> Result<String, VovError> {
+    let minutes = minutes.max(0);
+    let days = minutes / 1440;
+    let hours = (minutes % 1440) / 60;
     if days >= 1 {
         let d = days.to_string();
         let h = hours.to_string();
@@ -185,6 +200,7 @@ pub fn history(samples: &[Sample], points: usize) -> Vec<HistoryPoint> {
             value: i32::from(sample.level),
             min: low.map(i32::from).unwrap_or(i32::from(sample.level)),
             max: high.map(i32::from).unwrap_or(i32::from(sample.level)),
+            samples: u32::try_from(end - start).unwrap_or(0),
         });
     }
     out

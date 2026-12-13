@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::charge;
+use crate::curve;
 use crate::data::{
     validate_devices, DataBundle, StorageKeys, KEY_DEVICES, KEY_LOG, KEY_PET, KEY_PREFS, KEY_WIZARD,
 };
@@ -20,7 +22,7 @@ use crate::prefs::Prefs;
 use crate::samples::{self, Samples, Trend};
 use crate::standard;
 use crate::rules::{
-    self, fmt_pct, format_hhmm, in_dnd, minutes_of_day, now_millis, remain_text, remaining,
+    self, fmt_pct, format_hhmm, in_dnd, minutes_of_day, now_millis, remaining,
     state_of, LOG_CAP, MAX_TASKBAR_SLOTS, NOTIFICATION_CAP, UNKNOWN_PERCENT,
 };
 use crate::view::{AppInfo, DeviceView, Snapshot};
@@ -83,6 +85,10 @@ pub struct DayPoint {
     pub min: i32,
     pub max: i32,
     pub last: i32,
+    /// Real readings folded into this day. 0 in a state file written before the
+    /// field existed; the UI must not present that as "zero samples".
+    #[serde(default)]
+    pub samples: u32,
 }
 
 /// How many days one device keeps. Seven-day and fourteen-day views both fit,
@@ -177,6 +183,15 @@ impl<'a> ReadingUpdate<'a> {
     }
 }
 
+/// A projected level for a row that charges without reporting one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChargeProjection {
+    /// Percent, 0..=100.
+    pub level: i32,
+    /// Whole minutes the curve says are left.
+    pub minutes: i64,
+}
+
 /// What one [StateStore::apply_reading] call did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Applied {
@@ -188,6 +203,10 @@ pub struct Applied {
     pub read: bool,
     /// The verdict the power machine reached for this pass.
     pub power: PowerState,
+    /// The verdict before this pass. A difference is a real power edge (the
+    /// owner put the device on its dock/cable or took it off) and is what the
+    /// edge log and the settle read are keyed on.
+    pub previous_power: PowerState,
 }
 
 /// The two localized sentences one alert carries, in both languages.
@@ -281,6 +300,14 @@ const CONNECT_MIN_SILENT_MS: u64 = 3_500;
 /// with room to spare, and a device that was switched off still falls to asleep.
 const CONNECT_MAX_MS: u64 = 15_000;
 
+/// How long a measured level stays the row's anchor before the charge curve
+/// takes over. Under two minutes the number is still the device's own.
+const CHARGE_FRESH_MS: u64 = 120_000;
+
+/// A projection needs at least this much elapsed time to mean anything: right
+/// after the charger takes over the measured level is still the best answer.
+const CHARGE_MIN_ELAPSED_MIN: f64 = 2.0;
+
 pub struct StateStore {
     data: DataBundle,
     state_path: PathBuf,
@@ -325,6 +352,10 @@ pub struct StateStore {
     /// pass is not evidence of sleep. Only a run of misses, with no answer for a
     /// few minutes, flips the row. Cleared on any answer, never persisted.
     misses: BTreeMap<String, u8>,
+    /// The projected level last handed to the UI per device. Ephemeral: it only
+    /// exists so a charge tick can say "the estimate moved" instead of repainting
+    /// the band every time the watchdog wakes up.
+    charge_shown: BTreeMap<String, i32>,
     wizard: Wizard,
     log: Vec<LogEntry>,
     pet: PetState,
@@ -360,6 +391,7 @@ impl StateStore {
             history_saved_at: 0,
             watches: BTreeMap::new(),
             misses: BTreeMap::new(),
+            charge_shown: BTreeMap::new(),
             pass_ms: BTreeMap::new(),
             last_read: 0,
             last_read_ms: 0,
@@ -794,6 +826,82 @@ impl StateStore {
         Ok(self.history_of(id, days))
     }
 
+    /// Like [Self::history_of], but ages are counted back from `today` instead
+    /// of from the newest record. A device last seen three days ago must leave
+    /// three empty slots on the right of the chart, not present its last day as
+    /// "today".
+    fn history_of_at(&self, id: &str, points: usize, today: i64) -> Vec<HistoryPoint> {
+        let points = if points == 0 { 14 } else { points };
+        if let Some(days) = self.history.get(id) {
+            let mut out: Vec<HistoryPoint> = days
+                .iter()
+                .filter_map(|point| {
+                    let age = today - point.day;
+                    if age < 0 || age >= points as i64 {
+                        return None;
+                    }
+                    Some(HistoryPoint {
+                        day: age,
+                        value: point.last,
+                        min: point.min,
+                        max: point.max,
+                        samples: point.samples,
+                    })
+                })
+                .collect();
+            if !out.is_empty() {
+                // Oldest (largest age) first, newest last, which is the order
+                // every chart already draws in.
+                out.sort_by(|left, right| right.day.cmp(&left.day));
+                return out;
+            }
+        }
+        match self.samples.get(id) {
+            Some(ring) => rules::history(ring.as_slice(), points),
+            None => Vec::new(),
+        }
+    }
+
+    /// Minutes of runtime left at the learned pace, with the ring's freshest
+    /// slope blended in when the ring covers enough time.
+    ///
+    /// This is the "N days H hours left" number's source. It is a forecast, not
+    /// a measurement: the wording says 还可用, and it improves as the device
+    /// teaches its own drain ([Device::drain], [Device::drain_samples]).
+    pub fn runtime_minutes(&self, device: &Device) -> Option<i64> {
+        let level = device.battery?;
+        // A sleeping device still has a runtime: the forecast is built from its
+        // last measured level and learned pace, and the row already says it is
+        // asleep. Only a charger (a different question) has no runtime.
+        if matches!(
+            device.power,
+            PowerState::Charging | PowerState::FullOnPower
+        ) {
+            return None;
+        }
+        let recent = self
+            .samples
+            .get(&device.id)
+            .and_then(Samples::slope_per_hour);
+        let learned = if device.drain.is_finite() && device.drain > 0.0 {
+            Some(device.drain)
+        } else {
+            None
+        };
+        let rate = match (recent, learned) {
+            (Some((recent, span)), Some(learned)) => {
+                // A full ring is about an hour; even then it only earns half the
+                // weight, because one gaming session is not the device's lifetime.
+                let weight = (span / 2.5).clamp(0.0, 0.5);
+                recent * weight + learned * (1.0 - weight)
+            }
+            (Some((recent, _)), None) => recent,
+            (None, Some(learned)) => learned,
+            (None, None) => 2.0,
+        };
+        Some((f64::from(level.clamp(0, 100)) / rate * 60.0).round().max(0.0) as i64)
+    }
+
     fn history_of(&self, id: &str, points: usize) -> Vec<HistoryPoint> {
         let points = if points == 0 { 14 } else { points };
         // Day records first: they cover weeks, and each point carries the range
@@ -813,6 +921,7 @@ impl StateStore {
                         value: point.last,
                         min: point.min,
                         max: point.max,
+                        samples: point.samples,
                     })
                     .collect();
             }
@@ -841,6 +950,7 @@ impl StateStore {
                     moved = true;
                 }
                 last.last = level;
+                last.samples = last.samples.saturating_add(1);
                 return moved;
             }
             if day < last.day {
@@ -856,6 +966,7 @@ impl StateStore {
                     moved = true;
                 }
                 last.last = level;
+                last.samples = last.samples.saturating_add(1);
                 return moved;
             }
         }
@@ -864,6 +975,7 @@ impl StateStore {
             min: level,
             max: level,
             last: level,
+            samples: 1,
         });
         if list.len() > HISTORY_DAYS {
             let cut = list.len() - HISTORY_DAYS;
@@ -1434,6 +1546,7 @@ impl StateStore {
             .iter()
             .position(|device| device.id == id)
             .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
+        let previous_power = self.devices[index].power;
         let clamped = update.battery.map(|value| value.clamp(0, 100));
         // Hard rule: a device that did not answer keeps the last level it did
         // report. A pass with no level is not evidence of zero, and it is not
@@ -1635,6 +1748,109 @@ impl StateStore {
         // needing to know about the new states yet.
         let next_charging = next_power.is_charging();
 
+        // 2b. The charge session that feeds the projected level.
+        //
+        // A docked XIBERIA T7 GT stops answering with a level, so the row keeps
+        // the last number it measured. That is honest but frozen: the owner
+        // watched it sit on 96 % for a whole charge. Three timestamps turn the
+        // frozen number into a projection the UI can update every minute:
+        //
+        // * `power_since` anchors "the level was this high when the charger took
+        //   over". It moves forward on any real reading while on power, so the
+        //   projection always starts from a measurement, never from a guess.
+        // * `charge_start`/`charge_entry` are the session's own start, kept
+        //   across those re-anchors so the curve can be measured when it ends.
+        // * `charge_rate` is the learned correction; see [crate::charge].
+        let was_on_power = matches!(
+            self.devices[index].power,
+            PowerState::Charging | PowerState::FullOnPower
+        );
+        let now_on_power = matches!(next_power, PowerState::Charging | PowerState::FullOnPower);
+        let previous_level = self.devices[index].battery;
+        let mut power_since = self.devices[index].power_since;
+        let mut charge_start = self.devices[index].charge_start;
+        let mut charge_entry = self.devices[index].charge_entry;
+        let mut charge_rate = self.devices[index].charge_rate;
+        let mut charge_samples = self.devices[index].charge_samples;
+        let mut drain_samples = self.devices[index].drain_samples;
+        let mut drain = self.devices[index].drain;
+        let mut sleep_drain = self.devices[index].sleep_drain;
+        let mut sleep_samples = self.devices[index].sleep_samples;
+        let mut power_off_at = self.devices[index].power_off_at;
+        if was_on_power && !now_on_power {
+            power_off_at = now_ms;
+        }
+
+        // 2c. Learning from real readings, for every protocol and brand.
+        //
+        // The two sessions below are the whole model: a measured rise while the
+        // device sits on power teaches the charge curve, and a measured drop
+        // while it sits off power teaches the runtime. Neither needs a vendor
+        // charge bit, and neither invents a sample: both compare two levels the
+        // device actually reported.
+        if update.measured {
+            if let Some(level) = clamped {
+                if let Some(from) = before_level.filter(|_| before_at > 0) {
+                    let minutes = now_ms.saturating_sub(before_at) as f64 / 60_000.0;
+                    if level > from && now_on_power && was_on_power {
+                        if let Some(learned) = charge::scale_for_session(from, level, minutes) {
+                            charge_rate = charge::blend_scale(charge_rate, learned);
+                            charge_samples = charge_samples.saturating_add(1);
+                        }
+                    } else if level < from
+                        && !now_on_power
+                        && !was_on_power
+                        && (power_off_at == 0 || before_at >= power_off_at)
+                    {
+                        // Two different questions share one drop:
+                        // * awake -> awake: how fast it drains while in use (the
+                        //   runtime forecast);
+                        // * asleep -> woken: how much it loses at standby (the
+                        //   "overnight" number).
+                        // A window that crossed Offline is neither: the device was
+                        // absent, and nobody knows whether it was draining.
+                        if was_asleep {
+                            if let Some(learned) = curve::drain_per_hour(from, level, minutes) {
+                                sleep_drain = curve::blend_drain(sleep_drain, learned);
+                                sleep_samples = sleep_samples.saturating_add(1);
+                            }
+                        } else if previous_power != PowerState::Offline {
+                            if let Some(learned) = curve::drain_per_hour(from, level, minutes) {
+                                drain = curve::blend_drain(drain, learned);
+                                drain_samples = drain_samples.saturating_add(1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if now_on_power && (!was_on_power || power_since == 0) {
+            // A state file written before this feature has no anchor; the first
+            // pass after the upgrade starts one instead of waiting for a full
+            // unplug/replug cycle the owner may never do while it charges.
+            power_since = now_ms;
+            charge_start = now_ms;
+            charge_entry = previous_level.unwrap_or(0);
+        } else if now_on_power && update.measured && clamped.is_some() {
+            // Still on power, but the device really answered: the measurement is
+            // the new anchor and the session keeps its start for calibration.
+            power_since = now_ms;
+        }
+        if !now_on_power {
+            if charge_start > 0 && charge_entry > 0 {
+                if let Some(exit) = clamped {
+                    let minutes = now_ms.saturating_sub(charge_start) as f64 / 60_000.0;
+                    if let Some(learned) = charge::scale_for_session(charge_entry, exit, minutes) {
+                        charge_rate = charge::blend_scale(charge_rate, learned);
+                    }
+                }
+            }
+            power_since = 0;
+            charge_start = 0;
+            charge_entry = 0;
+        }
+
         let current = &self.devices[index];
         let changed = current.battery != level
             || current.charging != next_charging
@@ -1642,6 +1858,16 @@ impl StateStore {
             || current.asleep != asleep_now
             || current.connecting != connecting_now
             || current.trust != next_trust
+            || current.power_since != power_since
+            || current.charge_start != charge_start
+            || current.charge_entry != charge_entry
+            || current.charge_rate != charge_rate
+            || current.charge_samples != charge_samples
+            || current.drain_samples != drain_samples
+            || current.drain != drain
+            || current.sleep_drain != sleep_drain
+            || current.sleep_samples != sleep_samples
+            || current.power_off_at != power_off_at
             || (!update.provider.trim().is_empty() && current.provider != update.provider);
         if changed {
             let device = &mut self.devices[index];
@@ -1651,6 +1877,16 @@ impl StateStore {
             device.asleep = asleep_now;
             device.connecting = connecting_now;
             device.trust = next_trust;
+            device.power_since = power_since;
+            device.charge_start = charge_start;
+            device.charge_entry = charge_entry;
+            device.charge_rate = charge_rate;
+            device.charge_samples = charge_samples;
+            device.drain_samples = drain_samples;
+            device.drain = drain;
+            device.sleep_drain = sleep_drain;
+            device.sleep_samples = sleep_samples;
+            device.power_off_at = power_off_at;
             if !update.provider.trim().is_empty() {
                 device.provider = update.provider.to_string();
             }
@@ -1661,6 +1897,7 @@ impl StateStore {
             changed,
             read: update.measured && update.online,
             power: next_power,
+            previous_power,
         })
     }
 
@@ -1851,11 +2088,130 @@ impl StateStore {
         Ok(path)
     }
 
+    /// The level a charging row should show, given the curve and the time that
+    /// passed since its last real measurement.
+    ///
+    /// Returns None when the row is not on power, has no measured anchor, or the
+    /// anchor is fresh: a device that still answers must keep its own number.
+    pub fn projection(&self, device: &Device, now_ms: u64) -> Option<ChargeProjection> {
+        let entry = device.battery?;
+        if !matches!(
+            device.power,
+            PowerState::Charging | PowerState::FullOnPower
+        ) {
+            return None;
+        }
+        if device.power_since == 0 || device.charge_entry <= 0 || device.battery_at == 0 {
+            return None;
+        }
+        // While a level is fresh it is the truth; the projection only covers the
+        // silence after the charger took the device off its radio.
+        if now_ms.saturating_sub(device.battery_at) < CHARGE_FRESH_MS {
+            return None;
+        }
+        let elapsed_min = now_ms.saturating_sub(device.power_since) as f64 / 60_000.0;
+        if elapsed_min < CHARGE_MIN_ELAPSED_MIN {
+            return None;
+        }
+        let level = charge::level_after(entry, elapsed_min, device.charge_rate);
+        if level <= entry {
+            return None;
+        }
+        let minutes = charge::minutes_to_full(level, device.charge_rate).round() as i64;
+        Some(ChargeProjection {
+            level,
+            minutes: minutes.max(0),
+        })
+    }
+
+    /// Recompute every projection and report whether any visible number moved.
+    ///
+    /// Called by the reader's charge loop about once a minute. Without it the
+    /// projection would only reach the UI on the next real reading, which is
+    /// exactly what never happens while the headset is docked.
+    pub fn charge_tick(&mut self, now_ms: u64) -> bool {
+        let mut live: Vec<(String, i32)> = Vec::new();
+        for device in &self.devices {
+            if let Some(projection) = self.projection(device, now_ms) {
+                live.push((device.id.clone(), projection.level));
+            }
+        }
+        let ids: std::collections::BTreeSet<&str> =
+            live.iter().map(|(id, _)| id.as_str()).collect();
+        let before = self.charge_shown.len();
+        self.charge_shown.retain(|id, _| ids.contains(id.as_str()));
+        let mut changed = self.charge_shown.len() != before;
+        for (id, level) in live {
+            if self.charge_shown.get(&id) != Some(&level) {
+                self.charge_shown.insert(id, level);
+                changed = true;
+            }
+        }
+        changed
+    }
+
     pub fn snapshot(&self) -> Result<Snapshot, VovError> {
+        self.snapshot_at(crate::rules::now_millis() as u64)
+    }
+
+    /// [StateStore::snapshot] against an explicit clock, so a test can stand at
+    /// a chosen minute of a charge instead of waiting for the wall clock.
+    pub fn snapshot_at(&self, now_ms: u64) -> Result<Snapshot, VovError> {
         let lang = self.prefs.lang();
+        let today = local_day_index(now_ms, self.utc_offset_minutes);
         let mut devices = Vec::with_capacity(self.devices.len());
         for device in &self.devices {
             let state = state_of(device, self.prefs.threshold());
+            // A docked headset answers "on power" and nothing else. While that
+            // silence lasts, the row shows the curve's projection and says so;
+            // the moment a real level arrives the projection disappears.
+            let projection = self.projection(device, now_ms);
+            let shown_level = projection.map(|item| item.level).or(device.battery);
+            let pct = match shown_level {
+                Some(level) => level.to_string(),
+                None => UNKNOWN_PERCENT.to_string(),
+            };
+            // A device that reports while charging gets the learned curve too,
+            // not the shipped 12 %/h placeholder: the same model that projects a
+            // silent dock now answers "full in N minutes" for every brand.
+            let learned_charge = if projection.is_none()
+                && matches!(
+                    device.power,
+                    PowerState::Charging | PowerState::FullOnPower
+                )
+            {
+                shown_level.map(|level| {
+                    charge::minutes_to_full(level, device.charge_rate)
+                        .round()
+                        .max(0.0) as i64
+                })
+            } else {
+                None
+            };
+            let runtime = self.runtime_minutes(device);
+            let remain = match (projection, learned_charge, runtime) {
+                (Some(item), _, _) => Some(Remaining {
+                    charging: true,
+                    minutes: item.minutes,
+                }),
+                (None, Some(minutes), _) => Some(Remaining {
+                    charging: true,
+                    minutes,
+                }),
+                (None, None, Some(minutes)) => Some(Remaining {
+                    charging: false,
+                    minutes,
+                }),
+                (None, None, None) => remaining(device),
+            };
+            let remain_value = match remain {
+                Some(item) if item.charging => {
+                    let minutes = item.minutes.to_string();
+                    self.data.i18n.t(lang, "toFull", &[("m", minutes.as_str())])?
+                }
+                Some(item) => rules::remain_text_minutes(&self.data.i18n, lang, item.minutes)?,
+                None => String::new(),
+            };
             let state_label = self.data.i18n.t(lang, state.state_key(), &[])?;
             let brand = self.data.brands.get(&device.brand);
             let type_label = self
@@ -1882,9 +2238,9 @@ impl StateStore {
                 device,
                 state,
                 state_label,
-                fmt_pct(device),
-                remaining(device),
-                remain_text(&self.data.i18n, lang, device)?,
+                pct,
+                remain,
+                remain_value,
                 device.name.get(lang).to_string(),
                 brand
                     .map(|item| item.get(lang).to_string())
@@ -1893,10 +2249,18 @@ impl StateStore {
                 brand.map(|item| item.color.clone()).unwrap_or_default(),
                 type_label,
                 host_text,
-                self.history_of(&device.id, 7),
-                self.history_of(&device.id, 14),
+                self.history_of_at(&device.id, 7, today),
+                self.history_of_at(&device.id, 14, today),
             )
             .with_power(device.power, power_key, power_label);
+            view.est = projection.is_some();
+            view.est_minutes = projection.map(|item| item.minutes);
+            if let Some(item) = projection {
+                // The UI reads `battery` for the number, the ring and the tone.
+                // Handing it the projection keeps every surface consistent; the
+                // store's own row keeps the measured value untouched.
+                view.device.battery = Some(item.level);
+            }
             // The stats page's empty state is a progress report, not an excuse:
             // it needs to know how many days are already recorded.
             view.history_days = self.history.get(&device.id).map(Vec::len).unwrap_or(0);
@@ -2126,6 +2490,15 @@ mod reorder_tests {
             chip_show: true,
             tray_show: true,
             widget_show: true,
+            power_since: 0,
+            charge_start: 0,
+            charge_entry: 0,
+            charge_rate: 0.0,
+            charge_samples: 0,
+            drain_samples: 0,
+            power_off_at: 0,
+            sleep_drain: 0.0,
+            sleep_samples: 0,
         }
     }
 
@@ -2251,6 +2624,15 @@ mod reading_tests {
             chip_show: true,
             tray_show: true,
             widget_show: true,
+            power_since: 0,
+            charge_start: 0,
+            charge_entry: 0,
+            charge_rate: 0.0,
+            charge_samples: 0,
+            drain_samples: 0,
+            power_off_at: 0,
+            sleep_drain: 0.0,
+            sleep_samples: 0,
         }
     }
 
@@ -2356,6 +2738,322 @@ mod reading_tests {
         let device = store.by_id("m1").expect("row");
         assert_eq!(device.power, PowerState::Unknown);
         assert!(!device.charging);
+    }
+
+    // ---- the projected charge of a docked headset ---------------------------
+
+    /// The XIBERIA case end to end: a measured 96 %, then the dock answers
+    /// "on power" with no level. The row must keep moving instead of freezing,
+    /// must mark the number as a projection, and must learn from the session.
+    #[test]
+    fn a_docked_headset_projects_the_charge_instead_of_freezing() {
+        use crate::power::Transport;
+        let t0 = 5_000_000u64;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(96), t0))
+            .expect("measured on the link");
+        let docked = |at: u64| {
+            ReadingUpdate::new(None, "verified", "xiberia", at)
+                .with_charge_flag(Some(true))
+                .with_asleep(false)
+                .with_transport(Transport::Rf {
+                    receiver_present: true,
+                })
+        };
+        let applied = store
+            .apply_reading("m1", &docked(t0 + 1_000))
+            .expect("on the dock");
+        assert_eq!(applied.power, PowerState::Charging);
+        {
+            let device = store.by_id("m1").expect("row");
+            assert_eq!(device.power_since, t0 + 1_000);
+            assert_eq!(device.charge_entry, 96);
+            assert_eq!(device.battery, Some(96), "the measured level is untouched");
+            // Two minutes in, the measurement is still the best answer.
+            assert!(store.projection(device, t0 + 61_000).is_none());
+        }
+        // Six minutes in the curve has moved two points, and the tick notices.
+        let device = store.by_id("m1").expect("row").clone();
+        let projected = store
+            .projection(&device, t0 + 6 * 60_000)
+            .expect("a projection exists");
+        assert_eq!(projected.level, 98, "{projected:?}");
+        assert!(store.charge_tick(t0 + 6 * 60_000));
+        assert!(!store.charge_tick(t0 + 6 * 60_000), "no repaint without a move");
+        let snapshot = store.snapshot_at(t0 + 6 * 60_000).expect("snapshot");
+        let view = snapshot
+            .devices
+            .iter()
+            .find(|view| view.device.id == "m1")
+            .expect("view");
+        assert!(view.est, "the surface must know it is not a measurement");
+        assert_eq!(view.pct, "98");
+        assert_eq!(view.device.battery, Some(98), "every surface reads one number");
+        assert!(view.remain_text.contains("分钟"), "{}", view.remain_text);
+
+        // Taken off at 100 after twelve minutes: the row becomes measured again.
+        // The curve said eight minutes, so this session was slower than the table;
+        // a full session says nothing about the real finish time (it could have
+        // topped out at minute nine), so no scale may be learned from it.
+        let lifted = store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(Some(100), "verified", "xiberia", t0 + 12 * 60_000)
+                    .with_charge_flag(Some(false))
+                    .with_transport(Transport::Rf {
+                        receiver_present: true,
+                    }),
+            )
+            .expect("off the dock");
+        assert_ne!(lifted.power, PowerState::Charging);
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.power_since, 0, "no session, no anchor");
+        assert_eq!(device.charge_start, 0);
+        assert_eq!(device.charge_rate, 0.0, "a slow full session teaches nothing");
+        let snapshot = store.snapshot_at(t0 + 12 * 60_000).expect("snapshot");
+        let view = snapshot
+            .devices
+            .iter()
+            .find(|view| view.device.id == "m1")
+            .expect("view");
+        assert!(!view.est);
+        assert_eq!(view.pct, "100");
+    }
+
+    /// A partial session is a clean measurement, so the curve learns from it.
+    #[test]
+    fn a_finished_charge_session_teaches_the_curve() {
+        use crate::power::Transport;
+        let t0 = 20_000_000u64;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(40), t0))
+            .expect("measured");
+        store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(None, "verified", "xiberia", t0 + 1_000)
+                    .with_charge_flag(Some(true))
+                    .with_transport(Transport::Rf {
+                        receiver_present: true,
+                    }),
+            )
+            .expect("on the dock");
+        // Five minutes later the owner picks it up: 40 -> 50 where the table says
+        // four minutes, so the learned scale lands just under 1.
+        let lifted = store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(Some(50), "verified", "xiberia", t0 + 5 * 60_000)
+                    .with_charge_flag(Some(false))
+                    .with_transport(Transport::Rf {
+                        receiver_present: true,
+                    }),
+            )
+            .expect("off the dock");
+        assert_ne!(lifted.power, PowerState::Charging);
+        let device = store.by_id("m1").expect("row");
+        assert!(
+            device.charge_rate > 0.85 && device.charge_rate < 1.0,
+            "learned {}",
+            device.charge_rate
+        );
+    }
+
+    /// A device that reports while charging teaches the charge curve, whatever
+    /// its brand or protocol is.
+    #[test]
+    fn a_measured_rise_while_charging_teaches_the_curve() {
+        use crate::power::Transport;
+        let t0 = 30_000_000u64;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(40), t0))
+            .expect("measured");
+        store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(None, "verified", "xiberia", t0 + 1_000)
+                    .with_charge_flag(Some(true))
+                    .with_transport(Transport::Rf {
+                        receiver_present: true,
+                    }),
+            )
+            .expect("on the dock");
+        // Two minutes later it really answers 44 %. The table says 40 -> 44
+        // takes 1.6 minutes, so the learned scale is 0.8 and the first blend
+        // lands between 0.8 and 1.0.
+        store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(Some(44), "verified", "xiberia", t0 + 121_000)
+                    .with_charge_flag(Some(true))
+                    .with_transport(Transport::Rf {
+                        receiver_present: true,
+                    }),
+            )
+            .expect("a real rise");
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.charge_samples, 1);
+        assert!(
+            device.charge_rate > 0.9 && device.charge_rate < 1.0,
+            "learned {}",
+            device.charge_rate
+        );
+    }
+
+    /// A measured drop while off power teaches the runtime, for every device.
+    #[test]
+    fn a_measured_drop_while_idle_teaches_the_runtime() {
+        let t0 = 40_000_000u64;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(90), t0))
+            .expect("measured");
+        // Three hours later the device really answers 84 %: 2 %/h.
+        store
+            .apply_reading("m1", &pass(Some(84), t0 + 3 * 60 * 60 * 1_000))
+            .expect("a real drop");
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.drain_samples, 1);
+        assert!(
+            device.drain > 1.1 && device.drain < 1.3,
+            "learned {}",
+            device.drain
+        );
+        assert_eq!(
+            crate::rules::remaining(device).map(|rest| rest.charging),
+            Some(false)
+        );
+    }
+
+    /// "Full in N minutes" for a charging device uses the learned curve, not the
+    /// shipped 12 %/h placeholder (which would say 250 minutes at 50 %).
+    #[test]
+    fn the_snapshot_reports_the_learned_time_to_full() {
+        use crate::power::Transport;
+        let t0 = 50_000_000u64;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(50), t0))
+            .expect("measured");
+        store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(Some(50), "verified", "test", t0 + 1_000)
+                    .with_charge_flag(Some(true))
+                    .with_transport(Transport::Rf {
+                        receiver_present: true,
+                    }),
+            )
+            .expect("charging");
+        let snapshot = store.snapshot_at(t0 + 2_000).expect("snapshot");
+        let view = snapshot
+            .devices
+            .iter()
+            .find(|view| view.device.id == "m1")
+            .expect("view");
+        let minutes = view.remaining.as_ref().map(|rest| rest.minutes).unwrap_or(-1);
+        assert!(
+            (35..=42).contains(&minutes),
+            "50 % should be about 38 minutes on the curve, got {minutes}"
+        );
+        assert!(view.remain_text.contains(&minutes.to_string()), "{}", view.remain_text);
+    }
+
+    /// History ages are counted back from today, so a day the app never saw
+    /// stays a gap instead of shifting the axis.
+    #[test]
+    fn history_ages_are_counted_back_from_today_and_gaps_stay_gaps() {
+        let day = 86_400_000u64;
+        let t0 = 1_000u64;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(80), t0))
+            .expect("day zero");
+        store
+            .apply_reading("m1", &pass(Some(70), t0 + 2 * day))
+            .expect("two days later");
+        let snapshot = store.snapshot_at(t0 + 2 * day + 60_000).expect("snapshot");
+        let view = snapshot
+            .devices
+            .iter()
+            .find(|view| view.device.id == "m1")
+            .expect("view");
+        let ages: Vec<i64> = view.history14.iter().map(|point| point.day).collect();
+        assert_eq!(ages, vec![2, 0], "oldest first, day one absent");
+        assert_eq!(view.history14[0].value, 80);
+        assert_eq!(view.history14[1].value, 70);
+    }
+
+    /// The runtime sentence uses the learned pace, not the shipped table alone.
+    #[test]
+    fn runtime_uses_the_learned_pace() {
+        let hour = 3_600_000u64;
+        let t0 = 60_000_000u64;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(90), t0))
+            .expect("first");
+        store
+            .apply_reading("m1", &pass(Some(84), t0 + hour))
+            .expect("a measured drop");
+        let device = store.by_id("m1").expect("row");
+        let minutes = store.runtime_minutes(device).expect("runtime");
+        // 84 % at a blended 2..6 %/h is 14 to 42 hours.
+        assert!(
+            (14 * 60..=42 * 60).contains(&minutes),
+            "runtime {minutes} min"
+        );
+    }
+
+    /// A drop measured across a doze window teaches the standby rate, not the
+    /// in-use rate: "overnight" and "while gaming" are different questions.
+    #[test]
+    fn a_drop_across_a_sleep_window_teaches_the_standby_rate() {
+        let hour = 3_600_000u64;
+        let t0 = 70_000_000u64;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(90), t0))
+            .expect("measured");
+        store.mark_presence("m1", true).expect("asleep");
+        assert!(store.by_id("m1").expect("row").asleep);
+        store
+            .apply_reading("m1", &pass(Some(86), t0 + 4 * hour))
+            .expect("woke up");
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.sleep_samples, 1);
+        assert!(
+            device.sleep_drain > 0.9 && device.sleep_drain < 1.1,
+            "standby {}",
+            device.sleep_drain
+        );
+        assert_eq!(device.drain_samples, 0, "a doze window is not active drain");
+    }
+
+    /// The day record keeps how many readings it saw, so the chart can say how
+    /// strong its evidence is.
+    #[test]
+    fn a_day_record_counts_its_real_readings() {
+        let t0 = 80_000_000u64;
+        let mut store = open_temp();
+        store
+            .apply_reading("m1", &pass(Some(80), t0))
+            .expect("one");
+        store
+            .apply_reading("m1", &pass(Some(79), t0 + 60_000))
+            .expect("two");
+        let snapshot = store.snapshot_at(t0 + 120_000).expect("snapshot");
+        let view = snapshot
+            .devices
+            .iter()
+            .find(|view| view.device.id == "m1")
+            .expect("view");
+        let point = view.history14.last().expect("today");
+        assert_eq!(point.samples, 2);
+        assert_eq!(point.day, 0);
     }
 
     // ---- the cross-restart rise evidence (docs/charging-detection.md §11) ---
@@ -2691,6 +3389,15 @@ mod history_tests {
             chip_show: true,
             tray_show: true,
             widget_show: true,
+            power_since: 0,
+            charge_start: 0,
+            charge_entry: 0,
+            charge_rate: 0.0,
+            charge_samples: 0,
+            drain_samples: 0,
+            power_off_at: 0,
+            sleep_drain: 0.0,
+            sleep_samples: 0,
         }
     }
 

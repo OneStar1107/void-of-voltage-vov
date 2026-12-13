@@ -967,15 +967,20 @@
     var days = ui.statsDays === 14 ? 14 : 7;
     var dev = statDev();
     ui.statsDev = dev ? dev.id : null;
-    var hist = dev ? RP.history(dev, days) : [];
-    // Only a series with real day ages is a history; the hour ring's fallback
-    // (all day 0) belongs on the device row, not on a seven-day page.
-    var usable = !!(dev && dev.battery != null && hist.length && hist.some(function (o) { return o && o.day > 0; }));
+    var hist = dev ? RP.historySlots(dev, days) : [];
+    var recorded = hist.filter(function (o) { return o.recorded; });
+    var usable = !!(dev && recorded.length);
     var avg = 0;
+    var lowAll = 100;
+    var highAll = 0;
     if (usable) {
       var sum = 0;
-      hist.forEach(function (o) { sum += (o && typeof o.value === 'number') ? o.value : 0; });
-      avg = Math.round(sum / hist.length);
+      recorded.forEach(function (o) {
+        sum += o.value;
+        if (o.min != null) lowAll = Math.min(lowAll, o.min);
+        if (o.max != null) highAll = Math.max(highAll, o.max);
+      });
+      avg = Math.round(sum / recorded.length);
     }
     var h = chapter('07', 'navStats', 'HISTORY');
     h += '<div class="cx">';
@@ -990,18 +995,20 @@
       }).join('') + '</div>');
     h += '</div>';
     if (usable) {
-      h += '<div class="chart" role="img" aria-label="' + esc(T('statsCurve') + ' · ' + RP.nameOf(dev) + ' · ' + T(days === 14 ? 'days14' : 'days7')) + '">' +
-        hist.map(function (o) {
-          var v = Math.max(0, Math.min(100, o && o.value || 0));
-          return '<i class="' + (o && o.value <= get('threshold') ? 'low' : '') + '" style="height:' + Math.max(2, v) + '%" title="' + v + '%"></i>';
-        }).join('') + '</div>';
-      h += '<div class="chartx" aria-hidden="true">' + hist.map(function (o, i) {
-        return '<span>' + (i === hist.length - 1 ? esc(L('今天', 'TODAY')) : 'D-' + (hist.length - 1 - i)) + '</span>';
+      h += '<div class="chartbox" role="img" aria-label="' + esc(T('statsCurve') + ' · ' + RP.nameOf(dev) + ' · ' + T(days === 14 ? 'days14' : 'days7')) + '">' +
+        RP.statsSvg(hist, get('threshold')) + '</div>';
+      h += '<div class="chartx" aria-hidden="true">' + hist.map(function (o) {
+        return '<span>' + esc(o.today ? L('今天', 'TODAY') : ((days === 7 || o.age % 2 === 0) ? o.label : '')) + '</span>';
       }).join('') + '</div>';
-      // Fewer recorded days than the chosen window: print that, instead of
-      // letting seven labels promise seven days the app has not seen.
-      if (hist.length < days) {
-        h += '<p class="mini" style="margin-top:10px">' + esc(T('statsEmptyHint')) + '</p>';
+      // A gap is a day without a reading; say so instead of letting the axis
+      // pretend the recorded days are consecutive.
+      var totalSamples = recorded.reduce(function (n, o) { return n + (o.samples || 0); }, 0);
+      var sampleText = totalSamples > 0 ? L(' · 共 ' + totalSamples + ' 次读数', ' · ' + totalSamples + ' readings') : '';
+      if (recorded.length < days || (totalSamples > 0 && totalSamples < recorded.length * 3)) {
+        h += '<p class="mini" style="margin-top:10px">' + esc(L('已记录 ' + recorded.length + ' / ' + days + ' 天' + sampleText +
+          '；空白表示那天没有读数，休眠或关机期间不补点',
+          recorded.length + ' / ' + days + ' days' + sampleText +
+          '; a gap means no reading (sleep or power-off adds no point)')) + '</p>';
       }
     } else {
       h += '<div class="chart" aria-hidden="true"></div>' +
@@ -1009,10 +1016,15 @@
         statsProgress(dev);
     }
     h += '<div class="facts">' +
-      '<div><em>' + esc(T('avg')) + '</em><b>' + (usable && avg > 0 ? avg + '<small>%</small>' : '\u2014') + '</b></div>' +
-      '<div><em>' + esc(T('statsDrain')) + '</em><b>' + (dev && dev.drain ? (dev.drain * 24).toFixed(1) + '<small>%</small>' : '\u2014') + '</b></div>' +
-      '<div><em>' + esc(T('statsLeft')) + '</em><b>' + (dev ? esc(RP.remainText(dev) || '\u2014') : '\u2014') + '</b></div>' +
-      '<div><em>' + esc(L('当前查看', 'Viewing now')) + '</em><b>' + (dev ? esc(RP.nameOf(dev)) : '\u2014') + '</b></div></div>';
+      '<div><em>' + esc(T('avg')) + '</em><b>' + (usable ? avg + '<small>%</small>' +
+        (highAll > lowAll ? ' <i class="mini">' + lowAll + '\u2013' + highAll + '%</i>' : '') : '\u2014') + '</b></div>' +
+      '<div><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' + (dev && dev.drain
+        ? (dev.drain * 24).toFixed(1) + '<small>%</small> ' + esc(L('每天', 'a day')) : '\u2014') +
+        (dev && dev.sleepSamples > 0 && dev.sleepDrain > 0
+          ? '<br><i class="mini">' + esc(L('待机 ', 'standby ')) + (dev.sleepDrain * 24).toFixed(1) + '% ' + esc(L('每天', 'a day')) + '</i>'
+          : '') + '</b></div>' +
+      '<div><em>' + esc(T('statsLeft')) + '</em><b>' + (dev ? esc(RP.remainShort(dev) || '\u2014') : '\u2014') + '</b></div>' +
+      '<div><em>' + esc(L('已记录', 'Recorded')) + '</em><b>' + (usable ? recorded.length + ' / ' + days : '\u2014') + '</b></div></div>';
     h += '</section>';
     return h;
   }

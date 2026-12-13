@@ -1327,44 +1327,52 @@
       device = RP.visible()[0] || null;
       ui.statsDev = device ? device.id : null;
     }
-    var series = device ? (RP.history(device, ui.statsRange) || []) : [];
-    // Day records carry an age; a fallback folded from the hour ring is all
-    // day 0. A seven-day page must not print one afternoon as seven days, so
-    // a series with no day age at all is the "not enough history" state here
-    // (the device row's sparkline may still draw that hour, because it is real).
-    var daily = series.some(function (point) { return point.day > 0; });
-    var empty = !device || isUnknown(device) || !series.length || !daily;
+    var need = ui.statsRange === 7 ? 7 : 14;
+    var slots = device ? RP.historySlots(device, need) : [];
+    var recorded = slots.filter(function (slot) { return slot.recorded; });
+    var empty = !device || !recorded.length;
 
     var body;
     if (empty) {
       body = '<div class="statsempty">' + statsProgress(device) + '</div>';
     } else {
       var sum = 0;
-      series.forEach(function (point) { sum += point.value; });
-      var avg = Math.round(sum / series.length);
-      var peak = peakDevice();
+      var low = 100;
+      var high = 0;
+      recorded.forEach(function (slot) {
+        sum += slot.value;
+        if (slot.min != null) low = Math.min(low, slot.min);
+        if (slot.max != null) high = Math.max(high, slot.max);
+      });
+      var avg = Math.round(sum / recorded.length);
       var perDay = device.drain ? (device.drain * 24) : null;
-      body = '<div class="chart" role="img" aria-label="' + esc(t('statsCurve') + ' ' + ui.statsRange + ' \u00d7 ' + avg + '%') + '">' +
-        series.map(function (point) {
-          return '<i class="' + (point.value <= (RP.getPref('threshold') || 20) ? 'low' : '') + '" style="height:' +
-            Math.max(2, Math.min(100, point.value)) + '%" title="' + point.value + '%"></i>';
+      var sleepPerDay = device.sleepSamples > 0 && device.sleepDrain > 0 ? (device.sleepDrain * 24) : null;
+      var totalSamples = recorded.reduce(function (n, slot) { return n + (slot.samples || 0); }, 0);
+      var sampleText = totalSamples > 0 ? L(' · 共 ' + totalSamples + ' 次读数', ' · ' + totalSamples + ' readings') : '';
+      var threshold = RP.getPref('threshold') || 20;
+      body = '<div class="chartbox" role="img" aria-label="' + esc(t('statsCurve') + ' ' + need + ' \u00d7 ' + avg + '%') + '">' +
+        RP.statsSvg(slots, threshold) + '</div>' +
+        '<div class="chart-x" aria-hidden="true">' + slots.map(function (slot) {
+          var label = slot.today ? L('今天', 'TODAY') : ((need === 7 || slot.age % 2 === 0) ? slot.label : '');
+          return '<span>' + esc(label) + '</span>';
         }).join('') + '</div>' +
-        '<div class="chart-x" aria-hidden="true">' + series.map(function (point, index) {
-          return '<span>' + (index === series.length - 1 ? 'TODAY' : 'D-' + (series.length - 1 - index)) + '</span>';
-        }).join('') + '</div>' +
-        // A window that is not fully covered says so: the early days of a device
-        // are a shorter series, not a seven-day curve with invented points.
-        (series.length < ui.statsRange
-          ? '<p class="note">' + esc(t('statsEmptyHint')) + '</p>'
+        (recorded.length < need || (totalSamples > 0 && totalSamples < recorded.length * 3)
+          ? '<p class="note">' + esc(L('已记录 ' + recorded.length + ' / ' + need + ' 天' + sampleText +
+            '；空白表示那天没有读数，休眠或关机期间不补点',
+            recorded.length + ' / ' + need + ' days' + sampleText +
+            '; a gap means no reading (sleep or power-off adds no point)')) + '</p>'
           : '') +
         '<div class="stat-grid four">' +
-        '<div class="fact"><em>' + esc(t('statsCurve')) + '</em><b>' + avg + '%</b></div>' +
-        '<div class="fact"><em>' + esc(t('statsDrain')) + '</em><b>' +
-          esc(perDay ? t('statsPerDay', { n: perDay.toFixed(1) }) : '\u2014') + '</b></div>' +
+        '<div class="fact"><em>' + esc(t('statsCurve')) + '</em><b>' + avg + '%' +
+          (high > low ? ' <span class="mini">' + low + '\u2013' + high + '%</span>' : '') + '</b></div>' +
+        '<div class="fact"><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' +
+          esc(perDay ? t('statsPerDay', { n: perDay.toFixed(1) }) : '\u2014') +
+          (sleepPerDay ? '<br><span class="mini">' + esc(L('待机 ', 'standby ')) + sleepPerDay.toFixed(1) + '% / ' + esc(L('天', 'day')) + '</span>' : '') +
+          '</b></div>' +
         '<div class="fact"><em>' + esc(t('statsLeft')) + '</em><b class="sm">' +
-          esc(RP.remainText(device) || '\u2014') + '</b></div>' +
-        '<div class="fact" title="' + esc(L('按耗电速率排序', 'Ranked by drain rate')) + '"><em>' +
-          esc(t('statsPeak')) + '</em><b class="sm">' + esc(peak ? RP.nameOf(peak) : '\u2014') + '</b></div>' +
+          esc(RP.remainShort(device) || '\u2014') + '</b></div>' +
+        '<div class="fact" title="' + esc(L('范围内真正记录了读数的天数', 'Days with real readings inside the range')) + '"><em>' +
+          esc(L('已记录', 'Recorded')) + '</em><b>' + recorded.length + ' / ' + need + '</b></div>' +
         '</div>';
     }
 

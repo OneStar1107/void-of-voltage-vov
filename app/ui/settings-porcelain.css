@@ -297,6 +297,17 @@ h1.title{font: 400 44/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;te
 .chart{display:flex;align-items:flex-end;gap:7px;height:104px;border-bottom:1px solid var(--ink);margin-top:18px}
 .chart i{flex:1 1 0;background:rgba(20,20,20,.13);min-height:2px;border-top:2px solid var(--ink);transition:height var(--t)}
 .chart i.low{background:rgba(228,68,47,.15);border-top-color:var(--red)}
+.chart i{position:relative}
+/* The min..max band inside a day, and a day with no reading at all. */
+.chart i .rng{position:absolute;left:0;right:0;background:var(--mut2);opacity:.35;pointer-events:none}
+.chart i.gap{background:transparent;border:1px dashed var(--line2);border-top:1px dashed var(--line2);opacity:.55}
+.chartbox{margin-top:18px}
+.statsvg{display:block;width:100%;height:104px;border-bottom:1px solid var(--ink)}
+.statsvg .sbar{fill:rgba(20,20,20,.13)}
+.statsvg .sbar.slow{fill:rgba(228,68,47,.15)}
+.statsvg .sbar.stoday{fill:rgba(20,20,20,.28)}
+.statsvg .srange{fill:var(--mut2);opacity:.35}
+.statsvg .sgap{fill:var(--mut2);opacity:.5}
 .chartx{display:flex;gap:6px;margin-top:6px}
 .chartx span{flex:1 1 0;text-align:center;font: 400 8.5px/1 var(--sans);color:var(--mut2);letter-spacing:.02em;overflow:hidden}
 .facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);margin-top:18px}

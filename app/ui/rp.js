@@ -291,10 +291,24 @@
     },
     remaining: function (device) { return device && device.remaining ? device.remaining : null; },
     remainText: function (device) { return device && device.remainText ? device.remainText : ''; },
+    /* The compact form for a stats cell whose label already says "left":
+       the full sentence ("还可用 1 天 6 小时") repeats itself there and gets
+       truncated. Same numbers, same rounding, no sentence. */
+    remainShort: function (device) {
+      var rest = device && device.remaining;
+      if (!rest || typeof rest.minutes !== 'number') return '\u2014';
+      if (rest.charging) return RP.lang === 'en' ? '~' + rest.minutes + ' min' : '约 ' + rest.minutes + ' 分钟';
+      var days = Math.floor(rest.minutes / 1440);
+      var hours = Math.floor((rest.minutes % 1440) / 60);
+      if (days >= 1) return RP.lang === 'en' ? days + 'd ' + hours + 'h' : days + ' 天 ' + hours + ' 小时';
+      return RP.lang === 'en' ? Math.max(1, hours) + 'h' : Math.max(1, hours) + ' 小时';
+    },
     fmtPct: function (device) {
       if (!device) return '\u2014';
-      if (typeof device.pct === 'string') return device.pct;
-      return device.battery == null ? '\u2014' : String(device.battery);
+      var text = typeof device.pct === 'string' ? device.pct : (device.battery == null ? '\u2014' : String(device.battery));
+      /* A projected level (a docked headset that stopped answering) is not a
+         measurement, so every surface prints the approximation sign with it. */
+      return device.est && text !== '\u2014' ? '\u2248' + text : text;
     },
     hostOf: function (device) { return device && device.hostText ? device.hostText : ''; },
     inDnd: function () { return !!(snapshot && snapshot.inDnd); },
@@ -431,6 +445,72 @@
       if (!target) return [];
       var series = days === 7 ? target.history7 : target.history14;
       return Array.isArray(series) ? series : [];
+    },
+    /* The day chart as one SVG: coordinates in a 0..100 box, so a bar's height
+       is arithmetic instead of a percentage that a flex container has to
+       resolve. Each recorded day draws its min..max band first and its last
+       reading on top; a day without a reading stays a faint empty slot. */
+    statsSvg: function (slots, threshold) {
+      var list = slots || [];
+      var n = Math.max(list.length, 1);
+      var step = 100 / n;
+      var gap = Math.min(step * 0.28, 2.4);
+      var low = typeof threshold === 'number' ? threshold : 20;
+      var parts = ['<svg class="statsvg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'];
+      list.forEach(function (slot, index) {
+        var x = index * step + gap / 2;
+        var w = Math.max(step - gap, step * 0.34);
+        if (!slot.recorded) {
+          // A day without a reading is a tick on the baseline, not a bar: a
+          // full-height ghost would read as a level nobody measured.
+          parts.push('<rect class="sgap" x="' + x.toFixed(2) + '" y="98" width="' + w.toFixed(2) + '" height="2"/>');
+          return;
+        }
+        var value = Math.max(2, Math.min(100, slot.value));
+        var lo = slot.min == null ? value : Math.max(0, Math.min(100, slot.min));
+        var hi = slot.max == null ? value : Math.max(lo, Math.min(100, slot.max));
+        if (hi > lo) {
+          parts.push('<rect class="srange" x="' + x.toFixed(2) + '" y="' + (100 - hi).toFixed(2) +
+            '" width="' + w.toFixed(2) + '" height="' + Math.max(1, hi - lo).toFixed(2) + '"/>');
+        }
+        var cls = 'sbar' + (slot.value <= low ? ' slow' : '') + (slot.today ? ' stoday' : '');
+        parts.push('<rect class="' + cls + '" x="' + x.toFixed(2) + '" y="' + (100 - value).toFixed(2) +
+          '" width="' + w.toFixed(2) + '" height="' + value.toFixed(2) + '"><title>' +
+          RP.escape(slot.label + ' · ' + slot.value + '%' + (hi > lo ? ' (' + lo + '–' + hi + ')' : '') +
+            (slot.samples > 0 ? ' · ' + slot.samples + (RP.lang === 'en' ? ' readings' : ' 次读数') : '')) +
+          '</title></rect>');
+      });
+      parts.push('</svg>');
+      return parts.join('');
+    },
+    /* One slot per calendar day, oldest first: {age, recorded, value, min, max,
+       label, today}. The shell sends only the days that were really measured
+       (age counted back from today), so a day with no reading becomes an empty
+       slot instead of silently shifting the axis. */
+    historySlots: function (device, days) {
+      var need = days === 7 ? 7 : 14;
+      var series = RP.history(device, need);
+      var byAge = {};
+      series.forEach(function (point) {
+        if (point && typeof point.day === 'number') byAge[point.day] = point;
+      });
+      var now = new Date();
+      var out = [];
+      for (var age = need - 1; age >= 0; age -= 1) {
+        var point = byAge[age];
+        var date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - age);
+        out.push({
+          age: age,
+          recorded: !!point,
+          value: point ? Math.max(0, Math.min(100, point.value || 0)) : null,
+          min: point && typeof point.min === 'number' ? Math.max(0, Math.min(100, point.min)) : null,
+          max: point && typeof point.max === 'number' ? Math.max(0, Math.min(100, point.max)) : null,
+          samples: point && typeof point.samples === 'number' ? point.samples : 0,
+          label: (date.getMonth() + 1) + '/' + date.getDate(),
+          today: age === 0
+        });
+      }
+      return out;
     },
 
     /* ---------- lifecycle ---------- */

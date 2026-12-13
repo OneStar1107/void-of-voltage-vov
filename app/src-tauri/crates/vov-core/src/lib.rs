@@ -4,6 +4,8 @@
 //! The crate has no Tauri dependency, so `cargo test` in app/src-tauri runs the
 //! acceptance suite without compiling the WebView shell.
 
+pub mod charge;
+pub mod curve;
 pub mod data;
 pub mod error;
 pub mod i18n;

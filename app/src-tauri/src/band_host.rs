@@ -1484,8 +1484,14 @@ fn build_model(snapshot: &Snapshot, width_dip: f64, height_dip: f64, scale: f64)
             brand: view.device.brand.clone(),
             kind: view.device.device_type.clone(),
             pct: Some(battery as f64),
-            // The digits only, exactly as the panel prints them ("82", "-").
-            pct_text: view.pct.clone(),
+            // The digits only, exactly as the panel prints them ("82", "-"). A
+            // projected level carries the approximation sign so a glance at the
+            // taskbar never mistakes the curve for a measurement.
+            pct_text: if view.est {
+                format!("\u{2248}{}", view.pct)
+            } else {
+                view.pct.clone()
+            },
             state: State::parse(&view.state),
             tip: tip_text(snapshot, view),
         });
@@ -1529,10 +1535,19 @@ fn tip_text(snapshot: &Snapshot, view: &vov_core::DeviceView) -> String {
         return parts.join(" \u{00b7} ");
     }
     let unit = if view.pct == em_dash { "" } else { "%" };
-    format!(
-        "{} \u{00b7} {}{} \u{00b7} {}",
-        view.name_text, view.pct, unit, state_word
-    )
+    let level = if view.est {
+        format!("\u{2248}{}{}", view.pct, unit)
+    } else {
+        format!("{}{}", view.pct, unit)
+    };
+    let mut parts = vec![view.name_text.clone(), level, state_word];
+    if view.est {
+        if let Some(word) = snapshot.i18n.get("trustEstimated") {
+            parts.push(word.clone());
+        }
+    }
+    parts.retain(|part| !part.is_empty());
+    parts.join(" \u{00b7} ")
 }
 
 /// Create the band for one taskbar, inside a window-gate job.

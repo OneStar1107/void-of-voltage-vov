@@ -41,6 +41,86 @@ pub(crate) fn t7_trace(line: &str) {
 }
 
 
+/// One line per power edge in %LOCALAPPDATA%\VOV\edges.log.
+///
+/// The owner asked to compare VOV against the vendor application at exactly the
+/// moments that matter: put on the dock, taken off, cable in, cable out. VOV
+/// cannot read another application's window (and would not: the vendor's number
+/// comes from the same bytes we read), so it records *its* reading and the raw
+/// answer at each edge instead. If the vendor app shows a different number at
+/// the same second, the log shows which side was reading what.
+///
+/// Capped at `EDGE_LOG_BYTES`: the file keeps the newest 200 lines once it grows
+/// past that, so a long-running install cannot accumulate an unbounded log.
+pub(crate) fn edge_log(line: &str) {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return };
+    let path = std::path::PathBuf::from(local).join("VOV").join("edges.log");
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
+    append_capped(&path, &format!("{stamp} {line}"));
+}
+
+/// Append one line, rotating to the newest 200 lines once the file is over
+/// [EDGE_LOG_BYTES]. Split out so the cap is testable without touching the
+/// real profile.
+fn append_capped(path: &std::path::Path, line: &str) {
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.len() > EDGE_LOG_BYTES {
+            if let Ok(existing) = std::fs::read_to_string(path) {
+                let lines: Vec<&str> = existing.lines().collect();
+                let start = lines.len().saturating_sub(200);
+                let kept = lines[start..].join("\n");
+                let _ = std::fs::write(path, format!("{kept}\n"));
+            }
+        }
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        use std::io::Write as _;
+        let _ = file.write_all(format!("{line}\n").as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod edge_tests {
+    use super::*;
+
+    #[test]
+    fn the_edge_log_keeps_the_newest_lines_and_never_grows_without_bound() {
+        let dir = std::env::temp_dir().join(format!("vov-edge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("edges.log");
+        let filler = "x".repeat(120);
+        for index in 0..2000 {
+            append_capped(&path, &format!("line-{index}-{filler}"));
+        }
+        let text = std::fs::read_to_string(&path).expect("log");
+        let bytes = std::fs::metadata(&path).expect("meta").len();
+        assert!(
+            bytes <= EDGE_LOG_BYTES + 200,
+            "the log grew to {bytes} bytes"
+        );
+        assert!(text.contains("line-1999-"), "the newest line is kept");
+        assert!(!text.contains("line-0-"), "the oldest line was retired");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+const EDGE_LOG_BYTES: u64 = 64 * 1024;
+
+/// True when the pass crossed the on-power line in either direction: put on a
+/// dock or cable, or taken off. A 2.4G device dozing into `Offline` every few
+/// minutes is not an edge and must not fill the log.
+fn power_edge(previous: vov_core::PowerState, next: vov_core::PowerState) -> bool {
+    let on_power = |state: vov_core::PowerState| {
+        matches!(
+            state,
+            vov_core::PowerState::Charging | vov_core::PowerState::FullOnPower
+        )
+    };
+    on_power(previous) != on_power(next)
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanDevice {
@@ -370,6 +450,15 @@ pub async fn vov_wizard_finish(
                 chip_show: true,
                 tray_show: true,
                 widget_show: true,
+                power_since: 0,
+                charge_start: 0,
+                charge_entry: 0,
+                charge_rate: 0.0,
+                charge_samples: 0,
+                drain_samples: 0,
+                power_off_at: 0,
+                sleep_drain: 0.0,
+                sleep_samples: 0,
             };
             store
                 .upsert_device(device)
@@ -463,6 +552,11 @@ const CHARGE_GRACE_MS: u64 = 90_000;
 /// instant the hardware sees them, and a two-second poll put a visible delay
 /// between the plug and the bolt. This is the cadence the vendor tools use while
 /// someone is sitting in front of the machine.
+/// How often the projected charge level is allowed to move the UI. One minute
+/// is finer than the curve (a percent takes 3-5 minutes near full) and coarse
+/// enough that a docked headset does not turn into a repaint timer.
+const CHARGE_TICK_MS: u64 = 60_000;
+
 const CHARGE_POLL_FAST_MS: u64 = 500;
 /// Away from the machine: two seconds. Slow enough that the peripheral's own
 /// firmware can still fall asleep (a 500 ms poll would keep waking it and the
@@ -510,6 +604,10 @@ pub fn watch_wake(app: AppHandle) {
         let mut misses: std::collections::BTreeMap<String, u8> =
             std::collections::BTreeMap::new();
         let mut last_wait = 0u64;
+        // The projected charge level only moves with the clock, so nothing else
+        // in this loop would ever repaint it. One tick a minute is enough: at the
+        // top of the curve a whole percent takes five minutes.
+        let mut last_charge_tick = 0u64;
         loop {
             let now = vov_core::rules::now_millis() as u64;
             let mut charging: Vec<WatchedRow> = Vec::new();
@@ -617,13 +715,20 @@ pub fn watch_wake(app: AppHandle) {
                                 .with_online(false)
                                 .with_transport(row.transport);
                         let state = app.state::<AppState>();
-                        let changed = state
+                        let applied = state
                             .store
                             .lock()
                             .ok()
-                            .and_then(|mut store| store.apply_reading(&row.id, &update).ok())
-                            .map(|applied| applied.changed)
-                            .unwrap_or(false);
+                            .and_then(|mut store| store.apply_reading(&row.id, &update).ok());
+                        let changed = applied.as_ref().map(|item| item.changed).unwrap_or(false);
+                        if let Some(item) = &applied {
+                            if power_edge(item.previous_power, item.power) {
+                                edge_log(&format!(
+                                    "id={} edge={:?}->{:?} level=none (no answer) provider={}",
+                                    row.id, item.previous_power, item.power, row.provider
+                                ));
+                            }
+                        }
                         if row.id.contains("36f9") {
                             t7_trace(&format!("miss applied id={} changed={changed}", row.id));
                         }
@@ -642,17 +747,46 @@ pub fn watch_wake(app: AppHandle) {
                         .with_asleep(false)
                         .with_transport(row.transport);
                 let state = app.state::<AppState>();
-                let changed = state
+                let applied = state
                     .store
                     .lock()
                     .ok()
-                    .and_then(|mut store| store.apply_reading(&row.id, &update).ok())
-                    .map(|applied| applied.changed)
-                    .unwrap_or(false);
+                    .and_then(|mut store| store.apply_reading(&row.id, &update).ok());
+                let changed = applied.as_ref().map(|item| item.changed).unwrap_or(false);
+                if let Some(item) = &applied {
+                    if power_edge(item.previous_power, item.power) {
+                        // The edge read itself: the level this pass measured, or
+                        // "none" when the answer carries no level (a dock takes
+                        // the level away but still proves power).
+                        edge_log(&format!(
+                            "id={} edge={:?}->{:?} level={:?} charge={:?} provider={}",
+                            row.id,
+                            item.previous_power,
+                            item.power,
+                            reading.battery,
+                            reading.charge,
+                            row.provider
+                        ));
+                    }
+                }
                 if row.id.contains("36f9") {
                     t7_trace(&format!("applied id={} changed={changed}", row.id));
                 }
                 if changed {
+                    changed_any = true;
+                }
+            }
+            if has_on_power && now.saturating_sub(last_charge_tick) >= CHARGE_TICK_MS {
+                last_charge_tick = now;
+                let ticked = {
+                    let state = app.state::<AppState>();
+                    state
+                        .store
+                        .lock()
+                        .map(|mut store| store.charge_tick(now))
+                        .unwrap_or(false)
+                };
+                if ticked {
                     changed_any = true;
                 }
             }
@@ -665,9 +799,9 @@ pub fn watch_wake(app: AppHandle) {
                     let _ = app.emit("vov://state", &snapshot);
                     crate::band_host::refresh(&app);
                     crate::tray::refresh(&app, &snapshot);
-                    // A wake is a real reading, so it is also an alert moment: a
-                    // device that woke below the threshold, or that came back onto
-                    // power, must not wait for the next full read to say so.
+                    // A window a projection moved is not a new reading, so the
+                    // alert path below still only fires on real samples; the
+                    // emit above is what repaints the digit.
                     crate::notify::after_read(&app, &snapshot);
                 }
             }
@@ -994,6 +1128,15 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     chip_show: true,
                     tray_show: true,
                     widget_show: true,
+                    power_since: 0,
+                    charge_start: 0,
+                    charge_entry: 0,
+                    charge_rate: 0.0,
+                    charge_samples: 0,
+                    drain_samples: 0,
+                    power_off_at: 0,
+                    sleep_drain: 0.0,
+                    sleep_samples: 0,
                 };
                 let id = candidate.id.clone();
                 touched.insert(id.clone());

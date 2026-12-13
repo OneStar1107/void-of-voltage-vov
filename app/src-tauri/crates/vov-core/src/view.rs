@@ -23,6 +23,12 @@ pub struct DeviceView {
     pub pct: String,
     pub remaining: Option<Remaining>,
     pub remain_text: String,
+    /// True when `pct` (and the flattened `battery`) is the projected level of
+    /// a charging device that stopped reporting, not a measurement. The UI must
+    /// mark it ("≈", "约", 估算) instead of presenting it as a reading.
+    pub est: bool,
+    /// Minutes to full that go with the projection; None when `pct` is measured.
+    pub est_minutes: Option<i64>,
     pub name_text: String,
     pub brand_label: String,
     pub brand_abbr: String,
@@ -114,6 +120,8 @@ impl DeviceView {
             pct,
             remaining,
             remain_text,
+            est: false,
+            est_minutes: None,
             name_text,
             brand_label,
             brand_abbr,

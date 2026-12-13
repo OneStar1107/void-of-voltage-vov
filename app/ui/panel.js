@@ -73,9 +73,10 @@
   function minPct() {
     var found = [];
     RP.visible().forEach(function (device) {
-      if (device.pct === '\u2014') return;
-      var n = parseInt(device.pct, 10);
-      if (!isNaN(n)) found.push(n);
+      /* `battery` is the number the surface paints, projected estimate included;
+         `pct` may carry the approximation sign on a docked device. */
+      if (device.battery == null) return;
+      found.push(device.battery);
     });
     return found.length ? Math.min.apply(null, found) : null;
   }
@@ -92,7 +93,7 @@
   }
 
   function rowFor(device) {
-    var pct = device.pct || '\u2014';
+    var pct = RP.fmtPct(device) || '\u2014';
     var button = document.createElement('button');
     button.type = 'button';
     button.className = 'prow' +

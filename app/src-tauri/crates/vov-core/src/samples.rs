@@ -130,6 +130,30 @@ impl Samples {
         trend(&self.points)
     }
 
+    /// Percent per hour implied by the ring's own endpoints, with the span it
+    /// covered in hours.
+    ///
+    /// This is the runtime forecast's freshest evidence: two real levels and the
+    /// wall clock between them. It refuses short windows (rounding would dominate
+    /// a one-percent drop) and rises, which are charge evidence, not drain.
+    pub fn slope_per_hour(&self) -> Option<(f64, f64)> {
+        let first = self.points.first()?;
+        let last = self.points.last()?;
+        if last.t_ms <= first.t_ms {
+            return None;
+        }
+        let hours = (last.t_ms - first.t_ms) as f64 / 3_600_000.0;
+        if hours < 0.25 {
+            return None;
+        }
+        let drop = f64::from(first.level) - f64::from(last.level);
+        if drop < 1.0 {
+            return None;
+        }
+        let rate = drop / hours;
+        (0.05..=120.0).contains(&rate).then_some((rate, hours))
+    }
+
     /// Drop one device's history, for a row the user forgot.
     pub fn clear(&mut self) {
         self.points.clear();

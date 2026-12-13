@@ -688,12 +688,34 @@ kbd {
 }
 .chart i {
   flex: 1;
-  background: rgba(242, 242, 245, .72);
-  min-height: 2px;
   position: relative;
-  transition: height var(--t);
+  /* Stretch to the chart's own height and scale the fill inside it: a
+     percentage height on a flex item is reliable in Chrome but not across
+     engines, and this chart is the page's main evidence. */
+  align-self: stretch;
+  min-height: 0;
+  background: transparent;
 }
-.chart i.low { background: var(--red); }
+.chart i .fill {
+  position: absolute;
+  inset: 0;
+  background: rgba(242, 242, 245, .72);
+  transform-origin: bottom;
+  transition: transform var(--t);
+}
+.chart i.low .fill { background: var(--red); }
+/* The min..max band inside a day, and a day with no reading at all. */
+.chart i .rng { position: absolute; left: 0; right: 0; background: var(--mut2); opacity: .38; pointer-events: none; }
+.chart i.gap { background: transparent; border: 1px dashed var(--line2); opacity: .55; }
+.chartbox { margin-top: 14px; }
+/* The day chart is one SVG in a 0..100 box: its heights are arithmetic, not a
+   percentage a flex container has to resolve. */
+.statsvg { display: block; width: 100%; height: 104px; border-bottom: 1px solid var(--line2); }
+.statsvg .sbar { fill: rgba(242, 242, 245, .72); }
+.statsvg .sbar.slow { fill: var(--red); }
+.statsvg .sbar.stoday { fill: #ffffff; }
+.statsvg .srange { fill: var(--mut2); opacity: .38; }
+.statsvg .sgap { fill: var(--line2); opacity: .3; }
 .chart-x { display: flex; gap: 3px; margin-top: 5px; }
 .chart-x span { flex: 1; text-align: center; font: 500 9px/1 var(--mono); color: var(--mut2); }
 .statsempty {

@@ -86,6 +86,15 @@ fn sample_device(battery: Option<i32>, charging: bool, asleep: bool) -> Device {
         chip_show: true,
         tray_show: true,
         widget_show: true,
+        power_since: 0,
+        charge_start: 0,
+        charge_entry: 0,
+        charge_rate: 0.0,
+        charge_samples: 0,
+        drain_samples: 0,
+        power_off_at: 0,
+        sleep_drain: 0.0,
+        sleep_samples: 0,
     }
 }
 

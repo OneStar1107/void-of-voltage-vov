@@ -199,6 +199,47 @@ pub struct Device {
     /// slots, and the other way round.
     #[serde(default = "default_true", rename = "widgetShow")]
     pub widget_show: bool,
+    /// When the row last became a charge candidate (docked or on a cable), in ms
+    /// since the Unix epoch, and when its level was last really measured at that
+    /// moment. Together they anchor the projected level that keeps a docked
+    /// XIBERIA T7 GT from freezing at the number it had when it went down.
+    ///
+    /// 0 means "not on power": the anchor only exists while the device charges.
+    #[serde(default, rename = "powerSince", skip_serializing_if = "is_zero")]
+    pub power_since: u64,
+    /// When this charge session started, and the level it started at. Kept apart
+    /// from [Device::power_since] because a real reading while on power moves the
+    /// anchor forward but does not start a new session; these two are what the
+    /// learned curve is measured against when the device comes off power.
+    #[serde(default, rename = "chargeStart", skip_serializing_if = "is_zero")]
+    pub charge_start: u64,
+    #[serde(default, rename = "chargeEntry", skip_serializing_if = "is_zero_i32")]
+    pub charge_entry: i32,
+    /// Learned multiplier on the reference charging curve (1.0 = the table in
+    /// [crate::charge]). 0 in an old state file means "not learned yet".
+    #[serde(default, rename = "chargeRate", skip_serializing_if = "is_zero_f64")]
+    pub charge_rate: f64,
+    /// How many real measurements have shaped [Device::charge_rate]. The UI does
+    /// not draw it; it exists so the estimate can say how sure it is and so a
+    /// single session cannot be mistaken for a learned curve.
+    #[serde(default, rename = "chargeSamples", skip_serializing_if = "is_zero_u32")]
+    pub charge_samples: u32,
+    /// How many real drops have shaped [Device::drain] (percent per hour).
+    #[serde(default, rename = "drainSamples", skip_serializing_if = "is_zero_u32")]
+    pub drain_samples: u32,
+    /// Standby pace in percent per hour: learned only from windows where the
+    /// device was asleep (the 2.4G firmware doze) and then answered again.
+    /// Kept apart from [Device::drain] because "how long will it last while I
+    /// use it" and "how much does it lose overnight" are different questions.
+    #[serde(default, rename = "sleepDrain", skip_serializing_if = "is_zero_f64")]
+    pub sleep_drain: f64,
+    #[serde(default, rename = "sleepSamples", skip_serializing_if = "is_zero_u32")]
+    pub sleep_samples: u32,
+    /// When the row last left power, in ms since the epoch. A discharge sample
+    /// only counts when the earlier level was measured after this instant, so a
+    /// drop that spans a charge session can never be read as runtime.
+    #[serde(default, rename = "powerOffAt", skip_serializing_if = "is_zero")]
+    pub power_off_at: u64,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -206,6 +247,18 @@ fn is_false(value: &bool) -> bool {
 }
 
 fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
+fn is_zero_i32(value: &i32) -> bool {
+    *value == 0
+}
+
+fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.0
+}
+
+fn is_zero_u32(value: &u32) -> bool {
     *value == 0
 }
 
@@ -332,7 +385,7 @@ impl DeviceState {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Remaining {
     pub charging: bool,
     pub minutes: i64,
@@ -351,4 +404,10 @@ pub struct HistoryPoint {
     /// charging look like a peak instead of one flat reading.
     #[serde(default)]
     pub max: i32,
+    /// How many real readings this bucket holds. 0 means an old state file or
+    /// the ring fallback, where the count is not known; the UI decides whether
+    /// to print it. A day with one reading is not the same evidence as a day
+    /// with forty, and the chart says so.
+    #[serde(default)]
+    pub samples: u32,
 }

@@ -2144,6 +2144,34 @@ mod tests {
     }
 
     #[test]
+    fn a_projected_level_stays_inside_its_plate() {
+        // A docked headset's number carries the approximation sign ("≈97"), one
+        // glyph wider than the widest reading the old test covered. It must still
+        // be content-sized, never clipped by the plate.
+        for skin in [Skin::Void, Skin::Aurora, Skin::Porcelain] {
+            for form in [Form::Chip, Form::Capsule] {
+                let mut dev = device("d", "xiberia", "headset", Some(97.0), State::Charging);
+                dev.pct_text = "\u{2248}97".to_string();
+                let frame = render(&model(form, skin, Theme::Dark, vec![dev]));
+                let hit = &frame.hits[0];
+                let right = ((hit.x + hit.w) * 1.5).ceil() as u32;
+                let mut inked_right = 0u32;
+                for y in 0..frame.height {
+                    for x in 0..frame.width {
+                        if pixel(&frame, x, y)[3] > 0 {
+                            inked_right = inked_right.max(x);
+                        }
+                    }
+                }
+                assert!(
+                    inked_right < right,
+                    "{skin:?} {form:?} painted past its plate: ink at {inked_right} >= {right}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn every_row_stays_inside_a_narrow_band() {
         // 120 DIP cannot hold four VOID chips (4 x 62 + 3 x 3 + 12 = 269), so the
         // row must drop devices instead of overflowing.
@@ -2344,6 +2372,16 @@ mod tests {
                     frames.push((frame, crate::bmp::theme_background(theme)));
                 }
             }
+        }
+        // The projected level is the only reading wider than "100%" (it carries
+        // the approximation sign); one frame exists so the glyph can be eyeballed
+        // instead of trusted.
+        for skin in [Skin::Void, Skin::Aurora, Skin::Porcelain] {
+            let mut projected = device("d", "xiberia", "headset", Some(97.0), State::Charging);
+            projected.pct_text = "\u{2248}97".to_string();
+            let frame = render(&model(Form::Chip, skin, Theme::Dark, vec![projected]));
+            let name = format!("{}-chip-estimate.bmp", skin.key());
+            crate::bmp::write_bmp(&root.join(name), &frame).expect("bmp");
         }
         let (width, height, pixels) = crate::bmp::contact_sheet(&frames, 8);
         crate::bmp::write_bgra(&root.join("contact-sheet.bmp"), width, height, &pixels)
