@@ -6,7 +6,7 @@
 
 [演示](#演示) · [核心能力](#核心能力) · [项目细节](#项目细节) · [快速开始](#快速开始) · [从源码构建](#从源码构建) · [文档](#文档地图) · [隐私与安全](#隐私与安全) · [许可](#许可) · [English](README.en.md)
 
-![release](https://img.shields.io/github/v/release/OneStar1107/VOV?label=release&color=FF002C)
+![release](https://img.shields.io/github/v/release/Ysto1oarX/VOV?label=release&color=FF002C)
 ![platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563EB)
 ![stack](https://img.shields.io/badge/Tauri%202-Rust-4F46E5)
 ![license](https://img.shields.io/badge/license-GPL--3.0--only-007EC6)
@@ -190,7 +190,7 @@ VOV 把鼠标、键盘、耳机、手柄的电量放到你已经在看的地方�
 
 | 下载 | 说明 |
 | --- | --- |
-| [VOV 免安装包](https://github.com/OneStar1107/VOV/releases/latest) | 解压到任意目录，双击 `vov.exe`；免管理员、无服务、不写设备设置 |
+| [VOV 免安装包](https://github.com/Ysto1oarX/VOV/releases/latest) | 解压到任意目录，双击 `vov.exe`；免管理员、无服务、不写设备设置 |
 
 Windows 10 / 11 x64，需要系统自带的 **WebView2**（Windows 11 自带；Windows 10 一般也已随 Edge 安装）。
 
@@ -253,4 +253,4 @@ npx @tauri-apps/cli build --bundles nsis
 
 ---
 
-Made by [OneStar1107](https://github.com/OneStar1107) · [GPL-3.0-only](LICENSE)
+Made by [Ysto1oarX](https://github.com/Ysto1oarX) · [GPL-3.0-only](LICENSE)

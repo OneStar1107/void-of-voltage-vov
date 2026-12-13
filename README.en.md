@@ -6,7 +6,7 @@
 
 [Demo](#demo) · [Capabilities](#capabilities) · [Details](#details) · [Quick start](#quick-start) · [Build from source](#build-from-source) · [Docs](#documentation-map) · [Privacy & security](#privacy-and-security) · [License](#license) · [中文](README.md)
 
-![release](https://img.shields.io/github/v/release/OneStar1107/VOV?label=release&color=FF002C)
+![release](https://img.shields.io/github/v/release/Ysto1oarX/VOV?label=release&color=FF002C)
 ![platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563EB)
 ![stack](https://img.shields.io/badge/Tauri%202-Rust-4F46E5)
 ![license](https://img.shields.io/badge/license-GPL--3.0--only-007EC6)
@@ -190,7 +190,7 @@ Startup timeline, memory and idle CPU are measured in [PERFORMANCE.md](PERFORMAN
 
 | Download | Notes |
 | --- | --- |
-| [VOV portable build](https://github.com/OneStar1107/VOV/releases/latest) | Unzip anywhere and run `vov.exe`; no admin, no service, no device writes |
+| [VOV portable build](https://github.com/Ysto1oarX/VOV/releases/latest) | Unzip anywhere and run `vov.exe`; no admin, no service, no device writes |
 
 Windows 10 / 11 x64 with the system **WebView2** runtime (bundled with Windows 11, normally present on Windows 10 through Edge).
 
@@ -253,4 +253,4 @@ Third-party dependencies keep their own licenses. Brands with a public simplifie
 
 ---
 
-Made by [OneStar1107](https://github.com/OneStar1107) · [GPL-3.0-only](LICENSE)
+Made by [Ysto1oarX](https://github.com/Ysto1oarX) · [GPL-3.0-only](LICENSE)

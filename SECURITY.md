@@ -28,7 +28,7 @@ VOV 是一个只读的本机外设电量工具：
 
 ## 更新校验
 
-- 只从 <code>github.com/OneStar1107/VOV</code> 的 Release 下载。
+- 只从 <code>github.com/Ysto1oarX/VOV</code> 的 Release 下载。
 - 只接受名为 <code>VOV-&lt;版本&gt;-win64.zip</code> 的附件，并校验 zip 内的文件清单。
 - HTTPS 由系统 WebView2 / Rust 网络栈完成。
 - **没有代码签名**：安装包是自签名构建，其他电脑首次运行可能出现 SmartScreen「未知发布者」。这是已知限制，不是漏洞；如果你需要可验证签名的构建，请邮件联系作者 hyx110702@163.com。
