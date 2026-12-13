@@ -24,21 +24,45 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 45
+    # Incremental builds only bloat the cache: the whole target directory is
+    # packaged and unpacked on every run, and a CI checkout never benefits from
+    # the extra scratch files. Measured locally they were 41% of target.
+    env:
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
+
+      # The tag is the public number. Fail before spending eight minutes on a
+      # build when the tag and the version file disagree, or when the number is
+      # not MAJOR.MINOR.PATCH (both are what the installer and About page show).
+      - name: Version guard
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node tools/version-guard.mjs --ci
 
       - name: Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cargo cache
+      # Two entries, not one. Dependency sources are small and only change with
+      # Cargo.lock; the build output is gigabytes. Keeping them apart means a
+      # dependency bump re-uploads a few hundred megabytes instead of two, and
+      # the big entry survives anything that does not touch the lock file.
+      - name: Cache cargo sources
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            app/src-tauri/target
-          key: vov-${{ runner.os }}-${{ hashFiles('app/src-tauri/Cargo.lock', 'app/src-tauri/**/Cargo.toml') }}
-          restore-keys: vov-${{ runner.os }}-
+          key: vov-src-${{ runner.os }}-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+          restore-keys: vov-src-${{ runner.os }}-
+
+      # Keyed on Cargo.lock only. The release number lives in Cargo.toml, so
+      # hashing Cargo.toml used to throw away the 2 GB entry at every release.
+      - name: Cache build output
+        uses: actions/cache@v4
+        with:
+          path: app/src-tauri/target
+          key: vov-target-${{ runner.os }}-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+          restore-keys: vov-target-${{ runner.os }}-
 
       - name: Test (all crates)
         working-directory: app/src-tauri
@@ -49,7 +73,7 @@ jobs:
         run: cargo build --release
 
       # Only a tag ships an installer; everyday pushes stop after the build so
-      # the check finishes in about a minute instead of five to six.
+      # the check stays around three to four minutes instead of adding NSIS.
       - name: Installer
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
