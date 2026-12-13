@@ -227,6 +227,7 @@ const BRAND_NAMES: &[(&str, &str)] = &[
     ("scuf", "scuf"),
     ("hori", "hori"),
     ("somic", "somic"),
+    ("wizzar", "wizzar"),
     ("newmen", "newmen"),
     ("epos", "epos"),
     ("flydigi", "flydigi"),
