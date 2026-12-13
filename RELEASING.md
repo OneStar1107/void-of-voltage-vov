@@ -10,6 +10,7 @@
    **安装包**：`powershell -File tools/build-installer.ps1`。它通过 `tools/fetch-nsis.ps1` 找 `makensis`：`$env:NSISDIR` → PATH → 已安装的 NSIS → 仓库自带的 `tools/vendor/nsis-3.13-win64.zip` → winget，不再需要手工解压到 `%TEMP%\nsis310`。它把 `tools/installer/vov.nsi` 里的版本号、payload 一起打进 `dist\VOV<版本>.exe`（文件名是 应用名+版本号，跟 TIM 一样）；装完在「设置 → 应用」里有卸载条目，卸载问你是否保留 `%APPDATA%\VOV`。
 5. **跑一遍**：解压后的 `vov.exe` 必须能启动、任务栏与小组件正常，再发布。
 6. **提交与打标签**：`git commit` → `git tag v<版本>` → `git push origin main --tags`。
+   CI（`.github/workflows/ci.yml`）平时推送只跑测试与 release 构建；**推送 `v*` 标签的那一次**才额外构建 NSIS 安装包，并作为 `VOV-installer` 构建产物上传（Actions 页面可下载）。本机仍按第 4 步自己打安装包，两者互不影响。只改 `.md` 和 README/品牌图的提交不触发 CI。
 7. **发 Release**：把本节更新说明单独存成 `dist/notes-<版本>.md`，再 `gh release create v<版本> dist/VOV-<版本>-win64.zip dist/VOV<版本>.exe --title "VOV <版本>" --notes-file dist/notes-<版本>.md`。不要用整份 CHANGELOG 当 Release 说明。
 8. **核对**：Release 页面里的 zip 可下载、大小正确；About 的 homepage 指向 latest release。
 
