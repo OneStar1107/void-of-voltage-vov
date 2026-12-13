@@ -295,6 +295,8 @@ Code is released under the [GNU General Public License v3.0](LICENSE), SPDX iden
 
 The name, logo, wordmark, app icon and screenshots are **not covered by the code license** and remain all rights reserved; the GPL grants no trademark rights. Remove and replace those brand assets when you redistribute a modified version; see [TRADEMARK.md](TRADEMARK.md).
 
+**Name**: the full name is `Void Of Voltage`; the repository, tags, asset filenames and everyday prose all use the short name `VOV`. Write `Void Of Voltage (VOV)` on first mention, then VOV only — the full name stays in legal files, the installer product name and window titles.
+
 Third-party dependencies keep their own licenses. Brands with a public simplified mark use Simple Icons graphic data (CC0); the rest use monograms drawn for VOV. Both remain the trademarks of their owners and are used only to say which brand a device belongs to.
 
 ---

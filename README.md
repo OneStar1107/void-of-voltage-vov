@@ -295,6 +295,8 @@ node tools/linkage-check.mjs
 
 名称、Logo、wordmark、应用图标与截图**不随代码授权**，仍保留所有权利；GPL 不授权商标。二次分发修改版时须移除并替换这些品牌资产，见 [TRADEMARK.md](TRADEMARK.md)。
 
+**名字**：正式名称是 `Void Of Voltage`；仓库、标签、资产文件名与日常描述统一用简称 `VOV`。文档和界面里首次出现写成 `Void Of Voltage（VOV）`，之后一律用 VOV——只有法律文件、安装包产品名和窗口标题保留全名。
+
 第三方依赖各自沿用其原有许可。有公开简化标的品牌使用 Simple Icons 的图形数据（CC0），其余品牌使用 VOV 自己画的几何字标；两者都是各厂商商标，只用于标明设备属于哪个品牌。
 
 ---
