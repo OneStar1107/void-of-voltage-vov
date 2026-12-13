@@ -142,12 +142,13 @@ Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.
 | 文件 | 内容 |
 | --- | --- |
 | <code>hero.png</code> | 三套皮肤的“我的设备”页 |
-| <code>demo.gif</code> | 三套皮肤 × 我的设备 / 外观 / 小组件，九帧 |
+| <code>demo.gif</code> | 三套皮肤 × 我的设备 / 外观 / 小组件 |
 | <code>panels.png</code> | 三套面板结构 |
 | <code>widget-forms.png</code> | VOID 六种小组件形态 |
 | <code>widget-void.png</code> | 桌面上的 VOID 多设备小组件 |
 | <code>tray-icons.png</code> | 三套皮肤的 24px 托盘设备图标 |
-| <code>tray-theme.png</code> | 深色 / 浅色任务栏的墨色与电量色 |
+| <code>brand-marks.png</code> | 73 个品牌标在深色 / 浅色任务栏下的墨色与四档电量色（托盘真实 24px 位图） |
+| <code>brand-marks-list.png</code> | 73 个品牌标带名字的一览，深色 / 浅色各一套 |
 | <code>status.png</code> | 八种状态词汇 |
 | <code>startup.png</code> | 冷启动时间线 |
 | <code>about.png</code> | 关于页的版本、体积、内存、CPU、后台网络与写入次数 |

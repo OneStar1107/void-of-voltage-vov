@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { BRAND_IDS } from './tray-marks-core.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ui = path.join(root, 'app', 'ui');
@@ -30,8 +31,11 @@ function pathOf(svg, label) {
 
 const brandMark = load('brand-marks.js', 'brandMark');
 const typeMark = load('type-marks.js', 'typeMark');
+// One list, two consumers: the band sheet and the tray mask table both follow
+// tools/tray-marks-core.mjs, so a brand can never exist in one and not the other.
+// 'any' is the placeholder tile drawn by the renderer itself, not a brand.
 const brands = {};
-for (const id of ['rog', 'logitech', 'razer', 'steelseries', 'nintendo', 'xbox', 'sony', 'siberia', 'mchose']) {
+for (const id of BRAND_IDS.filter((value) => value !== 'any')) {
   brands[id] = pathOf(brandMark(id, 24), 'brand ' + id);
 }
 const types = {};

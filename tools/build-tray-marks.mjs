@@ -37,6 +37,18 @@ new Function('window', markSource)(sandbox);
 const brandMark = sandbox.brandMark;
 const brandMarkCompact = sandbox.brandMarkCompact;
 if (typeof brandMark !== 'function') throw new Error('app/ui/brand-marks.js did not expose brandMark()');
+// The stored order has to match the sheet, otherwise every mask lands on the
+// wrong brand. The module exports the ids it really has, so a drift fails here
+// instead of silently painting a Razer snake on a Logitech mouse.
+// The stored order has to match the sheet, otherwise every mask lands on the
+// wrong brand. The module exports the ids it really has, plus the neutral
+// fallback tile the tray appends here.
+const moduleIds = (sandbox.BRAND_IDS || []).concat(['any']);
+if (!Array.isArray(moduleIds) || moduleIds.length !== BRAND_IDS.length ||
+  BRAND_IDS.some((id, index) => moduleIds[index] !== id)) {
+  throw new Error('tray-marks-core BRAND_IDS is out of sync with app/ui/brand-marks.js (' +
+    BRAND_IDS.length + ' vs ' + moduleIds.length + ')');
+}
 
 /** The svg for one brand at one box size, small-size substitute where needed. */
 function markSvg(id, px) {

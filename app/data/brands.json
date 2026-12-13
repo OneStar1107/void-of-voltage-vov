@@ -35,17 +35,341 @@
     "abbr": "XBX",
     "color": "#107C10"
   },
+  "sony": {
+    "zh": "索尼",
+    "en": "Sony",
+    "abbr": "SNY",
+    "color": "#7C8CFF"
+  },
+  "microsoft": {
+    "zh": "微软",
+    "en": "Microsoft",
+    "abbr": "MS",
+    "color": "#5E5E5E"
+  },
+  "hyperx": {
+    "zh": "极度未知",
+    "en": "HyperX",
+    "abbr": "HPX",
+    "color": "#E0002A"
+  },
+  "coolermaster": {
+    "zh": "酷冷至尊",
+    "en": "Cooler Master",
+    "abbr": "CM",
+    "color": "#1E9BD7"
+  },
+  "sennheiser": {
+    "zh": "森海塞尔",
+    "en": "Sennheiser",
+    "abbr": "SEN",
+    "color": "#0B5CFF"
+  },
+  "poly": {
+    "zh": "缤特力",
+    "en": "Poly",
+    "abbr": "PLY",
+    "color": "#C8102E"
+  },
+  "cherry": {
+    "zh": "樱桃",
+    "en": "Cherry",
+    "abbr": "CH",
+    "color": "#E4002B"
+  },
+  "zowie": {
+    "zh": "卓威",
+    "en": "ZOWIE",
+    "abbr": "ZW",
+    "color": "#D0021B"
+  },
+  "roccat": {
+    "zh": "冰豹",
+    "en": "ROCCAT",
+    "abbr": "RC",
+    "color": "#00AEEF"
+  },
+  "epos": {
+    "zh": "音珀",
+    "en": "EPOS",
+    "abbr": "EP",
+    "color": "#0057B8"
+  },
+  "beyerdynamic": {
+    "zh": "拜雅动力",
+    "en": "Beyerdynamic",
+    "abbr": "BD",
+    "color": "#1E1E1E"
+  },
+  "moondrop": {
+    "zh": "水月雨",
+    "en": "Moondrop",
+    "abbr": "MD",
+    "color": "#5F6CAF"
+  },
+  "edifier": {
+    "zh": "漫步者",
+    "en": "Edifier",
+    "abbr": "ED",
+    "color": "#2D3436"
+  },
+  "turtlebeach": {
+    "zh": "乌龟海岸",
+    "en": "Turtle Beach",
+    "abbr": "TB",
+    "color": "#00A651"
+  },
+  "somic": {
+    "zh": "硕美科",
+    "en": "Somic",
+    "abbr": "SM",
+    "color": "#0984E3"
+  },
+  "hhkb": {
+    "zh": "HHKB",
+    "en": "HHKB",
+    "abbr": "HK",
+    "color": "#4A4A4A"
+  },
+  "realforce": {
+    "zh": "燃风",
+    "en": "Realforce",
+    "abbr": "RF",
+    "color": "#C0392B"
+  },
+  "jellykey": {
+    "zh": "Jelly Key",
+    "en": "Jelly Key",
+    "abbr": "JK",
+    "color": "#FD79A8"
+  },
+  "matrix": {
+    "zh": "Matrix",
+    "en": "Matrix",
+    "abbr": "MT",
+    "color": "#A29BFE"
+  },
+  "scuf": {
+    "zh": "SCUF",
+    "en": "SCUF",
+    "abbr": "SC",
+    "color": "#C8102E"
+  },
+  "nacon": {
+    "zh": "Nacon",
+    "en": "Nacon",
+    "abbr": "NC",
+    "color": "#0057B8"
+  },
+  "powera": {
+    "zh": "PowerA",
+    "en": "PowerA",
+    "abbr": "PA",
+    "color": "#2B2B2B"
+  },
+  "hori": {
+    "zh": "Hori",
+    "en": "Hori",
+    "abbr": "HO",
+    "color": "#E4002B"
+  },
+  "pulsar": {
+    "zh": "Pulsar",
+    "en": "Pulsar",
+    "abbr": "PU",
+    "color": "#7B61FF"
+  },
+  "finalmouse": {
+    "zh": "Finalmouse",
+    "en": "Finalmouse",
+    "abbr": "FM",
+    "color": "#E74C3C"
+  },
+  "xtrfy": {
+    "zh": "Xtrfy",
+    "en": "Xtrfy",
+    "abbr": "XT",
+    "color": "#FF3B30"
+  },
+  "qpad": {
+    "zh": "QPAD",
+    "en": "QPAD",
+    "abbr": "QP",
+    "color": "#00A878"
+  },
+  "mionix": {
+    "zh": "Mionix",
+    "en": "Mionix",
+    "abbr": "MX",
+    "color": "#9B59B6"
+  },
+  "delux": {
+    "zh": "多彩",
+    "en": "Delux",
+    "abbr": "DX",
+    "color": "#E67E22"
+  },
+  "raijintek": {
+    "zh": "雷迦",
+    "en": "Raijintek",
+    "abbr": "RJ",
+    "color": "#2C3E50"
+  },
+  "wooting": {
+    "zh": "Wooting",
+    "en": "Wooting",
+    "abbr": "WO",
+    "color": "#00A3E0"
+  },
+  "dareu": {
+    "zh": "达尔优",
+    "en": "DAREU",
+    "abbr": "D",
+    "color": "#FF6A00"
+  },
+  "rapoo": {
+    "zh": "雷柏",
+    "en": "Rapoo",
+    "abbr": "RP",
+    "color": "#3B7BD8"
+  },
+  "a4tech": {
+    "zh": "双飞燕",
+    "en": "A4Tech",
+    "abbr": "A4",
+    "color": "#D8262C"
+  },
+  "bloody": {
+    "zh": "血手幽灵",
+    "en": "Bloody",
+    "abbr": "BL",
+    "color": "#C8102E"
+  },
   "mchose": {
     "zh": "迈从",
     "en": "MCHOSE",
     "abbr": "MCH",
     "color": "#9B8CFF"
   },
-  "sony": {
-    "zh": "索尼",
-    "en": "Sony",
-    "abbr": "SNY",
-    "color": "#7C8CFF"
+  "atk": {
+    "zh": "ATK",
+    "en": "ATK",
+    "abbr": "AK",
+    "color": "#6C5CE7"
+  },
+  "langtu": {
+    "zh": "狼途",
+    "en": "LANGTU",
+    "abbr": "LT",
+    "color": "#2D9CDB"
+  },
+  "qianxingzhe": {
+    "zh": "前行者",
+    "en": "QIANXINGZHE",
+    "abbr": "QZ",
+    "color": "#34C759"
+  },
+  "machenike": {
+    "zh": "机械师",
+    "en": "Machenike",
+    "abbr": "MK",
+    "color": "#F5A623"
+  },
+  "vgn": {
+    "zh": "VGN",
+    "en": "VGN",
+    "abbr": "VG",
+    "color": "#8E44AD"
+  },
+  "darmoshark": {
+    "zh": "达摩鲨",
+    "en": "Darmoshark",
+    "abbr": "DS",
+    "color": "#16A085"
+  },
+  "fl": {
+    "zh": "腹灵",
+    "en": "FL·ESPORTS",
+    "abbr": "FL",
+    "color": "#FF4D6D"
+  },
+  "iqunix": {
+    "zh": "IQUNIX",
+    "en": "IQUNIX",
+    "abbr": "IQ",
+    "color": "#1ABC9C"
+  },
+  "kzzi": {
+    "zh": "珂芝",
+    "en": "KZZI",
+    "abbr": "KZ",
+    "color": "#F368E0"
+  },
+  "royal": {
+    "zh": "皇家克拉奇",
+    "en": "Royal Kludge",
+    "abbr": "RK",
+    "color": "#E84393"
+  },
+  "hexcore": {
+    "zh": "黑峡谷",
+    "en": "Hexcore",
+    "abbr": "HC",
+    "color": "#34495E"
+  },
+  "ajazz": {
+    "zh": "黑爵",
+    "en": "Ajazz",
+    "abbr": "AJ",
+    "color": "#FF9F1C"
+  },
+  "niz": {
+    "zh": "宁芝",
+    "en": "NiZ",
+    "abbr": "NZ",
+    "color": "#8E9BFF"
+  },
+  "percent": {
+    "zh": "Percent Studio",
+    "en": "Percent Studio",
+    "abbr": "PC",
+    "color": "#00B894"
+  },
+  "owlab": {
+    "zh": "OwLab",
+    "en": "OwLab",
+    "abbr": "OW",
+    "color": "#0984E3"
+  },
+  "qwertykeys": {
+    "zh": "QwertyKeys",
+    "en": "QwertyKeys",
+    "abbr": "QK",
+    "color": "#6C5CE7"
+  },
+  "lemokey": {
+    "zh": "Lemokey",
+    "en": "Lemokey",
+    "abbr": "LK",
+    "color": "#00CEC9"
+  },
+  "zirnex": {
+    "zh": "ZIRNEX",
+    "en": "ZIRNEX",
+    "abbr": "ZX",
+    "color": "#B2BEC3"
+  },
+  "keychron": {
+    "zh": "渴创",
+    "en": "Keychron",
+    "abbr": "KC",
+    "color": "#FF7A00"
+  },
+  "newmen": {
+    "zh": "纽曼",
+    "en": "Newmen",
+    "abbr": "NM",
+    "color": "#E17055"
   },
   "siberia": {
     "zh": "西伯利亚",
@@ -53,11 +377,65 @@
     "abbr": "XIB",
     "color": "#4F7CFF"
   },
+  "ikf": {
+    "zh": "iKF",
+    "en": "iKF",
+    "abbr": "IK",
+    "color": "#6D4AFF"
+  },
+  "wizzar": {
+    "zh": "威泽",
+    "en": "WIZZAR",
+    "abbr": "WZ",
+    "color": "#00B8D9"
+  },
+  "8bitdo": {
+    "zh": "八位堂",
+    "en": "8BitDo",
+    "abbr": "8B",
+    "color": "#E2231A"
+  },
+  "betop": {
+    "zh": "北通",
+    "en": "Betop",
+    "abbr": "BT",
+    "color": "#FF4D00"
+  },
   "flydigi": {
     "zh": "飞智",
     "en": "FlyDigi",
     "abbr": "FLY",
     "color": "#FF6A00"
+  },
+  "gamesir": {
+    "zh": "盖世小鸡",
+    "en": "GameSir",
+    "abbr": "GS",
+    "color": "#FF6B00"
+  },
+  "zhidong": {
+    "zh": "致动",
+    "en": "Zhidong",
+    "abbr": "ZD",
+    "color": "#27AE60"
+  },
+  "gulikit": {
+    "zh": "谷粒",
+    "en": "GuliKit",
+    "abbr": "GK",
+    "color": "#F39C12"
+  },
+  "mobapad": {
+    "zh": "魔派",
+    "en": "Mobapad",
+    "abbr": "MP",
+    "color": "#FF477E"
+  },
+  "yihu": {
+    "zh": "奕狐",
+    "en": "Yihu",
+    "abbr": "YH",
+    "color": "#12A594"
   },
   "unknown": {
     "zh": "未知",

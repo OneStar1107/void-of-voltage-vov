@@ -75,24 +75,49 @@ pub struct Sprite {
 /// rounded tile with a dash, the same mark the chips use.
 const ANY: &str = "ANY";
 
-/// Map the brand abbreviation the core hands over to the key stored in the
-/// table. The abbreviations come from `app/data/brands.json` ("ROG", "LOG",
-/// "SSC" ...), and the longer ids and names are accepted too so a caller with
-/// only a display string still lands on the right mark.
-fn key_for(brand: &str) -> Option<&'static str> {
+/// Abbreviations from `app/data/brands.json` that do not spell the mark id.
+/// Everything else is the id itself, upper-cased: the table stores one record
+/// per brand and the lookup only needs that key.
+const ALIASES: &[(&str, &str)] = &[
+    ("LOG", "LOGITECH"),
+    ("LOGI", "LOGITECH"),
+    ("RAZ", "RAZER"),
+    ("RZR", "RAZER"),
+    ("SSC", "STEELSERIES"),
+    ("SS", "STEELSERIES"),
+    ("NS", "NINTENDO"),
+    ("NIN", "NINTENDO"),
+    ("SWITCH", "NINTENDO"),
+    ("XBX", "XBOX"),
+    ("MCH", "MCHOSE"),
+    ("SNY", "SONY"),
+    ("PS", "SONY"),
+    ("XIB", "SIBERIA"),
+    ("SIB", "SIBERIA"),
+    ("FLY", "FLYDIGI"),
+    ("HPX", "HYPERX"),
+    ("CM", "COOLERMASTER"),
+    ("MS", "MICROSOFT"),
+    ("SEN", "SENNHEISER"),
+    ("PLY", "POLY"),
+];
+
+/// The key stored in the table for `brand`: the id upper-cased, or one of the
+/// abbreviations above. Returns `None` for anything that cannot be a key, so an
+/// empty or malformed brand falls back to the neutral tile instead of scanning
+/// the table for it.
+fn key_for(brand: &str) -> Option<String> {
     let key = brand.trim().to_ascii_uppercase();
-    Some(match key.as_str() {
-        "ROG" | "ASUSROG" | "ASUS ROG" | "REPUBLIC OF GAMERS" | "REPUBLICOFGAMERS" => "ROG",
-        "LOG" | "LOGI" | "LOGITECH" => "LOGITECH",
-        "RAZ" | "RZR" | "RAZER" => "RAZER",
-        "SSC" | "SS" | "STEELSERIES" | "STEEL SERIES" => "STEELSERIES",
-        "NS" | "NIN" | "NINTENDO" | "SWITCH" => "NINTENDO",
-        "XBX" | "XBOX" => "XBOX",
-        "MCH" | "MCHOSE" => "MCHOSE",
-        "SNY" | "SONY" => "SONY",
-        "XIB" | "SIB" | "XIBERIA" | "SIBERIA" => "SIBERIA",
-        _ => return None,
-    })
+    if key.is_empty() || key.len() > KEY_LEN {
+        return None;
+    }
+    if let Some((_, target)) = ALIASES.iter().find(|(alias, _)| *alias == key) {
+        return Some((*target).to_string());
+    }
+    if !key.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return None;
+    }
+    Some(key)
 }
 
 /// Offset of a mask inside a record, by the box size it was rendered at.
@@ -126,16 +151,15 @@ fn lookup(key: &str, art: u8) -> Option<Sprite> {
     }
     None
 }
-
 /// Return the mask for `brand` rendered in an `art` px box (18, 22 or 28).
 /// Brands the table does not know fall back to the neutral `any` tile rather
 /// than to an invented logo; an unsupported box returns `None` so the caller
 /// keeps the shell's own placeholder instead of stretching a mask.
 pub fn sprite_for(brand: &str, art: u8) -> Option<Sprite> {
-    match key_for(brand).and_then(|key| lookup(key, art)) {
-        Some(sprite) => Some(sprite),
-        None => lookup(ANY, art),
-    }
+    key_for(brand)
+        .as_deref()
+        .and_then(|key| lookup(key, art))
+        .or_else(|| lookup(ANY, art))
 }
 
 /// The charging bolt that sits in the top-right corner while a device charges.

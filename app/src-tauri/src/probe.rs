@@ -170,35 +170,120 @@ pub struct CaptureResult {
     pub example: String,
 }
 
+/// Name fragments that identify a brand on their own. Longer, more specific
+/// fragments come first: "turtle beach" before "beach", "royal kludge" before
+/// "royal", "xbox" before "microsoft" (an Xbox pad is a Microsoft device but it
+/// wears the sphere, not the four squares).
+const BRAND_NAMES: &[(&str, &str)] = &[
+    ("turtle beach", "turtlebeach"),
+    ("royal kludge", "royal"),
+    ("cooler master", "coolermaster"),
+    ("8bit do", "8bitdo"),
+    ("jelly key", "jellykey"),
+    ("percent studio", "percent"),
+    ("qwerty keys", "qwertykeys"),
+    ("qianxingzhe", "qianxingzhe"),
+    ("darmoshark", "darmoshark"),
+    ("raijintek", "raijintek"),
+    ("finalmouse", "finalmouse"),
+    ("steelseries", "steelseries"),
+    ("beyerdynamic", "beyerdynamic"),
+    ("sennheiser", "sennheiser"),
+    ("logitech", "logitech"),
+    ("machenike", "machenike"),
+    ("plantronics", "poly"),
+    ("playstation", "sony"),
+    ("dualsense", "sony"),
+    ("dualshock", "sony"),
+    ("joy-con", "nintendo"),
+    ("nintendo", "nintendo"),
+    ("microsoft", "microsoft"),
+    ("hyperx", "hyperx"),
+    ("moondrop", "moondrop"),
+    ("edifier", "edifier"),
+    ("gulikit", "gulikit"),
+    ("gamesir", "gamesir"),
+    ("mobapad", "mobapad"),
+    ("keychron", "keychron"),
+    ("lemokey", "lemokey"),
+    ("iqunix", "iqunix"),
+    ("wooting", "wooting"),
+    ("pulsar", "pulsar"),
+    ("xiberia", "siberia"),
+    ("cherry", "cherry"),
+    ("zowie", "zowie"),
+    ("benq", "zowie"),
+    ("dareu", "dareu"),
+    ("rapoo", "rapoo"),
+    ("a4tech", "a4tech"),
+    ("bloody", "bloody"),
+    ("mchose", "mchose"),
+    ("langtu", "langtu"),
+    ("roccat", "roccat"),
+    ("nacon", "nacon"),
+    ("powera", "powera"),
+    ("scuf", "scuf"),
+    ("hori", "hori"),
+    ("somic", "somic"),
+    ("newmen", "newmen"),
+    ("epos", "epos"),
+    ("flydigi", "flydigi"),
+    ("betop", "betop"),
+    ("8bitdo", "8bitdo"),
+    ("xbox", "xbox"),
+    ("razer", "razer"),
+    ("sony", "sony"),
+    ("asus", "rog"),
+    ("azoth", "rog"),
+    ("rog", "rog"),
+];
+
+/// Vendor ids where one brand owns the whole product line. A name fragment wins
+/// first, so a Microsoft mouse reports "microsoft" while a 045E controller still
+/// reports "xbox".
+const BRAND_VIDS: &[(&str, &str)] = &[
+    ("0B05", "rog"),
+    ("046D", "logitech"),
+    ("1532", "razer"),
+    ("1038", "steelseries"),
+    ("057E", "nintendo"),
+    ("045E", "xbox"),
+    ("054C", "sony"),
+    // 36F9 is XIBERIA's own vendor id (the T7 GT reports it).
+    ("36F9", "siberia"),
+    ("35F0", "siberia"),
+    ("373B", "mchose"),
+    // 37D7: FlyDigi. The BS2 Pro reports 37D7:1002; 0.8.0 gave it a
+    // brands.json entry so the row stops reading "未知".
+    ("37D7", "flydigi"),
+    ("046A", "cherry"),
+    ("2516", "coolermaster"),
+    ("0951", "hyperx"),
+    ("047F", "poly"),
+    ("1395", "sennheiser"),
+    ("1E7D", "roccat"),
+    ("09DA", "a4tech"),
+    ("24AE", "rapoo"),
+    ("2DC8", "8bitdo"),
+    ("0F0D", "hori"),
+];
+
 fn brand_for(vidpid: &str, product: &str) -> String {
+    let lower = product.to_ascii_lowercase();
+    for (needle, brand) in BRAND_NAMES {
+        if lower.contains(needle) {
+            return (*brand).to_string();
+        }
+    }
     let vid = vidpid
         .split(':')
         .next()
         .unwrap_or("")
         .to_ascii_uppercase();
-    let known = match vid.as_str() {
-        "0B05" => "rog",
-        "046D" => "logitech",
-        "1532" => "razer",
-        "1038" => "steelseries",
-        "057E" => "nintendo",
-        "045E" => "xbox",
-        "054C" => "sony",
-        // 36F9 is XIBERIA's own vendor id (the 西伯利亚 T7 GT reports it).
-        "36F9" => "siberia",
-        "35F0" => "siberia",
-        "373B" => "mchose",
-        // 37D7: FlyDigi. The BS2 Pro reports 37D7:1002; 0.8.0 gave it a
-        // brands.json entry so the row stops reading "未知".
-        "37D7" => "flydigi",
-        _ => "",
-    };
-    if !known.is_empty() {
-        return known.to_string();
-    }
-    let lower = product.to_ascii_lowercase();
-    if lower.contains("rog") || lower.contains("azoth") {
-        return "rog".to_string();
+    for (known, brand) in BRAND_VIDS {
+        if vid == *known {
+            return (*brand).to_string();
+        }
     }
     "unknown".to_string()
 }
@@ -1265,10 +1350,23 @@ mod tests {
     /// Regression guard for 2026-12-11: 37D7 mapped to "flydigi", the table had
     /// no such key, and every FlyDigi BS2 Pro insert failed validation with
     /// "unknown brand" — the scan saw five endpoints, added four, and the fifth
-    /// only ever showed up as "1 次写入失败" in the read log.
+    /// only ever showed up as "1 次写入失败" in the read log. Walking both tables
+    /// covers the whole brand set now, not just the vendors that were tested.
     #[test]
     fn every_brand_the_probe_returns_exists_in_the_data() {
         let data = vov_core::DataBundle::embedded().expect("embedded data");
+        for (needle, brand) in BRAND_NAMES {
+            assert!(
+                data.brands.contains_key(*brand),
+                "name fragment {needle} maps to {brand}, which brands.json does not contain"
+            );
+        }
+        for (vid, brand) in BRAND_VIDS {
+            assert!(
+                data.brands.contains_key(*brand),
+                "vendor {vid} maps to {brand}, which brands.json does not contain"
+            );
+        }
         let vids = [
             "0B05:1ACE",
             "046D:C094",
@@ -1290,5 +1388,16 @@ mod tests {
                 "brand_for({vidpid}) = {brand}, which brands.json does not contain"
             );
         }
+    }
+
+    /// The product string decides before the vendor id does, so one vendor that
+    /// makes both controllers and office mice keeps both marks.
+    #[test]
+    fn the_product_name_wins_over_the_vendor_table() {
+        assert_eq!(brand_for("1234:5678", "Rapoo V300 Wireless"), "rapoo");
+        assert_eq!(brand_for("1234:5678", "Turtle Beach Stealth 700"), "turtlebeach");
+        assert_eq!(brand_for("1234:5678", "Microsoft Basic Optical Mouse"), "microsoft");
+        assert_eq!(brand_for("045E:0B13", "Xbox Wireless Controller"), "xbox");
+        assert_eq!(brand_for("1234:5678", "Nothing Here"), "unknown");
     }
 }
