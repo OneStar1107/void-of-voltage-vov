@@ -221,12 +221,11 @@ VOV 只发查询报文，不写设备。四条读取路径都在 Rust 侧，协�
 
 | 下载 | 适合 |
 | --- | --- |
-| [VOV 安装包](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（`VOV0.9.4.1.0.9.3.exe`） | 装完从开始菜单启动；当前用户安装，不需要管理员 |
-| [免安装 zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（`VOV-0.9.4.1.0.9.3-win64.zip`） | 解压任意目录，双击 `vov.exe` |
+| [VOV 免安装包](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（`VOV-0.9.4.1.0.9.3-win64.zip`） | 解压到任意目录，双击 `vov.exe`；免管理员、无服务、不写设备设置 |
 
 Windows 10 / 11 x64，需要系统自带的 **WebView2**（Windows 11 自带；Windows 10 一般也已随 Edge 安装）。
 
-1. 运行安装包或解压 zip。
+1. 解压 zip，双击 `vov.exe`。
 2. 双击 `vov.exe`；第一次启动会自动扫描已连接的外设，任务栏与托盘出现。
 3. 托盘右键 → 设置；或左键托盘打开面板。
 4. 在设置 01 页逐台决定托盘 / 任务栏 / 小组件；在 02 页选任务栏形态、位置和皮肤。

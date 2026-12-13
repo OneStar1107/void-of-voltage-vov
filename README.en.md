@@ -221,12 +221,11 @@ The measured startup timeline, memory and idle CPU live in [PERFORMANCE.md](PERF
 
 | Download | Best for |
 | --- | --- |
-| [VOV installer](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (`VOV0.9.4.1.0.9.3.exe`) | Start-menu launch after install; per-user, no admin |
-| [Portable zip](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (`VOV-0.9.4.1.0.9.3-win64.zip`) | Unzip anywhere and run `vov.exe` |
+| [VOV portable build](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (`VOV-0.9.4.1.0.9.3-win64.zip`) | Unzip anywhere, run `vov.exe`; no admin rights, no services, no device writes |
 
 Windows 10 / 11 x64 with the system **WebView2** runtime (bundled with Windows 11; usually present on Windows 10 through Edge).
 
-1. Run the installer or unzip the portable build.
+1. Unzip the portable build and run `vov.exe`.
 2. Double-click `vov.exe`; the first launch scans attached peripherals and the taskbar/tray appear.
 3. Right-click the tray → Settings, or left-click the tray to open the panel.
 4. On settings 01 choose tray / taskbar / widget per device; on 02 choose the taskbar form, position and skin.
@@ -234,7 +233,7 @@ Windows 10 / 11 x64 with the system **WebView2** runtime (bundled with Windows 1
 
 - One instance only: a second launch exits immediately, so there are never two taskbar bands.
 - Uninstall from Settings → Apps. The program folder and Start-menu entry are removed; `%APPDATA%\VOV` keeps preferences and names. Delete that folder for a clean slate.
-- The installer is not code-signed, so SmartScreen may show "Unknown publisher" on another PC; "Run anyway" is expected.
+- The build is not code-signed, so SmartScreen may show "Unknown publisher" on another PC; "Run anyway" is expected.
 - The updater only accepts the GitHub HTTPS release and the `VOV-<version>-win64.zip` layout; download, replace and restart all happen inside VOV.
 
 ## Build from source
