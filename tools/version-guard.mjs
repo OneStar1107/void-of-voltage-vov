@@ -21,6 +21,10 @@
  *   4. A tag build and the file must agree.
  *   5. A number equal to the newest tag means "no release started yet", the one
  *      state allowed to keep a legacy 4+ part number.
+ *   6. Crossing to a new major version (0.x -> 1.0.0) needs --allow-major. Going
+ *      1.0 means the interface stops changing freely; that is a decision, not a
+ *      side effect of the numbers running out (they do not run out: semver has
+ *      no ceiling, and Windows holds 65535 per field).
  *
  * The exit code is the verdict: 0 passes, 1 fails.
  */
@@ -28,6 +32,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const ci = process.argv.includes('--ci');
+const allowMajor = process.argv.includes('--allow-major');
 const results = [];
 function check(id, ok, details = []) {
   results.push({ id, ok, details });
@@ -109,6 +114,10 @@ if (ci) {
       check('only-one-segment-moved', oneStep, [
         'from ' + base.join('.') + ' to ' + next.slice(0, 3).join('.'),
         'allowed: patch+1 (a fix), minor+1 with patch 0 (a feature), major+1 with the rest 0',
+      ]);
+      check('major-version-has-explicit-approval', next[0] <= base[0] || allowMajor, [
+        'from ' + base.join('.') + ' to ' + next.slice(0, 3).join('.') + ' crosses a major version',
+        '1.0.0 promises the interface no longer changes freely; rerun with --allow-major only when that is the decision',
       ]);
     }
   }

@@ -9,6 +9,9 @@
    - 一次发布只升一段：不许四段以上、不许跳段（`0.1.9` → `0.2.7`）、不许倒退。
    - 发版前先跑 `node tools/version-guard.mjs`，它拿最新 tag 对照并检查上面三条，不过就不许发。
    - `Cargo.toml`、`tauri.conf.json`、`vov-core/Cargo.toml` 的 `version` 同步成同一个三段号；不一致只警告，但关于页与更新器读的是 `release-version`，别让两边分叉。
+   - 数字没有「用完了」这回事：规范不限上限，现实天花板是 Windows 文件版本资源每段 65535；`0.9` 之后是 `0.10`、`0.11`，不是 `1.0`（VS Code 已是 1.150，Rust 1.100）。
+   - 跨主版本（`0.x` → `1.0.0`）必须显式放行：`node tools/version-guard.mjs --allow-major`，不带参数一律判红。1.0 是「以后不再随便改接口」的承诺，不是号用完了的出口。
+     这条只在**本地发版前**那道门生效；CI 的 tag 检查只看「tag 与文件一致 + 三段」（它拉不到历史标签，判断不了跨版本）。
 2. **写更新说明**：在 `CHANGELOG.md` 顶部加一节，日期用当天，只写用户能感知的新增与修复。**不写「验证」「未验证」「已知差别」「未完成」「已知限制」这类状态说明**——这一条固定执行，Release 说明直接用这一节。
 3. **构建**：`cmd /c "E:\sdk-nuget\build-vov.bat build --release"`（工作目录 `app/src-tauri`，先把运行中的 `vov.exe` 停掉）。
 4. **打包**：把 `vov.exe`、`deskband11lib.dll`、`README.md`、`README.en.md`、`CHANGELOG.md`、`LICENSE`、`TRADEMARK.md`、`RUN.txt` 放进 `dist/VOV-<版本>-win64/`，生成 `SHA256SUMS.txt`，压缩成同名 zip。
