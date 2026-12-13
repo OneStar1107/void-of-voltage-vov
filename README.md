@@ -6,7 +6,7 @@
 
 [演示](#演示) · [快速开始](#快速开始) · [核心能力](#核心能力) · [三套皮肤](#三套皮肤) · [品牌标](#品牌标) · [识别与读取](#识别与读取) · [设置](#设置向导通知与悬停) · [验证](#验证) · [文档](#文档地图) · [English](README.en.md)
 
-![release](https://img.shields.io/github/v/release/OneStar1107/void-of-voltage-vov?label=release&color=FF002C)
+![release](https://img.shields.io/github/v/release/OneStar1107/VOV?label=release&color=FF002C)
 ![platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563EB)
 ![stack](https://img.shields.io/badge/Tauri%202-Rust-4F46E5)
 ![license](https://img.shields.io/badge/license-GPL--3.0--only-007EC6)
@@ -221,7 +221,7 @@ VOV 只发查询报文，不写设备。四条读取路径都在 Rust 侧，协�
 
 | 下载 | 适合 |
 | --- | --- |
-| [VOV 免安装包](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest)（`VOV-0.9.4.1.0.9.3-win64.zip`） | 解压到任意目录，双击 `vov.exe`；免管理员、无服务、不写设备设置 |
+| [VOV 免安装包](https://github.com/OneStar1107/VOV/releases/latest)（`VOV-0.9.4.1.0.9.3-win64.zip`） | 解压到任意目录，双击 `vov.exe`；免管理员、无服务、不写设备设置 |
 
 Windows 10 / 11 x64，需要系统自带的 **WebView2**（Windows 11 自带；Windows 10 一般也已随 Edge 安装）。
 

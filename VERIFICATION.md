@@ -32,7 +32,7 @@
 - 开机自启：`"E:\Void Of Voltage\vov.exe" --autostart`。
 - zip：5,112,032 字节，扁平 10 文件（含 TASKBAR-BAND-CONTRACT.md），sha256 `e8de1432b3658439f25f7c3f1acda5e5f1b101edafadbd81332d33ebae81d911`。
 - setup：3,827,457 字节，sha256 `2c730aded572f8247fd68a726cd9205d6d8d3b96e92625b22ebd5ab50548b7f8`。
-- Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.4.1.0.4>（待发布后核对 GitHub digest）。
+- Release：<https://github.com/OneStar1107/VOV/releases/tag/v0.9.4.1.0.4>（待发布后核对 GitHub digest）。
 
 ## 2026-12-13 · 0.9.4.1.0.2
 
@@ -68,7 +68,7 @@
 - [x] Release 资产 sha256（zip c2923d2b… / setup 8239c168…）与本地一致
 - [ ] 卸载回归（保留 %APPDATA%\VOV）
 
-Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.4.1.0.2>（tag → c38cdad）。
+Release：<https://github.com/OneStar1107/VOV/releases/tag/v0.9.4.1.0.2>（tag → c38cdad）。
 
 ## 2026-12-13 · 0.9.4.1.0.1
 
@@ -107,7 +107,7 @@ Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.
 - [ ] 卸载回归（会删除程序目录与开始菜单项，保留 %APPDATA%\VOV）
 - [x] 安装后 Run 键仍为 <code>"E:\Void Of Voltage\vov.exe" --autostart</code>
 
-Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.4.1.0.1>（tag 指向 677abd7）。
+Release：<https://github.com/OneStar1107/VOV/releases/tag/v0.9.4.1.0.1>（tag 指向 677abd7）。
 
 ## 2026-12-12 · 0.9.4.0.1.4
 
@@ -159,10 +159,10 @@ Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.
 - [x] 免安装 zip 解压即用（9 个扁平文件，解压后直接得到 vov.exe）
 - [x] README / 中文 / English 的本地链接与图片路径全部存在
 - [x] Release 附件 SHA-256 与 GitHub digest 一致（zip 6477c495…，setup bf2aeef0…）
-- [x] About 的 homepage 指向 latest release（https://github.com/OneStar1107/void-of-voltage-vov/releases/latest）
+- [x] About 的 homepage 指向 latest release（https://github.com/OneStar1107/VOV/releases/latest）
 - [ ] 卸载回归（会删除程序目录与开始菜单项，保留 %APPDATA%\VOV）
 
-Release：<https://github.com/OneStar1107/void-of-voltage-vov/releases/tag/v0.9.4.0.1.4>（tag 指向 1762fd1）。
+Release：<https://github.com/OneStar1107/VOV/releases/tag/v0.9.4.0.1.4>（tag 指向 1762fd1）。
 
 > 发版完成后把这一节的复选框按实际结果更新；没有勾的不要写成已验证。
 

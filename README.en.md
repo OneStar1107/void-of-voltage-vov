@@ -6,7 +6,7 @@
 
 [Demo](#demo) · [Quick start](#quick-start) · [Capabilities](#capabilities) · [Three skins](#three-skins) · [Brand marks](#brand-marks) · [Recognition](#recognition-and-reading) · [Settings](#settings-wizard-notifications-hover) · [Verification](#verification) · [Docs](#documentation-map) · [中文](README.md)
 
-![release](https://img.shields.io/github/v/release/OneStar1107/void-of-voltage-vov?label=release&color=FF002C)
+![release](https://img.shields.io/github/v/release/OneStar1107/VOV?label=release&color=FF002C)
 ![platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563EB)
 ![stack](https://img.shields.io/badge/Tauri%202-Rust-4F46E5)
 ![license](https://img.shields.io/badge/license-GPL--3.0--only-007EC6)
@@ -221,7 +221,7 @@ The measured startup timeline, memory and idle CPU live in [PERFORMANCE.md](PERF
 
 | Download | Best for |
 | --- | --- |
-| [VOV portable build](https://github.com/OneStar1107/void-of-voltage-vov/releases/latest) (`VOV-0.9.4.1.0.9.3-win64.zip`) | Unzip anywhere, run `vov.exe`; no admin rights, no services, no device writes |
+| [VOV portable build](https://github.com/OneStar1107/VOV/releases/latest) (`VOV-0.9.4.1.0.9.3-win64.zip`) | Unzip anywhere, run `vov.exe`; no admin rights, no services, no device writes |
 
 Windows 10 / 11 x64 with the system **WebView2** runtime (bundled with Windows 11; usually present on Windows 10 through Edge).
 

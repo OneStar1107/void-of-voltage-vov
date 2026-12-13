@@ -26,7 +26,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
-pub const REPO: &str = "OneStar1107/void-of-voltage-vov";
+pub const REPO: &str = "OneStar1107/VOV";
 
 fn api_latest() -> String {
     format!("https://api.github.com/repos/{REPO}/releases/latest")
@@ -727,7 +727,7 @@ mod tests {
         assert_eq!(name, "VOV-0.9.4.1.0.9.2-win64.zip");
         assert_eq!(
             url,
-            "https://github.com/OneStar1107/void-of-voltage-vov/releases/download/v0.9.4.1.0.9.2/VOV-0.9.4.1.0.9.2-win64.zip"
+            "https://github.com/OneStar1107/VOV/releases/download/v0.9.4.1.0.9.2/VOV-0.9.4.1.0.9.2-win64.zip"
         );
         assert!(derived_asset("v").is_none());
     }
