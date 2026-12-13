@@ -285,9 +285,145 @@ fn curl_json(url: &str) -> Result<String, String> {
     String::from_utf8(output.stdout).map_err(|error| format!("E_UPDATE: {error}"))
 }
 
-fn fetch_latest() -> Result<Release, String> {
+/// The tag of the newest release, read from GitHub's plain HTML redirect.
+///
+/// The REST API is authenticated nowhere here, so every machine gets 60
+/// requests per hour per IP. A machine behind a shared proxy (the normal setup
+/// on this project) shares that budget with everyone else on the exit node and
+/// starts getting 403 "API rate limit exceeded" while a release is perfectly
+/// available. The releases/latest redirect carries no such budget: it answers
+/// 302 -> /releases/tag/vX, and the effective URL is the version.
+fn latest_tag_by_redirect() -> Result<String, String> {
+    let url = format!("https://github.com/{REPO}/releases/latest");
+    let output = curl_output(
+        &[
+            "-fsSL",
+            "-S",
+            "-o",
+            "NUL",
+            "-w",
+            "%{url_effective}",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "30",
+            "-H",
+            "User-Agent: Void-Of-Voltage",
+            &url,
+        ],
+        "E_UPDATE: cannot read the latest release",
+    )?;
+    let effective = String::from_utf8_lossy(&output).trim().to_string();
+    tag_from_release_url(&effective)
+        .ok_or_else(|| format!("E_UPDATE: the latest release page did not name a tag ({effective})"))
+}
+
+/// Run curl.exe with the same proxy and no-console rules as every other call.
+fn curl_output(args: &[&str], context: &str) -> Result<Vec<u8>, String> {
+    let mut command = Command::new("curl.exe");
+    command.args(args);
+    if let Some(proxy) = proxy_url() {
+        command.args(["--proxy", &proxy]);
+    }
+    let output = command
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("{context}: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "{context}: GitHub answered {} ({})",
+            output.status.code().unwrap_or(-1),
+            curl_error_line(&String::from_utf8_lossy(&output.stderr))
+        ));
+    }
+    Ok(output.stdout)
+}
+
+/// ".../releases/tag/v0.9.4.1.0.9.2" -> "v0.9.4.1.0.9.2".
+fn tag_from_release_url(url: &str) -> Option<String> {
+    let trimmed = url.trim().trim_end_matches('/');
+    let rest = trimmed.rsplit_once("/tag/")?.1;
+    if rest.is_empty() || rest.contains('/') || rest.contains('?') || rest.contains('#') {
+        return None;
+    }
+    Some(rest.to_string())
+}
+
+/// The flat zip name this repository has used for every release.
+fn derived_asset(tag: &str) -> Option<(String, String)> {
+    let version = tag.trim_start_matches(['v', 'V']);
+    if version.is_empty() || version.contains('/') {
+        return None;
+    }
+    let name = format!("VOV-{version}-win64.zip");
+    let url = format!("https://github.com/{REPO}/releases/download/{tag}/{name}");
+    Some((name, url))
+}
+
+/// Size of the release zip, taken from the download's own Content-Length.
+/// A release whose asset is missing fails here, and the caller falls back to
+/// the API (which can still describe unusual asset names).
+fn remote_size(url: &str) -> Result<u64, String> {
+    let output = curl_output(
+        &[
+            "-fsSIL",
+            "-S",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "30",
+            "-H",
+            "User-Agent: Void-Of-Voltage",
+            url,
+        ],
+        "E_UPDATE: the release zip is not downloadable",
+    )?;
+    let text = String::from_utf8_lossy(&output);
+    let mut size = 0;
+    for line in text.lines() {
+        if let Some((key, value)) = line.split_once(':') {
+            if key.trim().eq_ignore_ascii_case("content-length") {
+                size = value.trim().parse::<u64>().unwrap_or(0);
+            }
+        }
+    }
+    Ok(size)
+}
+
+fn release_from_tag(tag: &str) -> Result<Release, String> {
+    let (name, url) =
+        derived_asset(tag).ok_or_else(|| format!("E_UPDATE: bad release tag {tag}"))?;
+    let size = remote_size(&url)?;
+    Ok(Release {
+        tag_name: tag.to_string(),
+        body: None,
+        published_at: None,
+        assets: vec![Asset {
+            name,
+            browser_download_url: url,
+            size,
+        }],
+    })
+}
+
+fn fetch_latest_api() -> Result<Release, String> {
     let body = curl_json(&api_latest())?;
     serde_json::from_str(&body).map_err(|error| format!("E_UPDATE: release json: {error}"))
+}
+
+fn fetch_latest() -> Result<Release, String> {
+    match latest_tag_by_redirect() {
+        Ok(tag) => match release_from_tag(&tag) {
+            Ok(release) => Ok(release),
+            // The zip did not answer (renamed or not uploaded): the API is
+            // the only source that can tell us the real asset name.
+            Err(redirect_error) => fetch_latest_api()
+                .map_err(|api_error| format!("{redirect_error}; {api_error}")),
+        },
+        Err(redirect_error) => fetch_latest_api()
+            .map_err(|api_error| format!("{redirect_error}; {api_error}")),
+    }
 }
 
 fn pick_asset(release: &Release) -> Option<&Asset> {
@@ -562,6 +698,38 @@ mod tests {
         assert_eq!(normalise_proxy("127.0.0.1:7890"), "http://127.0.0.1:7890");
         assert_eq!(normalise_proxy("http://127.0.0.1:7890"), "http://127.0.0.1:7890");
         assert_eq!(normalise_proxy("socks5h://127.0.0.1:7891"), "socks5h://127.0.0.1:7891");
+    }
+
+    #[test]
+    fn a_release_redirect_names_its_tag() {
+        assert_eq!(
+            tag_from_release_url("https://github.com/o/r/releases/tag/v0.9.4.1.0.9.2"),
+            Some("v0.9.4.1.0.9.2".to_string())
+        );
+        assert_eq!(
+            tag_from_release_url("https://github.com/o/r/releases/tag/v0.9.4.1.0.9.2/"),
+            Some("v0.9.4.1.0.9.2".to_string())
+        );
+        assert_eq!(
+            tag_from_release_url("https://github.com/o/r/releases/latest"),
+            None
+        );
+        assert_eq!(
+            tag_from_release_url("https://github.com/o/r/releases/tag/v1.0.0?x=1"),
+            None
+        );
+        assert_eq!(tag_from_release_url(""), None);
+    }
+
+    #[test]
+    fn the_tag_derives_the_flat_zip_the_same_way_every_release_is_named() {
+        let (name, url) = derived_asset("v0.9.4.1.0.9.2").expect("asset");
+        assert_eq!(name, "VOV-0.9.4.1.0.9.2-win64.zip");
+        assert_eq!(
+            url,
+            "https://github.com/OneStar1107/void-of-voltage-vov/releases/download/v0.9.4.1.0.9.2/VOV-0.9.4.1.0.9.2-win64.zip"
+        );
+        assert!(derived_asset("v").is_none());
     }
 
     #[test]
