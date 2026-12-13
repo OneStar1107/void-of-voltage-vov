@@ -132,8 +132,8 @@ VOV 把鼠标、键盘、耳机、手柄的电量放到你已经在看的地方�
 
 - 有官方简化标的品牌用官方图形（Simple Icons，CC0 图形数据）：ROG 眼、罗技 G、雷蛇、赛睿靶、Xbox、PlayStation、微软四方、森海塞尔、Poly。
 - 任天堂按官方 Switch 双 Joy-Con 轮廓重画：左环 + 点、右实心 + 镂空点。
-- 22 个品牌按官方图形重画成 24px 单色剪影：飞智双刃 V、西伯利亚 X、樱桃双果、海盗船帆、卓威 Z、金士顿头、达尔优涡旋、雷柏 V、双飞燕、机械师盾、达摩鲨背鳍、Wooting、HHKB、Realforce、IQUNIX、狼蛛、黑峡谷、HyperX、乌龟海岸、漫步者、iKF、8BitDo。
-- 其余 39 个没有参考图的品牌用 VOV 自己的几何字标（单线字母，如 CH / ZW / RP / A4），由 `tools/make-brand-monograms.mjs` 生成：同一套笔画、同一套字高，放在这些剪影旁边不抢墨。
+- 31 个品牌直接按官方图逐像素描摹成单色矢量（不是近似重画）：飞智、西伯利亚、海盗船、金士顿、达尔优、雷柏、双飞燕、机械师、达摩鲨、Wooting、HHKB、Realforce、IQUNIX、狼蛛、黑峡谷、HyperX、乌龟海岸、iKF、8BitDo、迈从、ATK、狼途、前行者、VGN、Finalmouse、Pulsar、QPAD、Mionix、酷冷至尊、多彩、雷迦。
+- 其余 31 个没有参考图的品牌用 VOV 自己的几何字标（单线字母，如 CH / ZW / RP / A4），由 `tools/make-brand-monograms.mjs` 生成：同一套笔画、同一套字高，放在这些剪影旁边不抢墨。
 - 任务栏芯片、面板、设置、小组件与托盘图标共用同一条路径数据：`app/ui/brand-marks.js` 是唯一来源，`tools/build-band-marks.mjs` 生成原生带区用的 Rust 表，`tools/build-tray-marks.mjs` 生成托盘位图。
 
 设备落在哪个品牌由产品名先判、厂商 ID 后判：同一家既做手柄又做办公鼠标时（例如微软），Xbox 手柄戴球标、办公鼠标戴四方标。
