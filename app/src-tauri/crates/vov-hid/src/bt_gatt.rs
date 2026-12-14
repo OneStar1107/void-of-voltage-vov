@@ -91,7 +91,7 @@ const GIVE_UP_FOR: Duration = Duration::from_secs(600);
 /// 认识的键盘链路瞬断后的重试间隔。
 const RECOGNIZED_FAILED_RETRY: Duration = Duration::from_millis(1500);
 /// 短暂没有结论帧时，上一次结论最多沿用多久。超过就当「不知道」，交给状态机老化。
-const HOLD: Duration = Duration::from_secs(30);
+const HOLD: Duration = Duration::from_secs(6);
 
 /// 单帧的解码结果。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +223,17 @@ pub fn status(address: u64) -> BtStatus {
 /// 兼容旧调用方：只关心充电位。
 pub fn charge_state(address: u64) -> Option<bool> {
     status(address).charge
+}
+
+/// 这个地址是否曾经给出过厂商帧结论（说明它是能说这套协议的设备，例如夜魔 X 键盘）。
+/// 从没给过结论的（鼠标、断开的旧键盘）不参与「未激活就隐藏电量」的逻辑。
+pub fn recognized(address: u64) -> bool {
+    let Ok(guard) = ENTRIES.lock() else { return false };
+    guard
+        .as_ref()
+        .and_then(|map| map.get(&address))
+        .map(|entry| entry.recognized)
+        .unwrap_or(false)
 }
 
 fn read_charge(address: u64) -> ChargeSample {

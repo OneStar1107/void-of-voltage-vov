@@ -1953,6 +1953,47 @@ impl StateStore {
         Ok(true)
     }
 
+    /// 蓝牙外设未激活（GATT 只剩全零心跳帧）时，官方应用既不显示电量也不显示连接，
+    /// 要等用户按键把外设唤醒后才重新显示。这里清掉展示用的电量、充电位与供电会话，
+    /// 保留设备行和学到的曲线系数；任何一次真实厂商帧到达都会把它重新填回来。
+    pub fn mark_bluetooth_inactive(&mut self, id: &str) -> Result<bool, VovError> {
+        let Some(index) = self.devices.iter().position(|device| device.id == id) else {
+            return Ok(false);
+        };
+        let device = &mut self.devices[index];
+        let changed = device.battery.is_some()
+            || device.charging
+            || device.power != PowerState::Unknown
+            || !device.asleep
+            || device.connecting
+            || device.battery_at != 0
+            || device.rise_at != 0
+            || device.power_since != 0
+            || device.charge_start != 0
+            || device.charge_entry != 0;
+        if !changed {
+            return Ok(false);
+        }
+        device.battery = None;
+        device.battery_at = 0;
+        device.rise_at = 0;
+        device.charging = false;
+        device.power = PowerState::Unknown;
+        device.asleep = true;
+        device.connecting = false;
+        device.power_since = 0;
+        device.charge_start = 0;
+        device.charge_entry = 0;
+        device.seen = 0;
+        self.watches.remove(id);
+        self.samples.remove(id);
+        self.charge_shown.remove(id);
+        self.pass_ms.remove(id);
+        self.misses.remove(id);
+        self.changed()?;
+        Ok(true)
+    }
+
     /// Remove every row that came from devices.seed.json.
     ///
     /// The seed list was the M1 sample table. Once real hardware is discovered
@@ -2188,7 +2229,10 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
         if elapsed_min < CHARGE_MIN_ELAPSED_MIN {
             return None;
         }
-        let level = charge::level_after(entry, elapsed_min, device.charge_rate);
+        let projected = charge::level_after(entry, elapsed_min, device.charge_rate);
+        // 没有真实读数绝不把投影写成 100%：底座实测 94→100 要半个多小时，旧逻辑
+        // 在二十来分钟就报「≈100%」，而底座仍在充电。投影最高 99%，100 只来自测量。
+        let level = projected.min(100 - 1);
         if level <= entry {
             return None;
         }
@@ -2344,6 +2388,15 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
                     .data
                     .i18n
                     .t(lang, "stDisconnectedAgo", &[("m", minutes_text.as_str())])?;
+            }
+            // 蓝牙外设未激活时，界面与官方应用一样不再展示上次的电量和连接，
+            // 只留「已休眠 · —」；按键唤醒后 GATT 帧一到会立即恢复真实读数。
+            if device.battery.is_none() && device.conn == "bt" {
+                view.state = "asleep".to_string();
+                view.state_key = "stAsleep".to_string();
+                view.state_label = self.data.i18n.t(lang, "stAsleep", &[])?;
+                view.remaining = None;
+                view.remain_text = String::new();
             }
             view.est = projection.is_some();
             view.est_minutes = projection.map(|item| item.minutes);
@@ -2899,12 +2952,12 @@ mod reading_tests {
             // Two minutes in, the measurement is still the best answer.
             assert!(store.projection(device, t0 + 61_000).is_none());
         }
-        // Six minutes in the curve has moved two points, and the tick notices.
+        // 实测校准后曲线更慢：六分钟只走 1 个百分点（旧表会走 2 个）。
         let device = store.by_id("m1").expect("row").clone();
         let projected = store
             .projection(&device, t0 + 6 * 60_000)
             .expect("a projection exists");
-        assert_eq!(projected.level, 98, "{projected:?}");
+        assert_eq!(projected.level, 97, "{projected:?}");
         assert!(store.charge_tick(t0 + 6 * 60_000));
         assert!(!store.charge_tick(t0 + 6 * 60_000), "no repaint without a move");
         let snapshot = store.snapshot_at(t0 + 6 * 60_000).expect("snapshot");
@@ -2914,18 +2967,17 @@ mod reading_tests {
             .find(|view| view.device.id == "m1")
             .expect("view");
         assert!(view.est, "the surface must know it is not a measurement");
-        assert_eq!(view.pct, "98");
-        assert_eq!(view.device.battery, Some(98), "every surface reads one number");
+        assert_eq!(view.pct, "97");
+        assert_eq!(view.device.battery, Some(97), "every surface reads one number");
         assert!(view.remain_text.contains("分钟"), "{}", view.remain_text);
 
-        // Taken off at 100 after twelve minutes: the row becomes measured again.
-        // The curve said eight minutes, so this session was slower than the table;
-        // a full session says nothing about the real finish time (it could have
-        // topped out at minute nine), so no scale may be learned from it.
+        // 30 分钟后取下、读到 100%：实测曲线说 96→100 约 23.5 分钟，这次用了约 30 分钟。
+        // 满电结束的会话只能证明「至少充到 100 时是满的」，不能据此把基准学快；
+        // 学慢也不允许（会推翻用户实测），所以 charge_rate 保持 0。
         let lifted = store
             .apply_reading(
                 "m1",
-                &ReadingUpdate::new(Some(100), "verified", "xiberia", t0 + 12 * 60_000)
+                &ReadingUpdate::new(Some(100), "verified", "xiberia", t0 + 30 * 60_000)
                     .with_charge_flag(Some(false))
                     .with_transport(Transport::Rf {
                         receiver_present: true,
@@ -2937,12 +2989,62 @@ mod reading_tests {
         assert_eq!(device.power_since, 0, "no session, no anchor");
         assert_eq!(device.charge_start, 0);
         assert_eq!(device.charge_rate, 0.0, "a slow full session teaches nothing");
-        let snapshot = store.snapshot_at(t0 + 12 * 60_000).expect("snapshot");
+        let snapshot = store.snapshot_at(t0 + 30 * 60_000).expect("snapshot");
         let view = snapshot
             .devices
             .iter()
             .find(|view| view.device.id == "m1")
             .expect("view");
+        assert!(!view.est);
+        assert_eq!(view.pct, "100");
+    }
+
+    /// 回归（2026-12-14 用户实测 T7 GT）：94%→100% 底座实际用了半个多小时；投影
+    /// 必须按实测变慢，而且没有真实读数绝不允许显示 100%（最高 99%）。
+    #[test]
+    fn a_dock_projection_stops_at_99_until_a_real_100_arrives() {
+        use crate::power::Transport;
+        let t0 = 5_000_000u64;
+        let mut store = open_temp();
+        let docked = |at: u64| {
+            ReadingUpdate::new(None, "verified", "XIBERIA T7 · 55 10 01 query", at)
+                .with_charge_flag(Some(true))
+                .with_transport(Transport::Rf { receiver_present: true })
+                .with_asleep(false)
+        };
+        store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(Some(94), "verified", "XIBERIA T7 · 55 10 01 query", t0)
+                    .with_charge_flag(Some(false))
+                    .with_transport(Transport::Rf { receiver_present: true })
+                    .with_asleep(false),
+            )
+            .expect("measured 94");
+        store.apply_reading("m1", &docked(t0 + 1_000)).expect("on dock");
+        let device = store.by_id("m1").expect("row").clone();
+        // 10 分钟后只到 95% 附近（旧表这时已 98%+）。
+        let ten = store.projection(&device, t0 + 10 * 60_000).expect("projection");
+        assert!(ten.level <= 96, "ten minutes in should still be around 95, got {}", ten.level);
+        // 就算放一个小时，没有真实读数也只能到 99%。
+        let long = store.projection(&device, t0 + 90 * 60_000).expect("projection");
+        assert_eq!(long.level, 99, "never claim 100% from a projection");
+        let snapshot = store.snapshot_at(t0 + 90 * 60_000).expect("snapshot");
+        let view = snapshot.devices.iter().find(|v| v.device.id == "m1").expect("view");
+        assert!(view.est);
+        assert_eq!(view.pct, "99");
+        // 真读到 100% 才显示 100，且不再是估算。
+        store
+            .apply_reading(
+                "m1",
+                &ReadingUpdate::new(Some(100), "verified", "XIBERIA T7 · 55 10 01 query", t0 + 95 * 60_000)
+                    .with_charge_flag(Some(false))
+                    .with_transport(Transport::Rf { receiver_present: true })
+                    .with_asleep(false),
+            )
+            .expect("off dock at 100");
+        let snapshot = store.snapshot_at(t0 + 95 * 60_000).expect("snapshot");
+        let view = snapshot.devices.iter().find(|v| v.device.id == "m1").expect("view");
         assert!(!view.est);
         assert_eq!(view.pct, "100");
     }
@@ -3004,6 +3106,50 @@ mod reading_tests {
             .expect("docked");
         let device = store2.by_id("m2").expect("row").clone();
         assert!(store2.projection(&device, t0 + 6 * 60_000).is_some(), "T7 dock still projects");
+    }
+
+    /// 回归（2026-12-14 用户对照官方应用）：蓝牙键盘未激活（GATT 只剩全零心跳帧）时，
+    /// 官方应用不显示电量与连接；VOV 也不能把上次的 79% + 充电中一直挂着。按键唤醒后
+    /// 厂商帧一到，必须立即恢复为真实测量值。
+    #[test]
+    fn an_inactive_bluetooth_keyboard_hides_its_number_and_wakes_back_measured() {
+        use crate::power::Transport;
+        let t0 = 5_000_000u64;
+        let mut store = open_temp();
+        let mut keyboard = row("kb");
+        keyboard.conn = "bt".to_string();
+        keyboard.bt = "Bluetooth".to_string();
+        store.upsert_device(keyboard).expect("upsert keyboard row");
+        let pass = |level: Option<i32>, at: u64| {
+            ReadingUpdate::new(level, "documented", "Windows PnP · Bluetooth battery", at)
+                .with_charge_flag(Some(true))
+                .with_transport(Transport::Bt)
+                .with_asleep(false)
+        };
+        store.apply_reading("kb", &pass(Some(79), t0)).expect("measured while active");
+        assert_eq!(store.by_id("kb").expect("row").battery, Some(79));
+
+        assert!(store.mark_bluetooth_inactive("kb").expect("go inactive"));
+        let snapshot = store.snapshot_at(t0 + 5_000).expect("snapshot");
+        let view = snapshot.devices.iter().find(|v| v.device.id == "kb").expect("view");
+        assert_eq!(view.pct, "—", "no stale 79% while the keyboard is inactive");
+        assert_eq!(view.device.battery, None);
+        assert!(!view.est, "hidden is not an estimate");
+        assert_eq!(view.state_key, "stAsleep");
+        assert!(view.remaining.is_none());
+        assert_eq!(view.device.charging, false);
+        assert_eq!(view.device.power, PowerState::Unknown);
+        assert!(!store.mark_bluetooth_inactive("kb").expect("second call"), "idempotent");
+
+        // User presses a key: a real vendor frame arrives with fresh battery + charging bit.
+        let woke = t0 + 60_000;
+        store.apply_reading("kb", &pass(Some(81), woke)).expect("woke up");
+        let snapshot = store.snapshot_at(woke).expect("snapshot");
+        let view = snapshot.devices.iter().find(|v| v.device.id == "kb").expect("view");
+        assert_eq!(view.pct, "81");
+        assert_eq!(view.device.battery, Some(81));
+        assert_eq!(view.state_key, "stCharging");
+        assert!(!view.est);
     }
 
     /// A partial session is a clean measurement, so the curve learns from it.
@@ -3140,9 +3286,10 @@ mod reading_tests {
             .find(|view| view.device.id == "m1")
             .expect("view");
         let minutes = view.remaining.as_ref().map(|rest| rest.minutes).unwrap_or(-1);
+        // 按实测校准后的曲线：50→100 约 64 分钟（顶部 95→100 占 29.4 分钟）。
         assert!(
-            (35..=42).contains(&minutes),
-            "50 % should be about 38 minutes on the curve, got {minutes}"
+            (58..=68).contains(&minutes),
+            "50 % should be about 64 minutes on the calibrated curve, got {minutes}"
         );
         assert!(view.remain_text.contains(&minutes.to_string()), "{}", view.remain_text);
     }

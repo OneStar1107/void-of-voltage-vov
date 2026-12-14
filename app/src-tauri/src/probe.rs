@@ -648,6 +648,9 @@ static WATCHING: AtomicBool = AtomicBool::new(false);
 
 /// How long a row that left `Charging` is still probed.
 const CHARGE_GRACE_MS: u64 = 90_000;
+/// 拿到最后一帧真实厂商帧之后，至少这么久没有任何电量帧就按「外设未激活」处理。
+/// bt_gatt 自己的 HOLD 是 6 秒，这里再加 10 秒，合计约 16 秒，足够跨过插拔时的短暂过渡帧。
+const BT_INACTIVE_AFTER_MS: u64 = 10_000;
 /// At the machine: 500 ms. A cable and a dock change the charge bit in the same
 /// instant the hardware sees them, and a two-second poll put a visible delay
 /// between the plug and the bolt. This is the cadence the vendor tools use while
@@ -685,6 +688,8 @@ struct WatchedRow {
     address: Option<u64>,
     /// 当前表里的电量，用来判断厂商帧里的电量是否与系统属性不同（78 vs 77）。
     battery: Option<i32>,
+    /// 华硕蓝牙键盘：只有它走「未激活就隐藏电量、唤醒立即读真值」的规则。
+    gatt_keyboard: bool,
     /// The Wired/Rf/Bt distinction has to survive the wake path too: a wired
     /// device that stops answering has been unplugged, a 2.4G one may just be
     /// asleep, and the power machine treats those differently.
@@ -743,6 +748,9 @@ pub fn watch_wake(app: AppHandle) {
         // periodic read re-runs [discover], which restarts this thread, so losing
         // it costs at most one refresh interval of notice.
         let mut grace: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        // 蓝牙键盘连续多久拿不到厂商帧就认为它未激活：到时间后清掉电量与闪电，
+        // 等用户按键唤醒它，再在下一轮用真实帧恢复（与官方应用表现一致）。
+        let mut bt_silent: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         // Consecutive fast-probe misses per row. A 2.4G device that stops
         // answering has usually gone to its firmware sleep; the periodic read
         // only runs every 1-30 minutes and its slow rule needs 3 minutes, which
@@ -799,6 +807,9 @@ pub fn watch_wake(app: AppHandle) {
                         trust: view.device.trust.clone(),
                         address,
                         battery: view.device.battery,
+                        gatt_keyboard: view.device.conn == "bt"
+                            && view.device.vidpid.starts_with("0B05:")
+                            && view.device.device_type == "keyboard",
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     };
                     // A charge-capable row stays warm even when it is off power:
@@ -857,6 +868,32 @@ pub fn watch_wake(app: AppHandle) {
                     // **不能跳过**——跳过等于让上一次的「充电中」永远挂着，而用户看到的
                     // 是「拔了线充电标还在」。让状态机自己按无证据规则老化它。
                     let status = vov_hid::bt_gatt::status(address);
+                    // 未激活的蓝牙键盘：GATT 只剩全零心跳帧，没有电量也没有充电位。
+                    // 不能把「不知道」送进状态机靠旧电量上升记忆继续挂着 79%+闪电；
+                    // 持续 10 秒如此就清掉电量与闪电（与官方应用一样等用户唤醒）。
+                    if row.gatt_keyboard && status.charge.is_none() && status.battery.is_none() {
+                        let since = *bt_silent.entry(row.id.clone()).or_insert(now);
+                        if now.saturating_sub(since) >= BT_INACTIVE_AFTER_MS {
+                            let state = app.state::<AppState>();
+                            let changed = state
+                                .store
+                                .lock()
+                                .ok()
+                                .and_then(|mut store| store.mark_bluetooth_inactive(&row.id).ok())
+                                .unwrap_or(false);
+                            if changed {
+                                edge_log(&format!(
+                                    "id={} bluetooth inactive: battery hidden until the keyboard wakes",
+                                    row.id
+                                ));
+                                changed_any = true;
+                            }
+                        }
+                        continue;
+                    }
+                    if row.gatt_keyboard {
+                        bt_silent.remove(&row.id);
+                    }
                     // 厂商帧 byte5/byte10 是设备自己的电量（实测 77，与官方应用一致），
                     // 而 Windows 蓝牙属性同一时刻会报 78。只有与表里不同才写回，避免
                     // 每个轮询都把同一个数当新测量塞进样本环。
@@ -1092,6 +1129,7 @@ pub fn kick_transition(app: &AppHandle) {
                         trust: view.device.trust.clone(),
                         address: None,
                         battery: view.device.battery,
+                        gatt_keyboard: false,
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     })
                     .collect()

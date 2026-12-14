@@ -918,6 +918,15 @@ pub fn scan() -> Scan {
         } else {
             None
         };
+        // 华硕蓝牙键盘按「厂商帧电量」为准；GATT 没有结论时绝不回退到 Windows 的缓存值。
+        // 实测键盘未激活时 Windows PnP 仍回上次的 79，而 GATT 只剩全零心跳帧——官方应用
+        // 此时什么都不显示；回退缓存会让旧电量在休眠时复活。
+        let gatt_keyboard = kind == "keyboard"
+            && node
+                .vidpid
+                .as_deref()
+                .map(|vidpid| vidpid.to_ascii_uppercase().starts_with("0B05:"))
+                .unwrap_or(false);
         let product = if node.name.is_empty() {
             "Bluetooth".to_string()
         } else {
@@ -937,7 +946,11 @@ pub fn scan() -> Scan {
             protocol: hid_battery::ID.to_string(),
             kind: kind.to_string(),
             conn: "bt".to_string(),
-            battery: gatt.and_then(|status| status.battery).or(reading),
+            battery: if gatt_keyboard {
+                gatt.and_then(|status| status.battery)
+            } else {
+                gatt.and_then(|status| status.battery).or(reading)
+            },
             // Windows 只发布电量、不发布电源状态；但华硕私有 GATT 服务 `FFF0`
             // 的 `FFF2` 会直接告诉「在不在充电」（充电帧 byte1=01/byte8=01）。
             // 问不到就保持 None，让状态机按原有规则处理——绝不猜。

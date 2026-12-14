@@ -21,16 +21,22 @@
 //! XIBERIA advertises a 1500 mAh fast-charge base and "five minutes on the base,
 //! seven hours of play", so a full pack is about an hour, not a whole evening.
 //!
-//! | level   | rate (%/min) | full charge time |
-//! | ------- | ------------ | ---------------- |
-//! | < 60 %  | 2.50         | ~24 min          |
-//! | 60..80  | 2.00         | ~10 min          |
-//! | 80..90  | 1.30         | ~8 min           |
-//! | 90..95  | 0.80         | ~6 min           |
-//! | >= 95 % | 0.50         | ~8 min from 96   |
+//! 2026-12-14 用户实测校准（T7 GT 底座，94% → 100%）：
+//! - 官方底座从 94% 到 100% 用了半个多小时；旧表只给 11 分钟，VOV 的「≈100%」
+//!   比底座实际到 100% 早了约 10~20 分钟，途中估值也比底座读数快约 3%。
+//! - 因此把高电量段按实测大幅放慢，并按「94→100 约 32 分钟」校准：
 //!
-//! 0 -> 100 is about 58 minutes on this table. A device that learns otherwise
-//! moves its own scale, so the numbers are a starting point, not a promise.
+//! | level   | rate (%/min) | time for this band |
+//! | ------- | ------------ | ------------------ |
+//! | < 60 %  | 2.50         | 24 min for 60 %    |
+//! | 60..80  | 2.00         | 10 min for 20 %    |
+//! | 80..90  | 1.30         | 7.7 min for 10 %   |
+//! | 90..95  | 0.40         | 12.5 min for 5 %   |
+//! | >= 95 % | 0.17         | 29.4 min for 5 %   |
+//!
+//! 94→100 ≈ 32 分钟；且投影最多到 99%，没有真实读数绝不把估算写成 100%。
+//! 学习曲线不能推翻这组实测（满电结束的会话以前只允许学快、不允许学慢），
+//! 所以基准值本身必须先从用户实测来。
 //!
 //! The rate is multiplied by a per-device `scale` learned from real sessions:
 //! when the headset comes off the dock and reports a level, the observed gain
@@ -54,9 +60,9 @@ pub const MAX_SCALE: f64 = 2.5;
 /// The reference rate at a given level, in percent per minute.
 fn rate_at(level: f64) -> f64 {
     if level >= 95.0 {
-        0.50
+        0.17
     } else if level >= 90.0 {
-        0.80
+        0.40
     } else if level >= 80.0 {
         1.30
     } else if level >= 60.0 {
@@ -159,10 +165,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_top_of_the_curve_takes_minutes_not_hours() {
-        // 96 -> 100 is four one-percent steps at 0.50 %/min.
-        let minutes = minutes_to_full(96, 1.0) - minutes_to_full(100, 1.0);
-        assert!((minutes - 8.0).abs() < 0.001, "96 -> 100 took {minutes} min");
+    fn the_top_of_the_curve_matches_the_measured_t7_dock() {
+        // 用户 2026-12-14 实测：94 -> 100 约 32 分钟；96 -> 100 约 23.5 分钟。
+        let top = minutes_to_full(94, 1.0) - minutes_to_full(100, 1.0);
+        assert!((top - 31.9).abs() < 0.2, "94 -> 100 took {top} min");
+        let from96 = minutes_to_full(96, 1.0) - minutes_to_full(100, 1.0);
+        assert!((from96 - 23.53).abs() < 0.05, "96 -> 100 took {from96} min");
     }
 
     #[test]
@@ -202,12 +210,13 @@ mod tests {
 
     #[test]
     fn a_late_pickup_teaches_nothing_but_an_early_one_does() {
-        // 96 -> 100 in 40 min: the pack may have been full after 15, so the
-        // table's 20 minutes cannot be called wrong.
+        // 96 -> 100 in 40 min: the pack may have been full earlier, so the
+        // measured table (96 -> 100 about 23.5 min) cannot be called wrong.
         assert_eq!(scale_for_session(96, 100, 40.0), None);
-        // 96 -> 100 in 4 minutes: it cannot have been slower than that.
-        let fast = scale_for_session(96, 100, 4.0).expect("a bound can be learned");
-        assert!((fast - 2.0).abs() < 0.001, "scale {fast}");
+        // 96 -> 100 in 15 minutes is faster than the table and within the scale bounds.
+        let fast = scale_for_session(96, 100, 15.0).expect("a bound can be learned");
+        let reference = minutes_to_full(96, 1.0) - minutes_to_full(100, 1.0);
+        assert!((fast - reference / 15.0).abs() < 0.001, "scale {fast}");
         // A partial session is a clean measurement.
         let partial = scale_for_session(40, 70, 30.0).expect("a partial session is exact");
         let reference = minutes_to_full(40, 1.0) - minutes_to_full(70, 1.0);
