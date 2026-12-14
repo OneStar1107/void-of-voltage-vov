@@ -1953,30 +1953,28 @@ impl StateStore {
         Ok(true)
     }
 
-    /// 蓝牙外设未激活（GATT 只剩全零心跳帧）时，官方应用既不显示电量也不显示连接，
-    /// 要等用户按键把外设唤醒后才重新显示。这里清掉展示用的电量、充电位与供电会话，
-    /// 保留设备行和学到的曲线系数；任何一次真实厂商帧到达都会把它重新填回来。
+    /// 蓝牙外设未激活（GATT 只剩全零心跳帧）时，把它标成「已休眠」，但**保留最后
+    /// 一次真实电量**——任务栏电量区对休眠设备的约定是：照常显示（变暗 + 空心环），
+    /// 固定过的设备不能因为睡着了就从任务栏消失。只清掉充电位、供电会话与状态机
+    /// 记忆，避免旧电量 + 闪电继续冒充实时充电；任何一次真实厂商帧到达都会立即
+    /// 把电量与充电位刷新回来。
     pub fn mark_bluetooth_inactive(&mut self, id: &str) -> Result<bool, VovError> {
         let Some(index) = self.devices.iter().position(|device| device.id == id) else {
             return Ok(false);
         };
         let device = &mut self.devices[index];
-        let changed = device.battery.is_some()
-            || device.charging
+        let changed = device.charging
             || device.power != PowerState::Unknown
             || !device.asleep
             || device.connecting
-            || device.battery_at != 0
-            || device.rise_at != 0
             || device.power_since != 0
             || device.charge_start != 0
             || device.charge_entry != 0;
         if !changed {
             return Ok(false);
         }
-        device.battery = None;
-        device.battery_at = 0;
-        device.rise_at = 0;
+        // 保留 device.battery / battery_at / rise_at 作为「上次真实读数」，
+        // 界面据 asleep 显示「已休眠 · 最后电量」。只撤销充电结论与供电会话。
         device.charging = false;
         device.power = PowerState::Unknown;
         device.asleep = true;
@@ -1986,7 +1984,6 @@ impl StateStore {
         device.charge_entry = 0;
         device.seen = 0;
         self.watches.remove(id);
-        self.samples.remove(id);
         self.charge_shown.remove(id);
         self.pass_ms.remove(id);
         self.misses.remove(id);
@@ -3108,11 +3105,11 @@ mod reading_tests {
         assert!(store2.projection(&device, t0 + 6 * 60_000).is_some(), "T7 dock still projects");
     }
 
-    /// 回归（2026-12-14 用户对照官方应用）：蓝牙键盘未激活（GATT 只剩全零心跳帧）时，
-    /// 官方应用不显示电量与连接；VOV 也不能把上次的 79% + 充电中一直挂着。按键唤醒后
-    /// 厂商帧一到，必须立即恢复为真实测量值。
+    /// 回归（2026-12-14 用户纠正）：蓝牙键盘未激活/休眠时，任务栏仍要保留芯片——
+    /// 显示最后一次真实电量（变暗 + 空心环），只去掉充电位和充电闪电；不能把电量
+    /// 清成「—」让固定过的设备从任务栏消失。按键唤醒后厂商帧一到立即恢复真实值。
     #[test]
-    fn an_inactive_bluetooth_keyboard_hides_its_number_and_wakes_back_measured() {
+    fn an_inactive_bluetooth_keyboard_keeps_its_last_level_as_asleep_and_wakes_measured() {
         use crate::power::Transport;
         let t0 = 5_000_000u64;
         let mut store = open_temp();
@@ -3132,12 +3129,12 @@ mod reading_tests {
         assert!(store.mark_bluetooth_inactive("kb").expect("go inactive"));
         let snapshot = store.snapshot_at(t0 + 5_000).expect("snapshot");
         let view = snapshot.devices.iter().find(|v| v.device.id == "kb").expect("view");
-        assert_eq!(view.pct, "—", "no stale 79% while the keyboard is inactive");
-        assert_eq!(view.device.battery, None);
-        assert!(!view.est, "hidden is not an estimate");
+        assert_eq!(view.pct, "79", "the last measured level stays visible while asleep");
+        assert_eq!(view.device.battery, Some(79));
+        assert!(view.device.battery_at > 0, "the last-reading timestamp is kept");
+        assert!(!view.est, "sleeping is not an estimate");
         assert_eq!(view.state_key, "stAsleep");
-        assert!(view.remaining.is_none());
-        assert_eq!(view.device.charging, false);
+        assert_eq!(view.device.charging, false, "no stale bolt while asleep");
         assert_eq!(view.device.power, PowerState::Unknown);
         assert!(!store.mark_bluetooth_inactive("kb").expect("second call"), "idempotent");
 

@@ -870,7 +870,8 @@ pub fn watch_wake(app: AppHandle) {
                     let status = vov_hid::bt_gatt::status(address);
                     // 未激活的蓝牙键盘：GATT 只剩全零心跳帧，没有电量也没有充电位。
                     // 不能把「不知道」送进状态机靠旧电量上升记忆继续挂着 79%+闪电；
-                    // 持续 10 秒如此就清掉电量与闪电（与官方应用一样等用户唤醒）。
+                    // 持续 10 秒如此就标成「已休眠」，但**保留最后一次真实电量**，
+                    // 任务栏芯片照旧显示（变暗 + 空心环），不会从固定位置消失。
                     if row.gatt_keyboard && status.charge.is_none() && status.battery.is_none() {
                         let since = *bt_silent.entry(row.id.clone()).or_insert(now);
                         if now.saturating_sub(since) >= BT_INACTIVE_AFTER_MS {
@@ -883,7 +884,7 @@ pub fn watch_wake(app: AppHandle) {
                                 .unwrap_or(false);
                             if changed {
                                 edge_log(&format!(
-                                    "id={} bluetooth inactive: battery hidden until the keyboard wakes",
+                                    "id={} bluetooth inactive: asleep, keeping last measured level until the keyboard wakes",
                                     row.id
                                 ));
                                 changed_any = true;
