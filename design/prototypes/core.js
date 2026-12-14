@@ -106,6 +106,7 @@
     gulikit: { zh: '谷粒', en: 'GuliKit', abbr: 'GK', color: '#F39C12' },
     mobapad: { zh: '魔派', en: 'Mobapad', abbr: 'MP', color: '#FF477E' },
     yihu: { zh: '奕狐', en: 'Yihu', abbr: 'YH', color: '#12A594' },
+    alienware: { zh: '外星人', en: 'Alienware', abbr: 'AW', color: '#5413B8' },
     unknown: { zh: '未知', en: 'Unknown', abbr: '?', color: '#8A8A93' }
   };
 

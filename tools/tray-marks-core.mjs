@@ -45,7 +45,7 @@ export const BRAND_IDS = [
   'somic', 'edifier', 'ikf', 'beyerdynamic', 'wizzar', 'moondrop',
   'roccat', 'turtlebeach', 'epos', '8bitdo', 'betop', 'flydigi',
   'gamesir', 'zhidong', 'gulikit', 'scuf', 'nacon', 'powera',
-  'hori', 'mobapad', 'yihu', 'any',
+  'hori', 'mobapad', 'yihu', 'alienware', 'any',
 ];
 
 /** A record's key: the brand id, upper-cased and space padded. */

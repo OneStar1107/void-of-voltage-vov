@@ -449,6 +449,12 @@
     "abbr": "YH",
     "color": "#12A594"
   },
+  "alienware": {
+    "zh": "外星人",
+    "en": "Alienware",
+    "abbr": "AW",
+    "color": "#5413B8"
+  },
   "unknown": {
     "zh": "未知",
     "en": "Unknown",

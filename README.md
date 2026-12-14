@@ -118,12 +118,12 @@ Void Of Voltage（VOV）把鼠标、键盘、耳机、手柄的电量放到你�
 <details>
 <summary><b>品牌标</b></summary>
 
-<img src="assets/readme/brand-marks-list.png" width="100%" alt="VOV 品牌标一览：75 个品牌在深色与浅色任务栏下的墨色">
+<img src="assets/readme/brand-marks-list.png" width="100%" alt="VOV 品牌标一览：76 个品牌在深色与浅色任务栏下的墨色">
 
-<sub>75 个品牌，深色与浅色任务栏各一套墨色；每个标记都来自产品实际绘制的那份 24×24 路径。</sub>
+<sub>76 个品牌，深色与浅色任务栏各一套墨色；每个标记都来自产品实际绘制的那份 24×24 路径。</sub>
 
 - 9 个品牌用 Simple Icons 的官方简化标（CC0 图形数据）：ROG、罗技、雷蛇、赛睿、Xbox、PlayStation、微软、森海塞尔、Poly。
-- 23 个按用户提供的官方参考图重画成 24×24 单色剪影：任天堂双 Joy-Con、飞智、西伯利亚、樱桃、海盗船、卓威、金士顿、达尔优、雷柏、双飞燕、机械师、达摩鲨、Wooting、HHKB、Realforce、IQUNIX、狼蛛、黑峡谷、HyperX、乌龟海岸、漫步者、iKF、8BitDo。
+- 24 个按用户提供的官方参考图重画成 24×24 单色剪影：任天堂双 Joy-Con、飞智、西伯利亚、樱桃、海盗船、卓威、金士顿、达尔优、雷柏、双飞燕、机械师、达摩鲨、Wooting、HHKB、Realforce、IQUNIX、狼蛛、黑峡谷、HyperX、乌龟海岸、漫步者、iKF、8BitDo、Alienware。
 - 其余品牌使用 VOV 自己的单线几何字标补位，由 `tools/make-brand-monograms.mjs` 生成。三者都是各厂商商标，只用于标明设备属于哪个品牌；见 [TRADEMARK.md](TRADEMARK.md)。
 - 每个标是一条 24×24 路径，没有背景、渐变与嵌入位图；`assets/brand-svg/` 给出三套导出：`<id>.svg`（`fill="currentColor"`）、`light/`（深墨）、`dark/`（浅墨）。
 - 芯片、面板、设置、小组件与托盘共用同一条路径：`app/ui/brand-marks.js` 是唯一来源；`tools/build-band-marks.mjs` 与 `tools/build-tray-marks.mjs` 分别生成带区与托盘位图。

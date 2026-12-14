@@ -241,6 +241,7 @@ const BRAND_NAMES: &[(&str, &str)] = &[
     ("asus", "rog"),
     ("azoth", "rog"),
     ("rog", "rog"),
+    ("alienware", "alienware"),
 ];
 
 /// Vendor ids where one brand owns the whole product line. A name fragment wins
