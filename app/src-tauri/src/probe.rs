@@ -698,6 +698,8 @@ struct WatchedRow {
     /// 当前是否已经是休眠状态（来自页面快照）。已休眠且没有新鲜帧时保持休眠，
     /// 不能每 12.5 秒又跳一次「正在连接」。
     asleep: bool,
+    /// 鼠标：12 07 只在活动时零星出现，不能像键盘那样用 2.5s/10s 的 GATT 静默当休眠。
+    is_mouse: bool,
     /// The Wired/Rf/Bt distinction has to survive the wake path too: a wired
     /// device that stops answering has been unplugged, a 2.4G one may just be
     /// asleep, and the power machine treats those differently.
@@ -826,6 +828,7 @@ pub fn watch_wake(app: AppHandle) {
                             && (view.device.device_type == "keyboard"
                                 || view.device.device_type == "mouse"),
                         asleep: view.device.asleep,
+                        is_mouse: view.device.device_type == "mouse",
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     };
                     // A charge-capable row stays warm even when it is off power:
@@ -899,6 +902,18 @@ pub fn watch_wake(app: AppHandle) {
                         // 只要设备回了任何已知厂商帧（例如鼠标的 51 36 心跳），它在说话：
                         // 不能因为没有 12 07 结论帧就误判休眠，也要能把已休眠的鼠标唤醒。
                         let heard = status.alive || fresh;
+                        // 用户要求：从休眠唤醒必须重新读到真实帧（电量+充电位）才能更新界面；
+                        // 心跳帧/旧结论只用于证明设备还在说话，不能拿旧电量直接当在线显示。
+                        if row.asleep && !fresh {
+                            continue;
+                        }
+                        // 鼠标 12 07 只在活动时零星出现：静默窗口按鼠标放宽（连接 60s、休眠 180s），
+                        // 不再像键盘那样 2.5s/10s 就判。
+                        let (connect_after, inactive_after) = if row.is_mouse {
+                            (60_000u64, 180_000u64)
+                        } else {
+                            (BT_CONNECT_AFTER_MS, BT_INACTIVE_AFTER_MS)
+                        };
                         if phase == 0 && !fresh && !heard {
                             // 已经睡了就保持休眠，等真正的厂商帧（fresh）把它唤醒；
                             // 否则会陷入 休眠→连接→休眠 的循环。
@@ -907,7 +922,7 @@ pub fn watch_wake(app: AppHandle) {
                                 continue;
                             }
                             let since = *bt_silent.entry(row.id.clone()).or_insert(now);
-                            if now.saturating_sub(since) >= BT_CONNECT_AFTER_MS {
+                            if now.saturating_sub(since) >= connect_after {
                                 let state = app.state::<AppState>();
                                 let changed = state
                                     .store
@@ -945,7 +960,7 @@ pub fn watch_wake(app: AppHandle) {
                             } else {
                                 bt_false_since.remove(&row.id);
                                 let since = *bt_silent.entry(row.id.clone()).or_insert(now);
-                                if now.saturating_sub(since) >= BT_INACTIVE_AFTER_MS {
+                                if now.saturating_sub(since) >= inactive_after {
                                     let state = app.state::<AppState>();
                                     let changed = state
                                         .store
@@ -1217,6 +1232,7 @@ pub fn kick_transition(app: &AppHandle) {
                         battery: view.device.battery,
                         gatt_keyboard: false,
                         asleep: view.device.asleep,
+                        is_mouse: view.device.device_type == "mouse",
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     })
                     .collect()
