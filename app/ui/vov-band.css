@@ -143,7 +143,8 @@
 /* The level is the reading's ink: a low figure says so in words' place. */
 .vovband .vb[data-level="low"] .vb-num { color: var(--vb-lv-low); }
 /* An unknown reading keeps the muted ink and never borrows the low colour. */
-.vovband .vb.unk .vb-num { color: var(--vb-mut2); }
+.vovband .vb.unk .vb-num,
+.vovband .vb.unlinked .vb-num { color: var(--vb-mut2); }
 /* A sleeping device is a picture of an old reading, not an alarm: the figure
    goes muted and the trim (mark, gauge, arc, state) drops back. It is dimmed
    with colour instead of opacity so the figure keeps its 4.5 : 1. */
@@ -236,8 +237,11 @@
   z-index: 0;
 }
 .vovband .vb-gauge i { display: block; height: 100%; border-radius: inherit; background: var(--vb-lv); }
-.vovband .vb.unk .vb-gauge i { display: none; }
-.vovband .vb.unk .vb-rule { opacity: .35; }
+.vovband .vb.unk .vb-gauge i,
+.vovband .vb.unlinked .vb-gauge i { display: none; }
+.vovband .vb.unk .vb-rule,
+.vovband .vb.unlinked .vb-rule { opacity: .35; }
+.vovband .vb.unlinked .vb-mark { opacity: .5; }
 
 /* ---------------- the capsule's pill, three ways ----------------
    design/rebuilt draws one pill per skin, and the three are not the same object:
@@ -278,7 +282,8 @@
   border-radius: inherit;
   background: var(--vb-lv);
 }
-.vovband .vb.unk .vb-capbar i { display: none; }
+.vovband .vb.unk .vb-capbar i,
+.vovband .vb.unlinked .vb-capbar i { display: none; }
 .vovband .vb.asleep .vb-capbar { opacity: .38; }
 
 /* AURORA's continuous arc. Geometry in vov-band.js (one path, pathLength=100,
@@ -523,7 +528,7 @@
    gauge a travelling dash, and the ink is the link tone. Motion runs only while
    a device is actually in this state (a bounded window, 15 s), so the band is
    still frame-still at rest; reduce-motion turns the dots into a held mark. */
-.vovband .vb.connecting .vb-num { color: var(--vb-link); }
+.vovband .vb.connecting .vb-num { color: var(--vb-mut); opacity: .8; }
 .vovband .vb.connecting .vb-mark { opacity: .82; }
 .vovband .vb.connecting .vb-gauge,
 .vovband .vb.connecting .vb-rule,

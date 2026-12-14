@@ -128,7 +128,8 @@
     var level = levelOf(device);
     var cls = 'vb vb-' + form + (state === 'low' ? ' low' : '') + (state === 'asleep' ? ' asleep' : '') +
       (state === 'connecting' ? ' connecting' : '') +
-      (state === 'unknown' ? ' unk' : '') + (extra ? ' ' + extra : '');
+      (state === 'unknown' ? ' unk' : '') +
+      (state === 'unlinked' ? ' unlinked' : '') + (extra ? ' ' + extra : '');
     return ' class="' + cls + '"' + (level ? ' data-level="' + level + '"' : '') +
       ' data-id="' + esc(device.id) + '" style="--vb-frac:' + fracOf(device).toFixed(4) + '"' +
       // No native title: a title= attribute makes WebView2 open its own tooltip
