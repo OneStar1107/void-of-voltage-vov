@@ -311,7 +311,7 @@ fn read_charge(address: u64) -> ChargeSample {
     result
 }
 
-/// 打开 FFF0/FFF2，读一帧；没结论就继续快速读，最多 10 帧或 900ms。
+/// 打开 FFF0/FFF2，读一帧；没结论就间隔 120ms 继续读，最多 10 帧或 1500ms。
 fn read_from_services(device: &BluetoothLEDevice) -> ChargeSample {
     let services = match device
         .GetGattServicesAsync()
@@ -348,7 +348,7 @@ fn read_from_services(device: &BluetoothLEDevice) -> ChargeSample {
             if uuid_of(characteristic.Uuid()) != ASUS_CHARGE {
                 continue;
             }
-            let deadline = Instant::now() + Duration::from_millis(900);
+            let deadline = Instant::now() + Duration::from_millis(1500);
             let mut saw_vendor_frame = false;
             for _ in 0..10 {
                 let Some(read) = characteristic
@@ -370,6 +370,10 @@ fn read_from_services(device: &BluetoothLEDevice) -> ChargeSample {
                 if Instant::now() >= deadline {
                     break;
                 }
+                // 鼠标的 FFF2 值更新比连续 read 慢：10 次毫秒级连读经常全撞在同一个
+                // 51 36 心跳上（实测 gatt_probe 每约 1 秒读一次才能看到 12 07）。
+                // 非结论帧之间停 120ms，让设备有机会刷新到下一帧；键盘首帧有结论时不等待。
+                std::thread::sleep(Duration::from_millis(120));
             }
             return if saw_vendor_frame { ChargeSample::NoVerdict } else { ChargeSample::Failed };
         }
