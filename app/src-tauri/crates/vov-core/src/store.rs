@@ -2146,6 +2146,15 @@ impl StateStore {
         Ok(path)
     }
 
+/// 是否属于「充电时读不到电量、只能投影」的那类设备。
+///
+/// 目前只有西伯利亚 T7 GT：它在底座上只回链路断开 + 在供电，没有电量字节。
+/// 其余设备（包括 ROG 夜魔 X 蓝牙键盘）都会在充电时继续报真实电量，
+/// 它们的数字只能来自测量，不能来自曲线推算。
+fn device_reports_no_level_while_charging(device: &Device) -> bool {
+    device.provider.to_ascii_lowercase().contains("xiberia") || device.id.contains("36f9")
+}
+
     /// The level a charging row should show, given the curve and the time that
     /// passed since its last real measurement.
     ///
@@ -2157,6 +2166,14 @@ impl StateStore {
             device.power,
             PowerState::Charging | PowerState::FullOnPower
         ) {
+            return None;
+        }
+        // 只有「边充电边报不出电量」的设备才需要曲线投影：目前是 XIBERIA T7 GT
+        // 底座（链路被底座拉断，回包不带电量）。ROG 蓝牙键盘会持续报真实电量；
+        // 以前对键盘也套 2%/分钟的曲线，官方还是 77% 时 VOV 已在 2 分钟后写成
+        // 「≈83%」，真读数一到又跳回 77/78（用户 2026-12-14 实测）。能测量的
+        // 设备永远不该被估算覆盖。
+        if !Self::device_reports_no_level_while_charging(device) {
             return None;
         }
         if device.power_since == 0 || device.charge_entry <= 0 || device.battery_at == 0 {
@@ -2928,6 +2945,65 @@ mod reading_tests {
             .expect("view");
         assert!(!view.est);
         assert_eq!(view.pct, "100");
+    }
+
+    /// 回归（2026-12-14 用户实测）：蓝牙键盘会继续报真实电量（77%，与官方一致），
+    /// 绝不能因为 2 分钟没有新读数就被 2%/分钟的曲线写成「≈83%」，真读数一到又跳回来。
+    /// 只有「充电时读不到电量」的 T7 底座才允许投影。
+    #[test]
+    fn a_reporting_bluetooth_keyboard_is_never_overwritten_by_the_curve() {
+        use crate::power::Transport;
+        let t0 = 5_000_000u64;
+        let mut store = open_temp();
+        store.upsert_device(row("kb")).expect("upsert keyboard row");
+        let pass = |at: u64| {
+            ReadingUpdate::new(Some(77), "documented", "Windows PnP · Bluetooth battery", at)
+                .with_charge_flag(Some(true))
+                .with_transport(Transport::Bt)
+                .with_asleep(false)
+        };
+        store.apply_reading("kb", &pass(t0)).expect("measured while charging");
+        assert_eq!(store.by_id("kb").expect("row").power, PowerState::Charging);
+        for minutes in [3u64, 6, 30] {
+            let at = t0 + minutes * 60_000;
+            let device = store.by_id("kb").expect("row").clone();
+            assert!(
+                store.projection(&device, at).is_none(),
+                "a keyboard that reports its own level must not be projected at +{minutes} min"
+            );
+            let snapshot = store.snapshot_at(at).expect("snapshot");
+            let view = snapshot
+                .devices
+                .iter()
+                .find(|view| view.device.id == "kb")
+                .expect("view");
+            assert!(!view.est, "must not be marked as an estimate");
+            assert_eq!(view.pct, "77");
+            assert_eq!(view.device.battery, Some(77));
+        }
+        // The T7 docked headset still projects: its provider cannot report a level on the dock.
+        let mut store2 = open_temp();
+        store2.upsert_device(row("m2")).expect("upsert headset row");
+        store2
+            .apply_reading(
+                "m2",
+                &ReadingUpdate::new(Some(77), "verified", "XIBERIA T7 · 55 10 01 query", t0)
+                    .with_charge_flag(Some(false))
+                    .with_transport(Transport::Rf { receiver_present: true })
+                    .with_asleep(false),
+            )
+            .expect("measured on the link");
+        store2
+            .apply_reading(
+                "m2",
+                &ReadingUpdate::new(None, "verified", "XIBERIA T7 · 55 10 01 query", t0 + 30_000)
+                    .with_charge_flag(Some(true))
+                    .with_transport(Transport::Rf { receiver_present: true })
+                    .with_asleep(false),
+            )
+            .expect("docked");
+        let device = store2.by_id("m2").expect("row").clone();
+        assert!(store2.projection(&device, t0 + 6 * 60_000).is_some(), "T7 dock still projects");
     }
 
     /// A partial session is a clean measurement, so the curve learns from it.

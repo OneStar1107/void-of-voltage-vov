@@ -456,9 +456,13 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         });
         let address = address.and_then(|text| u64::from_str_radix(text.trim(), 16).ok());
         return address.and_then(|address| {
-            crate::bt_gatt::charge_state(address).map(|charge| QuickReading {
-                battery: None,
-                charge: Some(charge),
+            let status = crate::bt_gatt::status(address);
+            if status.charge.is_none() && status.battery.is_none() {
+                return None;
+            }
+            Some(QuickReading {
+                battery: status.battery,
+                charge: status.charge,
                 connected: true,
             })
         });
@@ -904,6 +908,16 @@ pub fn scan() -> Scan {
                 hid_battery::from_windows_property(level, node.connected.unwrap_or(false)).ok()
             })
             .map(|reading| reading.battery as i32);
+        // 厂商 FFF2 帧同时带充电位与设备自己的电量（byte5/byte10）。实测它报 77，
+        // 同时间 Windows 蓝牙属性报 78、官方应用显示 77——官方读的就是这份厂商帧。
+        // 拿到合法电量时以它为准，取不到才退回 Windows 属性。
+        let gatt = if will_connect {
+            u64::from_str_radix(node.address.trim(), 16)
+                .ok()
+                .map(crate::bt_gatt::status)
+        } else {
+            None
+        };
         let product = if node.name.is_empty() {
             "Bluetooth".to_string()
         } else {
@@ -923,18 +937,11 @@ pub fn scan() -> Scan {
             protocol: hid_battery::ID.to_string(),
             kind: kind.to_string(),
             conn: "bt".to_string(),
-            battery: reading,
+            battery: gatt.and_then(|status| status.battery).or(reading),
             // Windows 只发布电量、不发布电源状态；但华硕私有 GATT 服务 `FFF0`
-            // 的 `FFF2` 会直接告诉「在不在充电」（实测插线 byte1=0x03、拔线 0x01）。
-            // 问不到就保持 None，让电量上升推断兜底——绝不猜。
-            // 只在设备在线时问：离线时连 GATT 要等超时，会拖慢整轮扫描。
-            charge_flag: if will_connect {
-                u64::from_str_radix(node.address.trim(), 16)
-                    .ok()
-                    .and_then(crate::bt_gatt::charge_state)
-            } else {
-                None
-            },
+            // 的 `FFF2` 会直接告诉「在不在充电」（充电帧 byte1=01/byte8=01）。
+            // 问不到就保持 None，让状态机按原有规则处理——绝不猜。
+            charge_flag: gatt.and_then(|status| status.charge),
             trust: "documented".to_string(),
             connected: node.connected.unwrap_or(false) || live_hid_kind,
             note: format!(

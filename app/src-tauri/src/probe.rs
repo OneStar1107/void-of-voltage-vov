@@ -683,6 +683,8 @@ struct WatchedRow {
     /// 蓝牙行的设备地址：Windows 不给充电位，只能拿它去问厂商的 GATT
     /// （`FFF0`/`FFF2`）。非蓝牙行是 `None`。
     address: Option<u64>,
+    /// 当前表里的电量，用来判断厂商帧里的电量是否与系统属性不同（78 vs 77）。
+    battery: Option<i32>,
     /// The Wired/Rf/Bt distinction has to survive the wake path too: a wired
     /// device that stops answering has been unplugged, a 2.4G one may just be
     /// asleep, and the power machine treats those differently.
@@ -727,9 +729,9 @@ fn bluetooth_address(name_zh: &str) -> Option<u64> {
         edge_log(&format!("bt-address {}", summary.join(", ")));
         *guard = Some((Instant::now(), map));
     }
-    let hit = guard.as_ref().and_then(|(_, map)| map.get(name_zh).copied());
-    edge_log(&format!("bt-lookup name={name_zh} -> {hit:?}"));
-    hit
+    // 每次轮询都写一行会把 edges.log 的 200 行窗口刷满（快轮询下每秒十几次），
+    // 地址表刷新那行（bt-address）已经够定位；这里不再逐次记录。
+    guard.as_ref().and_then(|(_, map)| map.get(name_zh).copied())
 }
 
 pub fn watch_wake(app: AppHandle) {
@@ -796,6 +798,7 @@ pub fn watch_wake(app: AppHandle) {
                         provider: view.device.provider.clone(),
                         trust: view.device.trust.clone(),
                         address,
+                        battery: view.device.battery,
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     };
                     // A charge-capable row stays warm even when it is off power:
@@ -853,10 +856,18 @@ pub fn watch_wake(app: AppHandle) {
                     // 问不到（例如鼠标的 `FFF2` 是另一套格式）：仍然报「在线但充电位未知」，
                     // **不能跳过**——跳过等于让上一次的「充电中」永远挂着，而用户看到的
                     // 是「拔了线充电标还在」。让状态机自己按无证据规则老化它。
-                    let charge = vov_hid::bt_gatt::charge_state(address);
+                    let status = vov_hid::bt_gatt::status(address);
+                    // 厂商帧 byte5/byte10 是设备自己的电量（实测 77，与官方应用一致），
+                    // 而 Windows 蓝牙属性同一时刻会报 78。只有与表里不同才写回，避免
+                    // 每个轮询都把同一个数当新测量塞进样本环。
+                    let battery = if status.battery.is_some() && status.battery != row.battery {
+                        status.battery
+                    } else {
+                        None
+                    };
                     Some(vov_hid::scan::QuickReading {
-                        battery: None,
-                        charge,
+                        battery,
+                        charge: status.charge,
                         connected: true,
                     })
                 } else {
@@ -1080,6 +1091,7 @@ pub fn kick_transition(app: &AppHandle) {
                         provider: view.device.provider.clone(),
                         trust: view.device.trust.clone(),
                         address: None,
+                        battery: view.device.battery,
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     })
                     .collect()
