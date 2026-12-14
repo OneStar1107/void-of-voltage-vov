@@ -160,6 +160,9 @@ fn decode_frame(bytes: &[u8]) -> ChargeSample {
         },
         // 12 03（周期性状态）、12 12（事件）、12 14 02..（序列号）都是设备在说话，只是没结论。
         (Some(0x12), _) => ChargeSample::NoVerdict,
+        // 鼠标的常见帧 51 36 只是心跳/占位帧，不代表格式不认识；以前把它当 Failed，
+        // 读到它就整次放弃、不再往后读，结果永远碰不到后面的 12 07 充电帧（移动中也判休眠）。
+        (Some(0x51), Some(0x36)) => ChargeSample::NoVerdict,
         (Some(0xAA), _) | (Some(0x22), _) => ChargeSample::NoVerdict,
         _ => ChargeSample::Failed,
     }
@@ -308,7 +311,7 @@ fn read_charge(address: u64) -> ChargeSample {
     result
 }
 
-/// 打开 FFF0/FFF2，读一帧；没结论就继续快速读，最多 6 帧或 700ms。
+/// 打开 FFF0/FFF2，读一帧；没结论就继续快速读，最多 10 帧或 900ms。
 fn read_from_services(device: &BluetoothLEDevice) -> ChargeSample {
     let services = match device
         .GetGattServicesAsync()
@@ -345,9 +348,9 @@ fn read_from_services(device: &BluetoothLEDevice) -> ChargeSample {
             if uuid_of(characteristic.Uuid()) != ASUS_CHARGE {
                 continue;
             }
-            let deadline = Instant::now() + Duration::from_millis(700);
+            let deadline = Instant::now() + Duration::from_millis(900);
             let mut saw_vendor_frame = false;
-            for _ in 0..6 {
+            for _ in 0..10 {
                 let Some(read) = characteristic
                     .ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached)
                     .ok()
@@ -473,18 +476,19 @@ mod tests {
             verdict(decode_frame(&hex("12 07 00 00 56 02 14 13 10 00 00 00 00 00 00 00 00 00 00 00"))),
             (false, Some(86))
         );
-        // 51 36 仍然是另一种帧，不带结论。
+        // 51 36 是鼠标常见心跳帧：认识它、但没有结论，必须继续读后面的帧，
+        // 不能当 Failed 直接放弃（否则读不到 12 07 充电帧）。
         assert_eq!(
             decode_frame(&hex("51 36 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00")),
-            ChargeSample::Failed
+            ChargeSample::NoVerdict
         );
     }
 
     #[test]
-    fn a_mouse_frame_is_an_unknown_format_not_a_verdict() {
+    fn a_mouse_heartbeat_frame_is_known_but_carries_no_verdict() {
         assert_eq!(
             decode_frame(&hex("51 36 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00")),
-            ChargeSample::Failed
+            ChargeSample::NoVerdict
         );
     }
 }
