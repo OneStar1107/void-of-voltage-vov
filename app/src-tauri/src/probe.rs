@@ -651,6 +651,11 @@ const CHARGE_GRACE_MS: u64 = 90_000;
 /// 拿到最后一帧真实厂商帧之后，至少这么久没有任何电量帧就按「外设未激活」处理。
 /// bt_gatt 自己的 HOLD 是 6 秒，这里再加 10 秒，合计约 16 秒，足够跨过插拔时的短暂过渡帧。
 const BT_INACTIVE_AFTER_MS: u64 = 10_000;
+/// 连续这么久没有新鲜厂商帧 → 进入「正在连接」过渡态（不是立刻判休眠）。
+const BT_CONNECT_AFTER_MS: u64 = 2_500;
+/// 在「正在连接」里收到持续的「未充电」帧也要等这么久才退出连接态，
+/// 避免插线过程中「过渡帧 / 空闲帧」交替把状态刷成 在线↔连接。
+const BT_CONNECT_STABLE_MS: u64 = 10_000;
 /// At the machine: 500 ms. A cable and a dock change the charge bit in the same
 /// instant the hardware sees them, and a two-second poll put a visible delay
 /// between the plug and the bolt. This is the cadence the vendor tools use while
@@ -688,8 +693,11 @@ struct WatchedRow {
     address: Option<u64>,
     /// 当前表里的电量，用来判断厂商帧里的电量是否与系统属性不同（78 vs 77）。
     battery: Option<i32>,
-    /// 华硕蓝牙键盘：只有它走「未激活就隐藏电量、唤醒立即读真值」的规则。
+    /// 华硕蓝牙键盘：只有它走「正在连接 / 已休眠 / 唤醒读真值」的规则。
     gatt_keyboard: bool,
+    /// 当前是否已经是休眠状态（来自页面快照）。已休眠且没有新鲜帧时保持休眠，
+    /// 不能每 12.5 秒又跳一次「正在连接」。
+    asleep: bool,
     /// The Wired/Rf/Bt distinction has to survive the wake path too: a wired
     /// device that stops answering has been unplugged, a 2.4G one may just be
     /// asleep, and the power machine treats those differently.
@@ -751,6 +759,10 @@ pub fn watch_wake(app: AppHandle) {
         // 蓝牙键盘连续多久拿不到厂商帧就认为它未激活：到时间后清掉电量与闪电，
         // 等用户按键唤醒它，再在下一轮用真实帧恢复（与官方应用表现一致）。
         let mut bt_silent: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        // 0 = 正常（稳定态），1 = 正在连接（过渡态）；以及进入连接态后持续收到
+        // 「未充电」帧的起点，用来决定何时允许回到正常态。
+        let mut bt_phase: std::collections::BTreeMap<String, u8> = std::collections::BTreeMap::new();
+        let mut bt_false_since: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         // Consecutive fast-probe misses per row. A 2.4G device that stops
         // answering has usually gone to its firmware sleep; the periodic read
         // only runs every 1-30 minutes and its slow rule needs 3 minutes, which
@@ -810,6 +822,7 @@ pub fn watch_wake(app: AppHandle) {
                         gatt_keyboard: view.device.conn == "bt"
                             && view.device.vidpid.starts_with("0B05:")
                             && view.device.device_type == "keyboard",
+                        asleep: view.device.asleep,
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     };
                     // A charge-capable row stays warm even when it is off power:
@@ -868,32 +881,83 @@ pub fn watch_wake(app: AppHandle) {
                     // **不能跳过**——跳过等于让上一次的「充电中」永远挂着，而用户看到的
                     // 是「拔了线充电标还在」。让状态机自己按无证据规则老化它。
                     let status = vov_hid::bt_gatt::status(address);
-                    // 未激活的蓝牙键盘：GATT 只剩全零心跳帧，没有电量也没有充电位。
-                    // 不能把「不知道」送进状态机靠旧电量上升记忆继续挂着 79%+闪电；
-                    // 持续 10 秒如此就标成「已休眠」，但**保留最后一次真实电量**，
-                    // 任务栏芯片照旧显示（变暗 + 空心环），不会从固定位置消失。
-                    if row.gatt_keyboard && status.charge.is_none() && status.battery.is_none() {
-                        let since = *bt_silent.entry(row.id.clone()).or_insert(now);
-                        if now.saturating_sub(since) >= BT_INACTIVE_AFTER_MS {
-                            let state = app.state::<AppState>();
-                            let changed = state
-                                .store
-                                .lock()
-                                .ok()
-                                .and_then(|mut store| store.mark_bluetooth_inactive(&row.id).ok())
-                                .unwrap_or(false);
-                            if changed {
-                                edge_log(&format!(
-                                    "id={} bluetooth inactive: asleep, keeping last measured level until the keyboard wakes",
-                                    row.id
-                                ));
-                                changed_any = true;
+                    // 华硕蓝牙键盘：区分「稳定的设备陈述」与「只是记着上一次结论」。
+                    // 没有新鲜帧时先进「正在连接」，而不是在 已休眠↔在线 之间来回跳；
+                    // 连接态里只有真正的 Some(true) 才立刻进充电，或连续 10 秒稳定
+                    // 未充电才回到在线；完全没有任何新鲜帧达 10 秒才判休眠（保留最后电量）。
+                    if row.gatt_keyboard {
+                        let phase = *bt_phase.get(&row.id).unwrap_or(&0);
+                        let fresh = status.fresh;
+                        if phase == 0 && !fresh {
+                            // 已经睡了就保持休眠，等真正的厂商帧（fresh）把它唤醒；
+                            // 否则会陷入 休眠→连接→休眠 的循环。
+                            if row.asleep {
+                                bt_silent.remove(&row.id);
+                                continue;
+                            }
+                            let since = *bt_silent.entry(row.id.clone()).or_insert(now);
+                            if now.saturating_sub(since) >= BT_CONNECT_AFTER_MS {
+                                let state = app.state::<AppState>();
+                                let changed = state
+                                    .store
+                                    .lock()
+                                    .ok()
+                                    .and_then(|mut store| store.mark_bluetooth_connecting(&row.id).ok())
+                                    .unwrap_or(false);
+                                bt_phase.insert(row.id.clone(), 1);
+                                bt_false_since.remove(&row.id);
+                                if changed {
+                                    edge_log(&format!("id={} bluetooth connecting: no fresh vendor frame", row.id));
+                                    changed_any = true;
+                                }
+                            }
+                            continue;
+                        }
+                        if phase == 1 {
+                            if fresh && status.charge == Some(true) {
+                                bt_phase.insert(row.id.clone(), 0);
+                                bt_false_since.remove(&row.id);
+                                bt_silent.remove(&row.id);
+                                // fall through: real charging frame -> apply immediately
+                            } else if fresh {
+                                // device is talking but still says not charging: stay
+                                // "connecting" until that is consistent for a while.
+                                bt_silent.remove(&row.id);
+                                let since = *bt_false_since.entry(row.id.clone()).or_insert(now);
+                                if now.saturating_sub(since) < BT_CONNECT_STABLE_MS {
+                                    continue;
+                                }
+                                bt_phase.insert(row.id.clone(), 0);
+                                bt_false_since.remove(&row.id);
+                                bt_silent.remove(&row.id);
+                                // fall through: stable not-charging verdict
+                            } else {
+                                bt_false_since.remove(&row.id);
+                                let since = *bt_silent.entry(row.id.clone()).or_insert(now);
+                                if now.saturating_sub(since) >= BT_INACTIVE_AFTER_MS {
+                                    let state = app.state::<AppState>();
+                                    let changed = state
+                                        .store
+                                        .lock()
+                                        .ok()
+                                        .and_then(|mut store| store.mark_bluetooth_inactive(&row.id).ok())
+                                        .unwrap_or(false);
+                                    bt_phase.insert(row.id.clone(), 0);
+                                    bt_silent.remove(&row.id);
+                                    if changed {
+                                        edge_log(&format!(
+                                            "id={} bluetooth inactive: asleep, keeping last measured level until the keyboard wakes",
+                                            row.id
+                                        ));
+                                        changed_any = true;
+                                    }
+                                }
+                                continue;
                             }
                         }
-                        continue;
-                    }
-                    if row.gatt_keyboard {
-                        bt_silent.remove(&row.id);
+                        if fresh {
+                            bt_silent.remove(&row.id);
+                        }
                     }
                     // 厂商帧 byte5/byte10 是设备自己的电量（实测 77，与官方应用一致），
                     // 而 Windows 蓝牙属性同一时刻会报 78。只有与表里不同才写回，避免
@@ -1131,6 +1195,7 @@ pub fn kick_transition(app: &AppHandle) {
                         address: None,
                         battery: view.device.battery,
                         gatt_keyboard: false,
+                        asleep: view.device.asleep,
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     })
                     .collect()
@@ -1305,6 +1370,17 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     store.set_conn_label(&id, &candidate.conn, transport_label(&candidate.conn))
                 {
                     applied += 1;
+                }
+                // 华硕蓝牙键盘的「正在连接 / 已休眠」由 watch_wake 统一管理。
+                // discover 只要没拿到电量或充电位，就不要用一次空回答把 connecting/asleep
+                // 翻回 online——那会让插线过渡时出现「休眠↔在线」来回跳。
+                if candidate.conn == "bt"
+                    && candidate.vidpid.to_ascii_uppercase().starts_with("0B05:")
+                    && candidate.kind == "keyboard"
+                    && candidate.charge_flag.is_none()
+                    && candidate.battery.is_none()
+                {
+                    continue;
                 }
                 // Every candidate goes through apply_reading, including one that
                 // did not answer: "no answer" is a signal (S3) that the power

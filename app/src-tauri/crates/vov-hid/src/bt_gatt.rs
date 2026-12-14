@@ -76,7 +76,12 @@ struct Entry {
 pub struct BtStatus {
     pub charge: Option<bool>,
     pub battery: Option<i32>,
+    /// 最近一次结论是不是「刚刚从设备读到的」。旧结论被 HOLD 沿用时为 false——
+    /// 调用方据此区分「设备在说话」和「只是记着上一次的值」。
+    pub fresh: bool,
 }
+/// 一个结论超过这么久没有被新的厂商帧确认，就不再算 fresh。
+const FRESH_FOR: Duration = Duration::from_millis(1200);
 
 static ENTRIES: Mutex<Option<HashMap<u64, Entry>>> = Mutex::new(None);
 
@@ -153,6 +158,7 @@ pub fn status(address: u64) -> BtStatus {
             .map(|v| BtStatus {
                 charge: Some(v.charging),
                 battery: v.battery,
+                fresh: now.duration_since(v.at) <= FRESH_FOR,
             })
             .unwrap_or_default()
     };
@@ -197,6 +203,7 @@ pub fn status(address: u64) -> BtStatus {
             BtStatus {
                 charge: Some(charging),
                 battery,
+                fresh: true,
             }
         }
         ChargeSample::NoVerdict => {

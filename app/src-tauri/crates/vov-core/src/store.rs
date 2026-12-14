@@ -1953,6 +1953,39 @@ impl StateStore {
         Ok(true)
     }
 
+    /// 蓝牙键盘暂时读不到新鲜的厂商帧、但还不能断定它已休眠：显示「正在连接」，
+    /// 不再在「已休眠」和「在线」之间来回跳。保留最后电量，清掉旧充电闪电。
+    pub fn mark_bluetooth_connecting(&mut self, id: &str) -> Result<bool, VovError> {
+        let Some(index) = self.devices.iter().position(|device| device.id == id) else {
+            return Ok(false);
+        };
+        let device = &mut self.devices[index];
+        let changed = !device.connecting
+            || device.asleep
+            || device.charging
+            || device.power != PowerState::Unknown
+            || device.power_since != 0
+            || device.charge_start != 0
+            || device.charge_entry != 0;
+        if !changed {
+            return Ok(false);
+        }
+        device.connecting = true;
+        device.asleep = false;
+        device.charging = false;
+        device.power = PowerState::Unknown;
+        device.power_since = 0;
+        device.charge_start = 0;
+        device.charge_entry = 0;
+        device.seen = 0;
+        self.watches.remove(id);
+        self.charge_shown.remove(id);
+        self.pass_ms.remove(id);
+        self.misses.remove(id);
+        self.changed()?;
+        Ok(true)
+    }
+
     /// 蓝牙外设未激活（GATT 只剩全零心跳帧）时，把它标成「已休眠」，但**保留最后
     /// 一次真实电量**——任务栏电量区对休眠设备的约定是：照常显示（变暗 + 空心环），
     /// 固定过的设备不能因为睡着了就从任务栏消失。只清掉充电位、供电会话与状态机
@@ -2405,7 +2438,7 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
             }
             // 蓝牙外设未激活时，界面与官方应用一样不再展示上次的电量和连接，
             // 只留「已休眠 · —」；按键唤醒后 GATT 帧一到会立即恢复真实读数。
-            if device.battery.is_none() && device.conn == "bt" {
+            if device.battery.is_none() && device.conn == "bt" && !device.connecting {
                 view.state = "asleep".to_string();
                 view.state_key = "stAsleep".to_string();
                 view.state_label = self.data.i18n.t(lang, "stAsleep", &[])?;
@@ -3120,6 +3153,41 @@ mod reading_tests {
             .expect("docked");
         let device = store2.by_id("m2").expect("row").clone();
         assert!(store2.projection(&device, t0 + 6 * 60_000).is_some(), "T7 dock still projects");
+    }
+
+    /// 回归（2026-12-14 用户实测）：蓝牙插线过渡期间应显示「正在连接」而不是
+    /// 在休眠和在线之间来回跳；连接态保留最后电量，收到真实充电帧立刻进入充电。
+    #[test]
+    fn a_connecting_bluetooth_keyboard_shows_connecting_and_keeps_its_level() {
+        use crate::power::Transport;
+        let t0 = 5_000_000u64;
+        let mut store = open_temp();
+        let mut keyboard = row("kb");
+        keyboard.conn = "bt".to_string();
+        keyboard.bt = "Bluetooth".to_string();
+        store.upsert_device(keyboard).expect("upsert keyboard row");
+        let pass = |level: i32, flag: bool, at: u64| {
+            ReadingUpdate::new(Some(level), "documented", "Windows PnP · Bluetooth battery", at)
+                .with_charge_flag(Some(flag))
+                .with_transport(Transport::Bt)
+                .with_asleep(false)
+        };
+        store.apply_reading("kb", &pass(79, false, t0)).expect("online not charging");
+        assert!(store.mark_bluetooth_connecting("kb").expect("connecting"));
+        let snapshot = store.snapshot_at(t0 + 3_000).expect("snapshot");
+        let view = snapshot.devices.iter().find(|v| v.device.id == "kb").expect("view");
+        assert_eq!(view.state_key, "stConnecting");
+        assert_eq!(view.pct, "79", "last measured level stays on the connecting chip");
+        assert_eq!(view.device.charging, false);
+        assert!(view.device.connecting);
+        assert!(!store.mark_bluetooth_connecting("kb").expect("second call"), "idempotent");
+        // A real charging frame clears connecting immediately.
+        store.apply_reading("kb", &pass(81, true, t0 + 4_000)).expect("charging");
+        let snapshot = store.snapshot_at(t0 + 4_000).expect("snapshot");
+        let view = snapshot.devices.iter().find(|v| v.device.id == "kb").expect("view");
+        assert_eq!(view.state_key, "stCharging");
+        assert_eq!(view.pct, "81");
+        assert!(!view.device.connecting);
     }
 
     /// 回归（2026-12-14 用户纠正）：蓝牙键盘未激活/休眠时，任务栏仍要保留芯片——
