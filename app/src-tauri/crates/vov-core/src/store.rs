@@ -1962,6 +1962,18 @@ impl StateStore {
         let Some(index) = self.devices.iter().position(|device| device.id == id) else {
             return Ok(false);
         };
+        // 自愈：上一版错误地把电量清成了 None。若当天历史里还留着最后一条真实读数，
+        // 用它恢复「上一次测到的电量」，这样升级后休眠芯片立刻回来（开机读到的真值
+        // 到了照样覆盖它）。
+        let recovered = if self.devices[index].battery.is_none() {
+            self.history
+                .get(id)
+                .and_then(|days| days.last())
+                .map(|point| point.last)
+                .filter(|value| (1..=100).contains(value))
+        } else {
+            None
+        };
         let device = &mut self.devices[index];
         let changed = device.charging
             || device.power != PowerState::Unknown
@@ -1969,9 +1981,14 @@ impl StateStore {
             || device.connecting
             || device.power_since != 0
             || device.charge_start != 0
-            || device.charge_entry != 0;
+            || device.charge_entry != 0
+            || recovered.is_some();
         if !changed {
             return Ok(false);
+        }
+        if let Some(level) = recovered {
+            device.battery = Some(level);
+            device.battery_at = crate::rules::now_millis().max(1) as u64;
         }
         // 保留 device.battery / battery_at / rise_at 作为「上次真实读数」，
         // 界面据 asleep 显示「已休眠 · 最后电量」。只撤销充电结论与供电会话。
