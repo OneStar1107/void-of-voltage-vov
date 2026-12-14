@@ -115,6 +115,11 @@ fn decode_frame(bytes: &[u8]) -> ChargeSample {
     // 同时间 Windows PnP 蓝牙属性报 78、华硕官方应用显示 77——官方读的就是这份厂商帧。
     // 两个字节一致且 1..=100 才算数；充电时若为 0/0 就没有电量，但充电位仍有效。
     let battery = |bytes: &[u8]| -> Option<i32> {
+        if bytes.get(1) == Some(&0x07) {
+            // 鼠标的 12 07 帧：byte4=电量（0x56=86%），byte9 才是充电位。
+            let v = *bytes.get(4)? as i32;
+            return (1..=100).contains(&v).then_some(v);
+        }
         let a = *bytes.get(5)? as i32;
         let b = *bytes.get(10)? as i32;
         (a == b && (1..=100).contains(&a)).then_some(a)
@@ -139,6 +144,20 @@ fn decode_frame(bytes: &[u8]) -> ChargeSample {
                 battery: None,
             }
         }
+        // 鼠标 Gladius III（BLE PID 1A74）的充电位帧：12 07 00 00 <电量> 02 14 <xx> 10 <01充电/00未充>。
+        // 2026-12-14 插拔实测：插线时 21:26:37 / 21:27:51 读到 byte9=01，拔线后 21:27:37/41、21:28:20 读到 00。
+        // 以前只看 FFF2 第一帧 51 36…（那是另一种帧）才误以为鼠标没有充电位。
+        (Some(0x12), Some(0x07)) if bytes.len() >= 10 => match bytes[9] {
+            0x01 => ChargeSample::Verdict {
+                charging: true,
+                battery: battery(bytes),
+            },
+            0x00 => ChargeSample::Verdict {
+                charging: false,
+                battery: battery(bytes),
+            },
+            _ => ChargeSample::NoVerdict,
+        },
         // 12 03（周期性状态）、12 12（事件）、12 14 02..（序列号）都是设备在说话，只是没结论。
         (Some(0x12), _) => ChargeSample::NoVerdict,
         (Some(0xAA), _) | (Some(0x22), _) => ChargeSample::NoVerdict,
@@ -440,6 +459,25 @@ mod tests {
         ] {
             assert_eq!(decode_frame(&hex(frame)), ChargeSample::NoVerdict, "{frame}");
         }
+    }
+
+    #[test]
+    fn the_mouse_12_07_frame_carries_both_level_and_charge_bit() {
+        // 2026-12-14 实测插线帧（byte4=0x56=86%，byte9=01 充电）。
+        assert_eq!(
+            verdict(decode_frame(&hex("12 07 00 00 56 02 14 6A 10 01 00 00 00 00 00 00 00 00 00 00"))),
+            (true, Some(86))
+        );
+        // 拔线帧（byte9=00 未充电）。
+        assert_eq!(
+            verdict(decode_frame(&hex("12 07 00 00 56 02 14 13 10 00 00 00 00 00 00 00 00 00 00 00"))),
+            (false, Some(86))
+        );
+        // 51 36 仍然是另一种帧，不带结论。
+        assert_eq!(
+            decode_frame(&hex("51 36 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00")),
+            ChargeSample::Failed
+        );
     }
 
     #[test]

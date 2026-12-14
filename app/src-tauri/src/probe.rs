@@ -819,9 +819,12 @@ pub fn watch_wake(app: AppHandle) {
                         trust: view.device.trust.clone(),
                         address,
                         battery: view.device.battery,
+                        // 华硕蓝牙键盘与蓝牙鼠标都走同一套厂商 GATT 状态机
+                        // （键盘 12 01 帧、鼠标 12 07 帧，各自解码器在 bt_gatt）。
                         gatt_keyboard: view.device.conn == "bt"
                             && view.device.vidpid.starts_with("0B05:")
-                            && view.device.device_type == "keyboard",
+                            && (view.device.device_type == "keyboard"
+                                || view.device.device_type == "mouse"),
                         asleep: view.device.asleep,
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     };
@@ -1391,7 +1394,7 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                 // 翻回 online——那会让插线过渡时出现「休眠↔在线」来回跳。
                 if candidate.conn == "bt"
                     && candidate.vidpid.to_ascii_uppercase().starts_with("0B05:")
-                    && candidate.kind == "keyboard"
+                    && (candidate.kind == "keyboard" || candidate.kind == "mouse")
                     && candidate.charge_flag.is_none()
                     && candidate.battery.is_none()
                 {

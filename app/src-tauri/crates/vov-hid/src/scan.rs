@@ -921,7 +921,7 @@ pub fn scan() -> Scan {
         // 华硕蓝牙键盘按「厂商帧电量」为准；GATT 没有结论时绝不回退到 Windows 的缓存值。
         // 实测键盘未激活时 Windows PnP 仍回上次的 79，而 GATT 只剩全零心跳帧——官方应用
         // 此时什么都不显示；回退缓存会让旧电量在休眠时复活。
-        let gatt_keyboard = kind == "keyboard"
+        let gatt_keyboard = (kind == "keyboard" || kind == "mouse")
             && node
                 .vidpid
                 .as_deref()
