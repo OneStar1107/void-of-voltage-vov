@@ -880,6 +880,11 @@ pub fn watch_wake(app: AppHandle) {
                     // 问不到（例如鼠标的 `FFF2` 是另一套格式）：仍然报「在线但充电位未知」，
                     // **不能跳过**——跳过等于让上一次的「充电中」永远挂着，而用户看到的
                     // 是「拔了线充电标还在」。让状态机自己按无证据规则老化它。
+                    // 已休眠的蓝牙键盘：没人按键时不主动读 GATT，免得不断唤醒它的蓝牙链路；
+                    // 每 400ms 看一次系统最近有没有键鼠输入，有输入（按键唤醒）才去读。
+                    if row.gatt_keyboard && row.asleep && !crate::taskbar::recent_input(3_000) {
+                        continue;
+                    }
                     let status = vov_hid::bt_gatt::status(address);
                     // 华硕蓝牙键盘：区分「稳定的设备陈述」与「只是记着上一次结论」。
                     // 没有新鲜帧时先进「正在连接」，而不是在 已休眠↔在线 之间来回跳；
@@ -1127,6 +1132,11 @@ pub fn watch_wake(app: AppHandle) {
             } else {
                 2_500
             };
+            let has_gatt_keyboard = charging
+                .iter()
+                .chain(sleepers.iter())
+                .chain(t7_idle.iter())
+                .any(|row| row.gatt_keyboard);
             let mut wait = u64::MAX;
             if !charging.is_empty() {
                 wait = wait.min(charge_wait);
@@ -1136,6 +1146,11 @@ pub fn watch_wake(app: AppHandle) {
             }
             if !t7_idle.is_empty() {
                 wait = wait.min(t7_wait);
+            }
+            // 有蓝牙键盘在监控时，循环最多睡 400ms：休眠中不碰 GATT，只在用户按键
+            // 后尽快（≤400ms）发现输入并去读帧。空转只是一次时间戳比较，开销可忽略。
+            if has_gatt_keyboard {
+                wait = wait.min(400);
             }
             if wait != last_wait {
                 t7_trace(&format!(

@@ -94,7 +94,7 @@ const FAILED_RETRY: Duration = Duration::from_millis(500);
 const GIVE_UP_AFTER: u8 = 3;
 const GIVE_UP_FOR: Duration = Duration::from_secs(600);
 /// 认识的键盘链路瞬断后的重试间隔。
-const RECOGNIZED_FAILED_RETRY: Duration = Duration::from_millis(1500);
+const RECOGNIZED_FAILED_RETRY: Duration = Duration::from_millis(400);
 /// 短暂没有结论帧时，上一次结论最多沿用多久。超过就当「不知道」，交给状态机老化。
 const HOLD: Duration = Duration::from_secs(6);
 
