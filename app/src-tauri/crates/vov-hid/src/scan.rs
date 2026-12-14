@@ -102,7 +102,14 @@ fn converse(driver: &mut dyn Driver, info: &hid::DeviceInfo, timeout_ms: u32) ->
         match step {
             Step::Send(report) => {
                 let length = info.input_len.max(64) as usize;
-                device.write_report(&report)?;
+                // HID 要求写入长度等于这个端点的 OutputReportByteLength：
+                // 接收器通道 64 字节，有线键盘 65 字节。协议报文补零到该长度。
+                let mut frame = report;
+                let wanted = info.output_len as usize;
+                if wanted > frame.len() {
+                    frame.resize(wanted, 0);
+                }
+                device.write_report(&frame)?;
                 std::thread::sleep(std::time::Duration::from_millis(8));
                 let answer = device.read_report(length, timeout_ms)?;
                 step = driver.feed(&answer);
@@ -225,11 +232,17 @@ fn read_pairing_table(info: &hid::DeviceInfo) -> Result<Vec<asus_omni::PairedSlo
 /// Localized name for a receiver channel.
 fn asus_names(pid: Option<u16>, page: u16) -> (String, String) {
     match pid {
-        Some(PAIRED_KEYBOARD_PID) => ("ROG 夜魔 X".to_string(), "ROG Azoth X".to_string()),
+        Some(PAIRED_KEYBOARD_PID) | Some(asus_omni::PID_WIRED_KEYBOARD) => {
+            // 有线键盘与接收器里的键盘通道是同一台设备，名字必须一致，
+            // 否则合并时会被当成两台（2026-12-14 实测 1C24 ↔ 1C25）。
+            ("ROG 夜魔 X".to_string(), "ROG Azoth X".to_string())
+        }
         // 28 characters: validate_devices caps a device name at 32, and the full
         // "ROG Gladius III Wireless AimPoint" is 33, which would make the row
         // fail validation and never reach the table.
-        Some(PAIRED_MOUSE_PID) => (
+        // 有线鼠标与接收器里的鼠标通道是同一台设备，名字必须一致，
+        // 否则合并时会被当成两台（2026-12-14 实测 1A70 ↔ 1A72）。
+        Some(PAIRED_MOUSE_PID) | Some(asus_omni::PID_WIRED_MOUSE) => (
             "ROG 战刃 3 AP".to_string(),
             "ROG Gladius III Wireless AP".to_string(),
         ),
@@ -270,7 +283,8 @@ fn xiberia_names(pid: u16, product: &str) -> (String, String) {
 // ---------- Bluetooth ----------
 
 /// Product ids whose Bluetooth row already has a name the owner recognises.
-fn bt_localized(vidpid: &str, product: &str) -> Option<(&'static str, &'static str, &'static str)> {
+/// 对外可见：`probe.rs` 要用它判断 state 里那条旧记录是不是「改名前的自己」。
+pub fn bt_localized(vidpid: &str, product: &str) -> Option<(&'static str, &'static str, &'static str)> {
     let vidpid = vidpid.to_ascii_uppercase();
     let lower = product.to_ascii_lowercase();
     if vidpid == "37D7:1002" || lower.contains("flydigi") {
@@ -283,41 +297,135 @@ fn bt_localized(vidpid: &str, product: &str) -> Option<(&'static str, &'static s
             "gamepad",
         ));
     }
-    if vidpid == "0B05:1A87" || lower.contains("azoth") {
+    // 0B05:1A87 is the OLD Azoth (the owner's second keyboard). The Azoth X
+    // answers 0x1C27 over Bluetooth and 0x1C25 through its own receiver. The
+    // merge below matches on the display name, so these two must not share it.
+    if vidpid == "0B05:1A87" {
+        return Some(("ROG 夜魔", "ROG Azoth", "keyboard"));
+    }
+    if vidpid == "0B05:1C27" || lower.contains("azoth x") {
         return Some(("ROG 夜魔 X", "ROG Azoth X", "keyboard"));
+    }
+    if lower.contains("azoth") {
+        return Some(("ROG 夜魔", "ROG Azoth", "keyboard"));
+    }
+    // 0B05:1A74 is the Gladius III over Bluetooth; its advertised name is the
+    // abbreviated "ROG GIII WIRELESS AIMPOINT". The merge matches on the
+    // display name, so this must be exactly the receiver row's name or the
+    // owner gets two mice the moment the mouse is switched to Bluetooth.
+    if vidpid == "0B05:1A74" || lower.contains("giii") || lower.contains("gladius") {
+        return Some(("ROG 战刃 3 AP", "ROG Gladius III Wireless AP", "mouse"));
     }
     None
 }
 
-/// Drop a Bluetooth candidate that the 2.4 GHz receiver candidate already covers.
+/// Merge the endpoints that are the same physical device over different links.
 ///
-/// One physical device can be visible twice: paired over Bluetooth and attached
-/// through its own dongle. Both rows would carry the same localized name and
-/// kind, so the Bluetooth copy is only kept when Windows says it is currently
-/// connected — that is the state in which the user really has both paths open.
-/// The receiver copy is kept even while it answers FF AA (asleep/off), because
-/// the pairing table proves the device exists there.
-fn drop_stale_bluetooth(devices: Vec<Candidate>) -> Vec<Candidate> {
-    let received: Vec<(String, String, String)> = devices
+/// One keyboard can be visible twice: attached through its dongle and paired
+/// over Bluetooth at the same time. The owner counts that as one device, so
+/// exactly one row survives, and it keeps the receiver row's id: switching the
+/// keyboard between links must update that row, never add another one.
+///
+/// Which link wins: a live receiver first (it also reports the charge bit),
+/// then a live Bluetooth link, then the receiver again (the pairing table
+/// proves the device exists behind a dongle that stayed silent this pass).
+fn merge_transports(mut devices: Vec<Candidate>) -> Vec<Candidate> {
+    fn same_device(left: &Candidate, right: &Candidate) -> bool {
+        left.kind == right.kind && left.name_zh == right.name_zh && left.name_en == right.name_en
+    }
+
+    /// 接收器那条是这台设备的锚点：配对表证明设备存在，id 也长期不变。
+    fn is_anchor(candidate: &Candidate) -> bool {
+        candidate.vidpid.eq_ignore_ascii_case("0B05:1ACE")
+    }
+
+    let mut drop = vec![false; devices.len()];
+
+    // 1) 有线 + 接收器：同一台设备的两个端点，只留锚点那一条。
+    //    读数取真正应答的那条，于是切到有线时值来自有线、切回时来自接收器，
+    //    而任务栏上始终是同一行。
+    let mut grouped = vec![false; devices.len()];
+    for start in 0..devices.len() {
+        if grouped[start] || devices[start].conn == "bt" {
+            continue;
+        }
+        grouped[start] = true;
+        let mut members = vec![start];
+        for other in (start + 1)..devices.len() {
+            if grouped[other] || devices[other].conn == "bt" {
+                continue;
+            }
+            if same_device(&devices[start], &devices[other]) {
+                grouped[other] = true;
+                members.push(other);
+            }
+        }
+        if members.len() < 2 {
+            continue;
+        }
+        let anchor = members
+            .iter()
+            .copied()
+            .find(|&index| is_anchor(&devices[index]))
+            .unwrap_or(members[0]);
+        if let Some(live) = members.iter().copied().find(|&index| devices[index].connected) {
+            if live != anchor {
+                devices[anchor].battery = devices[live].battery;
+                devices[anchor].connected = devices[live].connected;
+                devices[anchor].charge_flag = devices[live].charge_flag;
+                devices[anchor].conn = devices[live].conn.clone();
+                devices[anchor].protocol = devices[live].protocol.clone();
+                devices[anchor].trust = devices[live].trust.clone();
+                devices[anchor].note = devices[live].note.clone();
+            }
+        }
+        for member in members {
+            if member != anchor {
+                drop[member] = true;
+            }
+        }
+    }
+
+    // 2) 蓝牙副本：并进同名的非蓝牙行，行 id 用那一行。
+    let anchors: Vec<usize> = devices
         .iter()
-        .filter(|candidate| candidate.conn != "bt")
-        .map(|candidate| {
-            (
-                candidate.name_zh.clone(),
-                candidate.name_en.clone(),
-                candidate.kind.clone(),
-            )
-        })
+        .enumerate()
+        .filter(|(index, candidate)| !drop[*index] && candidate.conn != "bt")
+        .map(|(index, _)| index)
         .collect();
+
+    let mut adopt: Vec<(usize, String)> = Vec::new();
+    for index in 0..devices.len() {
+        if drop[index] || devices[index].conn != "bt" {
+            continue;
+        }
+        let Some(twin) = anchors
+            .iter()
+            .copied()
+            .find(|&other| same_device(&devices[other], &devices[index]))
+        else {
+            continue;
+        };
+        if !devices[twin].connected && devices[index].connected {
+            drop[twin] = true;
+            adopt.push((index, devices[twin].id.clone()));
+        } else {
+            drop[index] = true;
+        }
+    }
+
     devices
         .into_iter()
-        .filter(|candidate| {
-            if candidate.conn != "bt" || candidate.connected {
-                return true;
+        .enumerate()
+        .filter_map(|(index, mut candidate)| {
+            if let Some((_, id)) = adopt.iter().find(|(at, _)| *at == index) {
+                candidate.id = id.clone();
+                return Some(candidate);
             }
-            !received.iter().any(|(zh, en, kind)| {
-                *zh == candidate.name_zh && *en == candidate.name_en && *kind == candidate.kind
-            })
+            if drop[index] {
+                return None;
+            }
+            Some(candidate)
         })
         .collect()
 }
@@ -337,6 +445,27 @@ pub struct QuickReading {
 }
 
 pub fn probe_id(id: &str) -> Option<QuickReading> {
+    // 蓝牙行：Windows 不发布电源状态，但华硕私有 GATT 的 `FFF2` 会直接说
+    // 「在不在充电」。这里问一次（内部 2 秒缓存），拿到就同时证明设备在线。
+    // 电量不动：`battery: None` 让上面保留 Windows 属性读到的值。
+    if let Some(rest) = id.strip_prefix("bt-") {
+        let address = rest.split(['\\', '/']).find_map(|segment| {
+            segment
+                .strip_prefix("DEV_")
+                .or_else(|| segment.strip_prefix("dev_"))
+        });
+        let address = address.and_then(|text| u64::from_str_radix(text.trim(), 16).ok());
+        return address.and_then(|address| {
+            crate::bt_gatt::charge_state(address).map(|charge| QuickReading {
+                battery: None,
+                charge: Some(charge),
+                connected: true,
+            })
+        });
+    }
+    // 循环里若先试的端点不应答、后试的端点应答，这里记住失败的那次；
+    // 全部走完仍没人应答才用它（例如有线模式下的接收器通道）。
+    let mut fallback: Option<QuickReading> = None;
     if let Some(rest) = id.strip_prefix("hid-") {
         let parts: Vec<&str> = rest.split('-').collect();
         if parts.len() < 3 {
@@ -345,21 +474,34 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         let vid = u16::from_str_radix(parts[0], 16).ok()?;
         let pid = u16::from_str_radix(parts[1], 16).ok()?;
         let page = u16::from_str_radix(parts[2], 16).ok()?;
+        // 同一台 ASUS 键盘可能挂在接收器上，也可能插着线（0B05:1C24）。
+        // 表里那行保留的是接收器的 id，所以这里必须允许用有线端点回答，
+        // 否则插线时快读只会问一个不应答的接收器通道，把在线设备标成休眠。
         for info in hid::list() {
-            if info.vid != vid || info.pid != pid || info.usage_page != page || info.output_len == 0 {
+            let same_pid = info.pid == pid
+                || (vid == asus_omni::VID_ASUS
+                    && pid == asus_omni::PID_OMNI_RECEIVER
+                    && (info.pid == asus_omni::PID_WIRED_KEYBOARD
+                        || info.pid == asus_omni::PID_WIRED_MOUSE));
+            if info.vid != vid || !same_pid || info.usage_page != page || info.output_len == 0 {
                 continue;
             }
             if vid == asus_omni::VID_ASUS {
                 let mut driver =
                     asus_omni::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
-                return Some(match converse(&mut driver, &info, 220) {
+                let reading = match converse(&mut driver, &info, 220) {
                     Ok(reading) => QuickReading {
                         battery: Some(reading.battery as i32),
                         charge: reading.charging,
                         connected: true,
                     },
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
-                });
+                };
+                if reading.connected {
+                    return Some(reading);
+                }
+                fallback = Some(reading);
+                continue;
             }
             if vid == xiberia::VID_XIBERIA {
                 let mut driver =
@@ -414,7 +556,7 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         // The paired node is gone from the device tree.
         return Some(QuickReading { battery: None, charge: None, connected: false });
     }
-    None
+    fallback
 }
 
 /// Everything one scan found. Never fails: a device that cannot be read lands in
@@ -448,8 +590,11 @@ pub fn scan() -> Scan {
     }
 
     for info in &collections {
+        // 有线键盘（1C24）与有线鼠标（1A70）都不经接收器，各自是一台设备。
+        let wired = info.pid == asus_omni::PID_WIRED_KEYBOARD
+            || info.pid == asus_omni::PID_WIRED_MOUSE;
         if info.vid != asus_omni::VID_ASUS
-            || info.pid != asus_omni::PID_OMNI_RECEIVER
+            || (info.pid != asus_omni::PID_OMNI_RECEIVER && !wired)
             || info.output_len == 0
         {
             continue;
@@ -459,12 +604,22 @@ pub fn scan() -> Scan {
         }
         // The slot of *this* receiver, matched by the receiver part of the
         // collection key, so two receivers each use their own table.
+        // A wired keyboard has no receiver and no pairing table: its own pid is
+        // the model id (1C24 == the Azoth X this receiver also holds).
         let key = receiver_key(&info.key);
-        let paired = pairing_tables
-            .iter()
-            .find(|(paired_key, _)| paired_key == key)
-            .and_then(|(_, slots)| paired_slot_for(slots, info.usage_page));
-        let paired_pid = paired.map(|slot| slot.pid);
+        let paired = if wired {
+            None
+        } else {
+            pairing_tables
+                .iter()
+                .find(|(paired_key, _)| paired_key == key)
+                .and_then(|(_, slots)| paired_slot_for(slots, info.usage_page))
+        };
+        let paired_pid = if wired {
+            Some(info.pid)
+        } else {
+            paired.map(|slot| slot.pid)
+        };
         let (name_zh, name_en) = asus_names(paired_pid, info.usage_page);
         let kind = asus_kind(paired_pid, info.usage_page).to_string();
         let mut driver = asus_omni::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
@@ -492,7 +647,9 @@ pub fn scan() -> Scan {
                 instance: info.key.clone(),
                 protocol: asus_omni::ID.to_string(),
                 kind,
-                conn: "rf".to_string(),
+                // 有线要标成 usb：power 层据此按「这条链路本身传电」判定，
+                // 而不是当成只证明接收器存在的 2.4G。
+                conn: if wired { "usb".to_string() } else { "rf".to_string() },
                 battery: Some(reading.battery as i32),
                 charge_flag: reading.charging,
                 trust: "verified".to_string(),
@@ -511,7 +668,7 @@ pub fn scan() -> Scan {
                     instance: info.key.clone(),
                     protocol: asus_omni::ID.to_string(),
                     kind,
-                    conn: "rf".to_string(),
+                    conn: if wired { "usb".to_string() } else { "rf".to_string() },
                     battery: None,
                     // No answer means no charge bit this pass: `None`, not false.
                     charge_flag: None,
@@ -714,21 +871,33 @@ pub fn scan() -> Scan {
         // read false while it is actually in use. A live HID collection of the
         // same vendor/product and the same kind is the stronger signal; without
         // it a controller that was being played stayed "asleep" for good.
+        // 蓝牙 HID 节点的 `usage` 是 0x0001（Generic Desktop），不是 USB 那套
+        // 0x02 鼠标 / 0x06 键盘——类型写在 report descriptor 里。以前这里按 usage
+        // 精确匹配，蓝牙键盘的 collection 永远算不出类型，`live_hid_kind` 恒为
+        // false；一旦 Windows 的 IsConnected 也报 false，整个充电判定就被当成
+        // 「设备不在」跳过了（2026-12-14 实测：电量 70%、rise_at 刚更新、power
+        // 却是 unknown）。同 vidpid 的 HID collection 本身就是「它在」的证据，
+        // 不要再拿 usage 去细分类型。
         let live_hid_kind = node
             .vidpid
             .as_ref()
             .map(|vidpid| {
                 collections.iter().any(|info| {
-                    &info.vidpid() == vidpid
-                        && match info.usage {
-                            0x02 => "mouse",
-                            0x06 => "keyboard",
-                            0x05 => "gamepad",
-                            _ => "unknown",
-                        } == kind
+                    if &info.vidpid() != vidpid {
+                        return false;
+                    }
+                    match info.usage {
+                        0x02 => kind == "mouse",
+                        0x06 => kind == "keyboard",
+                        0x05 => kind == "gamepad",
+                        // BLE：usage 不区分类型，vidpid 已经证明是同一台设备。
+                        _ => true,
+                    }
                 })
             })
             .unwrap_or(false);
+        // 这条蓝牙行是否算「在线」：Windows 的连接位，或同 vidpid 的 HID 集合。
+        let will_connect = node.connected.unwrap_or(false) || live_hid_kind;
         let reading = node
             .level
             .and_then(|level| {
@@ -755,9 +924,17 @@ pub fn scan() -> Scan {
             kind: kind.to_string(),
             conn: "bt".to_string(),
             battery: reading,
-            // Windows publishes a level and nothing about power, so there is no
-            // charge bit to report here (docs/charging-detection.md §2.4).
-            charge_flag: None,
+            // Windows 只发布电量、不发布电源状态；但华硕私有 GATT 服务 `FFF0`
+            // 的 `FFF2` 会直接告诉「在不在充电」（实测插线 byte1=0x03、拔线 0x01）。
+            // 问不到就保持 None，让电量上升推断兜底——绝不猜。
+            // 只在设备在线时问：离线时连 GATT 要等超时，会拖慢整轮扫描。
+            charge_flag: if will_connect {
+                u64::from_str_radix(node.address.trim(), 16)
+                    .ok()
+                    .and_then(crate::bt_gatt::charge_state)
+            } else {
+                None
+            },
             trust: "documented".to_string(),
             connected: node.connected.unwrap_or(false) || live_hid_kind,
             note: format!(
@@ -772,7 +949,7 @@ pub fn scan() -> Scan {
 
     // 5. One physical device must not be listed twice. A Bluetooth copy that is
     //    currently disconnected is the stale duplicate of the receiver row.
-    let devices = drop_stale_bluetooth(devices);
+    let devices = merge_transports(devices);
 
     Scan {
         devices,
@@ -855,8 +1032,13 @@ mod tests {
         let (zh, en, kind) = bt_localized("045E:0B13", "Xbox Wireless Controller").expect("xbox");
         assert_eq!((zh, en, kind), ("Xbox 无线手柄", "Xbox Wireless Controller", "gamepad"));
         assert!(zh.chars().count() <= 32 && en.chars().count() <= 32);
-        let (zh, en, kind) = bt_localized("0B05:1A87", "ROG AZOTH X").expect("azoth");
+        // 0B05:1C27 是 Azoth X 的蓝牙通道；0B05:1A87 是另一台老款 Azoth（夜魔）。
+        // 两者名字必须不同：合并靠名字匹配，混了就会把一台并进另一台。
+        let (zh, en, kind) = bt_localized("0B05:1C27", "ROG AZOTH X").expect("azoth x");
         assert_eq!((zh, en, kind), ("ROG 夜魔 X", "ROG Azoth X", "keyboard"));
+        assert!(zh.chars().count() <= 32 && en.chars().count() <= 32);
+        let (zh, en, kind) = bt_localized("0B05:1A87", "ROG AZOTH").expect("azoth");
+        assert_eq!((zh, en, kind), ("ROG 夜魔", "ROG Azoth", "keyboard"));
         assert!(zh.chars().count() <= 32 && en.chars().count() <= 32);
     }
 
@@ -875,8 +1057,17 @@ mod tests {
 
     #[test]
     fn bluetooth_names_fall_back_to_the_product_string() {
-        assert_eq!(bt_localized("0B05:1A87", "ROG AZOTH X").map(|item| item.0), Some("ROG 夜魔 X"));
+        // 名字里带 "azoth" 但没有 "azoth x" 时，按老款 Azoth 命名：把它写成
+        // Azoth X 会让两台不同的键盘在界面上同名，合并逻辑也就分不开了。
+        assert_eq!(bt_localized("0B05:1A87", "ROG AZOTH").map(|item| item.0), Some("ROG 夜魔"));
+        assert_eq!(bt_localized("0B05:1C27", "ROG AZOTH X").map(|item| item.0), Some("ROG 夜魔 X"));
+        assert_eq!(bt_localized("0B05:9999", "ROG AZOTH").map(|item| item.0), Some("ROG 夜魔"));
         assert!(bt_localized("1234:5678", "Some Headset").is_none());
+        // 两个名字不同，合并时才不会把老夜魔并进 Azoth X 那行。
+        assert_ne!(
+            bt_localized("0B05:1A87", "ROG AZOTH").map(|item| item.0),
+            bt_localized("0B05:1C27", "ROG AZOTH X").map(|item| item.0)
+        );
     }
 
     #[test]
@@ -918,36 +1109,90 @@ mod tests {
     }
 
     #[test]
-    fn a_disconnected_bluetooth_copy_is_dropped_when_the_receiver_covers_it() {
+    fn a_bluetooth_copy_is_one_device_not_two() {
+        // 双模同时在线：键盘一边挂接收器、一边连着蓝牙。对主人来说这是一台，
+        // 所以只留一条，而且留接收器那条 —— 它能读到充电位。
         let devices = vec![
-            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", false),
-            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "bt", false),
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true),
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "bt", true),
             candidate("Xbox 无线手柄", "Xbox Wireless Controller", "gamepad", "bt", true),
         ];
-        let kept = drop_stale_bluetooth(devices);
-        assert_eq!(kept.len(), 2, "the asleep Bluetooth duplicate is gone");
-        assert!(kept.iter().any(|item| item.conn == "rf"), "the receiver row stays");
-        assert!(
-            kept.iter().any(|item| item.conn == "bt" && item.connected),
-            "a connected Bluetooth device is a real second path"
-        );
+        let kept = merge_transports(devices);
+        assert_eq!(kept.len(), 2, "keyboard merged, the standalone gamepad stays");
+        assert!(kept.iter().any(|item| item.conn == "rf" && item.kind == "keyboard"));
+        assert!(kept.iter().any(|item| item.conn == "bt" && item.kind == "gamepad"));
     }
 
     #[test]
-    fn a_connected_bluetooth_copy_is_kept_next_to_the_receiver() {
-        let devices = vec![
+    fn a_live_bluetooth_link_carries_the_receiver_row() {
+        // 键盘切到蓝牙：接收器这一轮不应答，蓝牙是唯一活着的读数。
+        // 值来自蓝牙，行还是接收器那一行（id 不变），换链路不会多出一条。
+        let mut devices = vec![
             candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", false),
             candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "bt", true),
         ];
-        assert_eq!(drop_stale_bluetooth(devices).len(), 2);
+        devices[0].id = "id-receiver-row".to_string();
+        let kept = merge_transports(devices);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].conn, "bt", "the live link supplies the reading");
+        assert_eq!(kept[0].id, "id-receiver-row", "the row stays the receiver's row");
+    }
+
+    #[test]
+    fn a_wired_link_is_the_same_device_as_the_receiver() {
+        // 插上 USB 线时键盘自己是 0B05:1C24，接收器通道只会回 FF AA。
+        // 对主人来说还是那一台：留接收器那行，读数来自有线。
+        let mut devices = vec![
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", false),
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "usb", true),
+        ];
+        devices[0].vidpid = "0B05:1ACE".to_string();
+        devices[0].id = "id-receiver-row".to_string();
+        devices[1].vidpid = "0B05:1C24".to_string();
+        devices[1].battery = Some(66);
+        devices[1].charge_flag = Some(true);
+
+        let kept = merge_transports(devices);
+        assert_eq!(kept.len(), 1, "wired and receiver are one device");
+        assert_eq!(kept[0].id, "id-receiver-row", "the receiver row keeps its id");
+        assert_eq!(kept[0].conn, "usb", "the live link supplies the reading");
+        assert_eq!(kept[0].battery, Some(66));
+        assert_eq!(kept[0].charge_flag, Some(true), "the charge bit travels with it");
+    }
+
+    #[test]
+    fn a_silent_wired_link_keeps_the_receiver_row() {
+        // 拔线回接收器：有线那条不再应答，行还是接收器那行。
+        let mut devices = vec![
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true),
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "usb", false),
+        ];
+        devices[0].vidpid = "0B05:1ACE".to_string();
+        devices[1].vidpid = "0B05:1C24".to_string();
+        let kept = merge_transports(devices);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].conn, "rf");
+    }
+
+    #[test]
+    fn a_silent_pair_keeps_the_receiver_row() {
+        // 两条都不应答时留住接收器那行：配对表证明设备在，只是睡着了。
+        let devices = vec![
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", false),
+            candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "bt", false),
+        ];
+        let kept = merge_transports(devices);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].conn, "rf");
     }
 
     #[test]
     fn a_bluetooth_row_without_a_receiver_twin_is_kept() {
+        // 只有蓝牙、接收器没插的设备是独立的一台，不能被并进别的行。
         let devices = vec![
             candidate("飞智 BS2 Pro", "FlyDigi BS2 Pro", "gamepad", "bt", false),
             candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", false),
         ];
-        assert_eq!(drop_stale_bluetooth(devices).len(), 2);
+        assert_eq!(merge_transports(devices).len(), 2);
     }
 }

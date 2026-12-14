@@ -33,8 +33,6 @@ fn api_latest() -> String {
 }
 /// CREATE_NO_WINDOW: a helper process must never flash a console.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-/// DETACHED_PROCESS: the swap script has to outlive this process.
-const DETACHED_PROCESS: u32 = 0x0000_0008;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -643,10 +641,13 @@ fn install(app: &AppHandle, asset: &Asset) -> Result<(), String> {
     let script = dir.join("apply-update.cmd");
     write_script(&script, &unpacked, &target, &exe)?;
 
+    // 只要 CREATE_NO_WINDOW：它明确要求「不给这个子进程创建控制台窗口」。
+    // 和 DETACHED_PROCESS 一起用会被后者覆盖——DETACHED 的语义是「不继承控制台」，
+    // 在于它会让 cmd 自己再建一个，用户就看到一个黑框一闪而过（2026-12-14 反馈）。
     Command::new("cmd.exe")
         .arg("/C")
         .arg(&script)
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

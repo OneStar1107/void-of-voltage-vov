@@ -6,5 +6,7 @@
 //! `vov-core::protocols`, not here.
 
 pub mod bt;
+/// 蓝牙链路的充电状态（华硕私有 GATT 服务 `FFF0` / `FFF2`）。
+pub mod bt_gatt;
 pub mod hid;
 pub mod scan;

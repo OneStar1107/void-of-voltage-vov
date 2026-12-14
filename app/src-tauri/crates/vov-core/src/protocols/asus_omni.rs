@@ -66,6 +66,17 @@ pub const ID: &str = "asus-omni";
 pub const VID_ASUS: u16 = 0x0B05;
 /// ROG OMNI RECEIVER.
 pub const PID_OMNI_RECEIVER: u16 = 0x1ACE;
+/// 有线直连的 Azoth X 键盘（插 USB 线时它自己出现，不再经接收器）。
+/// 实测（2026-12-14）：0xFF00 / usage 1 / 65 字节，**report id 0x00**，
+/// 其余字节与接收器的键盘通道完全一致（`00 12 01 00 00 00 42 …`）。
+pub const PID_WIRED_KEYBOARD: u16 = 0x1C24;
+/// 有线直连的 Gladius III AimPoint 鼠标（插 USB 线时出现）。
+/// 实测（2026-12-14）：0xFF01 / usage 1 / 65 字节，**report id 0x00**，
+/// 报文 `00 12 07 00 00 3E 02 14 3F 10 01 …` —— 0x3E = 62%，
+/// 与接收器鼠标通道的 `03 12 07 …` 只差第一个字节。
+pub const PID_WIRED_MOUSE: u16 = 0x1A70;
+/// 有线键盘的 report id（接收器是 0x02 / 0x03，见 REPORT_KEYBOARD）。
+pub const REPORT_WIRED: u8 = 0x00;
 
 /// Keyboard channel (col02).
 pub const PAGE_KEYBOARD: u16 = 0xFF00;
@@ -318,10 +329,13 @@ impl PairingTable {
 
 /// True when this collection is an ASUS Omni receiver channel this driver speaks.
 ///
-/// Conservative on purpose: only the receiver's own product id, or a product name
-/// that says "omni", on one of the three vendor pages. A directly connected ROG
-/// keyboard also exposes 0xFF00, but it uses an unnumbered 65-byte report, which
-/// this numbered 64-byte layout does not describe, so it is not claimed here.
+/// Conservative on purpose: the receiver's own product id, a wired ROG keyboard,
+/// or a product name that says "omni", on one of the three vendor pages.
+///
+/// The wired keyboard was excluded until 2026-12-14 on the belief that its 65-byte
+/// unnumbered report could not be described by this layout. Measurement says
+/// otherwise: `00 12 01 00 00 00 42 …` is byte-for-byte the receiver's keyboard
+/// answer with report id 0x00 instead of 0x02.
 pub fn matches(vid: u16, pid: u16, product: &str, usage_page: u16) -> bool {
     if vid != VID_ASUS {
         return false;
@@ -329,7 +343,10 @@ pub fn matches(vid: u16, pid: u16, product: &str, usage_page: u16) -> bool {
     if Channel::from_usage_page(usage_page).is_none() {
         return false;
     }
-    pid == PID_OMNI_RECEIVER || product.to_ascii_lowercase().contains("omni")
+    pid == PID_OMNI_RECEIVER
+        || pid == PID_WIRED_KEYBOARD
+        || pid == PID_WIRED_MOUSE
+        || product.to_ascii_lowercase().contains("omni")
 }
 
 /// True when the answer is the receiver saying "the device did not answer".
@@ -439,8 +456,10 @@ pub fn parse_reading(report: &[u8], model: Model) -> Result<Reading, Error> {
             channel.name()
         )));
     }
+    // A wired ROG keyboard answers the keyboard layout with report id 0x00
+    // (no numbering); behind the receiver the same bytes carry 0x02 / 0x03.
     let want_id = channel.report_id();
-    if report[0] != want_id {
+    if report[0] != want_id && report[0] != REPORT_WIRED {
         return Err(Error::unexpected(format!(
             "report id 0x{:02X}, this channel is 0x{:02X}",
             report[0], want_id
@@ -579,6 +598,17 @@ impl Driver {
         Channel::from_usage_page(self.usage_page)
     }
 
+    /// The report id this endpoint answers with. A wired ROG keyboard reports the
+    /// keyboard layout unnumbered (0x00); everything behind the receiver is
+    /// numbered by its channel.
+    pub fn report_id(&self) -> u8 {
+        if self.pid == PID_WIRED_KEYBOARD || self.pid == PID_WIRED_MOUSE {
+            REPORT_WIRED
+        } else {
+            self.channel().map(|channel| channel.report_id()).unwrap_or(0)
+        }
+    }
+
     /// The layout in use, once one is known.
     pub fn model(&self) -> Option<Model> {
         self.model
@@ -594,8 +624,10 @@ impl Driver {
         self.finished = false;
         match self.channel() {
             Some(Channel::Pairing) => Step::Send(pairing_query().to_vec()),
-            Some(Channel::Keyboard) => Step::Send(query(REPORT_KEYBOARD, SUB_KEYBOARD).to_vec()),
-            Some(Channel::Mouse) => Step::Send(query(REPORT_MOUSE, SUB_MOUSE).to_vec()),
+            Some(Channel::Keyboard) => {
+                Step::Send(query(self.report_id(), SUB_KEYBOARD).to_vec())
+            }
+            Some(Channel::Mouse) => Step::Send(query(self.report_id(), SUB_MOUSE).to_vec()),
             None => Step::Fail(Error::unexpected(format!(
                 "usage page 0x{:04X} is not an ASUS Omni vendor channel",
                 self.usage_page
@@ -626,12 +658,12 @@ impl Driver {
                 channel.name()
             )));
         }
-        if report[0] != channel.report_id() {
+        if report[0] != self.report_id() {
             return Step::Fail(Error::unexpected(format!(
                 "report id 0x{:02X}, the {} channel is 0x{:02X}",
                 report[0],
                 channel.name(),
-                channel.report_id()
+                self.report_id()
             )));
         }
         match channel {

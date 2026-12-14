@@ -793,8 +793,10 @@
   function deviceRow(device, hiddenMode) {
     var state = stateOf(device);
     var unknown = isUnknown(device);
+    // stateLabel 是 Rust 给的完整文案：普通状态就是状态词，
+    // 长时间无应答时会带上「N 分钟前读数」，比裸 stateKey 信息多。
     var meta = [
-      t(RP.stateKey(device)),
+      device.stateLabel || t(RP.stateKey(device)),
       RP.remainText(device) || ''
     ].filter(Boolean).join(' \u00b7 ');
     var nameCell = ui.renaming === device.id
@@ -1367,7 +1369,18 @@
           (high > low ? ' <span class="mini">' + low + '\u2013' + high + '%</span>' : '') + '</b></div>' +
         '<div class="fact"><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' +
           esc(perDay ? t('statsPerDay', { n: perDay.toFixed(1) }) : '\u2014') +
-          (sleepPerDay ? '<br><span class="mini">' + esc(L('待机 ', 'standby ')) + sleepPerDay.toFixed(1) + '% / ' + esc(L('天', 'day')) + '</span>' : '') +
+          // 待机耗电一直显示：以前「学到才显示」，用户看到的是「功能没了」。
+          // 没数据时说清楚差什么，而不是把整行藏起来。
+          // 卡片宽度有限，`.fact b` 又是 nowrap + ellipsis：文案一旦超长就被截成
+          // 「待机 — 需一次 ≥ 2…」，用户看到的是三个点（2026-12-14 实测）。
+          // 这里只放得下短句，完整条件放进 title。
+          '<br><span class="mini" title="' +
+          esc(L('设备睡着至少 20 分钟、醒来后电量掉了 1% 以上才能学到', 'needs one sleep of 20 min+ that loses at least 1%')) + '">' +
+          esc(L('待机 ', 'standby ')) +
+          (sleepPerDay
+            ? sleepPerDay.toFixed(1) + '% / ' + esc(L('天', 'day'))
+            : '\u2014') +
+          '</span>' +
           '</b></div>' +
         '<div class="fact"><em>' + esc(t('statsLeft')) + '</em><b class="sm">' +
           esc(RP.remainShort(device) || '\u2014') + '</b></div>' +

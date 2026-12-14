@@ -250,15 +250,14 @@ check('band-previews-keep-the-shared-renderer',
   ['vov-band.js/css are the preview renderer']);
 
 /* 8. taskbar band contract ---------------------------------------------- */
-/* The band's box and its four plate sizes are one contract, written down in
-   TASKBAR-BAND-CONTRACT.md. Three files carry the same numbers (the Rust
-   model, the preview renderer in JS, and the stylesheet), and a future change
-   that edits one of them must fail here instead of shipping a band that is
-   smaller than its own region again. The old 0.9.4.1.0.1 defect: a 54 DIP
-   request clamped to a 48 px slot anchored at the taskbar's top edge, leaving a
-   242 px hole before the notification area. */
-const contractPath = 'TASKBAR-BAND-CONTRACT.md';
-const contract = fs.existsSync(path.join(ROOT, contractPath)) ? read(contractPath) : '';
+/* The band's box and its four plate sizes are one contract. Three files carry
+   the same numbers (the Rust model, the preview renderer in JS, and the
+   stylesheet), and a future change that edits one of them must fail here
+   instead of shipping a band that is smaller than its own region again. The old
+   0.9.4.1.0.1 defect: a 54 DIP request clamped to a 48 px slot anchored at the
+   taskbar's top edge, leaving a 242 px hole before the notification area.
+   The numbers live in the code below, not in a separate document: a contract
+   that a doc can drift away from is not a contract. */
 const CONTRACT = {
   void: { chip: 74, capsule: 92, ring: 28, dial: 30 },
   aurora: { chip: 78, capsule: 112, ring: 28, dial: 30 },
@@ -293,7 +292,6 @@ for (const skin of ['void', 'aurora', 'porcelain']) {
     const want = CONTRACT[skin][form];
     if (!rustSlots[skin] || rustSlots[skin][form] !== want) slotMismatch.push('model.rs ' + skin + '.' + form + ' = ' + (rustSlots[skin] || {})[form] + ', want ' + want);
     if (!jsSlots[skin] || jsSlots[skin][form] !== want) slotMismatch.push('vov-band.js ' + skin + '.' + form + ' = ' + (jsSlots[skin] || {})[form] + ', want ' + want);
-    if (!contract.includes(String(want))) slotMismatch.push('contract doc has no ' + want);
   }
 }
 const bandHostRs = shellSources.find(([name]) => name === 'band_host.rs');
@@ -322,9 +320,8 @@ const boxRules = [
 ];
 const brokenBox = boxRules.filter(([, ok]) => !ok).map(([name]) => name);
 check('band-contract',
-  contract.length > 0 && slotMismatch.length === 0 && brokenBox.length === 0,
+  slotMismatch.length === 0 && brokenBox.length === 0,
   [
-    contract.length ? 'contract doc present' : 'contract doc MISSING: ' + contractPath,
     ...slotMismatch,
     ...brokenBox.map((name) => 'band_host.rs: ' + name)
   ]);

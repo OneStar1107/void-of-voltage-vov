@@ -295,6 +295,10 @@ fn apply_cli() {
             std::env::set_var("VOV_SETTINGS_PAGE", value);
         } else if argument == "--settings" {
             std::env::set_var("VOV_SHOW_SETTINGS", "1");
+        } else if let Some(value) = argument.strip_prefix("--unlinked-after=") {
+            // 验证钩子：把「未连接 · N 分钟前读数」那一档的门槛临时缩到一个
+            // 能等的时间（毫秒），否则要看文案得真等半小时。
+            std::env::set_var("VOV_UNLINKED_AFTER_MS", value);
         } else if argument == "--t7-trace" {
             std::env::set_var("VOV_T7_TRACE", "1");
         } else if argument == "--read" {

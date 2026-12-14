@@ -69,6 +69,10 @@
     return value === '\u2014' ? '\u2014' : value + '%';
   }
   function stateText(device) {
+    /* stateLabel 是 Rust 给的完整文案：普通状态就是状态词，长时间无应答时
+       带「N 分钟前读数」。悬停标签要的就是这一份，不要自己拿 stateKey 再
+       翻译一遍——那样会把分钟数丢掉（设置页刚踩过同一个坑）。 */
+    if (device && device.stateLabel) return device.stateLabel;
     try { return RP.t(RP.stateKey(device)); } catch (error) { return ''; }
   }
   /* The waiting state: VOV has seen this device answer and then fall silent, so

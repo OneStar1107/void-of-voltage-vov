@@ -165,6 +165,10 @@ pub struct Watch {
     /// sentinel the machine uses to tell a device it has simply not met yet from
     /// one that answered and then went quiet. Memory only.
     last_answer_ms: u64,
+    /// 上一轮这条链路是什么。有线链路既是数据也是供电（§5.1），所以「上一轮
+    /// 还是有线、这一轮不是」就是「线被拔了」的直接证据，不必再等陈旧窗。
+    /// 只存内存：重启后第一次采样没有「上一轮」，那时按老规则走。
+    last_transport: Option<Transport>,
     streak: Option<Streak>,
 }
 
@@ -193,6 +197,7 @@ impl Watch {
             // A resumed row starts its silence clock now: the gap while the app
             // was closed says nothing about the device that is attached now.
             last_answer_ms: now_ms,
+            last_transport: None,
             streak: None,
         }
     }
@@ -230,6 +235,13 @@ impl Default for Watch {
 ///
 /// This is the only entry point, and it is pure: same inputs, same output.
 pub fn resolve(prev: Watch, s: Signals, now_ms: u64) -> Watch {
+    // 判断要用「这一轮之前」的链路，所以先算完再记下这一轮的。
+    let mut next = resolve_impl(prev, s, now_ms);
+    next.last_transport = Some(s.transport);
+    next
+}
+
+fn resolve_impl(prev: Watch, s: Signals, now_ms: u64) -> Watch {
     let mut next = prev;
 
     // An answer is the one thing that proves the device is here, and it is what
@@ -356,6 +368,23 @@ fn absent(mut next: Watch, s: Signals, now_ms: u64) -> Watch {
         return next;
     }
 
+    // 上一轮还是有线、这一轮换了链路（或有线端点整个消失）：那根线被拔了。
+    // 有线链路既是数据也是供电，换掉它等于断电，不必再等 CHARGE_STALE_MS。
+    // 没有这一条时，拔线后要整整三分钟才撤掉「充电中」，期间充电视角投影
+    // 还会按旧速率把电量往上推（实测 66 → 77）。
+    if matches!(next.last_transport, Some(Transport::Wired))
+        && !matches!(s.transport, Transport::Wired)
+    {
+        next.streak = None;
+        let target = if next.had_power {
+            PowerState::Unplugged
+        } else {
+            PowerState::Offline
+        };
+        enter(&mut next, target, now_ms);
+        return next;
+    }
+
     // A device this process has never heard from has no verdict worth freezing,
     // and "no answer" is not "not charging": it stays Unknown. A streak that is
     // being earned survives the gap untouched.
@@ -452,6 +481,16 @@ fn verdict(w: &Watch, s: &Signals, resuming: bool) -> PowerState {
         return PowerState::Charging;
     }
 
+    // ⑥ S1, negative — 排在 ④ 前面。设备自己说「不在充电」是**明确陈述**，
+    // 而 rising 是推断（6 小时内的上升记忆）。两者冲突时以前让 rising 赢：
+    // 鼠标插线充到 66% 后拔线回到接收器，charge_flag=Some(false) 判「未充电」，
+    // 下一轮 rising 又判「充电中」，状态在两者之间反复翻转 —— 界面上就是
+    // 充电闪电以毫秒级一帧一帧地抽搐（2026-12-14 用户实测）。
+    // 只有 `None`（没有充电位的硬件，如西伯利亚 T7）才允许 rising 下结论。
+    if s.charge_flag == Some(false) {
+        return not_charging(w, wired);
+    }
+
     // ④ S4, rising: a level going up while not full can only be a charger. This
     // is the one signal that rescues hardware with no charge bit at all
     // (§3 rule 1).
@@ -462,12 +501,6 @@ fn verdict(w: &Watch, s: &Signals, resuming: bool) -> PowerState {
     // ⑤ S4, falling: the pack is doing the work, so the device is not on power.
     if falling {
         return off_power(w);
-    }
-
-    // ⑥ S1, negative: a positive statement, unlike `None`. Only this branch may
-    // ever produce "not charging".
-    if s.charge_flag == Some(false) {
-        return not_charging(w, wired);
     }
 
     // ⑦ No charge bit at all. A full pack on a proven power path is ②; the wire
@@ -963,6 +996,30 @@ mod tests {
             watch.state(),
             PowerState::Charging,
             "the two-sample / 60 s gate completed straight through the miss"
+        );
+    }
+
+    #[test]
+    fn a_pulled_wire_retires_the_charge_claim_on_the_same_sample() {
+        // 插着线在充电，然后线被拔掉、键盘换回无线。同一次采样就该撤掉充电：
+        // 以前要等 CHARGE_STALE_MS（3 分钟），那三分钟里充电视角投影会把
+        // 电量按旧速率往上推（实测 66 → 71 → 77，全部标「估算」）。
+        const T0: u64 = 1_000;
+        let charging = Signals {
+            charge_flag: Some(true),
+            ..Signals::online(Some(66), Transport::Wired)
+        };
+        let mut watch = resolve(Watch::unknown(), charging, T0);
+        assert_eq!(watch.state(), PowerState::Charging);
+
+        let pulled = Signals::offline(Transport::Rf {
+            receiver_present: true,
+        });
+        watch = resolve(watch, pulled, T0 + 600);
+        assert_eq!(
+            watch.state(),
+            PowerState::Unplugged,
+            "a wired link that disappears is a pulled cable, not a stale claim"
         );
     }
 

@@ -1236,7 +1236,11 @@
       (high > low ? ' <span class="mini">' + low + '\u2013' + high + '%</span>' : '') + '</b></div>' +
       '<div class="fact"><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' +
       (drainDay > 0 ? esc(t('statsPerDay', { n: drainDay.toFixed(1) })) : '\u2014') +
-      (sleepDay > 0 ? '<br><span class="mini">' + esc(L('待机 ', 'standby ')) + sleepDay.toFixed(1) + '% / ' + esc(L('天', 'day')) + '</span>' : '') +
+      '<br><span class="mini" title="' +
+      esc(L('设备睡着至少 20 分钟、醒来后电量掉了 1% 以上才能学到', 'needs one sleep of 20 min+ that loses at least 1%')) + '">' +
+      esc(L('待机 ', 'standby ')) +
+      (sleepDay > 0 ? sleepDay.toFixed(1) + '% / ' + esc(L('天', 'day')) : '\u2014') +
+      '</span>' +
       '</b></div>' +
       '<div class="fact"><em>' + esc(t('statsLeft')) + '</em><b>' + esc(RP.remainShort(d) || '\u2014') + '</b></div>' +
       '<div class="fact"><em>' + esc(L('已记录', 'Recorded')) + '</em><b>' + recorded.length + ' / ' + days + '</b></div>' +

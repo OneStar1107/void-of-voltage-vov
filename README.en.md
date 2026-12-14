@@ -57,7 +57,7 @@ Four rules run through every surface: **no reading shows —, never 0%**; **quer
 | **Follows Windows light and dark** | The taskbar band and tray icons switch ink live; panels and settings keep their own skin |
 | **Bilingual and accessible** | One i18n set; Esc closes, focus wraps, reduced motion has two channels, aria and title are hydrated |
 
-Layering lives in [ARCHITECTURE.md](ARCHITECTURE.md), startup and memory numbers in [PERFORMANCE.md](PERFORMANCE.md), per-item evidence in [VERIFICATION.md](VERIFICATION.md).
+Layering, startup and performance numbers live in [ARCHITECTURE.md](ARCHITECTURE.md); per-item evidence and acceptance in [VERIFICATION.md](VERIFICATION.md).
 
 ## Three skins
 
@@ -182,7 +182,7 @@ Charge detection: when a device says it is not charging, that sample leaves char
 
 The taskbar band is drawn directly with GDI+, so the three skins and four forms are native and no WebView2 sits in the band. After a skin change, a side change, a DPI change or an Explorer restart the last frame is painted first and then updated, and the IME context is detached so no input method injects into a battery-only window.
 
-Startup timeline, memory and idle CPU are measured in [PERFORMANCE.md](PERFORMANCE.md).
+Startup timeline, memory and idle CPU are measured in [ARCHITECTURE.md](ARCHITECTURE.md#startup-and-performance).
 
 </details>
 
@@ -221,13 +221,10 @@ npx @tauri-apps/cli build --bundles nsis
 
 | Document | Content |
 | --- | --- |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Layout, module boundaries, the window gate, data flow |
-| [PERFORMANCE.md](PERFORMANCE.md) | Startup timeline, memory and idle CPU, the WebView2 floor |
-| [VERIFICATION.md](VERIFICATION.md) | Commands, evidence and known differences |
-| [ACCEPTANCE.md](ACCEPTANCE.md) | Acceptance: how to launch, what counts as a pass, what counts as a fail |
-| [CHANGELOG.md](CHANGELOG.md) | What a user can notice in each version |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Layout, module boundaries, the window gate, data flow, startup and performance |
+| [VERIFICATION.md](VERIFICATION.md) | Commands, evidence, known differences, acceptance |
+| [CHANGELOG.md](CHANGELOG.md) | What a user can notice in each version, plus the release process |
 | [SECURITY.md](SECURITY.md) | Reporting, the read-only boundary, update verification |
-| [RELEASING.md](RELEASING.md) | Version numbers, build, package, tag, release |
 | [LICENSE](LICENSE) / [TRADEMARK.md](TRADEMARK.md) | GPL-3.0 code license and brand-asset boundary |
 
 ## Privacy and security

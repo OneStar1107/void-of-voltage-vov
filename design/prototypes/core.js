@@ -295,6 +295,9 @@
     stConnecting:       { zh: '正在连接', en: 'Connecting' },
     stUnknown:          { zh: '读不到', en: 'Unavailable' },
     stDisconnected:     { zh: '未连接', en: 'Not connected' },
+    /* 超过 30 分钟没有任何真实读数：接收器的 FF AA 对「睡了」和「切走了」
+       是同一句话，所以按时间给一个诚实的说法，并带上多久以前读到的。 */
+    stDisconnectedAgo:  { zh: '未连接 · {m} 分钟前读数', en: 'Not connected · read {m} min ago' },
 
     /* power · docs/charging-detection.md §6.2
        Six sentences, one per power state, each of them something the app can

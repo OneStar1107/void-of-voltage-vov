@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 305,
+  "keyCount": 306,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -39,6 +39,7 @@
     "stConnecting": "正在连接",
     "stUnknown": "读不到",
     "stDisconnected": "未连接",
+    "stDisconnectedAgo": "未连接 · {m} 分钟前读数",
     "pwCharging": "已通电 · 正在充电",
     "pwFullOnPower": "已通电 · 满电（可能浮充）",
     "pwPoweredIdle": "已通电 · 未在充电",
@@ -346,6 +347,7 @@
     "stConnecting": "Connecting",
     "stUnknown": "Unavailable",
     "stDisconnected": "Not connected",
+    "stDisconnectedAgo": "Not connected · read {m} min ago",
     "pwCharging": "On power · charging",
     "pwFullOnPower": "On power · full (may be float-charging)",
     "pwPoweredIdle": "On power · not charging",
@@ -763,6 +765,10 @@
     "stDisconnected": {
       "zh": "未连接",
       "en": "Not connected"
+    },
+    "stDisconnectedAgo": {
+      "zh": "未连接 · {m} 分钟前读数",
+      "en": "Not connected · read {m} min ago"
     },
     "pwCharging": {
       "zh": "已通电 · 正在充电",

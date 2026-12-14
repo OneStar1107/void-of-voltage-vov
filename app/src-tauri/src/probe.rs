@@ -339,6 +339,15 @@ fn known_for(store: &StateStore, candidate: &vov_hid::scan::Candidate) -> Option
 ///
 /// A candidate exists because a receiver slot or an answer backed it, so the
 /// pairing evidence is present for every 2.4G row a scan returns.
+/// 面板与设置里那一列「链路」显示的文字。有线与蓝牙不能都写成 2.4G。
+fn transport_label(conn: &str) -> &'static str {
+    match conn {
+        "usb" => "USB",
+        "bt" => "Bluetooth",
+        _ => "2.4G",
+    }
+}
+
 fn transport_of(candidate: &vov_hid::scan::Candidate) -> vov_core::Transport {
     vov_core::Transport::from_conn(&candidate.conn, true)
 }
@@ -671,10 +680,56 @@ struct WatchedRow {
     id: String,
     provider: String,
     trust: String,
+    /// 蓝牙行的设备地址：Windows 不给充电位，只能拿它去问厂商的 GATT
+    /// （`FFF0`/`FFF2`）。非蓝牙行是 `None`。
+    address: Option<u64>,
     /// The Wired/Rf/Bt distinction has to survive the wake path too: a wired
     /// device that stops answering has been unplugged, a 2.4G one may just be
     /// asleep, and the power machine treats those differently.
     transport: vov_core::Transport,
+}
+
+/// vidpid → 蓝牙地址。Windows 的蓝牙列表枚举一次约 10~30ms，而快读循环
+/// 每 150ms 就转一圈，所以缓存 30 秒；插拔线不会改变地址。
+/// 按**显示名**找蓝牙地址，而不是 vidpid：合并后的行保留了接收器的
+/// `0B05:1ACE`，而蓝牙节点的 vidpid 是 `0B05:1C27/1A74`，两者永远对不上。
+/// `bt_localized` 负责把广播名（`ROG AZOTH X`）规范成行名（`ROG 夜魔 X`）。
+fn bluetooth_address(name_zh: &str) -> Option<u64> {
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CACHE: Mutex<Option<(Instant, BTreeMap<String, u64>)>> = Mutex::new(None);
+    const TTL: Duration = Duration::from_secs(30);
+
+    let mut guard = CACHE.lock().ok()?;
+    let stale = guard
+        .as_ref()
+        .map(|(at, _)| at.elapsed() >= TTL)
+        .unwrap_or(true);
+    if stale {
+        let mut map = BTreeMap::new();
+        for node in vov_hid::bt::read_all() {
+            let Some(address) = u64::from_str_radix(node.address.trim(), 16).ok() else {
+                continue;
+            };
+            let vidpid = node.vidpid.clone().unwrap_or_default();
+            // 规范化后的名字才和行名可比；解析不出就退回原始广播名。
+            let normalized = vov_hid::scan::bt_localized(&vidpid, &node.name)
+                .map(|(zh, _, _)| zh.to_string())
+                .unwrap_or_else(|| node.name.clone());
+            map.insert(normalized, address);
+        }
+        // 诊断：这张表决定了蓝牙行能不能问到 GATT，30 秒最多一行。
+        let summary: Vec<String> = map
+            .iter()
+            .map(|(name, address)| format!("{name}=0x{address:012X}"))
+            .collect();
+        edge_log(&format!("bt-address {}", summary.join(", ")));
+        *guard = Some((Instant::now(), map));
+    }
+    let hit = guard.as_ref().and_then(|(_, map)| map.get(name_zh).copied());
+    edge_log(&format!("bt-lookup name={name_zh} -> {hit:?}"));
+    hit
 }
 
 pub fn watch_wake(app: AppHandle) {
@@ -728,10 +783,19 @@ pub fn watch_wake(app: AppHandle) {
                         .get(&view.device.id)
                         .map(|at| now.saturating_sub(*at) <= CHARGE_GRACE_MS)
                         .unwrap_or(false);
+                    // 蓝牙行的 id 是接收器的锚点（`hid-0b05-1ace-…`），里面没有
+                    // 蓝牙地址，只有 vidpid；所以每一轮拿 Windows 的蓝牙列表
+                    // 反查一次地址，供 GATT 读充电位用。
+                    let address = if view.device.conn == "bt" {
+                        bluetooth_address(&view.device.name.zh)
+                    } else {
+                        None
+                    };
                     let row = || WatchedRow {
                         id: view.device.id.clone(),
                         provider: view.device.provider.clone(),
                         trust: view.device.trust.clone(),
+                        address,
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     };
                     // A charge-capable row stays warm even when it is off power:
@@ -740,9 +804,23 @@ pub fn watch_wake(app: AppHandle) {
                     // scan is the only thing that would ever notice it. These are
                     // also the rows whose own charge bit proves "charging", which
                     // is why they are polled instead of guessed from a level.
-                    let warm = view.device.provider == ASUS_PROVIDER;
+                    // 蓝牙的华硕设备也算常热：插拔线在系统里没有任何事件，
+                    // 只有主动问 GATT（`FFF2`）才知道在不在充电。
+                    let warm = view.device.provider == ASUS_PROVIDER
+                        || (view.device.conn == "bt" && view.device.vidpid.starts_with("0B05:"));
                     let is_t7 = view.device.id.contains("36f9")
                         || view.device.provider.contains("XIBERIA");
+                    // 诊断：蓝牙行的分流条件只看一次（写多了会刷爆 edge.log）。
+                    if view.device.conn == "bt" {
+                        static SEEN: std::sync::atomic::AtomicBool =
+                            std::sync::atomic::AtomicBool::new(false);
+                        if !SEEN.swap(true, Ordering::Relaxed) {
+                            edge_log(&format!(
+                                "bt-row id={} conn={} vidpid={} provider={} address={:?} on_power={on_power} recent={recent} warm={warm} asleep={}",
+                                view.device.id, view.device.conn, view.device.vidpid, view.device.provider, address, view.device.asleep
+                            ));
+                        }
+                    }
                     if on_power || recent || warm {
                         charging.push(row());
                     } else if view.device.asleep {
@@ -766,7 +844,25 @@ pub fn watch_wake(app: AppHandle) {
                 .chain(sleepers.iter())
                 .chain(t7_idle.iter())
             {
-                let Some(reading) = vov_hid::scan::probe_id(&row.id) else { continue };
+                // 蓝牙行的 id 指向接收器锚点，`probe_id` 在那里只会问 HID 端点——
+                // 蓝牙模式下它必然不应答，于是充电位永远拿不到、还会被误判离线。
+                // 有地址时改问厂商的 GATT（`FFF2` 的 byte8）；问不到就跳过这一轮，
+                // 不拿「不知道」去覆盖上一轮的状态。
+                let reading = if let Some(address) = row.address {
+                    // 问得到：用设备的陈述。
+                    // 问不到（例如鼠标的 `FFF2` 是另一套格式）：仍然报「在线但充电位未知」，
+                    // **不能跳过**——跳过等于让上一次的「充电中」永远挂着，而用户看到的
+                    // 是「拔了线充电标还在」。让状态机自己按无证据规则老化它。
+                    let charge = vov_hid::bt_gatt::charge_state(address);
+                    Some(vov_hid::scan::QuickReading {
+                        battery: None,
+                        charge,
+                        connected: true,
+                    })
+                } else {
+                    vov_hid::scan::probe_id(&row.id)
+                };
+                let Some(reading) = reading else { continue };
                 if row.id.contains("36f9") {
                     t7_trace(&format!(
                         "probe id={} connected={} battery={:?} charge={:?}",
@@ -983,6 +1079,7 @@ pub fn kick_transition(app: &AppHandle) {
                         id: view.device.id.clone(),
                         provider: view.device.provider.clone(),
                         trust: view.device.trust.clone(),
+                        address: None,
                         transport: vov_core::Transport::from_conn(&view.device.conn, true),
                     })
                     .collect()
@@ -1151,6 +1248,13 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                 if let Ok(true) = store.adopt_brand(&id, &expected) {
                     applied += 1;
                 }
+                // 同一台设备换了链路也要更新那一行的标签，否则有线连接会一直
+                // 显示成 2.4G。
+                if let Ok(true) =
+                    store.set_conn_label(&id, &candidate.conn, transport_label(&candidate.conn))
+                {
+                    applied += 1;
+                }
                 // Every candidate goes through apply_reading, including one that
                 // did not answer: "no answer" is a signal (S3) that the power
                 // machine needs, and the level stays `None` so the last real
@@ -1268,14 +1372,52 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
     // disappeared was never told "you did not answer": the row kept the verdict
     // and the level of its last pass and — now that the band draws sleeping
     // devices too — stayed on the taskbar as a live chip for a receiver that was
-    // unplugged. A pass that enumerated nothing (`scan.devices` empty) or that
-    // reported errors is a failed enumeration, not an empty machine, so it sweeps
-    // nothing. An estimated row has no reader at all and is the user's number,
-    // not a measurement, so it is left alone; a hidden row is a user decision.
+    // unplugged.
+    //
+    // Only a pass that enumerated nothing (`scan.devices` empty) is a failed
+    // enumeration. `scan.errors` is per-endpoint (a pairing page that did not
+    // answer, a channel with no slot) and says nothing about the endpoints that
+    // did come back — skipping the sweep for those kept a **wired** row on
+    // "charging" after the cable was pulled, because the unplugged endpoint is
+    // exactly the one that stops appearing. An estimated row has no reader at
+    // all and is the user's number, not a measurement, so it is left alone; a
+    // hidden row is a user decision.
     let mut gone = 0usize;
-    if !scan.devices.is_empty() && scan.errors.is_empty() {
+    if !scan.devices.is_empty() {
         let now = vov_core::rules::now_millis() as u64;
-        let orphans: Vec<(String, String, String, vov_core::Transport)> = store
+        // Rows the scan no longer produced split into two kinds, and they must
+        // not be treated the same way:
+        //   · a Bluetooth row that duplicates a receiver row is not hardware
+        //     that went away — the merge folded it into the receiver row, so
+        //     the copy has to disappear or the band keeps two identical chips;
+        //   · anything else really is gone and only stops claiming to be online.
+        let receiver_rows: Vec<(String, String)> = store
+            .devices()
+            .iter()
+            .filter(|device| !device.id.starts_with("bt-"))
+            .map(|device| (device.name.zh.clone(), device.device_type.clone()))
+            .collect();
+
+        // 改名之后，旧名字那条记录还躺在 state 里：它的名字能规范化成另一个值，
+        // 说明是旧版本写下的自己。名字是合并键，留着它就等于多一行（实测：
+        // 蓝牙鼠标从「ROG GIII WIRELESS AIMPOINT」改成「ROG 战刃 3 AP」后变两行）。
+        // 删掉它，下一轮扫描会用新名字重建，和接收器行并成一行。
+        let stale_names: Vec<String> = store
+            .devices()
+            .iter()
+            .filter(|device| device.id.starts_with("bt-"))
+            .filter(|device| {
+                vov_hid::scan::bt_localized("", device.name.en.as_str())
+                    .map(|(zh, en, _)| zh != device.name.zh || en != device.name.en)
+                    .unwrap_or(false)
+            })
+            .map(|device| device.id.clone())
+            .collect();
+        for id in &stale_names {
+            let _ = store.remove_device(id);
+        }
+
+        let orphans: Vec<(String, String, String, vov_core::Transport, String, String)> = store
             .devices()
             .iter()
             .filter(|device| !touched.contains(&device.id))
@@ -1291,12 +1433,33 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     // receiver itself is gone, so this is "hardware removed",
                     // not "device asleep behind a live receiver".
                     vov_core::Transport::from_conn(&device.conn, false),
+                    device.name.zh.clone(),
+                    device.device_type.clone(),
                 )
             })
             .collect();
-        for (id, provider, trust, transport) in orphans {
+        for (id, provider, trust, transport, name_zh, kind) in orphans {
+            let merged_copy = id.starts_with("bt-")
+                && receiver_rows
+                    .iter()
+                    .any(|(zh, device_type)| *zh == name_zh && *device_type == kind);
+            if merged_copy {
+                match store.remove_device(&id) {
+                    Ok(true) => gone += 1,
+                    Ok(false) => {}
+                    Err(error) => {
+                        eprintln!("E_DISCOVER: cannot retire duplicate {id}: {error}");
+                        failed += 1;
+                    }
+                }
+                continue;
+            }
             let update = vov_core::ReadingUpdate::new(None, &trust, &provider, now)
                 .with_online(false)
+                // Asleep, not merely offline: the band draws a sleeping device
+                // with its hollow marker instead of as a live chip (a row left
+                // "online but offline" painted exactly like a working one).
+                .with_asleep(true)
                 .with_transport(transport);
             match store.apply_reading(&id, &update) {
                 Ok(result) if result.changed => gone += 1,

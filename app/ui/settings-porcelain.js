@@ -723,7 +723,7 @@
       : '<button type="button" class="nm" data-act="rename" data-v="' + dev.id + '" data-k="n:' + dev.id + '" title="' + esc(T('devRename')) + '">' +
         esc(RP.nameOf(dev)) + '</button>';
     var sub = (isHidden ? T('stDisconnected') : RP.typeLabel(dev)) + ' · ' + T(trustKey(dev.trust || 'unknown'));
-    var stateText = isHidden ? T('stDisconnected') : (RP.remainText(dev) || T(RP.stateKey(dev)));
+    var stateText = isHidden ? T('stDisconnected') : (dev.stateLabel || RP.remainText(dev) || T(RP.stateKey(dev)));
     var hideSw = '<button type="button" class="ck' + (isHidden ? ' on' : '') + '" role="switch" aria-checked="' + (isHidden ? 'true' : 'false') +
       '" aria-label="' + esc(T('devHide')) + '" title="' + esc(T('devHide')) + '" data-act="hide" data-v="' + dev.id + '" data-k="h:' + dev.id + '">' +
       (isHidden ? '✓' : '') + '</button>';
@@ -1020,9 +1020,13 @@
         (highAll > lowAll ? ' <i class="mini">' + lowAll + '\u2013' + highAll + '%</i>' : '') : '\u2014') + '</b></div>' +
       '<div><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' + (dev && dev.drain
         ? (dev.drain * 24).toFixed(1) + '<small>%</small> ' + esc(L('每天', 'a day')) : '\u2014') +
+        '<br><i class="mini" title="' +
+        esc(L('设备睡着至少 20 分钟、醒来后电量掉了 1% 以上才能学到', 'needs one sleep of 20 min+ that loses at least 1%')) + '">' +
+        esc(L('待机 ', 'standby ')) +
         (dev && dev.sleepSamples > 0 && dev.sleepDrain > 0
-          ? '<br><i class="mini">' + esc(L('待机 ', 'standby ')) + (dev.sleepDrain * 24).toFixed(1) + '% ' + esc(L('每天', 'a day')) + '</i>'
-          : '') + '</b></div>' +
+          ? (dev.sleepDrain * 24).toFixed(1) + '% ' + esc(L('每天', 'a day'))
+          : '\u2014') +
+        '</i>' + '</b></div>' +
       '<div><em>' + esc(T('statsLeft')) + '</em><b>' + (dev ? esc(RP.remainShort(dev) || '\u2014') : '\u2014') + '</b></div>' +
       '<div><em>' + esc(L('已记录', 'Recorded')) + '</em><b>' + (usable ? recorded.length + ' / ' + days : '\u2014') + '</b></div></div>';
     h += '</section>';

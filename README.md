@@ -57,7 +57,7 @@ VOV 把鼠标、键盘、耳机、手柄的电量放到你已经在看的地方�
 | **跟随 Windows 明暗** | 任务栏带与托盘图标实时换墨；面板与设置窗口保持各自皮肤 |
 | **中英双语与可访问性** | 同一套 i18n；Esc 关窗、焦点回卷、减少动效双通道、aria / title 水合 |
 
-实现分层见 [ARCHITECTURE.md](ARCHITECTURE.md)，启动与内存数据见 [PERFORMANCE.md](PERFORMANCE.md)，逐项证据见 [VERIFICATION.md](VERIFICATION.md)。
+实现分层、启动与性能数据见 [ARCHITECTURE.md](ARCHITECTURE.md)，逐项证据与验收见 [VERIFICATION.md](VERIFICATION.md)。
 
 ## 三套皮肤
 
@@ -182,7 +182,7 @@ VOV 把鼠标、键盘、耳机、手柄的电量放到你已经在看的地方�
 
 任务栏电量区由 GDI+ 直接绘制，三套皮肤 × 四种形态全部原生重绘，不常驻 WebView2；换肤、换边、缩放或 Explorer 重启后先用上一帧像素铺上，再更新。创建与重挂时都会解绑输入法上下文。
 
-启动时序、内存与空闲 CPU 的实测数据见 [PERFORMANCE.md](PERFORMANCE.md)。
+启动时序、内存与空闲 CPU 的实测数据见 [ARCHITECTURE.md](ARCHITECTURE.md#启动与性能)。
 
 </details>
 
@@ -221,13 +221,10 @@ npx @tauri-apps/cli build --bundles nsis
 
 | 文档 | 内容 |
 | --- | --- |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 目录、模块边界、窗口闸门、数据流 |
-| [PERFORMANCE.md](PERFORMANCE.md) | 启动时间线、内存与空闲 CPU、WebView2 的下限 |
-| [VERIFICATION.md](VERIFICATION.md) | 命令、证据与已知差异 |
-| [ACCEPTANCE.md](ACCEPTANCE.md) | 验收说明书：怎么启动、什么算成功、什么算失败 |
-| [CHANGELOG.md](CHANGELOG.md) | 每个版本里用户能感知的变更 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 目录、模块边界、窗口闸门、数据流、启动与性能 |
+| [VERIFICATION.md](VERIFICATION.md) | 命令、证据、已知差异、验收标准 |
+| [CHANGELOG.md](CHANGELOG.md) | 每个版本里用户能感知的变更，以及发布流程 |
 | [SECURITY.md](SECURITY.md) | 漏洞报告、只读边界、更新校验 |
-| [RELEASING.md](RELEASING.md) | 版本号、构建、打包、打标签、发 Release |
 | [LICENSE](LICENSE) / [TRADEMARK.md](TRADEMARK.md) | GPL-3.0 代码许可与品牌资产边界 |
 
 ## 隐私与安全

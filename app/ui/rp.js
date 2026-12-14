@@ -274,7 +274,14 @@
        not the other two - a count could promise a device the widget would not
        draw. Anything that lists devices asks here. */
     bandScope: function (list) {
-      return (list || RP.visible()).filter(function (d) { return d && d.chipShow !== false; });
+      /* 两层开关都要看，和 widgetScope 一致：
+         · hidden —— 整台设备被用户从任务栏撤掉（设置页「未在任务栏显示」那一组）；
+         · chipShow —— 单台设备在任务栏那一列上的开关。
+         以前这里只查 chipShow，于是用户点了「隐藏」，设备仍占着一个芯片位，
+         设置页却已经把它归到「未在任务栏显示」，两边对不上。 */
+      return (list || RP.visible()).filter(function (d) {
+        return d && !d.hidden && d.chipShow !== false;
+      });
     },
     /* The widget's own whitelist plus the featured filter; the four-slot cap is
        the form's shape, so callers slice with slots() below. The level test is

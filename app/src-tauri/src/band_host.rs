@@ -1515,11 +1515,18 @@ fn build_model(snapshot: &Snapshot, width_dip: f64, height_dip: f64, scale: f64)
 /// The band's tip contract (the old page's tipText, line for line): a connecting device says what it is
 /// doing and what the last real level was, everything else name/level/state.
 fn tip_text(snapshot: &Snapshot, view: &vov_core::DeviceView) -> String {
-    let state_word = snapshot
-        .i18n
-        .get(&view.state_key)
-        .cloned()
-        .unwrap_or_default();
+    // 优先用 Rust 已经算好的完整文案：普通状态它就是状态词，长时间无应答时
+    // 它带着「N 分钟前读数」。只取 state_key 的翻译会把后半句丢掉——设置页
+    // 和页面侧都踩过同一个坑，这里是第三处。
+    let state_word = if view.state_label.is_empty() {
+        snapshot
+            .i18n
+            .get(&view.state_key)
+            .cloned()
+            .unwrap_or_default()
+    } else {
+        view.state_label.clone()
+    };
     let em_dash = "\u{2014}";
     if view.state == "connecting" {
         let mut parts = vec![view.name_text.clone(), state_word];

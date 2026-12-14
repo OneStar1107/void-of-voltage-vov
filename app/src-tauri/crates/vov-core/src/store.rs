@@ -285,6 +285,26 @@ const FAST_MISSES: u8 = 4;
 /// measured 2.4G doze is 44 s, so 45 s of silence plus three misses is the
 /// shortest window that cannot be a doze.
 const SLOW_MISSES: u8 = 3;
+/// 距上次真实读数超过这么久、并且已经连续两次不应答，就直接判休眠。
+/// 不看 fast/slow 的 misses 门槛：`self.misses` 是内存态，进程重启就清零，
+/// 而一台拔了线的键盘能在「在线」上挂十几分钟——用户根本没在用的设备，
+/// 界面却一直说它很健康。一次 FF AA 仍然不算（第一次不应答不满足 >=2）。
+const QUICK_SILENT_MS: u64 = 90_000;
+/// 超过这么久没有任何真实读数，界面就从「已休眠」改成「未连接」。
+/// 依据：接收器对「设备睡了」和「设备切走了」回的都是 FF AA，协议层分不出来；
+/// 30 分钟是经验阈值——真睡着的键盘通常会被碰醒，切走的不会自己回来。
+const UNLINKED_AFTER_MS: u64 = 30 * 60 * 1000;
+
+/// 验证钩子：`VOV_UNLINKED_AFTER_MS=60000` 把这档门槛临时缩到 1 分钟，
+/// 这样「未连接 · N 分钟前读数」不用真等半小时就能看到。
+/// 只在读环境变量，测试不设它，所以断言仍然走默认的 30 分钟。
+fn unlinked_after_ms() -> u64 {
+    std::env::var("VOV_UNLINKED_AFTER_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .map(|value| value.max(1_000))
+        .unwrap_or(UNLINKED_AFTER_MS)
+}
 const SLOW_SILENT_MS: u64 = 45_000;
 
 /// Consecutive misses before the UI may say "connecting". One FF AA is normal
@@ -298,7 +318,11 @@ const CONNECT_MIN_SILENT_MS: u64 = 3_500;
 /// Measured on this machine: the T7 GT needs about nine seconds to rebuild its
 /// 2.4G link after leaving the dock, so fifteen seconds is the whole transition
 /// with room to spare, and a device that was switched off still falls to asleep.
-const CONNECT_MAX_MS: u64 = 15_000;
+/// 「正在连接」窗口的上界放宽到一分钟：以前 15 秒太窄，键盘切模式时快轮询
+/// 几轮就把状态推到休眠/未连接，用户从来看不到这个过渡态；鼠标恰好落进窗口
+/// 才有。放宽后所有外设切换链路都会先显示「正在连接 · 上次 N%」，
+/// 下界仍是 3.5 秒（避免 2.4G 的 FF AA 抖动被当成切换）。
+const CONNECT_MAX_MS: u64 = 60_000;
 
 /// How long a measured level stays the row's anchor before the charge curve
 /// takes over. Under two minutes the number is still the device's own.
@@ -1640,6 +1664,12 @@ impl StateStore {
                 false
             } else if was_asleep {
                 true
+            } else if missed && misses >= 2 && silent_for >= QUICK_SILENT_MS {
+                // 已经一分钟没有真实读数、这一轮又不应答：它就是不在了。
+                // 不靠 misses 累积——`self.misses` 是内存态，进程重启就清零，
+                // 而设备（尤其拔了线的键盘）能在「在线」上挂好几分钟，
+                // 期间界面看起来一切正常，用户却根本没法用它打字。
+                true
             } else if gap > 0 && gap <= FAST_PASS_GAP_MS {
                 misses >= FAST_MISSES
             } else {
@@ -1974,6 +2004,34 @@ impl StateStore {
         self.changed()
     }
 
+    /// 链路可能换了（2.4G ↔ 有线 ↔ 蓝牙），表里那行的 conn / bt 标签要跟着改。
+    /// 不改 id：这是同一台设备，任务栏上必须是同一行。
+    pub fn set_conn_label(&mut self, id: &str, conn: &str, bt: &str) -> Result<bool, VovError> {
+        let Some(device) = self.devices.iter_mut().find(|device| device.id == id) else {
+            return Ok(false);
+        };
+        if device.conn == conn && device.bt == bt {
+            return Ok(false);
+        }
+        device.conn = conn.to_string();
+        device.bt = bt.to_string();
+        self.changed()?;
+        Ok(true)
+    }
+
+    /// Remove one row. Used to retire a Bluetooth copy that the scan merge has
+    /// folded into the receiver row: leaving it would put a second, identical
+    /// chip on the band for one physical device.
+    pub fn remove_device(&mut self, id: &str) -> Result<bool, VovError> {
+        let before = self.devices.len();
+        self.devices.retain(|device| device.id != id);
+        if self.devices.len() == before {
+            return Ok(false);
+        }
+        self.changed()?;
+        Ok(true)
+    }
+
     /// Remember when the last real read finished, for the 读取 page and the log.
     pub fn record_read(&mut self, elapsed_ms: i64) -> Result<(), VovError> {
         self.last_read = now_millis();
@@ -2162,6 +2220,12 @@ impl StateStore {
         let mut devices = Vec::with_capacity(self.devices.len());
         for device in &self.devices {
             let state = state_of(device, self.prefs.threshold());
+            // 超过 30 分钟没有任何真实读数：它不是睡着了，是不在这条链路上。
+            // 接收器的 FF AA 对「睡了」和「切走了」是同一句话，所以只能按时间
+            // 给一个诚实的说法——并带上「多久以前读到的」，让用户自己判断。
+            let unlinked = device.asleep
+                && device.battery_at > 0
+                && now_ms.saturating_sub(device.battery_at) >= unlinked_after_ms();
             // A docked headset answers "on power" and nothing else. While that
             // silence lasts, the row shows the curve's projection and says so;
             // the moment a real level arrives the projection disappears.
@@ -2253,6 +2317,17 @@ impl StateStore {
                 self.history_of_at(&device.id, 14, today),
             )
             .with_power(device.power, power_key, power_label);
+            if unlinked {
+                // 文案里带分钟数，和「约 {m} 分钟充满」同一套占位符机制。
+                let minutes = (now_ms.saturating_sub(device.battery_at) / 60_000).max(1);
+                let minutes_text = minutes.to_string();
+                view.state = "unlinked".to_string();
+                view.state_key = "stDisconnected".to_string();
+                view.state_label = self
+                    .data
+                    .i18n
+                    .t(lang, "stDisconnectedAgo", &[("m", minutes_text.as_str())])?;
+            }
             view.est = projection.is_some();
             view.est_minutes = projection.map(|item| item.minutes);
             if let Some(item) = projection {
@@ -2683,6 +2758,38 @@ mod reading_tests {
     /// and FF AA while the device is in use, so the row only greys out after a
     /// run of misses with no answer for three minutes.
     #[test]
+    fn a_row_silent_for_half_an_hour_says_disconnected() {
+        // 接收器的 FF AA 对「睡了」和「切走了」是同一句话，所以按时间分档：
+        // 90 秒~30 分钟说「已休眠」，超过 30 分钟说「未连接 · N 分钟前读数」。
+        let mut store = open_temp();
+        store.apply_reading("m1", &pass(Some(66), 1_000)).expect("first");
+        let silent = |now| {
+            ReadingUpdate::new(None, "documented", "test", now)
+                .with_online(false)
+                .with_transport(Transport::Rf {
+                    receiver_present: true,
+                })
+        };
+        store.apply_reading("m1", &silent(61_000)).expect("silence 1");
+        store.apply_reading("m1", &silent(121_000)).expect("silence 2");
+
+        // 29 分钟：还没到门槛，仍然是「已休眠」。
+        let early = store.snapshot_at(29 * 60_000).expect("early");
+        let row = early.devices.iter().find(|d| d.device.id == "m1").expect("row");
+        assert_eq!(row.state_key, "stAsleep", "29 minutes is still asleep");
+
+        // 31 分钟：改成「未连接」，并带上多久以前读到的。
+        let late = store.snapshot_at(31 * 60_000).expect("late");
+        let row = late.devices.iter().find(|d| d.device.id == "m1").expect("row");
+        assert_eq!(row.state_key, "stDisconnected", "half an hour means gone");
+        assert!(
+            row.state_label.contains('分'),
+            "the label carries how long ago the last reading was: {}",
+            row.state_label
+        );
+    }
+
+    #[test]
     fn silence_keeps_the_last_level_until_a_run_of_misses() {
         let mut store = open_temp();
         store
@@ -2700,10 +2807,12 @@ mod reading_tests {
         let device = store.by_id("m1").expect("row");
         assert_eq!(device.battery, Some(78), "the last real level stays");
         assert!(!device.asleep, "one FF AA is not sleep");
+        // 第二次不应答、而且距上次真实读数已经超过 90 秒：不再挂着「在线」。
+        // 一次 FF AA 仍然不算（上一断言），但一台真的没在用的设备不能一直健康。
         store.apply_reading("m1", &silent(121_000)).expect("silence 2");
-        assert!(!store.by_id("m1").expect("row").asleep, "two misses are not sleep");
+        assert!(store.by_id("m1").expect("row").asleep, "silent past the window sleeps");
         store.apply_reading("m1", &silent(181_000)).expect("silence 3");
-        assert!(store.by_id("m1").expect("row").asleep, "three misses over three minutes sleep");
+        assert!(store.by_id("m1").expect("row").asleep, "still asleep");
         // Any answer wakes it immediately.
         store
             .apply_reading("m1", &pass(Some(78), 182_000))
@@ -3248,18 +3357,21 @@ mod reading_tests {
                     receiver_present: true,
                 })
         };
-        for now in [4_000u64, 7_000, 10_000, 13_000, 16_000] {
+        // 窗口上界 2026-12-14 从 15 秒放宽到 60 秒（让键盘等外设也能看到这个
+        // 过渡态），所以 16 秒仍在等待中，要过了 60 秒才结束。
+        for now in [4_000u64, 7_000, 10_000, 13_000, 16_000, 30_000, 59_000] {
             store.apply_reading("m1", &silent(now)).expect("miss");
         }
         assert!(
             store.by_id("m1").expect("row").connecting,
-            "at 15 s of silence the wait is still legal"
+            "59 s of silence is still inside the wait"
         );
-        store.apply_reading("m1", &silent(17_000)).expect("miss");
+        // 61_000 时静默正好 60 s，仍落在外界上（<= 成立），要再往后一轮。
+        store.apply_reading("m1", &silent(63_000)).expect("miss");
         let device = store.by_id("m1").expect("row");
         assert!(!device.connecting, "the wait is over");
         assert!(device.asleep, "and the row is asleep, not full again");
-        assert_eq!(rules::state_of(device, 20), DeviceState::Asleep);
+        assert_eq!(rules::state_of(device, 75), DeviceState::Asleep);
     }
 
     #[test]

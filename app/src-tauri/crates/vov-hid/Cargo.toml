@@ -10,6 +10,21 @@ publish = false
 vov-core = { path = "../vov-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# WinRT（不是 Win32）：蓝牙 GATT 只能从 Windows.Devices.Bluetooth 拿，
+# 而 DEVPKEY 里没有任何充电信息（2026-12-14 实测 1C27 全部节点无 Battery 属性）。
+# IAsyncOperation 的 join()/get_results() 在这个 crate 的 Async trait 里。
+windows-future = "0.3"
+# IAsyncOperation 只实现了 IntoFuture（不是 Future），需要一个最小执行器来 block。
+pollster = "0.4"
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Devices_Bluetooth",
+    "Devices_Bluetooth_GenericAttributeProfile",
+    # GattReadResult::Value() 返回 IBuffer，需要这个特性才生成方法。
+    "Storage_Streams",
+    # RoInitialize：WinRT 必须先初始化，否则所有调用都返回 CO_E_NOTINITIALIZED。
+    "Win32_System_WinRT",
+] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
