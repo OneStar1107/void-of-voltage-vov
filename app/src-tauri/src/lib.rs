@@ -1,3 +1,4 @@
+mod activity;
 mod app_logo;
 mod apps_edge;
 mod autostart;

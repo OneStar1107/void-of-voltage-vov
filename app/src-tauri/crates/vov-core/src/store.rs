@@ -20,6 +20,7 @@ use crate::model::{
 use crate::power::{self, Signals, Transport, Watch};
 use crate::prefs::Prefs;
 use crate::samples::{self, Samples, Trend};
+use crate::sampling::{self as sampling, PresenceInput, PresenceMemory, PresencePolicy, Sample, SampleStatus};
 use crate::standard;
 use crate::rules::{
     self, fmt_pct, format_hhmm, in_dnd, minutes_of_day, now_millis, remaining,
@@ -276,20 +277,6 @@ pub fn alert_text(
     })
 }
 
-/// A pass this close behind the previous one is a fast cadence: the reader is
-/// polling the channel, so an awake device answers every time.
-const FAST_PASS_GAP_MS: u64 = 2_500;
-/// Misses that already prove sleep on a fast cadence (about two seconds).
-const FAST_MISSES: u8 = 4;
-/// Misses needed on a slow cadence, and the silence that must back them: one
-/// measured 2.4G doze is 44 s, so 45 s of silence plus three misses is the
-/// shortest window that cannot be a doze.
-const SLOW_MISSES: u8 = 3;
-/// 距上次真实读数超过这么久、并且已经连续两次不应答，就直接判休眠。
-/// 不看 fast/slow 的 misses 门槛：`self.misses` 是内存态，进程重启就清零，
-/// 而一台拔了线的键盘能在「在线」上挂十几分钟——用户根本没在用的设备，
-/// 界面却一直说它很健康。一次 FF AA 仍然不算（第一次不应答不满足 >=2）。
-const QUICK_SILENT_MS: u64 = 90_000;
 /// 超过这么久没有任何真实读数，界面就从「已休眠」改成「未连接」。
 /// 依据：接收器对「设备睡了」和「设备切走了」回的都是 FF AA，协议层分不出来；
 /// 30 分钟是经验阈值——真睡着的键盘通常会被碰醒，切走的不会自己回来。
@@ -305,25 +292,6 @@ fn unlinked_after_ms() -> u64 {
         .map(|value| value.max(1_000))
         .unwrap_or(UNLINKED_AFTER_MS)
 }
-const SLOW_SILENT_MS: u64 = 45_000;
-
-/// Consecutive misses before the UI may say "connecting". One FF AA is normal
-/// on a 2.4G channel; two in a row (about 4.8 s at the 2.4 s watch cadence) is a
-/// link that is no longer there.
-const CONNECT_MISSES: u8 = 2;
-/// The device must have been silent for this long before it counts: a fast probe
-/// that simply missed once is not a broken link yet.
-const CONNECT_MIN_SILENT_MS: u64 = 3_500;
-/// Give up waiting after this much silence and let the sleep rule take over.
-/// Measured on this machine: the T7 GT needs about nine seconds to rebuild its
-/// 2.4G link after leaving the dock, so fifteen seconds is the whole transition
-/// with room to spare, and a device that was switched off still falls to asleep.
-/// 「正在连接」窗口的上界放宽到一分钟：以前 15 秒太窄，键盘切模式时快轮询
-/// 几轮就把状态推到休眠/未连接，用户从来看不到这个过渡态；鼠标恰好落进窗口
-/// 才有。放宽后所有外设切换链路都会先显示「正在连接 · 上次 N%」，
-/// 下界仍是 3.5 秒（避免 2.4G 的 FF AA 抖动被当成切换）。
-const CONNECT_MAX_MS: u64 = 60_000;
-
 /// How long a measured level stays the row's anchor before the charge curve
 /// takes over. Under two minutes the number is still the device's own.
 const CHARGE_FRESH_MS: u64 = 120_000;
@@ -354,13 +322,7 @@ pub struct StateStore {
     /// gates in [crate::power] could never be satisfied; it is not persisted
     /// because a restart may honestly forget and re-earn it.
     watches: BTreeMap<String, Watch>,
-    /// When each device was last *measured*, so the sleep rule can read the
-    /// cadence instead of assuming one. A run of misses means something
-    /// different at 500 ms than at 60 s: on a fast cadence an awake channel
-    /// answers every time, so the run is proof; on a slow one it can be the
-    /// peripheral's own doze between two distant samples. Memory only, like
-    /// [Self::misses].
-    pass_ms: BTreeMap<String, u64>,
+
     /// One entry per device: its day records, oldest first (see [DayPoint]).
     history: BTreeMap<String, Vec<DayPoint>>,
     /// A day record changed since the last save, so a periodic flush will keep
@@ -369,13 +331,9 @@ pub struct StateStore {
     history_dirty: bool,
     /// When the day records were last written, for the flush rate limit.
     history_saved_at: u64,
-    /// Consecutive scans in which a device did not answer (had no reading).
-    ///
-    /// A 2.4G channel alternates between a real level and FF AA while the device
-    /// is in use (measured: 5 answers in 24 s, then 2 misses), so one silent
-    /// pass is not evidence of sleep. Only a run of misses, with no answer for a
-    /// few minutes, flips the row. Cleared on any answer, never persisted.
-    misses: BTreeMap<String, u8>,
+    /// The single presence memory per device (misses, answer/measure clocks,
+    /// connecting/asleep). Never persisted; Device keeps the persisted flags.
+    presence: BTreeMap<String, PresenceMemory>,
     /// The projected level last handed to the UI per device. Ephemeral: it only
     /// exists so a charge tick can say "the estimate moved" instead of repainting
     /// the band every time the watchdog wakes up.
@@ -414,9 +372,8 @@ impl StateStore {
             history_dirty: false,
             history_saved_at: 0,
             watches: BTreeMap::new(),
-            misses: BTreeMap::new(),
+            presence: BTreeMap::new(),
             charge_shown: BTreeMap::new(),
-            pass_ms: BTreeMap::new(),
             last_read: 0,
             last_read_ms: 0,
             recovered: None,
@@ -1552,19 +1509,47 @@ impl StateStore {
         Ok(notification)
     }
 
-/// Fold one protocol reading into a device row. Returns what the pass did, so a
-    /// caller can tell "read it and nothing moved" from "could not read it".
-    ///
-    /// The old signature returned `Ok(false)` for both of those, which is why a
-    /// quiet refresh and a failed one looked identical. Everything the reading
-    /// carried — the level, the charge bit (or the absence of one), whether the
-    /// device answered — now travels in [ReadingUpdate] and every one of it lands
-    /// somewhere: the sample ring, the power machine, or the row.
+    /// Compatibility translation of the old pass description into the unified
+    /// contract. Runtime readers call [StateStore::apply_sample] directly; this
+    /// wrapper stays for existing callers/tests and derives the estimated case
+    /// separately (an estimate is never a hardware sample).
     pub fn apply_reading(
         &mut self,
         id: &str,
         update: &ReadingUpdate,
     ) -> Result<Applied, VovError> {
+        if !update.measured {
+            return self.apply_estimate(id, update);
+        }
+        let sample = if !update.online {
+            Sample::miss(update.now_ms, update.transport, update.trust, update.provider)
+        } else if update.battery.is_some() || update.charge_flag.is_some() {
+            let level = update.battery.map(|value| value.clamp(0, 100) as u8);
+            Sample::verdict(
+                level,
+                update.charge_flag,
+                update.now_ms,
+                update.now_ms,
+                update.transport,
+                update.trust,
+                update.provider,
+            )
+        } else {
+            Sample::alive(
+                update.now_ms,
+                update.now_ms,
+                update.transport,
+                update.trust,
+                update.provider,
+            )
+        };
+        self.apply_sample(id, &sample, update.now_ms)
+    }
+
+    /// Derived levels (the wizard's runtime estimate) are not hardware samples:
+    /// they set the row's level and drop its measurement timestamp, and never
+    /// touch presence, the sample ring, charging evidence or the power machine.
+    fn apply_estimate(&mut self, id: &str, update: &ReadingUpdate) -> Result<Applied, VovError> {
         let index = self
             .devices
             .iter()
@@ -1572,225 +1557,183 @@ impl StateStore {
             .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
         let previous_power = self.devices[index].power;
         let clamped = update.battery.map(|value| value.clamp(0, 100));
-        // Hard rule: a device that did not answer keeps the last level it did
-        // report. A pass with no level is not evidence of zero, and it is not
-        // evidence of "nothing" either — it only greys the row out. Only a
-        // reading that actually carries a level may move this field.
         let level = clamped.or(self.devices[index].battery);
-        let next_trust = if matches!(
-            update.trust,
-            "verified" | "documented" | "estimated" | "unknown"
-        ) {
-            update.trust.to_string()
-        } else {
-            return Err(VovError::InvalidData(format!(
-                "unknown trust '{}'",
-                update.trust
-            )));
-        };
-        let now_ms = update.now_ms;
+        let next_trust = Self::trusted(update.trust)?;
+        if clamped.is_some() {
+            self.devices[index].battery_at = 0;
+        }
+        let current = &self.devices[index];
+        let changed = current.battery != level
+            || current.trust != next_trust
+            || (!update.provider.trim().is_empty() && current.provider != update.provider);
+        if changed {
+            let device = &mut self.devices[index];
+            device.battery = level;
+            device.trust = next_trust;
+            if !update.provider.trim().is_empty() {
+                device.provider = update.provider.to_string();
+            }
+            device.seen = 0;
+            self.changed()?;
+        }
+        Ok(Applied {
+            changed,
+            read: false,
+            power: previous_power,
+            previous_power,
+        })
+    }
+
+    /// The only hardware-sample write entry.
+    ///
+    /// Order: validate contract → pure presence step → only an accepted fresh
+    /// Verdict updates the ring/trend/battery timestamps and charge evidence →
+    /// only Verdict and Miss call the power machine → presence transitions
+    /// downgrade stale charge claims → session projection/learning → persist if
+    /// something visible moved. now_ms is the current time used for ages and
+    /// timeout migrations; the sample carries its own polled/sampled timestamps.
+    pub fn apply_sample(
+        &mut self,
+        id: &str,
+        sample: &Sample,
+        now_ms: u64,
+    ) -> Result<Applied, VovError> {
+        sample
+            .validate()
+            .map_err(|error| VovError::InvalidData(error.to_string()))?;
+        let index = self
+            .devices
+            .iter()
+            .position(|device| device.id == id)
+            .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
+        let next_trust = Self::trusted(&sample.trust)?;
+        let previous_power = self.devices[index].power;
         let was_asleep = self.devices[index].asleep;
-
-        // 0. Presence is decided here, not by one silent pass.
-        //
-        // A 2.4G channel alternates between a real answer and FF AA while the
-        // mouse is sitting on the desk and being used (measured: 5 answers in
-        // 24 s, then 2 misses). Treating one FF AA as "asleep" made the row flap
-        // every poll and only a manual refresh appeared to fix it. A row flips
-        // only after three consecutive misses AND no answer for three minutes;
-        // any answer clears the run and wakes it immediately.
-        let answered = update.measured && update.online;
-        let missed = update.measured && !update.online;
-        // How long before this pass the device was last measured. The sleep rule
-        // reads it: the same number of misses means different things at 500 ms
-        // and at 60 s.
-        let gap = if update.measured {
-            let previous = self.pass_ms.insert(id.to_string(), now_ms).unwrap_or(0);
-            now_ms.saturating_sub(previous)
-        } else {
-            0
-        };
-        if answered {
-            self.misses.insert(id.to_string(), 0);
-        } else if missed {
-            let counter = self.misses.entry(id.to_string()).or_insert(0);
-            *counter = counter.saturating_add(1);
-        }
-        let misses = *self.misses.get(id).unwrap_or(&0);
-        let silent_for = now_ms.saturating_sub(self.devices[index].battery_at);
-        // How many misses are enough depends on how far apart the passes were.
-        //
-        // A 2.4G channel that is awake alternates answer / FF AA when the polls
-        // are seconds apart (measured: 5 answers in 24 s, then 2 misses), so on a
-        // slow cadence one silent run proves nothing until the last answer is old
-        // enough. On the 500 ms charge cadence the same device answers every time,
-        // so four silent passes in a row are already the hardware saying it
-        // stopped. The old rule demanded three misses *and* three minutes on both
-        // cadences, which is why a peripheral whose vendor sleep timer was set to
-        // one minute could sit on "online" for another two.
-        // "Connecting" is the window between a real answer and the sleep rule:
-        // the device was here seconds ago and is now silent, which is what a 2.4G
-        // headset does while it rebuilds its link (measured on this machine: four
-        // misses over nine seconds between leaving the dock and the receiver's
-        // docked answer). It is deliberately NOT "asleep": a sleeping device has
-        // not answered for a long time, a connecting one was just talking.
-        let last_answer = self
-            .watches
+        let policy = PresencePolicy::for_device(sample.transport, &self.devices[index].device_type);
+        let memory = self
+            .presence
             .get(id)
-            .map(|watch| watch.last_answer_ms())
-            .unwrap_or(0);
-        let silent_since_answer = now_ms.saturating_sub(last_answer);
-        let was_connecting = self.devices[index].connecting;
-        let connecting_now = update.measured
-            && !update.online
-            && last_answer > 0
-            && misses >= CONNECT_MISSES
-            && silent_since_answer >= CONNECT_MIN_SILENT_MS
-            && silent_since_answer <= CONNECT_MAX_MS
-            && self.devices[index].battery.is_some();
-
-        let asleep_now = if connecting_now {
-            // The link is being re-established; the sleep rule's evidence is the
-            // same silence, so it must not win the same second the UI starts
-            // saying "connecting".
-            false
-        } else if was_connecting && update.measured && !update.online {
-            // The waiting window expired on a miss. Never fall back to the stale
-            // number the waiting state existed to hide: the row is asleep until
-            // it answers again.
-            true
-        } else if update.measured {
-            if answered {
-                false
-            } else if was_asleep {
-                true
-            } else if missed && misses >= 2 && silent_for >= QUICK_SILENT_MS {
-                // 已经一分钟没有真实读数、这一轮又不应答：它就是不在了。
-                // 不靠 misses 累积——`self.misses` 是内存态，进程重启就清零，
-                // 而设备（尤其拔了线的键盘）能在「在线」上挂好几分钟，
-                // 期间界面看起来一切正常，用户却根本没法用它打字。
-                true
-            } else if gap > 0 && gap <= FAST_PASS_GAP_MS {
-                misses >= FAST_MISSES
-            } else {
-                misses >= SLOW_MISSES && silent_for >= SLOW_SILENT_MS
-            }
+            .copied()
+            .unwrap_or_else(|| self.seed_presence(id, index, now_ms));
+        let mut memory = memory;
+        let was_unreachable = memory.unreachable;
+        memory.has_level = self.devices[index].battery.is_some();
+        let (memory, effect) = if sample.status == SampleStatus::Deferred {
+            sampling::step(
+                memory,
+                PresenceInput::Tick { at_ms: now_ms },
+                now_ms,
+                &policy,
+            )
         } else {
-            was_asleep
+            sampling::step(memory, PresenceInput::Sample(sample), now_ms, &policy)
         };
+        self.presence.insert(id.to_string(), memory);
 
-        // 1. The sample ring comes first. A reading that changes no field is
-        //    still a measurement, and both the trend and the curve are built from
-        //    measurements, not from changes. A derived value (the wizard's
-        //    runtime estimate) is not a measurement and never enters the ring.
-        if let Some(level) = clamped {
-            if update.measured {
-                self.samples
-                    .entry(id.to_string())
-                    .or_default()
-                    .push(now_ms, level as u8);
-                // The day record is the only part of the curve that survives a
-                // restart; the ring above is the last hour, this is the month.
-                if self.record_day(id, now_ms, level) {
-                    self.history_dirty = true;
-                }
-                // Flush the day record at most once per window, so a device that
-                // answers every 30 s does not write the state file each pass.
-                if self.history_dirty
-                    && now_ms.saturating_sub(self.history_saved_at) >= HISTORY_SAVE_MS
-                {
-                    self.save()?;
-                }
+        let accepted = effect.accepted_verdict;
+        let alive = sample.status == SampleStatus::Alive && effect.answered;
+        let missed = sample.status == SampleStatus::Miss;
+        let deferred = sample.status == SampleStatus::Deferred;
+        let stale_verdict = sample.status == SampleStatus::Verdict && !accepted;
+        let asleep_now = memory.asleep;
+        let connecting_now = memory.connecting;
+
+        let clamped = if accepted {
+            sample.battery.map(|value| value as i32)
+        } else {
+            None
+        };
+        let charge_flag = if accepted { sample.charge } else { None };
+        let event_ms = if accepted {
+            sample.sampled_at_ms.unwrap_or(now_ms)
+        } else {
+            now_ms
+        };
+        let level = clamped.or(self.devices[index].battery);
+
+        // 1. The ring/day history accepts only a fresh, in-order Verdict, at its
+        //    own sampling time. A late prefetch keeps the time it was read.
+        if let Some(level_value) = clamped {
+            self.samples
+                .entry(id.to_string())
+                .or_default()
+                .push(event_ms, level_value as u8);
+            if self.record_day(id, event_ms, level_value) {
+                self.history_dirty = true;
+            }
+            if self.history_dirty
+                && now_ms.saturating_sub(self.history_saved_at) >= HISTORY_SAVE_MS
+            {
+                self.save()?;
             }
         }
 
-        // 1b. The cross-restart half of the trend evidence. The ring above is
-        //     memory-only, so after a restart there is nothing to compare a
-        //     fresh level against; these two timestamps are the only pair that
-        //     outlives the process (docs/charging-detection.md §11).
-        //
-        //     `battery_at` moves with every real measurement, so it always names
-        //     when the row's level was last read. `rise_at` moves only when this
-        //     pass measured a rise over the previous level, which is what lets
-        //     the evidence outlive the next pass: that pass compares against the
-        //     level written now, so it can no longer see the rise itself.
-        //
-        //     Both are written in memory on every pass but, deliberately, are not
-        //     part of `changed` below: they travel to state.json with the next
-        //     real change (a new level is exactly such a change), which keeps the
-        //     persisted pair (level, battery_at) consistent and keeps an idle
-        //     refresh from turning into a disk write every 30 s — the same reason
-        //     the sample ring is not persisted.
+        // 1b. Cross-restart trend evidence follows the same accepted event time.
         let before_level = self.devices[index].battery;
         let before_at = self.devices[index].battery_at;
         let mut rise_at = self.devices[index].rise_at;
-        if update.measured {
-            if let Some(level) = clamped {
-                if samples::is_rise(before_level, before_at, now_ms, level) {
-                    rise_at = now_ms;
-                }
-                let device = &mut self.devices[index];
-                device.battery_at = now_ms;
-                device.rise_at = rise_at;
+        if let Some(level_value) = clamped {
+            if samples::is_rise(before_level, before_at, event_ms, level_value) {
+                rise_at = event_ms;
             }
-        } else if clamped.is_some() {
-            // A derived level (the wizard's runtime estimate) is not something
-            // the device said, so the row's level stops being a measurement and
-            // the timestamp may not stay attached to it: a later reading must
-            // never be compared against a guessed number.
-            self.devices[index].battery_at = 0;
+            let device = &mut self.devices[index];
+            device.battery_at = event_ms;
+            device.rise_at = rise_at;
         }
 
-        // 2. The power machine decides every claim about charging. It keeps its
-        //    own hysteresis memory between passes, seeded from the persisted
-        //    verdict the first time a device is seen in this process.
-        let next_power = if update.measured {
+        // 2. The power machine: Verdict supplies a real answer; Miss is the only
+        //    absence it hears. Alive/Deferred never fabricate charge evidence.
+        let alive_charge_stale = alive
+            && matches!(
+                self.devices[index].power,
+                PowerState::Charging | PowerState::FullOnPower
+            )
+            && memory.last_verdict_ms > 0
+            && now_ms.saturating_sub(memory.last_verdict_ms) >= power::CHARGE_STALE_MS;
+        let downgrade = effect.entered_connecting
+            || effect.entered_asleep
+            || effect.entered_unreachable
+            || alive_charge_stale;
+        let mut next_power = if accepted || missed {
             let previous = *self
                 .watches
                 .entry(id.to_string())
-                .or_insert_with(|| Watch::starting_at(self.devices[index].power, now_ms));
-            let signals = Signals {
-                online: update.online,
-                charge_flag: update.charge_flag,
-                level: clamped.map(|value| value as u8),
-                // The ring is the newest measurement; the rise memory keeps a
-                // measured rise alive across the passes the entry gate needs.
-                trend: Some(samples::trend_with_rise(
-                    self.samples
-                        .get(id)
-                        .map(Samples::trend)
-                        .unwrap_or(Trend::Unknown),
-                    rise_at,
-                    now_ms,
-                )),
-                ac: update.ac,
-                transport: update.transport,
+                .or_insert_with(|| Watch::starting_at(self.devices[index].power, event_ms));
+            let signals = if accepted {
+                Signals {
+                    online: true,
+                    charge_flag,
+                    level: clamped.map(|value| value as u8),
+                    trend: Some(samples::trend_with_rise(
+                        self.samples
+                            .get(id)
+                            .map(Samples::trend)
+                            .unwrap_or(Trend::Unknown),
+                        rise_at,
+                        event_ms,
+                    )),
+                    ac: None,
+                    transport: sample.transport,
+                }
+            } else {
+                Signals::offline(sample.transport)
             };
-            let watch = power::resolve(previous, signals, now_ms);
+            let watch = power::resolve(previous, signals, event_ms);
             self.watches.insert(id.to_string(), watch);
             watch.state()
         } else {
-            // A derived level says nothing about power, so the verdict stands.
             self.devices[index].power
         };
-        // The legacy bool is only a projection: true while, and only while, the
-        // machine says `Charging`. That keeps the old UI honest without it
-        // needing to know about the new states yet.
+        if downgrade {
+            // Old evidence is downgraded with presence: a sleeping/connecting row
+            // may not keep an old charging claim or an active projection session.
+            next_power = PowerState::Unknown;
+            self.watches.remove(id);
+            self.charge_shown.remove(id);
+        }
         let next_charging = next_power.is_charging();
 
-        // 2b. The charge session that feeds the projected level.
-        //
-        // A docked XIBERIA T7 GT stops answering with a level, so the row keeps
-        // the last number it measured. That is honest but frozen: the owner
-        // watched it sit on 96 % for a whole charge. Three timestamps turn the
-        // frozen number into a projection the UI can update every minute:
-        //
-        // * `power_since` anchors "the level was this high when the charger took
-        //   over". It moves forward on any real reading while on power, so the
-        //   projection always starts from a measurement, never from a guess.
-        // * `charge_start`/`charge_entry` are the session's own start, kept
-        //   across those re-anchors so the curve can be measured when it ends.
-        // * `charge_rate` is the learned correction; see [crate::charge].
+        // 2b/2c. Charge sessions and learning, only from accepted measurements.
         let was_on_power = matches!(
             self.devices[index].power,
             PowerState::Charging | PowerState::FullOnPower
@@ -1808,69 +1751,46 @@ impl StateStore {
         let mut sleep_samples = self.devices[index].sleep_samples;
         let mut power_off_at = self.devices[index].power_off_at;
         if was_on_power && !now_on_power {
-            power_off_at = now_ms;
+            power_off_at = event_ms;
         }
-
-        // 2c. Learning from real readings, for every protocol and brand.
-        //
-        // The two sessions below are the whole model: a measured rise while the
-        // device sits on power teaches the charge curve, and a measured drop
-        // while it sits off power teaches the runtime. Neither needs a vendor
-        // charge bit, and neither invents a sample: both compare two levels the
-        // device actually reported.
-        if update.measured {
-            if let Some(level) = clamped {
-                if let Some(from) = before_level.filter(|_| before_at > 0) {
-                    let minutes = now_ms.saturating_sub(before_at) as f64 / 60_000.0;
-                    if level > from && now_on_power && was_on_power {
-                        if let Some(learned) = charge::scale_for_session(from, level, minutes) {
-                            charge_rate = charge::blend_scale(charge_rate, learned);
-                            charge_samples = charge_samples.saturating_add(1);
+        if let Some(level_value) = clamped {
+            if let Some(from) = before_level.filter(|_| before_at > 0) {
+                let minutes = event_ms.saturating_sub(before_at) as f64 / 60_000.0;
+                if level_value > from && now_on_power && was_on_power {
+                    if let Some(learned) = charge::scale_for_session(from, level_value, minutes) {
+                        charge_rate = charge::blend_scale(charge_rate, learned);
+                        charge_samples = charge_samples.saturating_add(1);
+                    }
+                } else if level_value < from
+                    && !now_on_power
+                    && !was_on_power
+                    && (power_off_at == 0 || before_at >= power_off_at)
+                {
+                    if was_asleep {
+                        if let Some(learned) = curve::drain_per_hour(from, level_value, minutes) {
+                            sleep_drain = curve::blend_drain(sleep_drain, learned);
+                            sleep_samples = sleep_samples.saturating_add(1);
                         }
-                    } else if level < from
-                        && !now_on_power
-                        && !was_on_power
-                        && (power_off_at == 0 || before_at >= power_off_at)
-                    {
-                        // Two different questions share one drop:
-                        // * awake -> awake: how fast it drains while in use (the
-                        //   runtime forecast);
-                        // * asleep -> woken: how much it loses at standby (the
-                        //   "overnight" number).
-                        // A window that crossed Offline is neither: the device was
-                        // absent, and nobody knows whether it was draining.
-                        if was_asleep {
-                            if let Some(learned) = curve::drain_per_hour(from, level, minutes) {
-                                sleep_drain = curve::blend_drain(sleep_drain, learned);
-                                sleep_samples = sleep_samples.saturating_add(1);
-                            }
-                        } else if previous_power != PowerState::Offline {
-                            if let Some(learned) = curve::drain_per_hour(from, level, minutes) {
-                                drain = curve::blend_drain(drain, learned);
-                                drain_samples = drain_samples.saturating_add(1);
-                            }
+                    } else if previous_power != PowerState::Offline {
+                        if let Some(learned) = curve::drain_per_hour(from, level_value, minutes) {
+                            drain = curve::blend_drain(drain, learned);
+                            drain_samples = drain_samples.saturating_add(1);
                         }
                     }
                 }
             }
         }
-
         if now_on_power && (!was_on_power || power_since == 0) {
-            // A state file written before this feature has no anchor; the first
-            // pass after the upgrade starts one instead of waiting for a full
-            // unplug/replug cycle the owner may never do while it charges.
-            power_since = now_ms;
-            charge_start = now_ms;
+            power_since = event_ms;
+            charge_start = event_ms;
             charge_entry = previous_level.unwrap_or(0);
-        } else if now_on_power && update.measured && clamped.is_some() {
-            // Still on power, but the device really answered: the measurement is
-            // the new anchor and the session keeps its start for calibration.
-            power_since = now_ms;
+        } else if now_on_power && accepted && clamped.is_some() {
+            power_since = event_ms;
         }
         if !now_on_power {
             if charge_start > 0 && charge_entry > 0 {
                 if let Some(exit) = clamped {
-                    let minutes = now_ms.saturating_sub(charge_start) as f64 / 60_000.0;
+                    let minutes = event_ms.saturating_sub(charge_start) as f64 / 60_000.0;
                     if let Some(learned) = charge::scale_for_session(charge_entry, exit, minutes) {
                         charge_rate = charge::blend_scale(charge_rate, learned);
                     }
@@ -1881,13 +1801,21 @@ impl StateStore {
             charge_entry = 0;
         }
 
+        let apply_identity = accepted || (missed && !deferred && !stale_verdict);
+        let trust_now = if apply_identity {
+            next_trust
+        } else {
+            self.devices[index].trust.clone()
+        };
+        let unreachable_changed = memory.unreachable != was_unreachable;
         let current = &self.devices[index];
-        let changed = current.battery != level
+        let changed = unreachable_changed
+            || current.battery != level
             || current.charging != next_charging
             || current.power != next_power
             || current.asleep != asleep_now
             || current.connecting != connecting_now
-            || current.trust != next_trust
+            || current.trust != trust_now
             || current.power_since != power_since
             || current.charge_start != charge_start
             || current.charge_entry != charge_entry
@@ -1898,7 +1826,9 @@ impl StateStore {
             || current.sleep_drain != sleep_drain
             || current.sleep_samples != sleep_samples
             || current.power_off_at != power_off_at
-            || (!update.provider.trim().is_empty() && current.provider != update.provider);
+            || (apply_identity
+                && !sample.provider.trim().is_empty()
+                && current.provider != sample.provider);
         if changed {
             let device = &mut self.devices[index];
             device.battery = level;
@@ -1906,7 +1836,7 @@ impl StateStore {
             device.power = next_power;
             device.asleep = asleep_now;
             device.connecting = connecting_now;
-            device.trust = next_trust;
+            device.trust = trust_now;
             device.power_since = power_since;
             device.charge_start = charge_start;
             device.charge_entry = charge_entry;
@@ -1917,18 +1847,94 @@ impl StateStore {
             device.sleep_drain = sleep_drain;
             device.sleep_samples = sleep_samples;
             device.power_off_at = power_off_at;
-            if !update.provider.trim().is_empty() {
-                device.provider = update.provider.to_string();
+            if apply_identity && !sample.provider.trim().is_empty() {
+                device.provider = sample.provider.clone();
             }
             device.seen = 0;
             self.changed()?;
         }
         Ok(Applied {
             changed,
-            read: update.measured && update.online,
+            read: accepted,
             power: next_power,
             previous_power,
         })
+    }
+
+    /// First presence memory for a row in this process, derived only from state
+    /// the row already persisted plus the live power watch's last answer.
+    fn seed_presence(&self, id: &str, index: usize, now_ms: u64) -> PresenceMemory {
+        let device = &self.devices[index];
+        let watch_answer = self
+            .watches
+            .get(id)
+            .map(|watch| watch.last_answer_ms())
+            .unwrap_or(0);
+        PresenceMemory {
+            misses: 0,
+            last_attempt_ms: 0,
+            last_answer_ms: watch_answer.max(device.battery_at),
+            last_measured_ms: device.battery_at,
+            last_verdict_ms: watch_answer.max(device.battery_at),
+            connecting: device.connecting,
+            asleep: device.asleep,
+            unreachable: false,
+            last_fail_unreachable: false,
+            connecting_since_ms: if device.connecting { now_ms } else { 0 },
+            last_active_ms: 0,
+            has_level: device.battery.is_some(),
+        }
+    }
+
+    /// Record real per-device input activity (Raw Input) for this row. It never
+    /// invents a reading and never makes a row online; when the row was asleep it
+    /// enters the transitional "connecting" state (keeping the last real level and
+    /// timestamp) so the watcher can immediately re-read a fresh verdict.
+    /// Returns true when the visible state changed and must be persisted/emitted.
+    pub fn note_activity(&mut self, id: &str, at_ms: u64) -> Result<bool, VovError> {
+        let index = self
+            .devices
+            .iter()
+            .position(|device| device.id == id)
+            .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
+        let transport = Transport::from_conn(&self.devices[index].conn, true);
+        let policy = PresencePolicy::for_device(transport, &self.devices[index].device_type);
+        let memory = self
+            .presence
+            .get(id)
+            .copied()
+            .unwrap_or_else(|| self.seed_presence(id, index, at_ms));
+        let (memory, effect) = sampling::step(
+            memory,
+            PresenceInput::Activity { at_ms },
+            at_ms,
+            &policy,
+        );
+        self.presence.insert(id.to_string(), memory);
+        if !effect.entered_connecting {
+            return Ok(false);
+        }
+        let device = &mut self.devices[index];
+        device.connecting = true;
+        device.asleep = false;
+        device.charging = false;
+        device.power = PowerState::Unknown;
+        device.power_since = 0;
+        device.charge_start = 0;
+        device.charge_entry = 0;
+        device.seen = 0;
+        self.watches.remove(id);
+        self.charge_shown.remove(id);
+        self.changed()?;
+        Ok(true)
+    }
+
+    fn trusted(trust: &str) -> Result<String, VovError> {
+        if matches!(trust, "verified" | "documented" | "estimated" | "unknown") {
+            Ok(trust.to_string())
+        } else {
+            Err(VovError::InvalidData(format!("unknown trust '{trust}'")))
+        }
     }
 
     /// Update only whether a device is currently reachable, keeping the last
@@ -1949,6 +1955,10 @@ impl StateStore {
         }
         self.devices[index].asleep = asleep;
         self.devices[index].connecting = false;
+        let memory = self.presence.entry(id.to_string()).or_default();
+        memory.asleep = asleep;
+        memory.connecting = false;
+        memory.has_level = self.devices[index].battery.is_some();
         self.changed()?;
         Ok(true)
     }
@@ -1980,8 +1990,12 @@ impl StateStore {
         device.seen = 0;
         self.watches.remove(id);
         self.charge_shown.remove(id);
-        self.pass_ms.remove(id);
-        self.misses.remove(id);
+        let memory = self.presence.entry(id.to_string()).or_default();
+        memory.connecting = true;
+        memory.asleep = false;
+        memory.unreachable = false;
+        memory.misses = 0;
+        memory.last_attempt_ms = 0;
         self.changed()?;
         Ok(true)
     }
@@ -2035,8 +2049,12 @@ impl StateStore {
         device.seen = 0;
         self.watches.remove(id);
         self.charge_shown.remove(id);
-        self.pass_ms.remove(id);
-        self.misses.remove(id);
+        let memory = self.presence.entry(id.to_string()).or_default();
+        memory.connecting = false;
+        memory.asleep = true;
+        memory.unreachable = false;
+        memory.misses = 0;
+        memory.last_attempt_ms = 0;
         self.changed()?;
         Ok(true)
     }
@@ -2067,6 +2085,7 @@ impl StateStore {
             self.devices.iter().map(|device| device.id.as_str()).collect();
         self.samples.retain(|id, _| live.contains(id.as_str()));
         self.watches.retain(|id, _| live.contains(id.as_str()));
+        self.presence.retain(|id, _| live.contains(id.as_str()));
         self.changed()?;
         Ok(true)
     }
@@ -2116,6 +2135,10 @@ impl StateStore {
         if self.devices.len() == before {
             return Ok(false);
         }
+        self.samples.remove(id);
+        self.watches.remove(id);
+        self.presence.remove(id);
+        self.charge_shown.remove(id);
         self.changed()?;
         Ok(true)
     }
@@ -2316,6 +2339,16 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
         changed
     }
 
+    /// True when the presence rule reached the lowest-priority unavailable
+    /// state: the state/data channel itself could not be read past threshold.
+    /// Connecting and asleep are deliberately not reported here.
+    pub fn is_unreachable(&self, id: &str) -> bool {
+        self.presence
+            .get(id)
+            .map(|memory| memory.unreachable && !memory.connecting && !memory.asleep)
+            .unwrap_or(false)
+    }
+
     pub fn snapshot(&self) -> Result<Snapshot, VovError> {
         self.snapshot_at(crate::rules::now_millis() as u64)
     }
@@ -2328,6 +2361,7 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
         let mut devices = Vec::with_capacity(self.devices.len());
         for device in &self.devices {
             let state = state_of(device, self.prefs.threshold());
+            let unreachable_channel = self.is_unreachable(&device.id);
             // 超过 30 分钟没有任何真实读数：它不是睡着了，是不在这条链路上。
             // 接收器的 FF AA 对「睡了」和「切走了」是同一句话，所以只能按时间
             // 给一个诚实的说法——并带上「多久以前读到的」，让用户自己判断。
@@ -2445,6 +2479,37 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
                 view.remaining = None;
                 view.remain_text = String::new();
             }
+            if unreachable_channel {
+                // Lowest-priority state: the read channel itself is unavailable
+                // (not connected / read failed / timed out past threshold). Keep
+                // the last real battery and when it was read; never show it online.
+                let minutes = (now_ms.saturating_sub(device.battery_at) / 60_000) as i64;
+                view.state = "unlinked".to_string();
+                view.state_key = "stDisconnected".to_string();
+                view.state_label = if device.battery.is_some() && device.battery_at > 0 && minutes >= 1 {
+                    let minutes_text = minutes.to_string();
+                    self.data
+                        .i18n
+                        .t(lang, "stDisconnectedAgo", &[("m", minutes_text.as_str())])?
+                } else {
+                    self.data.i18n.t(lang, "stDisconnected", &[])?
+                };
+                view.remaining = None;
+                view.remain_text = String::new();
+                view.standard = standard::classify(&standard::Evidence {
+                    connected: false,
+                    connecting: false,
+                    asleep: false,
+                    link_down: false,
+                    battery: device.battery.map(|value| value.clamp(0, 100) as u8),
+                    charge: None,
+                    power: PowerState::Unknown,
+                    transport: Transport::from_conn(&device.conn, true),
+                    provider: device.provider.as_str(),
+                    low_threshold: self.prefs.threshold().clamp(0, 100) as u8,
+                })
+                .view(lang);
+            }
             view.est = projection.is_some();
             view.est_minutes = projection.map(|item| item.minutes);
             if let Some(item) = projection {
@@ -2483,6 +2548,23 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
                 low_threshold: self.prefs.threshold().clamp(0, 100) as u8,
             })
             .view(lang);
+            if unreachable_channel {
+                // The unavailable state is lowest priority: its standard taxonomy
+                // must be the disconnected code, not the normal online classification.
+                view.standard = standard::classify(&standard::Evidence {
+                    connected: false,
+                    connecting: false,
+                    asleep: false,
+                    link_down: false,
+                    battery: device.battery.map(|value| value.clamp(0, 100) as u8),
+                    charge: None,
+                    power: PowerState::Unknown,
+                    transport: Transport::from_conn(&device.conn, true),
+                    provider: device.provider.as_str(),
+                    low_threshold: self.prefs.threshold().clamp(0, 100) as u8,
+                })
+                .view(lang);
+            }
             devices.push(view);
         }
 
@@ -2641,7 +2723,8 @@ mod reorder_tests {
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::SeqCst)
         ));
-        fs::create_dir_all(&dir).expect("create temp dir");
+        let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
         let path = dir.join("state.json");
         let mut store =
             StateStore::open_with_data(path.clone(), DataBundle::embedded().expect("embedded data"))
@@ -2766,6 +2849,7 @@ mod reorder_tests {
 #[cfg(test)]
 mod reading_tests {
     use super::*;
+    use crate::sampling::Sample;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -2776,7 +2860,8 @@ mod reading_tests {
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::SeqCst)
         ));
-        fs::create_dir_all(&dir).expect("create temp dir");
+        let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
         let mut store = StateStore::open_with_data(
             dir.join("state.json"),
             DataBundle::embedded().expect("data"),
@@ -3479,7 +3564,8 @@ mod reading_tests {
             COUNTER.fetch_add(1, Ordering::SeqCst),
             name
         ));
-        fs::create_dir_all(&dir).expect("create temp dir");
+        let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
         dir.join("state.json")
     }
 
@@ -3750,6 +3836,284 @@ mod reading_tests {
             "release number must be numeric: {declared}"
         );
     }
+
+    // ---- unified Sample entry: the presence boundaries fixed by contract -------
+
+    fn verdict_at(level: Option<u8>, charge: Option<bool>, at: u64, transport: Transport) -> Sample {
+        Sample::verdict(level, charge, at, at, transport, "verified", "test")
+    }
+
+    #[test]
+    fn alive_never_writes_a_reading_and_never_wakes_a_sleeping_row() {
+        let mut store = open_temp();
+        let alive = Sample::alive(1_000, 1_000, Transport::Rf { receiver_present: true }, "documented", "test");
+        let first = store.apply_sample("m1", &alive, 1_000).expect("alive");
+        assert!(!first.read, "alive is not a new battery reading");
+        assert!(!first.changed);
+        let device = store.by_id("m1").expect("row");
+        assert!(device.asleep, "a heartbeat cannot wake an asleep device");
+        assert_eq!(device.battery, None);
+
+        store.apply_sample("m1", &verdict_at(Some(77), Some(false), 2_000, Transport::Rf { receiver_present: true }), 2_000).expect("verdict");
+        let history_before = store.history("m1", 14).expect("history").len();
+        let alive = Sample::alive(3_000, 3_000, Transport::Rf { receiver_present: true }, "documented", "test");
+        let second = store.apply_sample("m1", &alive, 3_000).expect("alive awake");
+        assert!(!second.read);
+        assert!(!second.changed, "a heartbeat does not create a UI-visible change");
+        let device = store.by_id("m1").expect("row");
+        assert!(!device.asleep);
+        assert_eq!(device.battery, Some(77));
+        assert_eq!(store.history("m1", 14).expect("history").len(), history_before, "alive never enters the sample ring");
+    }
+
+    #[test]
+    fn a_heartbeat_keeps_a_mouse_online_without_fresh_verdicts_and_old_charge_ages_out() {
+        let mut store = open_temp();
+        store.devices[0].conn = "bt".to_string();
+        let t0 = 1_000_000u64;
+        store.apply_sample("m1", &verdict_at(Some(86), Some(true), t0, Transport::Bt), t0).expect("charging verdict");
+        assert!(store.by_id("m1").expect("row").charging);
+        for offset in (1_000..=50_000).step_by(1_000) {
+            let alive = Sample::alive(t0 + offset, t0 + offset, Transport::Bt, "documented", "test");
+            store.apply_sample("m1", &alive, t0 + offset).expect("heartbeat");
+        }
+        let device = store.by_id("m1").expect("row");
+        assert!(!device.asleep && !device.connecting, "heartbeats keep an awake mouse online");
+        assert_eq!(device.battery, Some(86), "alive injected no battery");
+        let late = t0 + power::CHARGE_STALE_MS + 1_000;
+        let alive = Sample::alive(late, late, Transport::Bt, "documented", "test");
+        store.apply_sample("m1", &alive, late).expect("late heartbeat");
+        let device = store.by_id("m1").expect("row");
+        assert!(!device.asleep, "still awake because it answered");
+        assert_eq!(device.power, PowerState::Unknown, "stale charge evidence expires");
+        assert!(!device.charging);
+        assert_eq!(device.battery, Some(86));
+    }
+
+    #[test]
+    fn deferred_adds_no_miss_and_cannot_wake_or_extend_anything() {
+        let mut store = open_temp();
+        store.devices[0].asleep = true;
+        let deferred = Sample::deferred(5_000, Transport::Rf { receiver_present: true }, "documented", "test");
+        let applied = store.apply_sample("m1", &deferred, 5_000).expect("deferred");
+        assert!(!applied.changed && !applied.read);
+        assert!(store.by_id("m1").expect("row").asleep);
+        let memory = store.presence.get("m1").expect("presence");
+        assert_eq!(memory.misses, 0);
+        assert_eq!(memory.last_attempt_ms, 0);
+    }
+
+    #[test]
+    fn a_prefetched_sample_keeps_its_own_time_and_an_older_verdict_cannot_rewind_the_row() {
+        let mut store = open_temp();
+        let rf = Transport::Rf { receiver_present: true };
+        let early = Sample::verdict(Some(66), None, 5_000, 5_000, rf, "verified", "test");
+        store.apply_sample("m1", &early, 25_000).expect("late prefetch");
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.battery, Some(66));
+        assert_eq!(device.battery_at, 5_000, "write time must not replace the sampling time");
+        assert_eq!(store.samples.get("m1").map(|ring| ring.len()), Some(1));
+
+        let older = Sample::verdict(Some(40), Some(true), 4_000, 4_000, rf, "verified", "test");
+        let applied = store.apply_sample("m1", &older, 30_000).expect("out of order");
+        assert!(!applied.read);
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.battery, Some(66));
+        assert_eq!(device.battery_at, 5_000);
+        assert!(!device.charging, "an old verdict adds no charge evidence");
+        assert_eq!(store.samples.get("m1").map(|ring| ring.len()), Some(1));
+    }
+
+    #[test]
+    fn an_on_power_verdict_has_no_fake_zero_and_still_drives_the_99_cap() {
+        let mut store = open_temp();
+        let t0 = 5_000_000u64;
+        let rf = Transport::Rf { receiver_present: true };
+        store.apply_sample("m1", &Sample::verdict(Some(94), Some(false), t0, t0, rf, "verified", "xiberia"), t0).expect("measured");
+        let docked = Sample::verdict(None, Some(true), t0 + 1_000, t0 + 1_000, rf, "verified", "xiberia");
+        let applied = store.apply_sample("m1", &docked, t0 + 1_000).expect("on power");
+        assert_eq!(applied.power, PowerState::Charging);
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.battery, Some(94), "battery stays the last real level");
+        let device = device.clone();
+        let projected = store.projection(&device, t0 + 90 * 60_000).expect("projection");
+        assert_eq!(projected.level, 99, "projection never invents 100%");
+    }
+
+    #[test]
+    fn a_charging_bluetooth_mouse_can_still_sleep_and_loses_its_old_charge_claim() {
+        let mut store = open_temp();
+        store.devices[0].conn = "bt".to_string();
+        let t0 = 10_000_000u64;
+        store.apply_sample("m1", &verdict_at(Some(82), Some(true), t0, Transport::Bt), t0).expect("charging verdict");
+        let device = store.by_id("m1").expect("row");
+        assert!(!device.asleep && device.charging, "starts awake and charging");
+        // Two real misses insert connecting first; the old charge claim is
+        // downgraded at that transition while the last real level is preserved.
+        for offset in (500..=1_000u64).step_by(500) {
+            let miss = Sample::miss(t0 + offset, Transport::Bt, "documented", "test");
+            store.apply_sample("m1", &miss, t0 + offset).expect("miss");
+        }
+        let device = store.by_id("m1").expect("row");
+        assert!(device.connecting, "two real misses show connecting before asleep");
+        assert!(!device.asleep, "connecting is a transition, not asleep");
+        assert_eq!(device.power, PowerState::Unknown, "old charging claim is downgraded while connecting");
+        assert!(!device.charging);
+        assert_eq!(device.battery, Some(82), "the last real level is kept during connecting");
+        // Inactive while still failing: after the connecting dwell it sleeps, even
+        // though the last verdict said charging.
+        for offset in (1_500..=7_000u64).step_by(500) {
+            let miss = Sample::miss(t0 + offset, Transport::Bt, "documented", "test");
+            store.apply_sample("m1", &miss, t0 + offset).expect("miss");
+        }
+        let device = store.by_id("m1").expect("row");
+        assert!(device.asleep, "charging does not prevent sleep");
+        assert!(!device.connecting);
+        assert_eq!(device.battery, Some(82), "the last measured level is preserved");
+        assert!(!device.charging);
+    }
+
+    #[test]
+    fn activity_moves_a_sleeping_mouse_to_connecting_and_the_watcher_waits_for_a_verdict() {
+        let mut store = open_temp();
+        store.devices[0].conn = "bt".to_string();
+        let t0 = 30_000_000u64;
+        store.apply_sample("m1", &verdict_at(Some(80), Some(false), t0, Transport::Bt), t0).expect("verdict");
+        store.mark_bluetooth_inactive("m1").expect("asleep");
+        assert!(store.note_activity("m1", t0 + 10_000).expect("activity"));
+        let device = store.by_id("m1").expect("row");
+        assert!(device.connecting && !device.asleep, "activity starts connecting, never online");
+        assert_eq!(device.battery, Some(80), "last real level is preserved");
+        // A heartbeat during the wake attempt keeps connecting, not online.
+        let alive = Sample::alive(t0 + 10_200, t0 + 10_200, Transport::Bt, "documented", "test");
+        store.apply_sample("m1", &alive, t0 + 10_200).expect("alive");
+        assert!(store.by_id("m1").expect("row").connecting);
+        // Fresh charging verdict restores the higher-priority charging state.
+        let fresh = verdict_at(Some(81), Some(true), t0 + 10_500, Transport::Bt);
+        let applied = store.apply_sample("m1", &fresh, t0 + 10_500).expect("wake verdict");
+        assert!(applied.read);
+        let device = store.by_id("m1").expect("row");
+        assert!(!device.connecting && !device.asleep);
+        assert!(device.charging, "fresh charge bit is the highest-priority state");
+        assert_eq!(applied.power, PowerState::Charging);
+    }
+
+    #[test]
+    fn a_heartbeat_cannot_wake_a_sleeping_bluetooth_mouse_but_a_new_verdict_can() {
+        let mut store = open_temp();
+        store.devices[0].conn = "bt".to_string();
+        let t0 = 20_000_000u64;
+        store.apply_sample("m1", &verdict_at(Some(80), Some(false), t0, Transport::Bt), t0).expect("verdict");
+        store.mark_bluetooth_inactive("m1").expect("asleep");
+        let alive = Sample::alive(t0 + 10_000, t0 + 10_000, Transport::Bt, "documented", "test");
+        let applied = store.apply_sample("m1", &alive, t0 + 10_000).expect("heartbeat while asleep");
+        assert!(!applied.changed && !applied.read);
+        assert!(store.by_id("m1").expect("row").asleep, "heartbeat must not show the old value as online");
+        let woke = verdict_at(None, Some(false), t0 + 20_000, Transport::Bt);
+        let applied = store.apply_sample("m1", &woke, t0 + 20_000).expect("verdict after wake");
+        assert!(applied.read);
+        assert!(!store.by_id("m1").expect("row").asleep);
+    }
+
+
+    #[test]
+    fn unreachable_ble_mouse_shows_disconnected_with_last_reading_time_and_recovers_only_via_fresh_verdict() {
+        let mut store = open_temp();
+        store.devices[0].conn = "bt".to_string();
+        let t0 = 60_000_000u64;
+        store
+            .apply_sample("m1", &verdict_at(Some(82), Some(true), t0, Transport::Bt), t0)
+            .expect("charging verdict");
+        // Two failed/unreachable channel reads insert connecting first.
+        store
+            .apply_sample("m1", &Sample::miss_unreachable(t0 + 1_000, Transport::Bt, "documented", "test"), t0 + 1_000)
+            .expect("miss 1");
+        store
+            .apply_sample("m1", &Sample::miss_unreachable(t0 + 1_500, Transport::Bt, "documented", "test"), t0 + 1_500)
+            .expect("miss 2");
+        let connecting = store.snapshot_at(t0 + 1_500).expect("snapshot connecting");
+        let view = &connecting.devices[0];
+        assert_eq!(view.state_key, "stConnecting", "connecting is shown first");
+        assert_eq!(view.pct, "82", "last true reading is kept during connecting");
+        assert_eq!(view.standard.code, "204");
+        assert!(store.by_id("m1").expect("row").connecting);
+        // Past the threshold: explicitly unavailable/not connected, never asleep/online.
+        store
+            .apply_sample("m1", &Sample::miss_unreachable(t0 + 8_000, Transport::Bt, "documented", "test"), t0 + 8_000)
+            .expect("threshold");
+        assert!(store.is_unreachable("m1"));
+        let device = store.by_id("m1").expect("row");
+        assert!(!device.connecting && !device.asleep, "unavailable is its own lowest state");
+        assert!(!device.charging, "old charging claim is withdrawn");
+        let unavailable = store.snapshot_at(t0 + 8_000).expect("snapshot unavailable");
+        let view = &unavailable.devices[0];
+        assert_eq!(view.state_key, "stDisconnected");
+        assert_eq!(view.state_label, "\u{672a}\u{8fde}\u{63a5}");
+        assert_eq!(view.pct, "82", "last real battery stays visible");
+        assert_eq!(view.standard.code, "205");
+        assert_eq!(view.standard.label, "\u{5df2}\u{65ad}\u{5f00}");
+        assert_eq!(store.by_id("m1").expect("row").battery_at, t0, "last reading time is preserved");
+        // With time elapsed the label keeps the last-reading age.
+        let later = store.snapshot_at(t0 + 120_000).expect("later");
+        let view = &later.devices[0];
+        assert!(view.state_label.contains("\u{672a}\u{8fde}\u{63a5}") && view.state_label.contains("2"), "got {}", view.state_label);
+        // Real activity moves it to connecting (not online) and a fresh verdict restores Ok.
+        assert!(store.note_activity("m1", t0 + 130_000).expect("activity"));
+        let activity = store.snapshot_at(t0 + 130_000).expect("activity snapshot");
+        assert_eq!(activity.devices[0].state_key, "stConnecting");
+        assert!(!activity.devices[0].device.asleep);
+        store
+            .apply_sample("m1", &verdict_at(Some(83), Some(false), t0 + 130_500, Transport::Bt), t0 + 130_500)
+            .expect("fresh verdict");
+        let ok = store.snapshot_at(t0 + 130_500).expect("ok snapshot");
+        assert_ne!(ok.devices[0].state_key, "stDisconnected");
+        assert_eq!(ok.devices[0].pct, "83");
+        assert!(!store.is_unreachable("m1"));
+        assert!(!store.by_id("m1").expect("row").connecting);
+    }
+
+
+    #[test]
+    fn asleep_activity_retry_timeout_then_success_follows_the_approved_flow() {
+        let mut store = open_temp();
+        store.devices[0].conn = "bt".to_string();
+        let t0 = 80_000_000u64;
+        store.apply_sample("m1", &verdict_at(Some(80), Some(false), t0, Transport::Bt), t0).expect("online verdict");
+        store.mark_bluetooth_inactive("m1").expect("asleep");
+        assert_eq!(store.snapshot_at(t0 + 1_000).expect("snap").devices[0].state_key, "stAsleep");
+        // 已休眠 → (用户操作) → 正在连接
+        assert!(store.note_activity("m1", t0 + 10_000).expect("activity"));
+        let connecting = store.snapshot_at(t0 + 10_000).expect("snap");
+        assert_eq!(connecting.devices[0].state_key, "stConnecting");
+        assert_eq!(connecting.devices[0].pct, "80", "last true reading kept during connecting");
+        // First read fails: stays connecting (not immediately unavailable).
+        store.apply_sample("m1", &Sample::miss_unreachable(t0 + 10_500, Transport::Bt, "documented", "test"), t0 + 10_500).expect("retry 1");
+        assert_eq!(store.snapshot_at(t0 + 10_500).expect("snap").devices[0].state_key, "stConnecting");
+        assert!(!store.is_unreachable("m1"));
+        store.apply_sample("m1", &Sample::miss_unreachable(t0 + 11_000, Transport::Bt, "documented", "test"), t0 + 11_000).expect("retry 2");
+        assert!(!store.is_unreachable("m1"));
+        // Third failed retry after the connecting dwell: explicitly unavailable.
+        store.apply_sample("m1", &Sample::miss_unreachable(t0 + 16_200, Transport::Bt, "documented", "test"), t0 + 16_200).expect("timeout");
+        assert!(store.is_unreachable("m1"));
+        let failed = store.snapshot_at(t0 + 16_200).expect("snap");
+        assert_eq!(failed.devices[0].state_key, "stDisconnected");
+        assert_eq!(failed.devices[0].state_label, "\u{672a}\u{8fde}\u{63a5}");
+        assert_eq!(failed.devices[0].pct, "80");
+        // Another operation retries: unavailable -> connecting -> fresh verdict.
+        assert!(store.note_activity("m1", t0 + 20_000).expect("activity 2"));
+        assert_eq!(store.snapshot_at(t0 + 20_000).expect("snap").devices[0].state_key, "stConnecting");
+        store.apply_sample("m1", &verdict_at(Some(83), Some(true), t0 + 20_300, Transport::Bt), t0 + 20_300).expect("success charging");
+        let charging = store.snapshot_at(t0 + 20_300).expect("snap");
+        assert_eq!(charging.devices[0].state_key, "stCharging");
+        assert_eq!(charging.devices[0].pct, "83");
+        assert!(!charging.devices[0].device.connecting);
+        // Fresh discharging verdict: online/discharging state (not charging).
+        store.apply_sample("m1", &verdict_at(Some(83), Some(false), t0 + 21_000, Transport::Bt), t0 + 21_000).expect("success discharging");
+        let online = store.snapshot_at(t0 + 21_000).expect("snap");
+        assert_eq!(online.devices[0].state_key, "stOk");
+        assert_eq!(online.devices[0].pct, "83");
+    }
+
 }
 
 
@@ -3767,7 +4131,8 @@ mod history_tests {
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::SeqCst)
         ));
-        fs::create_dir_all(&dir).expect("create temp dir");
+        let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
         let path = dir.join("state.json");
         let mut store =
             StateStore::open_with_data(path.clone(), DataBundle::embedded().expect("embedded data"))

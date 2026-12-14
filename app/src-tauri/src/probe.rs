@@ -7,7 +7,7 @@
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -294,6 +294,9 @@ fn brand_for(vidpid: &str, product: &str) -> String {
     "unknown".to_string()
 }
 
+/// Display/log label only; never used for logic (capabilities live in the sampler).
+const ASUS_PROVIDER: &str = "ASUS Omni · report 0x02 / 0x03";
+
 fn provider_label(protocol: &str) -> String {
     match protocol {
         asus_omni::ID => ASUS_PROVIDER.to_string(),
@@ -346,6 +349,36 @@ fn transport_label(conn: &str) -> &'static str {
         "bt" => "Bluetooth",
         _ => "2.4G",
     }
+}
+
+/// Turn one discovery candidate into the single sampling contract. The scan's
+/// own acquisition timestamp is preserved (a startup prefetch may land 20 s later).
+fn candidate_sample(
+    candidate: &vov_hid::scan::Candidate,
+    transport: vov_core::Transport,
+    provider: &str,
+) -> vov_core::sampling::Sample {
+    use vov_core::sampling::Sample;
+    let polled = candidate
+        .sampled_at_ms
+        .unwrap_or_else(|| vov_core::rules::now_millis().max(0) as u64);
+    if !candidate.connected {
+        let sample = Sample::miss(polled, transport, &candidate.trust, provider);
+        return if candidate.conn == "bt" { sample.unreachable() } else { sample };
+    }
+    if candidate.battery.is_some() || candidate.charge_flag.is_some() {
+        let battery = candidate.battery.map(|value| value.clamp(0, 100) as u8);
+        return Sample::verdict(
+            battery,
+            candidate.charge_flag,
+            polled,
+            polled,
+            transport,
+            &candidate.trust,
+            provider,
+        );
+    }
+    Sample::alive(polled, polled, transport, &candidate.trust, provider)
 }
 
 fn transport_of(candidate: &vov_hid::scan::Candidate) -> vov_core::Transport {
@@ -620,97 +653,64 @@ fn slug(text: &str) -> String {
         .to_string()
 }
 
-/// One watcher for the two things a full scan is too slow to see.
-///
-/// A sleeping peripheral does not announce that it woke: the receiver simply
-/// starts answering again. And a row that is on power can change its charge bit
-/// between two refresh ticks — the vendor apps show that in milliseconds, which
-/// is exactly what a 60 s timer cannot do. Both problems have the same shape:
-/// probe only the rows that can change, one lightweight query each, and apply
-/// the answer the moment it arrives. A full scan is never used here: it costs
-/// about a second on this machine.
-///
-/// Targets, rebuilt from the snapshot on every pass so a row that changed
-/// elsewhere is picked up without restarting the thread:
-/// * every row the machine calls `charging` / `fullOnPower`, plus every row that
-///   was one of those within [CHARGE_GRACE_MS] — the grace notices a cable that
-///   is pulled a few seconds after the pack settled;
-/// * every row marked asleep, so it wakes on its first answer.
-///
-/// Cadence: while a charge row exists, [CHARGE_POLL_FAST_MS] when the owner
-/// touched the mouse or keyboard in the last [INPUT_MS], otherwise
-/// [CHARGE_POLL_SLOW_MS] (the equivalent of G-Helper's hidden 6 s poll, widened
-/// so an idle machine stays at zero frames). The asleep rows keep their own
-/// 150 ms / 2.5 s ladder; when both kinds are present the sooner one wins. With
-/// nothing in either set the thread exits and the next read starts it again, so
-/// nothing polls while everything is quiet.
+/// One watcher for things a full scan is too slow to see: charge-bit changes,
+/// sleepers that need an immediate re-read, and T7's cable/dock transition.
+/// Targets are rebuilt from the snapshot on every pass; poll results go through
+/// `StateStore::apply_sample` only — this loop never writes device state itself.
 static WATCHING: AtomicBool = AtomicBool::new(false);
 
-/// How long a row that left `Charging` is still probed.
+/// Generation counter + condvar: Raw Input nudges the watcher out of its idle
+/// wait immediately, so a sleeping BLE device is re-read on the first input
+/// instead of on a fixed timer. No polling happens while every row is asleep.
+static WAKE_GENERATION: Mutex<u64> = Mutex::new(0);
+static WAKE_CONDVAR: Condvar = Condvar::new();
+
+pub fn notify_activity() {
+    if let Ok(mut generation) = WAKE_GENERATION.lock() {
+        *generation = generation.wrapping_add(1);
+        WAKE_CONDVAR.notify_all();
+    }
+}
+
+fn wait_for_activity_or_timeout(seen: &mut u64, ms: u64) {
+    let Ok(guard) = WAKE_GENERATION.lock() else {
+        std::thread::sleep(Duration::from_millis(ms));
+        return;
+    };
+    if *guard != *seen {
+        *seen = *guard;
+        return;
+    }
+    if let Ok((guard, _)) = WAKE_CONDVAR.wait_timeout(guard, Duration::from_millis(ms)) {
+        *seen = *guard;
+    }
+}
+
 const CHARGE_GRACE_MS: u64 = 90_000;
-/// 拿到最后一帧真实厂商帧之后，至少这么久没有任何电量帧就按「外设未激活」处理。
-/// bt_gatt 自己的 HOLD 是 6 秒，这里再加 10 秒，合计约 16 秒，足够跨过插拔时的短暂过渡帧。
-const BT_INACTIVE_AFTER_MS: u64 = 10_000;
-/// 连续这么久没有新鲜厂商帧 → 进入「正在连接」过渡态（不是立刻判休眠）。
-const BT_CONNECT_AFTER_MS: u64 = 2_500;
-/// 在「正在连接」里收到持续的「未充电」帧也要等这么久才退出连接态，
-/// 避免插线过程中「过渡帧 / 空闲帧」交替把状态刷成 在线↔连接。
-const BT_CONNECT_STABLE_MS: u64 = 10_000;
-/// At the machine: 500 ms. A cable and a dock change the charge bit in the same
-/// instant the hardware sees them, and a two-second poll put a visible delay
-/// between the plug and the bolt. This is the cadence the vendor tools use while
-/// someone is sitting in front of the machine.
-/// How often the projected charge level is allowed to move the UI. One minute
-/// is finer than the curve (a percent takes 3-5 minutes near full) and coarse
-/// enough that a docked headset does not turn into a repaint timer.
 const CHARGE_TICK_MS: u64 = 60_000;
-
 const CHARGE_POLL_FAST_MS: u64 = 500;
-/// Away from the machine: two seconds. Slow enough that the peripheral's own
-/// firmware can still fall asleep (a 500 ms poll would keep waking it and the
-/// row could never say "asleep"), fast enough that a cable pulled while the
-/// owner stepped away is noticed in about eight seconds instead of three
-/// minutes.
 const CHARGE_POLL_SLOW_MS: u64 = 2_000;
-/// Mouse/keyboard input inside this window means the owner is here. Ten seconds
-/// rather than three: a reader pauses to think, and dropping to the slow cadence
-/// on every pause would put a two-second hole exactly where the next plug lands.
 const INPUT_MS: u64 = 10_000;
+/// Window within which a real input event on a device counts as "in use".
+const ACTIVITY_WINDOW_MS: u64 = 5_000;
+/// Minimum spacing between forced targeted re-reads while a device is in use.
+const ACTIVITY_REREAD_MS: u64 = 500;
 
-/// The provider string [provider_label] writes for the ASUS Omni channels. Those
-/// are the rows whose protocol carries a live charge bit, so they are the ones
-/// worth keeping warm: the bit is the only thing that can prove "charging" the
-/// moment the hardware knows it.
-const ASUS_PROVIDER: &str = "ASUS Omni · report 0x02 / 0x03";
-
-/// The few fields one probe pass needs from a row.
+/// The few fields one pass needs from a row; capabilities come from the adapter
+/// descriptor, never from provider display strings or id fragments.
 struct WatchedRow {
     id: String,
     provider: String,
-    trust: String,
-    /// 蓝牙行的设备地址：Windows 不给充电位，只能拿它去问厂商的 GATT
-    /// （`FFF0`/`FFF2`）。非蓝牙行是 `None`。
-    address: Option<u64>,
-    /// 当前表里的电量，用来判断厂商帧里的电量是否与系统属性不同（78 vs 77）。
-    battery: Option<i32>,
-    /// 华硕蓝牙键盘：只有它走「正在连接 / 已休眠 / 唤醒读真值」的规则。
-    gatt_keyboard: bool,
-    /// 当前是否已经是休眠状态（来自页面快照）。已休眠且没有新鲜帧时保持休眠，
-    /// 不能每 12.5 秒又跳一次「正在连接」。
+    caps: vov_hid::sampler::Capabilities,
+    vidpid: String,
+    conn: String,
+    device_type: String,
     asleep: bool,
-    /// 鼠标：12 07 只在活动时零星出现，不能像键盘那样用 2.5s/10s 的 GATT 静默当休眠。
-    is_mouse: bool,
-    /// The Wired/Rf/Bt distinction has to survive the wake path too: a wired
-    /// device that stops answering has been unplugged, a 2.4G one may just be
-    /// asleep, and the power machine treats those differently.
-    transport: vov_core::Transport,
+    connecting: bool,
 }
 
-/// vidpid → 蓝牙地址。Windows 的蓝牙列表枚举一次约 10~30ms，而快读循环
-/// 每 150ms 就转一圈，所以缓存 30 秒；插拔线不会改变地址。
-/// 按**显示名**找蓝牙地址，而不是 vidpid：合并后的行保留了接收器的
-/// `0B05:1ACE`，而蓝牙节点的 vidpid 是 `0B05:1C27/1A74`，两者永远对不上。
-/// `bt_localized` 负责把广播名（`ROG AZOTH X`）规范成行名（`ROG 夜魔 X`）。
+/// vidpid → 蓝牙地址，缓存 30 秒；按**显示名**匹配，因为合并后的行保留了接收器的
+/// vidpid，而蓝牙节点是另一组 VID/PID。`bt_localized` 负责名字规范化。
 fn bluetooth_address(name_zh: &str) -> Option<u64> {
     use std::collections::BTreeMap;
     use std::sync::Mutex;
@@ -730,13 +730,11 @@ fn bluetooth_address(name_zh: &str) -> Option<u64> {
                 continue;
             };
             let vidpid = node.vidpid.clone().unwrap_or_default();
-            // 规范化后的名字才和行名可比；解析不出就退回原始广播名。
             let normalized = vov_hid::scan::bt_localized(&vidpid, &node.name)
                 .map(|(zh, _, _)| zh.to_string())
                 .unwrap_or_else(|| node.name.clone());
             map.insert(normalized, address);
         }
-        // 诊断：这张表决定了蓝牙行能不能问到 GATT，30 秒最多一行。
         let summary: Vec<String> = map
             .iter()
             .map(|(name, address)| format!("{name}=0x{address:012X}"))
@@ -744,9 +742,31 @@ fn bluetooth_address(name_zh: &str) -> Option<u64> {
         edge_log(&format!("bt-address {}", summary.join(", ")));
         *guard = Some((Instant::now(), map));
     }
-    // 每次轮询都写一行会把 edges.log 的 200 行窗口刷满（快轮询下每秒十几次），
-    // 地址表刷新那行（bt-address）已经够定位；这里不再逐次记录。
     guard.as_ref().and_then(|(_, map)| map.get(name_zh).copied())
+}
+
+/// Fold one polled Sample through the unified state entry and log power edges.
+fn apply_watched(app: &AppHandle, id: &str, provider: &str, sample: &vov_core::sampling::Sample) -> Option<vov_core::Applied> {
+    let at = vov_core::rules::now_millis().max(0) as u64;
+    let state = app.state::<AppState>();
+    let applied = state
+        .store
+        .lock()
+        .ok()
+        .and_then(|mut store| store.apply_sample(id, sample, at).ok());
+    if let Some(item) = &applied {
+        if power_edge(item.previous_power, item.power) {
+            edge_log(&format!(
+                "id={id} edge={:?}->{:?} status={:?} level={:?} charge={:?} provider={provider}",
+                item.previous_power,
+                item.power,
+                sample.status,
+                sample.battery,
+                sample.charge
+            ));
+        }
+    }
+    applied
 }
 
 pub fn watch_wake(app: AppHandle) {
@@ -754,348 +774,164 @@ pub fn watch_wake(app: AppHandle) {
         return;
     }
     std::thread::spawn(move || {
-        // Rows that left a charge state recently, and when. Memory only; the
-        // periodic read re-runs [discover], which restarts this thread, so losing
-        // it costs at most one refresh interval of notice.
         let mut grace: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
-        // 蓝牙键盘连续多久拿不到厂商帧就认为它未激活：到时间后清掉电量与闪电，
-        // 等用户按键唤醒它，再在下一轮用真实帧恢复（与官方应用表现一致）。
-        let mut bt_silent: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
-        // 0 = 正常（稳定态），1 = 正在连接（过渡态）；以及进入连接态后持续收到
-        // 「未充电」帧的起点，用来决定何时允许回到正常态。
-        let mut bt_phase: std::collections::BTreeMap<String, u8> = std::collections::BTreeMap::new();
-        let mut bt_false_since: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
-        // Consecutive fast-probe misses per row. A 2.4G device that stops
-        // answering has usually gone to its firmware sleep; the periodic read
-        // only runs every 1-30 minutes and its slow rule needs 3 minutes, which
-        // is why an ASUS keyboard sat "online" long after its own display said
-        // asleep. Four misses at the fast cadence (about 2 s) are the same proof
-        // the periodic scan uses, just delivered while it matters.
-        let mut misses: std::collections::BTreeMap<String, u8> =
-            std::collections::BTreeMap::new();
+        let mut last_force: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         let mut last_wait = 0u64;
-        // The projected charge level only moves with the clock, so nothing else
-        // in this loop would ever repaint it. One tick a minute is enough: at the
-        // top of the curve a whole percent takes five minutes.
         let mut last_charge_tick = 0u64;
+        let mut sampler = vov_hid::sampler::Sampler::new();
+        let mut wake_seen = WAKE_GENERATION.lock().map(|guard| *guard).unwrap_or(0);
         loop {
-            let now = vov_core::rules::now_millis() as u64;
+            let now = vov_core::rules::now_millis().max(0) as u64;
             let mut charging: Vec<WatchedRow> = Vec::new();
             let mut sleepers: Vec<WatchedRow> = Vec::new();
-            // A T7 GT that is off both the dock and the cable is not on the
-            // device tree, so no WM_DEVICECHANGE fires when the cable goes in.
-            // It still has to be watched: one link query a second while the
-            // owner is active, one every 2.5 s while idle. This is the only
-            // software signal the hardware exposes for "cable plugged".
             let mut t7_idle: Vec<WatchedRow> = Vec::new();
-            // A row that is on power is the one that can lose the cable at any
-            // moment; when one exists the fast pass drops to 250 ms instead of
-            // waiting for the idle cadence. That is the unplug half of "the
-            // vendor app notices instantly".
             let mut has_on_power = false;
             {
                 let state = app.state::<AppState>();
                 let Ok(store) = state.store.lock() else { break };
                 let Ok(snapshot) = store.snapshot() else { break };
+                let mut seen_ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
                 for view in &snapshot.devices {
+                    let id = view.device.id.clone();
                     let on_power = matches!(view.state.as_str(), "charging" | "fullOnPower");
                     if on_power {
                         has_on_power = true;
-                        grace.insert(view.device.id.clone(), now);
+                        grace.insert(id.clone(), now);
                     }
                     let recent = grace
-                        .get(&view.device.id)
+                        .get(&id)
                         .map(|at| now.saturating_sub(*at) <= CHARGE_GRACE_MS)
                         .unwrap_or(false);
-                    // 蓝牙行的 id 是接收器的锚点（`hid-0b05-1ace-…`），里面没有
-                    // 蓝牙地址，只有 vidpid；所以每一轮拿 Windows 的蓝牙列表
-                    // 反查一次地址，供 GATT 读充电位用。
-                    let address = if view.device.conn == "bt" {
+                    let caps = vov_hid::sampler::capabilities_for(&view.device);
+                    let address = if caps.bluetooth_gatt {
                         bluetooth_address(&view.device.name.zh)
                     } else {
                         None
                     };
-                    let row = || WatchedRow {
-                        id: view.device.id.clone(),
+                    sampler.upsert(vov_hid::sampler::Route::from_device(&view.device, address));
+                    seen_ids.insert(id.clone());
+                    let warm = caps.charge_capable || caps.bluetooth_gatt;
+                    let dormant = view.device.asleep || store.is_unreachable(&id);
+                    let connecting = view.device.connecting;
+                    let row = WatchedRow {
+                        id,
                         provider: view.device.provider.clone(),
-                        trust: view.device.trust.clone(),
-                        address,
-                        battery: view.device.battery,
-                        // 华硕蓝牙键盘与蓝牙鼠标都走同一套厂商 GATT 状态机
-                        // （键盘 12 01 帧、鼠标 12 07 帧，各自解码器在 bt_gatt）。
-                        gatt_keyboard: view.device.conn == "bt"
-                            && view.device.vidpid.starts_with("0B05:")
-                            && (view.device.device_type == "keyboard"
-                                || view.device.device_type == "mouse"),
-                        asleep: view.device.asleep,
-                        is_mouse: view.device.device_type == "mouse",
-                        transport: vov_core::Transport::from_conn(&view.device.conn, true),
+                        caps,
+                        vidpid: view.device.vidpid.clone(),
+                        conn: view.device.conn.clone(),
+                        device_type: view.device.device_type.clone(),
+                        asleep: dormant,
+                        connecting,
                     };
-                    // A charge-capable row stays warm even when it is off power:
-                    // plugging a cable into the device does not touch the host's
-                    // device tree, so no WM_DEVICECHANGE fires and the periodic
-                    // scan is the only thing that would ever notice it. These are
-                    // also the rows whose own charge bit proves "charging", which
-                    // is why they are polled instead of guessed from a level.
-                    // 蓝牙的华硕设备也算常热：插拔线在系统里没有任何事件，
-                    // 只有主动问 GATT（`FFF2`）才知道在不在充电。
-                    let warm = view.device.provider == ASUS_PROVIDER
-                        || (view.device.conn == "bt" && view.device.vidpid.starts_with("0B05:"));
-                    let is_t7 = view.device.id.contains("36f9")
-                        || view.device.provider.contains("XIBERIA");
-                    // 诊断：蓝牙行的分流条件只看一次（写多了会刷爆 edge.log）。
-                    if view.device.conn == "bt" {
-                        static SEEN: std::sync::atomic::AtomicBool =
-                            std::sync::atomic::AtomicBool::new(false);
-                        if !SEEN.swap(true, Ordering::Relaxed) {
-                            edge_log(&format!(
-                                "bt-row id={} conn={} vidpid={} provider={} address={:?} on_power={on_power} recent={recent} warm={warm} asleep={}",
-                                view.device.id, view.device.conn, view.device.vidpid, view.device.provider, address, view.device.asleep
-                            ));
-                        }
-                    }
                     if on_power || recent || warm {
-                        charging.push(row());
-                    } else if view.device.asleep {
-                        sleepers.push(row());
-                    } else if is_t7 {
-                        t7_idle.push(row());
+                        charging.push(row);
+                    } else if (dormant || connecting) && caps.wake_poll {
+                        // Connecting rows stay in the retry loop even when they are
+                        // not a warm/charging row; dormant rows only wake on activity.
+                        sleepers.push(row);
+                    } else if caps.transition_watch && caps.wake_poll {
+                        t7_idle.push(row);
                     }
                 }
-                // Forget the grace of rows that went away entirely.
-                grace.retain(|id, at| {
-                    now.saturating_sub(*at) <= CHARGE_GRACE_MS
-                        && snapshot.devices.iter().any(|view| &view.device.id == id)
-                });
+                sampler.retain(|id| seen_ids.contains(id));
+                grace.retain(|id, at| now.saturating_sub(*at) <= CHARGE_GRACE_MS && seen_ids.contains(id));
             }
             if charging.is_empty() && sleepers.is_empty() && t7_idle.is_empty() {
                 break;
             }
             let mut changed_any = false;
-            for row in charging
-                .iter()
-                .chain(sleepers.iter())
-                .chain(t7_idle.iter())
-            {
-                // 蓝牙行的 id 指向接收器锚点，`probe_id` 在那里只会问 HID 端点——
-                // 蓝牙模式下它必然不应答，于是充电位永远拿不到、还会被误判离线。
-                // 有地址时改问厂商的 GATT（`FFF2` 的 byte8）；问不到就跳过这一轮，
-                // 不拿「不知道」去覆盖上一轮的状态。
-                let reading = if let Some(address) = row.address {
-                    // 问得到：用设备的陈述。
-                    // 问不到（例如鼠标的 `FFF2` 是另一套格式）：仍然报「在线但充电位未知」，
-                    // **不能跳过**——跳过等于让上一次的「充电中」永远挂着，而用户看到的
-                    // 是「拔了线充电标还在」。让状态机自己按无证据规则老化它。
-                    // 已休眠的蓝牙键盘：没人按键时不主动读 GATT，免得不断唤醒它的蓝牙链路；
-                    // 每 400ms 看一次系统最近有没有键鼠输入，有输入（按键唤醒）才去读。
-                    if row.gatt_keyboard && row.asleep && !crate::taskbar::recent_input(3_000) {
-                        continue;
-                    }
-                    let status = vov_hid::bt_gatt::status(address);
-                    // 华硕蓝牙键盘：区分「稳定的设备陈述」与「只是记着上一次结论」。
-                    // 没有新鲜帧时先进「正在连接」，而不是在 已休眠↔在线 之间来回跳；
-                    // 连接态里只有真正的 Some(true) 才立刻进充电，或连续 10 秒稳定
-                    // 未充电才回到在线；完全没有任何新鲜帧达 10 秒才判休眠（保留最后电量）。
-                    if row.gatt_keyboard {
-                        let phase = *bt_phase.get(&row.id).unwrap_or(&0);
-                        let fresh = status.fresh;
-                        // 只要设备回了任何已知厂商帧（例如鼠标的 51 36 心跳），它在说话：
-                        // 不能因为没有 12 07 结论帧就误判休眠，也要能把已休眠的鼠标唤醒。
-                        let heard = status.alive || fresh;
-                        // 用户要求：从休眠唤醒必须重新读到真实帧（电量+充电位）才能更新界面；
-                        // 心跳帧/旧结论只用于证明设备还在说话，不能拿旧电量直接当在线显示。
-                        if row.asleep && !fresh {
-                            continue;
-                        }
-                        // 鼠标 12 07 只在活动时零星出现：静默窗口按鼠标放宽（连接 60s、休眠 180s），
-                        // 不再像键盘那样 2.5s/10s 就判。
-                        let (connect_after, inactive_after) = if row.is_mouse {
-                            (60_000u64, 180_000u64)
-                        } else {
-                            (BT_CONNECT_AFTER_MS, BT_INACTIVE_AFTER_MS)
-                        };
-                        if phase == 0 && !fresh && !heard {
-                            // 已经睡了就保持休眠，等真正的厂商帧（fresh）把它唤醒；
-                            // 否则会陷入 休眠→连接→休眠 的循环。
-                            if row.asleep {
-                                bt_silent.remove(&row.id);
-                                continue;
-                            }
-                            let since = *bt_silent.entry(row.id.clone()).or_insert(now);
-                            if now.saturating_sub(since) >= connect_after {
-                                let state = app.state::<AppState>();
-                                let changed = state
-                                    .store
-                                    .lock()
-                                    .ok()
-                                    .and_then(|mut store| store.mark_bluetooth_connecting(&row.id).ok())
-                                    .unwrap_or(false);
-                                bt_phase.insert(row.id.clone(), 1);
-                                bt_false_since.remove(&row.id);
-                                if changed {
-                                    edge_log(&format!("id={} bluetooth connecting: no fresh vendor frame", row.id));
-                                    changed_any = true;
-                                }
-                            }
-                            continue;
-                        }
-                        if phase == 1 {
-                            if fresh && status.charge == Some(true) {
-                                bt_phase.insert(row.id.clone(), 0);
-                                bt_false_since.remove(&row.id);
-                                bt_silent.remove(&row.id);
-                                // fall through: real charging frame -> apply immediately
-                            } else if fresh || heard {
-                                // device is talking but still says not charging: stay
-                                // "connecting" until that is consistent for a while.
-                                bt_silent.remove(&row.id);
-                                let since = *bt_false_since.entry(row.id.clone()).or_insert(now);
-                                if now.saturating_sub(since) < BT_CONNECT_STABLE_MS {
-                                    continue;
-                                }
-                                bt_phase.insert(row.id.clone(), 0);
-                                bt_false_since.remove(&row.id);
-                                bt_silent.remove(&row.id);
-                                // fall through: stable not-charging verdict
-                            } else {
-                                bt_false_since.remove(&row.id);
-                                let since = *bt_silent.entry(row.id.clone()).or_insert(now);
-                                if now.saturating_sub(since) >= inactive_after {
-                                    let state = app.state::<AppState>();
-                                    let changed = state
-                                        .store
-                                        .lock()
-                                        .ok()
-                                        .and_then(|mut store| store.mark_bluetooth_inactive(&row.id).ok())
-                                        .unwrap_or(false);
-                                    bt_phase.insert(row.id.clone(), 0);
-                                    bt_silent.remove(&row.id);
-                                    if changed {
-                                        edge_log(&format!(
-                                            "id={} bluetooth inactive: asleep, keeping last measured level until the keyboard wakes",
-                                            row.id
-                                        ));
-                                        changed_any = true;
-                                    }
-                                }
-                                continue;
-                            }
-                        }
-                        if heard {
-                            bt_silent.remove(&row.id);
-                        }
-                    }
-                    // 厂商帧 byte5/byte10 是设备自己的电量（实测 77，与官方应用一致），
-                    // 而 Windows 蓝牙属性同一时刻会报 78。只有与表里不同才写回，避免
-                    // 每个轮询都把同一个数当新测量塞进样本环。
-                    let battery = if status.battery.is_some() && status.battery != row.battery {
-                        status.battery
+            let mut has_activity = false;
+            let mut has_gatt_work = false;
+            let mut has_connecting_work = false;
+            let mut poll_work = false;
+            for row in charging.iter().chain(sleepers.iter()).chain(t7_idle.iter()) {
+                // Per-device activity from Raw Input. Fall back to the global mouse
+                // hook only when no per-device identity matched (old HID stacks).
+                let activity_at = crate::activity::last_activity_ms(
+                    &row.vidpid,
+                    &row.conn,
+                    &row.device_type,
+                    ACTIVITY_WINDOW_MS,
+                )
+                .or_else(|| {
+                    if row.device_type == "mouse"
+                        && crate::taskbar::recent_input(ACTIVITY_WINDOW_MS as i64)
+                    {
+                        Some(now)
                     } else {
                         None
-                    };
-                    Some(vov_hid::scan::QuickReading {
-                        battery,
-                        charge: status.charge,
-                        connected: true,
-                    })
-                } else {
-                    vov_hid::scan::probe_id(&row.id)
-                };
-                let Some(reading) = reading else { continue };
-                if row.id.contains("36f9") {
-                    t7_trace(&format!(
-                        "probe id={} connected={} battery={:?} charge={:?}",
-                        row.id, reading.connected, reading.battery, reading.charge
-                    ));
+                    }
+                });
+                if activity_at.is_some() {
+                    has_activity = true;
                 }
-                // No answer is the periodic read's evidence for most rows, but an
-                // ASUS row is polled here exactly because its FF AA / standby
-                // answer is the device's own sleep statement. Waiting for the
-                // periodic scan made the row lag minutes behind the hardware.
-                if !reading.connected {
-                    if row.provider == ASUS_PROVIDER {
-                        let count = misses.entry(row.id.clone()).or_insert(0);
-                        *count = count.saturating_add(1);
-                        if *count >= 4 {
-                            let state = app.state::<AppState>();
-                            let changed = state
-                                .store
-                                .lock()
-                                .ok()
-                                .and_then(|mut store| store.mark_presence(&row.id, true).ok())
-                                .unwrap_or(false);
-                            if changed {
-                                changed_any = true;
-                            }
-                        }
-                    } else {
-                        // A device that answered a moment ago and is silent now
-                        // is reconnecting, not asleep. Feeding the miss is what
-                        // lets the store age the row and the UI say "connecting";
-                        // without it the 2.4G headset kept painting its last
-                        // "100%" for the whole nine-second gap measured in
-                        // %LOCALAPPDATA%/VOV/t7-trace.log (2026-12-11 22:03:32).
-                        let at = vov_core::rules::now_millis() as u64;
-                        let update =
-                            vov_core::ReadingUpdate::new(None, &row.trust, &row.provider, at)
-                                .with_online(false)
-                                .with_transport(row.transport);
+                if row.caps.activity_wake {
+                    if let Some(at) = activity_at {
                         let state = app.state::<AppState>();
-                        let applied = state
+                        let changed = state
                             .store
                             .lock()
                             .ok()
-                            .and_then(|mut store| store.apply_reading(&row.id, &update).ok());
-                        let changed = applied.as_ref().map(|item| item.changed).unwrap_or(false);
-                        if let Some(item) = &applied {
-                            if power_edge(item.previous_power, item.power) {
-                                edge_log(&format!(
-                                    "id={} edge={:?}->{:?} level=none (no answer) provider={}",
-                                    row.id, item.previous_power, item.power, row.provider
-                                ));
+                            .and_then(|mut store| store.note_activity(&row.id, at).ok())
+                            .unwrap_or(false);
+                        if changed {
+                            edge_log(&format!(
+                                "id={} activity -> connecting (last level preserved until a fresh verdict)",
+                                row.id
+                            ));
+                            changed_any = true;
+                            // Paint the transition before the BLE GATT round-trip so
+                            // the UI honestly shows 正在连接 instead of an old value.
+                            let snapshot = {
+                                let state = app.state::<AppState>();
+                                state.store.lock().ok().and_then(|store| store.snapshot().ok())
+                            };
+                            if let Some(snapshot) = snapshot {
+                                let _ = app.emit("vov://state", &snapshot);
+                                crate::band_host::refresh(&app);
+                                crate::tray::refresh(&app, &snapshot);
                             }
                         }
-                        if row.id.contains("36f9") {
-                            t7_trace(&format!("miss applied id={} changed={changed}", row.id));
-                        }
-                        if changed {
-                            changed_any = true;
-                        }
                     }
+                }
+                let active_recent = row.caps.activity_wake && activity_at.is_some();
+                // No active polling while asleep: a sleeping row is only re-read
+                // when this device has real input activity (Raw Input) or when a
+                // device notification/resume path explicitly refreshes it.
+                if row.asleep && !active_recent {
                     continue;
                 }
-                misses.insert(row.id.clone(), 0);
-                let at = vov_core::rules::now_millis() as u64;
-                let update =
-                    vov_core::ReadingUpdate::new(reading.battery, &row.trust, &row.provider, at)
-                        .with_online(true)
-                        .with_charge_flag(reading.charge)
-                        .with_asleep(false)
-                        .with_transport(row.transport);
-                let state = app.state::<AppState>();
-                let applied = state
-                    .store
-                    .lock()
-                    .ok()
-                    .and_then(|mut store| store.apply_reading(&row.id, &update).ok());
-                let changed = applied.as_ref().map(|item| item.changed).unwrap_or(false);
-                if let Some(item) = &applied {
-                    if power_edge(item.previous_power, item.power) {
-                        // The edge read itself: the level this pass measured, or
-                        // "none" when the answer carries no level (a dock takes
-                        // the level away but still proves power).
-                        edge_log(&format!(
-                            "id={} edge={:?}->{:?} level={:?} charge={:?} provider={}",
-                            row.id,
-                            item.previous_power,
-                            item.power,
-                            reading.battery,
-                            reading.charge,
-                            row.provider
-                        ));
+                poll_work = true;
+                if row.caps.bluetooth_gatt {
+                    has_gatt_work = true;
+                }
+                if row.connecting {
+                    has_connecting_work = true;
+                }
+                let mode = if row.caps.bluetooth_gatt && (row.asleep || active_recent) {
+                    vov_hid::sampler::PollMode::Force
+                } else {
+                    vov_hid::sampler::PollMode::Normal
+                };
+                if mode == vov_hid::sampler::PollMode::Force {
+                    let last = last_force.get(&row.id).copied().unwrap_or(0);
+                    if last > 0 && now.saturating_sub(last) < ACTIVITY_REREAD_MS {
+                        continue;
                     }
                 }
-                if row.id.contains("36f9") {
+                let Some(sample) = sampler.poll(&row.id, mode) else { continue };
+                if mode == vov_hid::sampler::PollMode::Force {
+                    last_force.insert(row.id.clone(), now);
+                }
+                if row.caps.transition_watch {
+                    t7_trace(&format!(
+                        "probe id={} status={:?} battery={:?} charge={:?}",
+                        row.id, sample.status, sample.battery, sample.charge
+                    ));
+                }
+                let applied = apply_watched(&app, &row.id, &row.provider, &sample);
+                let changed = applied.as_ref().map(|item| item.changed).unwrap_or(false);
+                if row.caps.transition_watch {
                     t7_trace(&format!("applied id={} changed={changed}", row.id));
                 }
                 if changed {
@@ -1125,64 +961,61 @@ pub fn watch_wake(app: AppHandle) {
                     let _ = app.emit("vov://state", &snapshot);
                     crate::band_host::refresh(&app);
                     crate::tray::refresh(&app, &snapshot);
-                    // A window a projection moved is not a new reading, so the
-                    // alert path below still only fires on real samples; the
-                    // emit above is what repaints the digit.
                     crate::notify::after_read(&app, &snapshot);
                 }
             }
-            // The fastest active cadence wins: a charging row has to follow a
-            // cable, a sleeping row has to follow the owner's hand.
             let charge_wait = if has_on_power {
                 250
-            } else if crate::taskbar::recent_input(INPUT_MS as i64) {
+            } else if crate::taskbar::recent_input(INPUT_MS as i64) || has_activity {
                 CHARGE_POLL_FAST_MS
             } else {
                 CHARGE_POLL_SLOW_MS
             };
-            let wake_wait = if crate::taskbar::recent_input(1_000) {
+            let wake_wait = if crate::taskbar::recent_input(1_000) || has_activity {
                 150
             } else {
                 2_500
             };
-            // The T7 idle watch is a real poll: 1 s while the owner is using the
-            // machine, 2.5 s at rest. A faster loop for a device that is not on
-            // power would keep its 2.4G radio awake and cost battery.
-            let t7_wait = if crate::taskbar::recent_input(INPUT_MS as i64) {
+            let t7_wait = if crate::taskbar::recent_input(INPUT_MS as i64) || has_activity {
                 1_000
             } else {
                 2_500
             };
-            let has_gatt_keyboard = charging
-                .iter()
-                .chain(sleepers.iter())
-                .chain(t7_idle.iter())
-                .any(|row| row.gatt_keyboard);
-            let mut wait = u64::MAX;
-            if !charging.is_empty() {
-                wait = wait.min(charge_wait);
-            }
-            if !sleepers.is_empty() {
-                wait = wait.min(wake_wait);
-            }
-            if !t7_idle.is_empty() {
-                wait = wait.min(t7_wait);
-            }
-            // 有蓝牙键盘在监控时，循环最多睡 400ms：休眠中不碰 GATT，只在用户按键
-            // 后尽快（≤400ms）发现输入并去读帧。空转只是一次时间戳比较，开销可忽略。
-            if has_gatt_keyboard {
-                wait = wait.min(400);
-            }
+            let wait = if !poll_work && !changed_any {
+                // Every row is asleep: zero device I/O, only wait for Raw Input
+                // activity (condvar) or a slow housekeeping timeout.
+                30_000
+            } else {
+                let mut wait = u64::MAX;
+                if !charging.is_empty() {
+                    wait = wait.min(charge_wait);
+                }
+                if !sleepers.is_empty() {
+                    wait = wait.min(wake_wait);
+                }
+                if !t7_idle.is_empty() {
+                    wait = wait.min(t7_wait);
+                }
+                if has_gatt_work {
+                    wait = wait.min(400);
+                }
+                if has_connecting_work {
+                    // Retry cadence for a connecting row: fast enough to collect
+                    // real failures, never a blind "fixed seconds then sleep" cut.
+                    wait = wait.min(250);
+                }
+                wait.min(30_000)
+            };
             if wait != last_wait {
                 t7_trace(&format!(
-                    "wait={wait} charging={} sleepers={} t7_idle={}",
+                    "wait={wait} charging={} sleepers={} t7_idle={} poll_work={poll_work}",
                     charging.len(),
                     sleepers.len(),
                     t7_idle.len()
                 ));
                 last_wait = wait;
             }
-            std::thread::sleep(Duration::from_millis(wait));
+            wait_for_activity_or_timeout(&mut wake_seen, wait);
         }
         WATCHING.store(false, Ordering::SeqCst);
     });
@@ -1213,59 +1046,38 @@ pub fn kick_transition(app: &AppHandle) {
                 std::thread::sleep(Duration::from_millis(offset - elapsed));
             }
             elapsed = offset;
-            let rows: Vec<WatchedRow> = {
+            let routes: Vec<(vov_hid::sampler::Route, String)> = {
                 let state = app.state::<AppState>();
                 let Ok(store) = state.store.lock() else { return };
                 let Ok(snapshot) = store.snapshot() else { continue };
                 snapshot
                     .devices
                     .iter()
-                    .filter(|view| {
-                        view.device.id.contains("36f9")
-                            || view.device.provider.contains("XIBERIA")
-                    })
-                    .map(|view| WatchedRow {
-                        id: view.device.id.clone(),
-                        provider: view.device.provider.clone(),
-                        trust: view.device.trust.clone(),
-                        address: None,
-                        battery: view.device.battery,
-                        gatt_keyboard: false,
-                        asleep: view.device.asleep,
-                        is_mouse: view.device.device_type == "mouse",
-                        transport: vov_core::Transport::from_conn(&view.device.conn, true),
+                    .filter_map(|view| {
+                        let caps = vov_hid::sampler::capabilities_for(&view.device);
+                        if caps.transition_watch {
+                            Some((
+                                vov_hid::sampler::Route::from_device(&view.device, None),
+                                view.device.provider.clone(),
+                            ))
+                        } else {
+                            None
+                        }
                     })
                     .collect()
             };
             let mut changed_any = false;
-            for row in rows {
-                let Some(reading) = vov_hid::scan::probe_id(&row.id) else { continue };
+            for (route, provider) in routes {
+                let sample = vov_hid::sampler::poll_route(&route, vov_hid::sampler::PollMode::Force);
                 t7_trace(&format!(
-                    "kick offset={offset} connected={} battery={:?} charge={:?}",
-                    reading.connected, reading.battery, reading.charge
+                    "kick offset={offset} status={:?} battery={:?} charge={:?}",
+                    sample.status, sample.battery, sample.charge
                 ));
-                if !reading.connected {
+                let Some(applied) = apply_watched(&app, &route.id, &provider, &sample) else {
                     continue;
-                }
-                let at = vov_core::rules::now_millis() as u64;
-                let update =
-                    vov_core::ReadingUpdate::new(reading.battery, &row.trust, &row.provider, at)
-                        .with_online(true)
-                        .with_charge_flag(reading.charge)
-                        .with_asleep(false)
-                        .with_transport(row.transport);
-                let state = app.state::<AppState>();
-                let changed = state
-                    .store
-                    .lock()
-                    .ok()
-                    .and_then(|mut store| store.apply_reading(&row.id, &update).ok())
-                    .map(|applied| applied.changed)
-                    .unwrap_or(false);
-                if row.id.contains("36f9") {
-                    t7_trace(&format!("applied id={} changed={changed}", row.id));
-                }
-                if changed {
+                };
+                t7_trace(&format!("applied id={} changed={}", route.id, applied.changed));
+                if applied.changed {
                     changed_any = true;
                 }
             }
@@ -1408,32 +1220,12 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                 {
                     applied += 1;
                 }
-                // 华硕蓝牙键盘的「正在连接 / 已休眠」由 watch_wake 统一管理。
-                // discover 只要没拿到电量或充电位，就不要用一次空回答把 connecting/asleep
-                // 翻回 online——那会让插线过渡时出现「休眠↔在线」来回跳。
-                if candidate.conn == "bt"
-                    && candidate.vidpid.to_ascii_uppercase().starts_with("0B05:")
-                    && (candidate.kind == "keyboard" || candidate.kind == "mouse")
-                    && candidate.charge_flag.is_none()
-                    && candidate.battery.is_none()
-                {
-                    continue;
-                }
-                // Every candidate goes through apply_reading, including one that
-                // did not answer: "no answer" is a signal (S3) that the power
-                // machine needs, and the level stays `None` so the last real
-                // reading is not erased.
-                let update = vov_core::ReadingUpdate::new(
-                    candidate.battery,
-                    &candidate.trust,
-                    &provider,
-                    vov_core::rules::now_millis() as u64,
-                )
-                .with_charge_flag(candidate.charge_flag)
-                .with_online(candidate.connected)
-                .with_asleep(!candidate.connected)
-                .with_transport(transport);
-                match store.apply_reading(&id, &update) {
+                // Every candidate goes through the unified Sample entry, including
+                // one that did not answer: Alive updates presence only, Miss lets
+                // presence age the row, and Verdict is the only measurement.
+                let sample = candidate_sample(candidate, transport, &provider);
+                let now = vov_core::rules::now_millis().max(0) as u64;
+                match store.apply_sample(&id, &sample, now) {
                     Ok(result) if result.changed => applied += 1,
                     Ok(result) if result.read => read_only += 1,
                     Ok(_) => quiet += 1,
@@ -1506,17 +1298,9 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                         // uses. Skipping this would leave a new device Unknown
                         // until the next refresh, which reads as "the app does
                         // not know" for something it just measured.
-                        let update = vov_core::ReadingUpdate::new(
-                            candidate.battery,
-                            &candidate.trust,
-                            &provider,
-                            vov_core::rules::now_millis() as u64,
-                        )
-                        .with_charge_flag(candidate.charge_flag)
-                        .with_online(candidate.connected)
-                        .with_asleep(!candidate.connected)
-                        .with_transport(transport);
-                        if let Err(error) = store.apply_reading(&id, &update) {
+                        let sample = candidate_sample(candidate, transport, &provider);
+                        let now = vov_core::rules::now_millis().max(0) as u64;
+                        if let Err(error) = store.apply_sample(&id, &sample, now) {
                             eprintln!("E_DISCOVER: cannot seed {id}: {error}");
                         }
                         added += 1;
@@ -1618,14 +1402,8 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                 }
                 continue;
             }
-            let update = vov_core::ReadingUpdate::new(None, &trust, &provider, now)
-                .with_online(false)
-                // Asleep, not merely offline: the band draws a sleeping device
-                // with its hollow marker instead of as a live chip (a row left
-                // "online but offline" painted exactly like a working one).
-                .with_asleep(true)
-                .with_transport(transport);
-            match store.apply_reading(&id, &update) {
+            let sample = vov_core::sampling::Sample::miss_unreachable(now, transport, &trust, &provider);
+            match store.apply_sample(&id, &sample, now) {
                 Ok(result) if result.changed => gone += 1,
                 Ok(_) => {}
                 Err(error) => {
@@ -1732,5 +1510,50 @@ mod tests {
         assert_eq!(brand_for("1234:5678", "Microsoft Basic Optical Mouse"), "microsoft");
         assert_eq!(brand_for("045E:0B13", "Xbox Wireless Controller"), "xbox");
         assert_eq!(brand_for("1234:5678", "Nothing Here"), "unknown");
+    }
+
+    /// Architecture gate: sampling orchestration consumes unified Samples and
+    /// adapter capabilities only; brand/provider/ID fragments and direct state
+    /// writes must not come back here.
+    #[test]
+    fn sampling_orchestration_has_no_brand_branches_or_direct_writes() {
+        let source = include_str!("probe.rs");
+        let slice = |from: &str, to: &str| -> &str {
+            let a = source.find(from).expect("start marker");
+            let b = source[a..].find(to).expect("end marker") + a;
+            &source[a..b]
+        };
+        let bodies = [
+            slice("pub fn watch_wake(", "pub fn kick_transition("),
+            slice("pub fn kick_transition(", "/// Scan, then make the device table"),
+            slice("pub fn discover(", "pub fn refresh_now("),
+        ];
+        for body in bodies {
+            for forbidden in [
+                "ASUS_PROVIDER",
+                "0B05:",
+                "36f9",
+                "XIBERIA",
+                "provider ==",
+                "provider.contains",
+                "vidpid.starts_with",
+                "id.contains",
+                "mark_bluetooth_",
+                "mark_presence(",
+                "apply_reading",
+                "ReadingUpdate",
+            ] {
+                assert!(
+                    !body.contains(forbidden),
+                    "orchestration branch \"{forbidden}\" belongs in an adapter/capability, not probe.rs"
+                );
+            }
+            assert!(body.contains("apply_sample") || body.contains("apply_watched"), "must go through unified apply");
+        }
+        // Capability and adapter logic lives in vov-hid::sampler.
+        let sampler = include_str!("../crates/vov-hid/src/sampler.rs");
+        for adapter in ["asus-ble", "asus-omni", "xiberia", "hidpp", "standard-ble"] {
+            assert!(sampler.contains(adapter), "missing adapter {adapter}");
+        }
     }
 }

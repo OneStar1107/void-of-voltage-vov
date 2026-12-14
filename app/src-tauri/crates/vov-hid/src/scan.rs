@@ -40,6 +40,9 @@ pub struct Candidate {
     /// Windows says the device is currently connected; false means the value is
     /// the last one it reported (the app greys it as asleep).
     pub connected: bool,
+    /// Wall-clock time when this endpoint's answer was actually obtained.
+    /// Preserved through the startup prefetch so a late write cannot extend online life.
+    pub sampled_at_ms: Option<u64>,
     /// ASCII diagnostic that ends up in the state log.
     pub note: String,
 }
@@ -454,18 +457,22 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                 .strip_prefix("DEV_")
                 .or_else(|| segment.strip_prefix("dev_"))
         });
-        let address = address.and_then(|text| u64::from_str_radix(text.trim(), 16).ok());
-        return address.and_then(|address| {
-            let status = crate::bt_gatt::status(address);
-            if status.charge.is_none() && status.battery.is_none() {
-                return None;
-            }
-            Some(QuickReading {
-                battery: status.battery,
-                charge: status.charge,
-                connected: true,
-            })
-        });
+        if let Some(address) = address.and_then(|text| u64::from_str_radix(text.trim(), 16).ok()) {
+            let sample = crate::bt_gatt::sample_force(address);
+            return match sample.status {
+                vov_core::sampling::SampleStatus::Verdict => Some(QuickReading {
+                    battery: sample.battery.map(i32::from),
+                    charge: sample.charge,
+                    connected: true,
+                }),
+                vov_core::sampling::SampleStatus::Alive => Some(QuickReading {
+                    battery: None,
+                    charge: None,
+                    connected: true,
+                }),
+                _ => None,
+            };
+        }
     }
     // 循环里若先试的端点不应答、后试的端点应答，这里记住失败的那次；
     // 全部走完仍没人应答才用它（例如有线模式下的接收器通道）。
@@ -658,6 +665,7 @@ pub fn scan() -> Scan {
                 charge_flag: reading.charging,
                 trust: "verified".to_string(),
                 connected: true,
+                sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
                 note: reading.note,
             }),
             Err(error) => match paired_pid {
@@ -678,6 +686,7 @@ pub fn scan() -> Scan {
                     charge_flag: None,
                     trust: "documented".to_string(),
                     connected: false,
+                    sampled_at_ms: None,
                     note: format!(
                         "paired pid {pid:04X}, no answer (asleep/off): {error}"
                     ),
@@ -740,6 +749,7 @@ pub fn scan() -> Scan {
                     charge_flag: reading.charging,
                     trust: "verified".to_string(),
                     connected: true,
+                    sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
                     note: reading.note,
                 });
             }
@@ -768,6 +778,7 @@ pub fn scan() -> Scan {
                     charge_flag: None,
                     trust: "verified".to_string(),
                     connected: false,
+                    sampled_at_ms: None,
                     note: error,
                 });
             }
@@ -813,6 +824,7 @@ pub fn scan() -> Scan {
                     charge_flag: reading.charging,
                     trust: "documented".to_string(),
                     connected: true,
+                    sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
                     note: reading.note,
                 });
             }
@@ -914,10 +926,13 @@ pub fn scan() -> Scan {
         let gatt = if will_connect {
             u64::from_str_radix(node.address.trim(), 16)
                 .ok()
-                .map(crate::bt_gatt::status)
+                .map(crate::bt_gatt::sample_force)
         } else {
             None
         };
+        let gatt_verdict = gatt.and_then(|sample| {
+            (sample.status == vov_core::sampling::SampleStatus::Verdict).then_some(sample)
+        });
         // 华硕蓝牙键盘按「厂商帧电量」为准；GATT 没有结论时绝不回退到 Windows 的缓存值。
         // 实测键盘未激活时 Windows PnP 仍回上次的 79，而 GATT 只剩全零心跳帧——官方应用
         // 此时什么都不显示；回退缓存会让旧电量在休眠时复活。
@@ -936,6 +951,23 @@ pub fn scan() -> Scan {
             Some((zh, en, _)) => (zh.to_string(), en.to_string()),
             None => (product.clone(), product.clone()),
         };
+        // Compare the vendor frame's level with the Windows PnP property when
+        // both exist. Agreement (within 1 pp timing skew) keeps the vendor value;
+        // a real conflict withholds the level instead of picking one arbitrarily.
+        // A charge-only vendor frame (battery None) never falls back to the
+        // cached PnP level. A device with no vendor frame uses PnP as its only source.
+        let gatt_battery = gatt_verdict.as_ref().and_then(|sample| sample.battery);
+        let windows_battery = reading.map(|value| value.clamp(0, 100) as u8);
+        let (source_battery, consistency) = if gatt_verdict.is_some() {
+            vov_core::sampling::reconcile_battery(gatt_battery, windows_battery)
+        } else {
+            (windows_battery, vov_core::sampling::Consistency::Single)
+        };
+        let battery = if gatt_keyboard && gatt_verdict.is_none() {
+            None
+        } else {
+            source_battery.map(i32::from)
+        };
         devices.push(Candidate {
             id: format!("bt-{}", node.key),
             vidpid: node.vidpid.clone().unwrap_or_default(),
@@ -946,22 +978,20 @@ pub fn scan() -> Scan {
             protocol: hid_battery::ID.to_string(),
             kind: kind.to_string(),
             conn: "bt".to_string(),
-            battery: if gatt_keyboard {
-                gatt.and_then(|status| status.battery)
-            } else {
-                gatt.and_then(|status| status.battery).or(reading)
-            },
+            battery,
             // Windows 只发布电量、不发布电源状态；但华硕私有 GATT 服务 `FFF0`
             // 的 `FFF2` 会直接告诉「在不在充电」（充电帧 byte1=01/byte8=01）。
             // 问不到就保持 None，让状态机按原有规则处理——绝不猜。
-            charge_flag: gatt.and_then(|status| status.charge),
+            charge_flag: gatt_verdict.as_ref().and_then(|sample| sample.charge),
             trust: "documented".to_string(),
-            connected: node.connected.unwrap_or(false) || live_hid_kind,
+            connected: will_connect,
+            sampled_at_ms: will_connect.then(|| vov_core::rules::now_millis().max(0) as u64),
             note: format!(
-                "standard Bluetooth battery, connected={}, profiles={:?}",
+                "standard Bluetooth battery, connected={}, consistency={:?}, profiles={:?}",
                 node.connected
                     .map(|value| value.to_string())
                     .unwrap_or_else(|| "unknown".to_string()),
+                consistency,
                 node.services
             ),
         });
@@ -997,6 +1027,7 @@ mod tests {
             charge_flag: None,
             trust: "documented".to_string(),
             connected,
+            sampled_at_ms: None,
             note: String::new(),
         }
     }

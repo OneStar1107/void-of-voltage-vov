@@ -9,6 +9,7 @@
 //! firmware byte, and every parser must reject a response it does not recognise
 //! instead of guessing.
 
+pub mod asus_ble;
 pub mod asus_omni;
 pub mod hid_battery;
 pub mod hidpp;

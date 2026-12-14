@@ -15,6 +15,7 @@ pub mod prefs;
 pub mod protocols;
 pub mod rules;
 pub mod samples;
+pub mod sampling;
 pub mod standard;
 pub mod store;
 pub mod view;
@@ -29,6 +30,8 @@ pub use model::{
 pub use power::{resolve, Signals, Transport, Watch};
 pub use prefs::Prefs;
 pub use samples::{Sample, Samples, Trend};
+pub use sampling::{PresenceEffect, PresenceInput, PresenceMemory, PresencePolicy, PresenceProfile, Sample as UnifiedSample, SampleStatus};
+pub use sampling as unified;
 pub use standard::{StandardView, StateDef};
 pub use store::{
     default_state_path, Applied, ReadingUpdate, StateFile, StateStore,

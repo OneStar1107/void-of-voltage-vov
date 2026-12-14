@@ -166,6 +166,10 @@ fn wide_text(pointer: *const u16) -> String {
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == crate::activity::WM_INPUT {
+        // Only the RAW Input header is read; see activity.rs.
+        crate::activity::on_wm_input(lp);
+    }
     if msg == WM_DPICHANGED {
         watch_scale();
     }
@@ -376,6 +380,9 @@ unsafe fn pump() {
     if hwnd.is_null() {
         eprintln!("E_THEME: watch window failed");
         return;
+    }
+    if !crate::activity::register(hwnd) {
+        eprintln!("E_THEME: raw input activity registration failed; using global mouse fallback");
     }
     // DBT_DEVNODES_CHANGED reaches every top-level window, but the interface
     // payloads (which say *arrived* instead of just "something changed") need a
