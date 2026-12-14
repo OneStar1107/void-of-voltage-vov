@@ -896,7 +896,10 @@ pub fn watch_wake(app: AppHandle) {
                     if row.gatt_keyboard {
                         let phase = *bt_phase.get(&row.id).unwrap_or(&0);
                         let fresh = status.fresh;
-                        if phase == 0 && !fresh {
+                        // 只要设备回了任何已知厂商帧（例如鼠标的 51 36 心跳），它在说话：
+                        // 不能因为没有 12 07 结论帧就误判休眠，也要能把已休眠的鼠标唤醒。
+                        let heard = status.alive || fresh;
+                        if phase == 0 && !fresh && !heard {
                             // 已经睡了就保持休眠，等真正的厂商帧（fresh）把它唤醒；
                             // 否则会陷入 休眠→连接→休眠 的循环。
                             if row.asleep {
@@ -927,7 +930,7 @@ pub fn watch_wake(app: AppHandle) {
                                 bt_false_since.remove(&row.id);
                                 bt_silent.remove(&row.id);
                                 // fall through: real charging frame -> apply immediately
-                            } else if fresh {
+                            } else if fresh || heard {
                                 // device is talking but still says not charging: stay
                                 // "connecting" until that is consistent for a while.
                                 bt_silent.remove(&row.id);
@@ -963,7 +966,7 @@ pub fn watch_wake(app: AppHandle) {
                                 continue;
                             }
                         }
-                        if fresh {
+                        if heard {
                             bt_silent.remove(&row.id);
                         }
                     }

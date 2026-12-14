@@ -69,6 +69,8 @@ struct Entry {
     misses: u8,
     /// 只要产出过一次结论，它就是真键盘——瞬断/异常帧永远不把它当成鼠标踢掉。
     recognized: bool,
+    /// 最近一次读到任何已知厂商帧（Verdict 或 NoVerdict）的时刻。
+    frame_at: Option<Instant>,
 }
 
 /// 一次蓝牙查询的结果：充电位与电量各自可为 None（那部分这帧没说）。
@@ -79,6 +81,9 @@ pub struct BtStatus {
     /// 最近一次结论是不是「刚刚从设备读到的」。旧结论被 HOLD 沿用时为 false——
     /// 调用方据此区分「设备在说话」和「只是记着上一次的值」。
     pub fresh: bool,
+    /// 刚刚是否读到了任何「认识的厂商帧」（哪怕这帧没带电量/充电位，如鼠标 51 36 心跳）。
+    /// 证明设备醒着、在回话，不能因为没拿到结论就把它标成休眠。
+    pub alive: bool,
 }
 /// 一个结论超过这么久没有被新的厂商帧确认，就不再算 fresh。
 const FRESH_FOR: Duration = Duration::from_millis(1200);
@@ -181,6 +186,10 @@ pub fn status(address: u64) -> BtStatus {
                 charge: Some(v.charging),
                 battery: v.battery,
                 fresh: now.duration_since(v.at) <= FRESH_FOR,
+                alive: entry
+                    .frame_at
+                    .map(|t| now.duration_since(t) <= FRESH_FOR)
+                    .unwrap_or(false),
             })
             .unwrap_or_default()
     };
@@ -220,15 +229,18 @@ pub fn status(address: u64) -> BtStatus {
                 at: now,
             });
             entry.recognized = true;
+            entry.frame_at = Some(now);
             entry.misses = 0;
             entry.next_try = Some(now + VERDICT_TTL);
             BtStatus {
                 charge: Some(charging),
                 battery,
                 fresh: true,
+                alive: true,
             }
         }
         ChargeSample::NoVerdict => {
+            entry.frame_at = Some(now);
             entry.next_try = Some(now + NOT_YET_RETRY);
             held(entry, now)
         }
