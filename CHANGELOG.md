@@ -16,7 +16,7 @@
    - 跨主版本（`0.x` → `1.0.0`）必须显式放行：`node tools/version-guard.mjs --allow-major`，不带参数一律判红。1.0 是「以后不再随便改接口」的承诺，不是号用完了的出口。
      这条只在**本地发版前**那道门生效；CI 的 tag 检查只看「tag 与文件一致 + 三段」（它拉不到历史标签，判断不了跨版本）。
 2. **写更新说明**：在 `CHANGELOG.md` 顶部加一节，日期用当天，只写用户能感知的新增与修复。**不写「验证」「未验证」「已知差别」「未完成」「已知限制」这类状态说明**——这一条固定执行，Release 说明直接用这一节。
-3. **构建**：`cmd /c "E:\sdk-nuget\build-vov.bat build --release"`（工作目录 `app/src-tauri`，先把运行中的 `vov.exe` 停掉）。
+3. **构建**：在 `app/src-tauri` 运行 `cargo build --release`（先把运行中的 `vov.exe` 停掉）；需要固定 MSVC / Windows SDK 环境时用本机脚本或 Developer PowerShell for VS 2022。
 4. **打包**：把 `vov.exe`、`deskband11lib.dll`、`README.md`、`README.en.md`、`CHANGELOG.md`、`LICENSE`、`TRADEMARK.md`、`RUN.txt` 放进 `dist/VOV-<版本>-win64/`，生成 `SHA256SUMS.txt`，压缩成同名 zip。
    **安装包**：`powershell -File tools/build-installer.ps1`。它通过 `tools/fetch-nsis.ps1` 找 `makensis`：`$env:NSISDIR` → PATH → 已安装的 NSIS → 仓库自带的 `tools/vendor/nsis-3.13-win64.zip` → winget，不再需要手工解压到 `%TEMP%\nsis310`。它把 `tools/installer/vov.nsi` 里的版本号、payload 一起打进 `dist\VOV<版本>.exe`（文件名是 应用名+版本号，跟 TIM 一样）；装完在「设置 → 应用」里有卸载条目，卸载问你是否保留 `%APPDATA%\VOV`。
 5. **跑一遍**：解压后的 `vov.exe` 必须能启动、任务栏与小组件正常，再发布。
@@ -335,7 +335,7 @@
 
 **托盘图标：一个外设一个图标，三套皮肤在同一个位置原地换样式；清掉 Windows「其他系统托盘图标」里的重复 VOV 行**
 
-- 根因：Windows 的 `HKCU\Control Panel\NotifyIconSettings` 一条按「可执行文件路径 + uID」存一行。同一设备在三套皮肤里本来就是同一个 uID，换皮肤不会多出行；真正会多出来的是**另一份 exe**——每个从新文件夹跑过的构建（`E:\vov-verify\...`、旧 checkout、`target\debug`）都会留下自己的一整套应用图标 + 外设图标，而旧清理只删除「文件已经不存在」的路径，这些目录还在的副本就永久留在列表里，看起来就是一排一模一样的 Void Of Voltage。
+- 根因：Windows 的 `HKCU\Control Panel\NotifyIconSettings` 一条按「可执行文件路径 + uID」存一行。同一设备在三套皮肤里本来就是同一个 uID，换皮肤不会多出行；真正会多出来的是**另一份 exe**——每个从新文件夹跑过的构建（临时验证目录里的副本、旧 checkout、`target\debug`）都会留下自己的一整套应用图标 + 外设图标，而旧清理只删除「文件已经不存在」的路径，这些目录还在的副本就永久留在列表里，看起来就是一排一模一样的 Void Of Voltage。
 - 现在启动时按「这一行属于哪份 exe」分类：其它 vov.exe 副本的行、旧的隐藏通知图标（0x50F0–0x50FF）、早期 demo 行一律删除；**当前这份 exe 的应用图标和外设图标一行都不动**，所以在 Windows 里摆好位置的外设图标，重启后不会再被清掉重来。
 - 每次托盘同步之后再跑一次孤儿行清理：当前 exe 里 uID 落在 0x5100–0x51FF、但这一轮没有任何图标在用的行会被删掉（改名/移除过的设备不会留下一行点不动的 VOV）。存活的 uID 与通知用的隐藏图标始终保留。
 - 换皮肤 / 换任务栏明暗 / 改类型角标现在会真的重绘：托盘同步签名以前只有「设备 id + 状态 + 电量」，这三样不变就不重画，所以切成另一套皮肤后托盘图标还留在上一套的边框里，要等电量变一次才换。现在皮肤、任务栏明暗、角标都进签名，`NIM_MODIFY` 原地换图，uID 不变、Windows 设置里的位置也不变。

@@ -1,38 +1,66 @@
 # -*- coding: utf-8 -*-
+"""Build assets/readme/startup.png from docs/media/raw096/boot-clean.log (one 0.9.6 launch)."""
 from PIL import Image, ImageDraw, ImageFont
-ROOT = r"E:\项目\Void Of Voltage（VOV）"
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RAW = os.path.join(ROOT, "docs", "media", "raw096", "boot-clean.log")
+OUT = os.path.join(ROOT, "assets", "readme", "startup.png")
 BG = (10, 10, 12); INK = (245, 245, 247); MUT = (150, 150, 158); LINE = (54, 54, 60)
 en = lambda s, b=False: ImageFont.truetype("C:/Windows/Fonts/seguisb.ttf" if b else "C:/Windows/Fonts/segoeui.ttf", s)
 mono = lambda s: ImageFont.truetype("C:/Windows/Fonts/consola.ttf", s)
-RED = (255, 0, 44); BLUE = (110, 160, 255)
-W, H = 1600, 520
+RED = (255, 0, 44); BLUE = (122, 167, 255); GREEN = (110, 210, 150); PURPLE = (200, 170, 255); YELLOW = (255, 200, 110)
+
+def load_marks():
+    marks = {}
+    with open(RAW, encoding="utf-8-sig") as fh:
+        for line in fh:
+            line = line.rstrip("\r\n")
+            if "\t" not in line: continue
+            ms, name = line.split("\t", 1)
+            try: ms = int(ms)
+            except ValueError: continue
+            key = name.split(":")[0].split(" ")[0]
+            if name.startswith("settings-ready:panel"): key = "settings-ready:panel"
+            if key not in marks:
+                marks[key] = (ms, name)
+    return marks
+
+marks = load_marks()
+def ms(key): return marks[key][0]
+
+W, H = 1600, 640
 im = Image.new("RGB", (W, H), BG); d = ImageDraw.Draw(im)
-d.text((48, 28), "COLD START, MEASURED — RELEASE · 150% · 5 DEVICES", font=en(24, True), fill=INK)
-d.text((48, 66), "one run, boot.log marks; the band's first frame uses the last known reading", font=mono(13), fill=MUT)
-left, right, axis_y = 340, 1520, 340
-max_ms = 900
-X = lambda ms: left + (right - left) * ms / max_ms
-d.text((X(36) + 8, 96), "first WebView2 window", font=mono(11), fill=(120, 140, 175))
-d.rectangle([X(36), 118, X(389), axis_y - 10], fill=(22, 26, 36))
-d.line([(left, axis_y), (right, axis_y)], fill=LINE, width=1)
-for tick in range(0, 1000, 100):
-    x = X(tick)
-    d.line([(x, axis_y - 5), (x, axis_y + 5)], fill=LINE, width=1)
-    d.text((x - 14, axis_y + 14), str(tick), font=mono(11), fill=MUT)
-marks = [
-    (0, "process created", 0, MUT),
-    (18, "loader + runtime", 1, MUT),
-    (36, "tray icon", 2, (110, 210, 150)),
-    (389, "band window", 3, BLUE),
-    (526, "band chips", 4, RED),
-    (754, "first new reading", 5, (200, 170, 255)),
-]
-for ms, label, row, color in marks:
-    x = X(ms); y = 132 + row * 34
-    d.line([(x, y + 8), (x, axis_y)], fill=(color[0] // 3, color[1] // 3, color[2] // 3), width=1)
-    d.ellipse([x - 5, y, x + 5, y + 10], fill=color)
-    d.text((left - 10, y - 3), str(ms) + " ms", font=mono(12), fill=color, anchor="ra")
-    d.text((x + 14, y - 3), label, font=en(13), fill=INK)
-d.text((48, H - 40), "The tray is already in the millisecond range. The band is bounded by the first WebView2 window, not by VOV's own setup (30 ms).", font=en(12), fill=MUT)
-im.save(ROOT + r"\assets\readme\startup.png")
-print("startup.png", im.size)
+d.text((48, 26), "STARTUP, MEASURED — RELEASE 0.9.6 · 150% · ONE LAUNCH", font=en(24, True), fill=INK)
+d.text((48, 64), "boot.log marks, 6 devices in the table, warm OS cache; the tray and taskbar band are native, only the panel uses WebView2", font=mono(12), fill=MUT)
+
+def chart(title, keys, labels, colors, max_ms, ticks, left, right, y0, notes):
+    d.text((left, y0 - 44), title, font=en(13, True), fill=MUT)
+    axis_y = y0 + len(keys) * 30 + 6
+    X = lambda t: left + (right - left) * t / max_ms
+    d.line([(left, axis_y), (right, axis_y)], fill=LINE, width=1)
+    for t in ticks:
+        x = X(t)
+        d.line([(x, axis_y - 4), (x, axis_y + 4)], fill=LINE, width=1)
+        d.text((x, axis_y + 10), str(t), font=mono(10), fill=MUT, anchor="ma")
+    for i, (key, label, color) in enumerate(zip(keys, labels, colors)):
+        v = ms(key); x = X(v); y = y0 + i * 30
+        d.line([(x, y + 4), (x, axis_y)], fill=(color[0] // 3, color[1] // 3, color[2] // 3), width=1)
+        d.ellipse([x - 5, y, x + 5, y + 10], fill=color)
+        d.text((left - 12, y - 3), f"{v} ms", font=mono(12), fill=color, anchor="ra")
+        d.text((x + 12, y - 3), label, font=en(13), fill=INK)
+    return axis_y
+
+y = 140
+a1 = chart("NATIVE SURFACES · 0–100 ms",
+           ["process-age", "tray-ready", "band-window", "band-first-frame", "band-attached"],
+           ["process-age marker", "tray icon ready", "VovBandHost window created", "band first frame on screen", "band attached to taskbar layout"],
+           [MUT, GREEN, BLUE, RED, PURPLE], 100, range(0, 101, 10), 166, 1520, y, "")
+y = a1 + 70
+a2 = chart("WEBVIEW2 PANEL & FIRST FULL SCAN · 0–7500 ms",
+           ["panel-prebuild-begin", "settings-ready:panel", "discover-scan-done", "working-set-trimmed"],
+           ["panel window prebuilt", "panel page ready (settings 01)", "first full scan finished", "working-set trim"],
+           [MUT, BLUE, YELLOW, GREEN], 7500, range(0, 7501, 500), 166, 1520, y, "")
+d.text((48, H - 46), "The native tray appears at 30 ms and the band draws its first frame at 74 ms; the WebView2 panel is created later, off the startup path.", font=en(12), fill=MUT)
+im.save(OUT, optimize=True)
+print(OUT, im.size, os.path.getsize(OUT))

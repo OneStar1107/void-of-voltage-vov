@@ -3,30 +3,41 @@ Void Of Voltage (VOV) 0.9.6 - portable build
 1. Unzip anywhere.
 2. Run vov.exe. No admin rights, no services, no device writes.
 3. Left click the tray icon opens the panel. Right click opens the VOV menu
-   (it follows the skin): refresh now / start with Windows / taskbar position /
-   settings / quit.
+   (it follows the skin): refresh now / start with Windows / taskbar position
+   (side left or right, align left / centre / right) / settings / quit.
 4. Only one copy runs at a time: a second launch exits immediately.
-5. Reads: ASUS Omni (0xFF00 keyboard, 0xFF01 mouse, paired PIDs), ASUS
-   Bluetooth vendor GATT (FFF0/FFF2: keyboard 12 01, mouse 12 07), XIBERIA T7
-   (36F9:F008, 55 65 00) and T7 GT (36F9:F009, 55 10 01 00), Logitech HID++
-   2.0 (0x1000/0x1001/0x1004), Windows Bluetooth battery. Read-only queries only.
-6. A device that does not answer keeps its last reading and greys out; it never
-   shows 0%. A device that answered a moment ago and is silent now (the T7 GT
-   rebuilding its 2.4G link takes about nine seconds) shows "connecting" instead
-   of the old percentage: three dots in the taskbar chip, the state word in the
-   hover label. A T7 GT answering with its 2.4G link down (charging dock or USB
-   cable) is reported as charging on USB power, with the last real level.
-7. Read cadence follows Settings > Reading (1/5/15/30 min); the two ASUS Omni
-   channels are polled on their own - 500 ms while you are at the keyboard, 2 s
-   idle. ASUS Bluetooth peripherals are read on demand and wake on keyboard or
-   mouse input; a sleeping Bluetooth keyboard stops being polled. A
-   HID device that is plugged in or removed is read at once, then re-read for
-   the next 7 s. A 2.4G channel that stops answering is called asleep after
-   four silent passes (about 2 s at the fast cadence).
-   The taskbar strip and the desktop widget show at most four devices, in every skin.
-8. Update check: on by default at launch (one request to GitHub), and the
-   "check for updates" button downloads, installs and restarts VOV in place.
-   Turn the launch check off in Settings > General > Updates.
-9. State lives in %APPDATA%\VOV; delete that folder for a clean start.
+5. Reads: ASUS Omni (0xFF00 keyboard, 0xFF01 mouse, wired 0x1C24 / 0x1A70,
+   64-byte vendor report, paired PIDs 0x1C25 / 0x1A72), ASUS Bluetooth vendor
+   GATT (FFF0/FFF2: keyboard 12 01 and AA 55, mouse 12 07; 12 14 and known
+   heartbeats are alive-only), XIBERIA T7 (36F9:F008, 55 65 00) and T7 GT
+   (36F9:F009, 55 10 01 00; a link-down empty reply means on power), Logitech
+   HID++ 2.0 (0x1000/0x1001/0x1004, HID++ 1.0 0x07 fallback), Windows
+   Bluetooth battery. Read-only queries only.
+6. A device with no trusted level shows an em dash, never 0%. A device with
+   no reply keeps its last measured level and dims. After input activity or a
+   wake it first shows "connecting" (three dots in the taskbar chip) until a
+   fresh real verdict arrives. A channel that stays unreachable, or has no
+   fresh reading for 30 minutes, reads "not connected" while keeping the last
+   real level. A T7 GT answering with its 2.4G link down (charging dock or USB
+   cable) is reported as on power, with the last real level.
+7. Periodic reads follow Settings > Reading (1 / 5 / 15 / 30 min, default 5).
+   With charge boost on, a charging device is read at most every minute; when
+   all devices are asleep or unavailable the interval doubles, capped at one
+   hour. A foreground fullscreen game or presentation pauses the periodic
+   scan. The wake watcher polls only when a charging, sleeping, transition or
+   T7 row needs it: 250 ms while charging, 500 ms with input activity, 2 s
+   idle. Sleeping rows are re-read only on activity from that device, a device
+   notification or resume. A HID arrival is debounced 40 ms, read in full and
+   followed at 0 / 150 / 400 / 900 / 1800 ms; T7 transitions probe at
+   0 / 80 / 160 / 320 / 640 / 1200 / 2000 ms.
+   The taskbar band and desktop widget show at most four devices, in every skin.
+8. Update check: on by default about six seconds after launch (a redirect query
+   on github.com/Ysto1oarX/VOV/releases/latest plus a HEAD request for the zip
+   size, GitHub API only as fallback). The "check for updates" action downloads,
+   installs and restarts VOV in place. Turn the launch check off in
+   Settings > General > Updates.
+9. State lives in %APPDATA%\VOV (state.json, notify-state.json, pet) and
+   %LOCALAPPDATA%\VOV (logs, taskbar side/alignment, update staging). Delete
+   both for a clean start; WebView2 cache lives in %LOCALAPPDATA%\com.vov.desktop.
 10. License: GNU GPL v3.0 only (GPL-3.0-only); see LICENSE. Brand assets are
     not licensed under the GPL (TRADEMARK.md).

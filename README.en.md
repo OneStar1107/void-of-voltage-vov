@@ -2,9 +2,9 @@
 
 # Void Of Voltage
 
-**Every peripheral battery, right on the taskbar. Read-only, no admin, no service, zero telemetry.**
+**See every peripheral's battery right on the Windows taskbar. Read-only, no administrator, no service, zero telemetry.**
 
-[Demo](#demo) · [Capabilities](#capabilities) · [Details](#details) · [Quick start](#quick-start) · [Build from source](#build-from-source) · [Docs](#documentation-map) · [Privacy & security](#privacy-and-security) · [License](#license) · [中文](README.md)
+[Demo](#demo) · [Core capabilities](#core-capabilities) · [Project highlights](#project-highlights) · [Project details](#project-details) · [Quick start](#quick-start) · [Build from source](#build-from-source) · [Documentation](#documentation) · [Privacy and security](#privacy-and-security) · [License](#license) · [中文](README.md)
 
 ![release](https://img.shields.io/github/v/release/Ysto1oarX/VOV?label=release&color=FF002C)
 ![platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563EB)
@@ -15,74 +15,87 @@
 
 <img src="assets/readme/hero.png" width="100%" alt="VOV three skins: VOID, AURORA and PORCELAIN device pages">
 
-<sub>VOID / AURORA / PORCELAIN: one device truth, three structures, not three recolors. 150%, real windows.</sub>
+<sub>VOID / AURORA / PORCELAIN: one set of device facts, three structures, not three colour swaps. 150%, real windows.</sub>
 
 </div>
 
 ---
 
-## What it is
+## What this is
 
-VOV puts the battery level of your mouse, keyboard, headset and controller where you already look: the taskbar, the notification area, a desktop widget, and a panel that opens in place.
+Void Of Voltage (VOV) puts the battery level of your mouse, keyboard, headset and controller where you already look: the taskbar, the notification area, a desktop widget, and a panel that is one click away.
 
-It only sends query reports. It never writes lighting, DPI, polling rate or macros. It installs no service and no driver, asks for no administrator rights, ships zero telemetry, and stays offline except for the update check you allow.
+It only sends query reports; it never writes lighting, DPI, polling rate or macros. No service, no driver, no administrator, no telemetry. Network access happens only for the optional launch update check and the manual "Check for updates" action.
 
 | Surface | What you see | How the three skins differ |
 | --- | --- | --- |
-| **Taskbar band** | Up to four devices, four forms, left or right side | Slots, figures, brand marks, dividers, rings and ticks are redrawn per skin |
-| **Notification area** | App icon plus per-device icons; tooltip reads name · level · state | Three frames for the device icons: bare / thin ring / double rule |
-| **Panel** | Search, pin, rename, hide, per-device surface switches | Instrument column / glass cards / paper receipt |
-| **Desktop widget** | Six forms, three sizes, four anchors, pet and charge motion | The same form gets three materials and typographies |
+| **Taskbar band** | Up to 4 visible devices with live levels in four forms; docked left by default or moved to the right (always right-aligned there); display only, never steals focus | Slots, type, brand mark, rules, arcs and ticks are drawn natively per skin |
+| **Notification area** | One app icon; optional per-device icons with a "name · level · state" tooltip | Three device-icon frames: none / thin ring / double square |
+| **Panel** | Search, pin and drag-reorder; per-device switching lives in Settings | Single-column instrument / two-column cards / paper receipt |
+| **Desktop widget** | Six forms, three sizes, four placements, four built-in characters and custom art | Every form has its own material and typography on each skin |
 
-Four rules run through every surface: **no reading shows —, never 0%**; **queries only, no device writes**; **zero frames at rest**; **never takes focus, never enters Alt+Tab**.
+Four rules run through every surface: **a missing level is —, never 0%**; **queries only, no device writes**; **zero frames while idle**; **no focus theft, never in Alt+Tab**.
 
 ## Demo
 
-<img src="assets/readme/demo.gif" width="100%" alt="Three skins: device page, appearance (taskbar form), widget">
+<img src="assets/readme/demo.gif" width="100%" alt="Three skins: device page, appearance (taskbar forms), widget">
 
-<sub>Three skins × device page / appearance / widget, all captured from real windows. No composited UI.</sub>
+<sub>Three skins × Devices / Appearance / Widgets, all captured from real 0.9.6 windows; no synthetic interface.</sub>
 
-## Capabilities
+## Core capabilities
 
 | Capability | What it does |
 | --- | --- |
-| **Four taskbar forms** | Icon + figure, capsule, ring, dial; each skin has its own size and drawing, and the strip drops devices instead of clipping |
-| **Avoidance and fullscreen** | Centre and left alignment read the real app button group; fullscreen, third-party docks and auto-hide each have a defined resting place |
-| **Three tray icon sets** | Brand mark as the progress bar, three level colours, charge bolt; white ink on a dark taskbar, dark ink on a light one |
-| **Three panel structures** | Instrument column / card grid / paper receipt, over one set of search, pin, rename, hide and surface switches |
-| **Six widget forms** | Multi-device, ring, squircle, capsule, classic battery, light digits; S / M / L sizes, four anchors |
-| **Real read paths** | ASUS Omni, ASUS Bluetooth vendor GATT, XIBERIA T7 / T7 GT, Logitech HID++ 2.0, Windows Bluetooth battery; query only, never write |
-| **Six states** | OK / low / charging / full / asleep / unknown, plus connecting and unplugged |
-| **Eight settings pages** | Devices / appearance / widget / alerts / reading / general / statistics / about; every change is written immediately |
-| **Follows Windows light and dark** | The taskbar band and tray icons switch ink live; panels and settings keep their own skin |
-| **Bilingual and accessible** | One i18n set; Esc closes, focus wraps, reduced motion has two channels, aria and title are hydrated |
+| **Four taskbar forms** | Icon + figure, capsule, ring and dial; each skin has its own sizes and drawing, and drops devices by available width instead of clipping |
+| **Avoidance and fullscreen yield** | Positions itself from the real taskbar button group; drops 4 → 3 → 2 → 1 when space runs out; handles fullscreen, auto-hide and third-party docks |
+| **Three tray device-icon frames** | Brand mark as a level bar, three level colours, charging bolt; device icons are off by default and enabled per device in Settings 01 |
+| **Three panel structures** | Instrument list / card grid / paper receipt; the same search, pin, drag and keyboard reorder on all three |
+| **Six widget forms** | Multi-device, ring dial, squircle, wide capsule, classic battery, light digits; S / M / L sizes and four placements |
+| **Real read-only readers** | ASUS Omni, ASUS Bluetooth vendor GATT, XIBERIA T7 / T7 GT, Logitech HID++ 2.0 and the Windows Bluetooth battery property |
+| **State and power kept apart** | Normal / low / charging / full / asleep / connecting / unavailable, plus Not connected when the channel is unreachable; PowerState is six separate labels |
+| **Unified sampling and consistency** | Each poll is a verdict, heartbeat, miss or skip; vendor level and Windows cache must agree within 1 percentage point, otherwise the last measured level is kept |
+| **Eight Settings pages** | Devices / Appearance / Widgets / Alerts / Reading / General / History / About; every change saves immediately, there is no Save button |
+| **Bilingual and accessible** | One i18n source; Esc closes, focus wraps, reduced-motion works on two channels, aria/title hydrate; the band and tray icons follow Windows light/dark |
 
-Layering, startup and performance numbers live in [ARCHITECTURE.md](ARCHITECTURE.md); per-item evidence and acceptance in [VERIFICATION.md](VERIFICATION.md).
+Layering, startup and performance data live in [ARCHITECTURE.md](ARCHITECTURE.md); evidence and acceptance live in [VERIFICATION.md](VERIFICATION.md).
 
-## Three skins
+## Project highlights
 
 <img src="assets/readme/panels.png" width="100%" alt="Three panels: VOID, AURORA and PORCELAIN">
 
-<sub>Same devices, same moment, same 150% scale. Width, grouping, figures and dividers differ.</sub>
+<sub>Same devices, same moment, same 150% scale. Their sizes, grouping, figure type and separators all differ.</sub>
 
-- **VOID · dark workbench**: a 01–08 index rail, monospaced figures, small caps labels, 2px red ticks; the panel is a single instrument column where pin and hide appear on hover.
-- **AURORA · light glass**: two columns of cards, hairline borders, soft shadows, no hard dividers; blue only in rings, the star and the charge slot.
-- **PORCELAIN · paper receipt**: paper white, serif figures, double rule, dotted dividers, a torn edge; it reads like a freshly printed battery slip.
+- **VOID · dark workbench**: Settings has a 01–08 index rail and a live preview column. The panel is a single-column instrument list with monospaced figures, a 2px red hover rule, a white pin line and a red cursor on hover.
+- **AURORA · light cards**: pale cards and thin rings. The panel is a two-column white-card grid with a soft shadow and a blue pin star. Glass belongs to the widget and taskbar preview; blue appears only in rings, stars and the charging mark.
+- **PORCELAIN · paper receipt**: Settings reads like a contents page. The panel is a paper-white receipt with serif figures, dotted leaders, a torn bottom edge, a total and an average.
 
-> The three skins share one device truth and one set of surface rules. Switching a skin only swaps the document: no new window, no shift, no white flash, and the current section is kept.
-
-## Details
+> All three skins share the same device facts and surface rules. Changing skin in **Settings** swaps the document in place: same window, same size, same section. The panel, widget and tray menu redraw in the current skin.
 
 <details>
-<summary><b>Icon + figure: type watermark and sleep</b></summary>
+<summary><b>Taskbar band: three skins × four forms</b></summary>
 
-<img src="assets/readme/chips.png" width="100%" alt="Taskbar chips across three skins: type watermark, sleep ring, charge bolt, full tick">
+<img src="assets/readme/band-forms.png" width="100%" alt="Three skins × four native taskbar forms: icon plus figure, capsule, ring and dial">
 
-<sub>1:1 crops from real 150% windows; the magnified row is NEAREST 3×. From the left: a sleeping mouse at 85%, a sleeping keyboard at 77%, a full headset at 100%.</sub>
+<sub>1:1 crops of the real taskbar at one moment with one set of devices; top to bottom in each column: icon + figure, capsule, ring and dial.</sub>
 
-A chip is not an icon plus a percentage. The brand mark sits left, the figure in the middle, and behind the figure sits a 21px device-type outline — one each for mouse, keyboard, headset and controller, 17% ink, right end only. A logo and an outline at the same size would tangle, so the type hint steps behind the figure: read the type, then the number.
+The band is drawn natively with GDI+ in `vov-band`, in a layered window owned by the taskbar; it does not keep a WebView2 alive. The box is 32 DIP tall and chips are 26–30 DIP. It docks left by default and can be moved to the right in the tray menu, where it is always right-aligned. Both ends read the real app-button group and notification-area boundary; with less than 88 DIP free the strip hides. Up to 4 devices fit (AURORA capsules on the right fit 3 because four are wider than the 420 DIP box).
 
-Sleep is a first-class state, not "no reading": decoration drops to 38%, the figure keeps the last real reading, and a 4px hollow ring lights up top-left. Full draws a tick, charging draws a bolt, and only a missing reading shows —. Three skins draw it in three typographies: VOID monospaced with a 2.5px rule, AURORA light with a 1px arc, PORCELAIN serif with a 1px ink line. Watermark, ring, bolt and tick are absolutely positioned and never change the slot width.
+Chips are display only: they do not react to clicks or open the panel. Hovering shows a native GDI tooltip reading "name · level · state". The real band follows the Windows taskbar light/dark mode; the preview in Settings stays dark.
+
+</details>
+
+## Project details
+
+<details>
+<summary><b>Icon + figure: type watermark and states</b></summary>
+
+<img src="assets/readme/chips-en.png" width="100%" alt="Taskbar chips in three skins: type-outline watermark, reading, question mark, full check and brand mark">
+
+<sub>1:1 crops of the real 150% taskbar; zooms are NEAREST 3x. Measured state: ROG Gladius III AP 100% not connected, ROG Azoth X 87% not connected, XIBERIA T7 GT 100% full.</sub>
+
+A chip is not just "an icon plus a percentage". The brand mark sits on the left, the figure in the middle, and a device-type outline sits behind the figure at the right end at 17% ink: mouse, keyboard, headset and gamepad each have a contour. It exists only in the icon + figure form at 21px on VOID and PORCELAIN and 20px on AURORA; capsule, ring and dial carry none.
+
+States are first-class. Asleep keeps the last real reading, drops the trim (brand mark, arc, rule, bolt, check) to 38% and lights a hollow ring at the top-left. Full is a check, charging is a bolt; Not connected and connection timeout use neutral ink with a question mark, and Connecting shows three dots without highlighting the figure. Without a trusted level the chip shows —, never 0%. Watermark, hollow ring, bolt and check are positioned layers with no slot width, so a state change never makes a chip wider.
 
 </details>
 
@@ -93,12 +106,12 @@ Sleep is a first-class state, not "no reading": decoration drops to 38%, the fig
 
 <img src="assets/readme/brand-marks.png" width="100%" alt="Brand marks in dark and light taskbars with four level colours">
 
-<sub>Real 24px icons exported from a running VOV with `--dump-icons`; magnified NEAREST 2×.</sub>
+<sub>Real 24px device icons exported from the running VOV with <code>--dump-icons</code>; zooms are NEAREST 5x.</sub>
 
-- The app icon is a 24px ghost with a bolt; device icons use the brand mark as the progress bar, in three level colours: red at or below 20%, amber 21–50%, green 51–100%.
-- While charging the mark shrinks to 18px and a bolt floats top-right; with no reading only the base is drawn and the tooltip shows —.
-- Three frames: bare for VOID, a thin ring for AURORA, a double rule for PORCELAIN; unknown brands get a rounded square with a dash.
-- Device icons start in the Windows overflow area and can be pinned per device on settings page 01. The context menu keeps five items: refresh, start with Windows, taskbar side, settings, quit.
+- The app icon is a 24px ghost with a bolt and has the tooltip "Void Of Voltage · peripheral battery". Left click toggles the panel; right click opens the skinned menu.
+- **Device icons are off by default.** They appear only after the per-device "Tray" switch in Settings 01 is turned on; their position is managed by Windows under "Other system tray icons". Each icon uses the brand mark as a level bar with three colours: ≤20% red, 21–50% yellow, 51–100% green. Charging adds a bolt at the top-right; the tooltip reads "name · level · state".
+- Three frames: none on VOID, a thin ring on AURORA and a double square on PORCELAIN. A device without a brand mark gets the shared rounded square with a dash.
+- The right-click menu has five actions: Refresh now / Start with Windows / Taskbar position (side left or right, align left, centre or right) / Settings / Exit VOV. A right-side band always keeps right alignment.
 
 </details>
 
@@ -107,83 +120,100 @@ Sleep is a first-class state, not "no reading": decoration drops to 38%, the fig
 
 <img src="assets/readme/brand-marks-list.png" width="100%" alt="All 75 brand marks in dark and light taskbar ink">
 
-<sub>75 brands, one ink set per taskbar theme, every mark taken from the same 24×24 path the product draws.</sub>
+<sub>75 brands in both dark and light taskbar ink; every mark comes from the same 24×24 path the product draws.</sub>
 
-- Nine brands use their official simplified mark (Simple Icons, CC0 graphic data): ROG eye, Logitech G, Razer, SteelSeries target, Xbox, PlayStation, Microsoft square, Sennheiser, Poly.
-- The other 66 are traced pixel by pixel from official art into 24×24 monochrome vectors: the Switch double Joy-Con, Corsair sails, the Kingston head, the Wooting frame, HHKB, Realforce, IQUNIX, VGN, Finalmouse, Keychron, KZZI, NewMen and more — no hand-drawn approximations.
-- Each mark is a single 24×24 path with no background, gradient or embedded bitmap. `assets/brand-svg/` ships three exports: `<id>.svg` (`fill="currentColor"`), `light/` (dark ink) and `dark/` (light ink).
-- Band, panel, settings, widget and tray all read the same path: `app/ui/brand-marks.js` is the single source, and `tools/build-band-marks.mjs` / `tools/build-tray-marks.mjs` generate the native table and the tray bitmaps.
+- Nine brands use official simplified marks from Simple Icons (CC0 graphic data): ROG, Logitech, Razer, SteelSeries, Xbox, PlayStation, Microsoft, Sennheiser and Poly.
+- Twenty-three are traced as 24×24 monochrome silhouettes from official reference images supplied by the user: Nintendo Joy-Con, Flydigi, XIBERIA, Cherry, Corsair, ZOWIE, Kingston, Dareu, Rapoo, A4Tech, Machenike, Darmoshark, Wooting, HHKB, Realforce, IQUNIX, Langtu, Hexcore, HyperX, Turtle Beach, Edifier, iKF and 8BitDo.
+- The rest use VOV's own single-line geometric wordmark fallback generated by `tools/make-brand-monograms.mjs`. All three are manufacturer trademarks used only to indicate which brand a device belongs to; see [TRADEMARK.md](TRADEMARK.md).
+- Every mark is a 24×24 path with no background, gradient or embedded bitmap; `assets/brand-svg/` provides three exports: `<id>.svg` (`fill="currentColor"`), `light/` (dark ink) and `dark/` (light ink).
+- Chips, panels, Settings, widgets and the tray share one path: `app/ui/brand-marks.js` is the single source; `tools/build-band-marks.mjs` and `tools/build-tray-marks.mjs` generate the band and tray bitmaps.
 
 </details>
 
 <details>
 <summary><b>Panel</b></summary>
 
-- Search with Ctrl+K; pinning has no cap, the newest pin leads, and unpinning returns the row to its place in the device table.
-- Rename (32 characters), hide / show again, forget a device; hidden devices stay under "not on the taskbar" instead of disappearing.
-- Per-device switches for the tray, taskbar and widget surfaces; online, asleep and hidden groups.
-- Close by clicking outside, by Esc, or with the panel close button. Pinning only changes the panel list; the band and the widget keep the device-table order so no two surfaces tell different stories.
+- All three panels support Ctrl+K search, click-to-pin on a row or card, drag reorder and Alt+↑/↓ keyboard reorder. Pinning has no limit; the newest pin sits first, and clicking again unpins and restores the device-table position. Order is persisted.
+- The panel is an overview of visible devices: it is not filtered by surface switches and does not list hidden devices. Rename (up to 32 characters), hide / restore, remove and the per-device Tray / Taskbar / Widget switches all live in **Settings 01 Devices**.
+- Click outside the panel, press Esc or use its own close button. PORCELAIN's ⋯ menu offers Refresh snapshot / Close panel; Esc closes the menu first.
+- Pinning changes panel order and also affects the widget's Featured-only filter and preferred device. The taskbar band keeps the device-table order, so the surfaces never fight over position.
 
 </details>
 
 <details>
-<summary><b>Desktop widget</b></summary>
+<summary><b>Desktop widgets</b></summary>
 
-<img src="assets/readme/widget-forms.png" width="100%" alt="Six real widget forms in the VOID skin">
+<img src="assets/readme/widget-forms.png" width="100%" alt="Six real widget forms on the VOID skin">
 
-<img src="assets/readme/widget-void.png" width="46%" align="right" alt="The VOID multi-device widget on a desktop">
+<img src="assets/readme/widget-void.png" width="40%" align="right" alt="The VOID multi-device widget window">
 
-Six forms: multi-device, ring, squircle, capsule, classic battery, light digits; three sizes S / M / L (0.8 / 1 / 1.25), up to four devices.
+Six forms: multi-device, ring dial, squircle, wide capsule, classic battery and light digits; three sizes S / M / L (0.8 / 1 / 1.25), up to 4 devices.
 
-- Four anchors: free card, centred above the taskbar, right screen edge, top-right floating badge; a fixed anchor cannot be dragged.
-- Free dragging snaps to an 8px grid, is clamped to the work area and springs back past the edge; the position survives a restart.
-- Lock, click-through and charge motion switches; four built-in pixel pets that follow the main device state, or bring your own PNG / GIF / WebP / JPEG (up to 4 MB).
-- Transparent, borderless, never takes focus, never enters Alt+Tab; zero frames at rest.
+- Four placements are wired: card window (free drag), centred above the taskbar, right side of the screen, and a floating icon at the top-right. The icon mode is a fixed 80px window with a 64px badge; it ignores form and size and hides the character. Only the card can be dragged.
+- Free drag snaps to an 8px grid, clamps to the work area and eases back over 8 frames when released out of bounds; position persists across restarts.
+- Four built-in characters (slime, ghost, cat, robot) are drawn differently per skin: pixel type on VOID, light-band SVG on AURORA and ink line art on PORCELAIN. Custom PNG / GIF / WebP / JPEG art up to 4 MiB is supported.
+- Switches: lock position, mouse click-through (the 24px grip at top-right still drags), and charging style. Transparent, borderless, never takes focus and stays out of Alt+Tab; zero frames when idle.
 
 </details>
 
 <details>
-<summary><b>Settings, wizard and alerts</b></summary>
+<summary><b>Settings, wizard and notifications</b></summary>
 
-| Surface | Detail |
+| Surface | Details |
 | --- | --- |
-| **Eight settings pages** | Devices / appearance / widget / alerts / reading / general / statistics / about; each skin has its own structure, the window is always 1120×780 |
-| **Device wizard** | Pick the device, pick a method (estimate / capture / AI), verify; estimates are marked as such and a real reading overrides them |
-| **Alerts** | Low, full and charging each have their own switch and six hours of memory across restarts; copy states the fact and the next step, no emoji |
-| **Hover label** | Name · level · state in three skins and three inks; a native popup that appears while the pointer rests on a chip |
+| **01 Devices** | Online / asleep / hidden groups; click a name to rename (≤32 characters); per-device Tray, Taskbar and Widget switches; pin, hide / restore, remove; drag or Alt+↑/↓ to reorder |
+| **02 Appearance** | Four taskbar forms, display surfaces (taskbar + tray / taskbar only / tray only), tray type badge, three skin cards, continuous / three-segment arcs, paired host name, show on every display; live taskbar preview is always dark |
+| **03 Widgets** | Show on desktop, six live form thumbnails, S/M/L, all / featured, four placements, four characters and custom art, lock, back to default position, click-through, charging style |
+| **04 Alerts** | Low-battery alert (on), threshold 15 / 20 / 30 (default 20), also alert when full (off), charge-start alert (on), quiet hours, defer during fullscreen games / presentations |
+| **05 Reading** | Interval 1 / 5 / 15 / 30 minutes (default 5), read every minute while charging, slow down asleep devices, read-only mode (locked), Read now, readers and error line |
+| **06 General** | 中文 / English, start with Windows (on), start minimised to tray, single instance (locked), check for updates on launch (on), Ctrl+K quick search, reduce motion, reset to defaults |
+| **07 History** | 7 / 14 days per device; level curve with threshold; in-use drain, standby drain, estimate remaining, days recorded; empty days are not backfilled |
+| **08 About** | Version, executable size, main / full-tree memory, idle CPU; read-only promise; update check and install state |
+| **Setup wizard** | Choose a device → choose a method (estimate / capture / AI) → verify; estimates are marked estimated and replaced by real readings |
+| **Notifications** | Low and full are remembered for 6 hours across restarts; the charge alert fires once per charge session. Each kind has its own switch. Quiet hours still record alerts; fullscreen alerts queue and merge after leaving fullscreen |
+| **Hover label** | Native GDI popup, no resident browser; text "name · level · state", re-checks every 500 ms whether the pointer is still on the same chip, shows for at most 30 seconds at a time |
+| **Windows** | Settings is one 1120×780 window with a layout per skin; changing skin swaps the document and keeps the section. Panels, Settings, widgets and menu use WebView2; the band and hover label are native windows |
 
 </details>
 
 <details>
-<summary><b>Reading devices</b></summary>
+<summary><b>Readers</b></summary>
 
-Every read path lives in Rust, so protocol parsing is unit-tested without hardware. Query reports only, never writes.
+Every reader lives in Rust, and protocol parsing is unit-testable without hardware. Only query reports are sent; no device settings are written.
 
 | Path | Transport | Query and parsing |
 | --- | --- | --- |
-| **ASUS Omni** | ROG Strix Flare X / Gladius III AP, 2.4G, `0xFF00` keyboard and `0xFF01` mouse | 14-byte vendor report, paired PID `0x1C25` / `0x1A72`; must be read with `FILE_FLAG_OVERLAPPED` |
-| **ASUS Bluetooth vendor GATT** | Bluetooth private service `FFF0` / characteristic `FFF2` | Keyboard `12 01` frame: byte[5] / byte[10] level, byte[8] charge bit; mouse `12 07` frame: byte[4] level, byte[9] charge bit |
-| **XIBERIA T7** | 36F9:F008, `0xFF00` | `55 65 00`, 300 ms timeout, byte[3] is the level |
-| **XIBERIA T7 GT** | 36F9:F009, `0xFF90` | `55 10 01 00`, 900 ms timeout, byte[7] is the level; an empty link-down reply means it sits on the dock or a cable |
-| **Logitech HID++ 2.0** | `0x1000` / `0x1001` / `0x1004` | Byte-level parsing with unit tests |
-| **Windows Bluetooth battery** | Standard battery property `{104EA319-6EE2-4701-BD47-8DDBF425BBE5}` | Only devices with a HID or audio profile, or a peripheral-looking name; phones never appear |
+| **ASUS Omni** | ROG Azoth X / Gladius III AP and peers: 2.4G `0xFF00` keyboard and `0xFF01` mouse; wired `0x1C24` / `0x1A70` also supported | 64-byte vendor report (65 bytes wired); paired PIDs `0x1C25` / `0x1A72`, receiver `0x1ACE`; must be read with `FILE_FLAG_OVERLAPPED` |
+| **ASUS Bluetooth vendor GATT** | Vendor service `FFF0` / characteristic `FFF2`; requires `OpenAsync` and uncached reads | Keyboard `12 01` and alternating `AA 55`: `byte[5]` / `byte[10]` level, `byte[8]` charge bit. Mouse `12 07`: `byte[4]` level, `byte[9]` charge bit (only 0/1 is a verdict). Known heartbeats count as alive only |
+| **XIBERIA T7** | 36F9:F008, `0xFF00` | `55 65 00`, 300 ms timeout, `byte[3]` level |
+| **XIBERIA T7 GT** | 36F9:F009, `0xFF90` | `55 10 01 00`, 900 ms timeout, `byte[7]` level; a link-down empty reply means on power; the charging projection follows the measured dock curve and never exceeds ≈99% |
+| **Logitech HID++ 2.0** | `0x1000` / `0x1001` / `0x1004`, plus HID++ 1.0 `0x07` fallback | Byte-level parsing and unit tests; `0x1001` voltage is converted through a 13-point curve and marked estimated |
+| **Windows Bluetooth battery** | Standard battery property `{104EA319-6EE2-4701-BD47-8DDBF425BBE5}` | Accepts only devices with HID / audio profiles, an active HID collection or a peripheral-looking name; phones are left out |
 
-Cadence: 1 / 5 / 15 / 30 minutes normally, one minute while charging, doubled when everything sleeps; the two ASUS channels are polled separately (500 ms while someone types, 2 s when idle); a HID arrival or removal is read at once, then followed up at 0 / 250 / 700 / 1500 / 3500 / 7000 ms.
+**Reading rhythm.** The normal interval is 1 / 5 / 15 / 30 minutes, default 5. With charge boost on and a charging device, it is capped at 1 minute; when every device is asleep or unavailable it doubles, capped at 1 hour; periodic polling pauses during fullscreen games and presentations. The unified watcher runs only while charging, sleeping, transition or T7 rows exist: 250 ms with a charging row, 500 ms with keyboard/mouse activity, 2 s idle. Sleeping rows are not polled; they are re-read only on activity from that device, a device notification or a system resume. When all rows sleep it waits on a condition variable without device I/O.
 
-<img src="assets/readme/status.png" width="100%" alt="VOV state vocabulary: OK, low, charging, full, asleep, connecting, unknown, unplugged">
+**Events and consistency.** On device arrival the app debounces for 40 ms, does one full read and follows with five reads at 0 / 150 / 400 / 900 / 1800 ms. T7 transitions use a separate 0 / 80 / 160 / 320 / 640 / 1200 / 2000 ms probe. Raw Input reads only device handles and types to know which device moved; it never reads coordinates, keys or payloads. Each poll is a verdict, known heartbeat, miss or skip. A vendor level and the Windows cache are accepted only when they differ by at most 1 percentage point; on conflict the level is withheld and the last measured value kept. The charge bit always follows the device's own report.
 
-<sub>State is the context of a reading, not decoration. Without a trustworthy reading the surface shows —, never 0%.</sub>
+<img src="assets/readme/status-en.png" width="100%" alt="VOV state vocabulary: Normal, Low battery, Charging, Full, Asleep, Connecting, Unavailable, Not connected, and six power states">
 
-Charge detection: when a device says it is not charging, that sample leaves charging or full at once; hardware without a charge pin is inferred from a rise of at least one point within six hours over two samples at least 60 seconds apart; a conclusion expires after three minutes without new evidence, and a falling level never produces "charging".
+<sub>Seven device states (including Connecting) plus the Not-connected display overlay; PowerState is a separate six-value axis.</sub>
+
+**Charging and power.** A device reporting "not charging" leaves Charging on that sample. Hardware without a charge bit uses rising evidence (across restarts: +1 percentage point within 6 hours while below 100%; in-memory: at least 3 samples in 30 minutes, span ≥2 minutes and +2 points), and an inferred charge must pass two samples and 60 seconds. Falling levels never produce Charging. T7 GT link-down replies mean on power; other T7 charge figures are only a curve projection marked ≈. Connecting is a transition ended only by a fresh real verdict; Not connected keeps the last real level and says "read N min ago".
 
 </details>
 
 <details>
-<summary><b>Startup and idle cost</b></summary>
+<summary><b>Startup and staying resident</b></summary>
 
-The taskbar band is drawn directly with GDI+, so the three skins and four forms are native and no WebView2 sits in the band. After a skin change, a side change, a DPI change or an Explorer restart the last frame is painted first and then updated, and the IME context is detached so no input method injects into a battery-only window.
+<img src="assets/readme/startup.png" width="100%" alt="One 0.9.6 launch timeline: process 18 ms, tray 30 ms, band first frame 74 ms, panel page 1049 ms, first full scan 4228 ms">
 
-Startup timeline, memory and idle CPU are measured in [ARCHITECTURE.md](ARCHITECTURE.md#startup-and-performance).
+<sub>One representative 0.9.6 release launch at 150% with six devices; marks come from boot.log.</sub>
+
+The tray and taskbar band start first: the native GDI+ band window is created at 43 ms and paints its first frame at 74 ms. The WebView2 panel is prebuilt afterwards and trims its working set at 7 seconds. The hover label is a native GDI popup too. After an Explorer restart, DPI change or side switch the band rebuilds and prefers the cached previous frame.
+
+<img src="assets/readme/about.png" width="80%" alt="VOV Settings 08 About: version, size, memory, idle CPU and the read-only promise">
+
+<sub>About reports main-process memory separately from the full process tree; CPU is a one-second sample scaled by logical cores.</sub>
 
 </details>
 
@@ -191,63 +221,68 @@ Startup timeline, memory and idle CPU are measured in [ARCHITECTURE.md](ARCHITEC
 
 | Download | Notes |
 | --- | --- |
-| [VOV portable build](https://github.com/Ysto1oarX/VOV/releases/latest) | Unzip anywhere and run `vov.exe`; no admin, no service, no device writes |
+| [Latest release](https://github.com/Ysto1oarX/VOV/releases/latest) | Ships `VOV-<version>-win64.zip` (portable) and `VOV<version>.exe` (NSIS installer); unzip and run `vov.exe` for the portable build |
 
-Windows 10 / 11 x64 with the system **WebView2** runtime (bundled with Windows 11, normally present on Windows 10 through Edge).
+Windows 10 / 11 x64 with the system **WebView2 Runtime** (bundled on Windows 11; usually already installed with Edge on Windows 10).
 
-1. Unzip and run `vov.exe`.
-2. The first launch scans connected peripherals; the band and the tray appear.
-3. Right-click the tray for settings, or left-click for the panel.
-4. Page 01 decides tray / taskbar / widget per device; page 02 picks the form, side and skin.
+1. Unzip the portable build, or run the installer and open `vov.exe`.
+2. On first launch it scans connected peripherals; the taskbar band and tray icon appear.
+3. Left-click the tray icon to toggle the panel, right-click for the menu; "Settings" in the menu or the panel gear opens Settings.
+4. Use page 01 for per-device Tray / Taskbar / Widget switches, page 02 for taskbar form and skin, page 03 for widget form, size and placement.
 
-- One instance only: a second launch exits, so you never get two bands.
-- Start with Windows is on the tray menu or page 06; uninstall from Settings → Apps → Void Of Voltage, and `%APPDATA%\VOV` keeps your preferences and device names.
-- The installer is not code-signed, so a first run elsewhere may show SmartScreen; choose "Run anyway".
+- One instance only: launching again exits immediately instead of adding a second band.
+- Start with Windows is on by default; turn it off from the tray menu or Settings 06. Uninstalling is under Settings → Apps → Void Of Voltage.
+- Delete `%APPDATA%\VOV` and `%LOCALAPPDATA%\VOV` to remove preferences, notification memory, logs, band position and update staging; the portable build never removes them for you.
+- Builds are not code-signed; Windows SmartScreen may show "Unknown publisher" on first run. Choose "Run anyway".
 
 ## Build from source
 
 ~~~powershell
-# working directory: app/src-tauri
-cmd /c "E:\sdk-nuget\build-vov.bat build --release"
-# output: target/release/vov.exe plus deskband11lib.dll beside it
-npx @tauri-apps/cli build --bundles nsis
+# Working directory: app/src-tauri
+cargo build --release
+# Output: target/release/vov.exe (the installer script also packages the legacy target/release/deskband11lib.dll)
+
+# Repository root: build the NSIS installer into dist/
+powershell -File tools/build-installer.ps1
 ~~~
 
-- Needs the Rust MSVC toolchain, Visual Studio 2022 C++ build tools and the Windows 10/11 SDK.
-- `cargo test --workspace` covers the shell and `vov-core` (`vov-core` does not depend on Tauri and can be tested alone); `node tools/linkage-check.mjs` checks that the three skins, three menus, preferences and i18n stay in sync.
-- Data contracts live in `app/data/*.json`, generated from `design/prototypes/core.js` by `tools/extract-data.mjs`; do not edit them by hand.
-- Local acceptance hooks: `--boot-trace`, `--settings=<page>`, `--panel=<skin>`, `--widget=<form>`, `--band-align=left|center|right`, `--dump-icons=<dir>`, `--report`.
+- Requires the Rust MSVC toolchain, Visual Studio 2022 C++ build tools, Windows 10/11 SDK, Node.js for generators and checks, and the WebView2 Runtime.
+- `cargo test --workspace` covers the shell and `vov-core`, `vov-hid`, `vov-hidprobe`, `vov-band`; `node tools/linkage-check.mjs` checks the three skins, menus, preferences and i18n linkage; `node tools/verify-band-matrix.mjs` checks band geometry.
+- `app/data/*.json` is generated from `design/prototypes/core.js` by `node tools/extract-data.mjs`; do not edit the generated files by hand.
+- Brand and type marks: `node tools/build-band-marks.mjs`, `node tools/build-tray-marks.mjs`, `node tools/build-type-web.mjs`; they sync `app/ui/brand-marks.js` and `tools/type-glyphs.mjs` into the native renderer and tray bitmaps.
+- Developer check hooks: `--boot-trace`, `--settings=<page>`, `--panel=<skin>`, `--widget=<form>`, `--band-side=left|right`, `--band-align=left|center|right`, `--band-form=chip|capsule|ring|dial`, `--dump-icons=<dir>`, `--hover-debug`, `--report`.
 
-## Documentation map
+## Documentation
 
-| Document | Content |
+| Document | Contents |
 | --- | --- |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Layout, module boundaries, the window gate, data flow, startup and performance |
-| [VERIFICATION.md](VERIFICATION.md) | Commands, evidence, known differences, acceptance |
-| [CHANGELOG.md](CHANGELOG.md) | What a user can notice in each version, plus the release process |
-| [SECURITY.md](SECURITY.md) | Reporting, the read-only boundary, update verification |
-| [LICENSE](LICENSE) / [TRADEMARK.md](TRADEMARK.md) | GPL-3.0 code license and brand-asset boundary |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Modules, boundaries, window gate, data flow, state machine, startup and performance |
+| [VERIFICATION.md](VERIFICATION.md) | Automated checks, real-machine evidence, known gaps and acceptance |
+| [CHANGELOG.md](CHANGELOG.md) | User-visible changes per version and the release process |
+| [SECURITY.md](SECURITY.md) | Reporting, read-only boundary, network scope and update checks |
+| [LICENSE](LICENSE) / [TRADEMARK.md](TRADEMARK.md) | GPL-3.0 code licence and brand asset boundary |
+| [README.md](README.md) | Chinese documentation |
 
 ## Privacy and security
 
-- **Read-only**: query reports only; no lighting, DPI, polling rate, macro or firmware writes.
-- **No admin, no service, no driver**: HID queries run in the current user session; the band attaches to Explorer as a deskband.
-- **Zero telemetry**: no analytics, no crash upload, no background requests.
-- **One network call**: a single GitHub Release API check at launch (can be turned off) and the manual update download of our own `win64.zip`.
-- **Data stays local**: `%APPDATA%\VOV\state.json` holds preferences, device names, hidden and pinned state, logs and alert memory; delete the folder to clear it.
-- **Never does**: screenshot, read chats, scan other folders, or write device settings.
+- **Read-only**: only query reports are sent; there is no UI to write lighting, DPI, polling rate, macros or firmware.
+- **No administrator, service or driver**: HID queries run in the user session; the band is a native layered window owned by the taskbar.
+- **Zero telemetry**: no statistics, no crash uploads, no behaviour uploads. Raw Input is used only to decide whether a device has activity worth waking for; it does not read input content.
+- **Network scope**: the launch check is on by default (can be turned off). About 6 seconds after launch it requests the redirect of `github.com/Ysto1oarX/VOV/releases/latest`, then sends a HEAD request for the derived zip asset to compare its size; it falls back to the GitHub API only if that fails. Only pressing "Check for updates" downloads and installs: it runs system `curl.exe` / `tar.exe` / `cmd.exe`, checks that unpacking produced `vov.exe`, then hands over to an update script that replaces the binary and restarts. Release assets are not code-signed and the update flow does not do an independent hash or signature check.
+- **Local data**: `%APPDATA%\VOV\state.json` holds preferences, the device table, names, hide / pin state, history and the log; `%APPDATA%\VOV\notify-state.json` holds low/full de-duplication memory; `%APPDATA%\VOV\pet` holds custom character art. `%LOCALAPPDATA%\VOV` holds boot / band / hover / edges / crash / hang logs, taskbar side and alignment, and update staging; the WebView2 cache is `%LOCALAPPDATA%\com.vov.desktop\EBWebView`.
+- **Never does**: screenshots, chat content, other directories, device writes.
 
-Report a security issue to hyx110702@163.com; do not put credentials or private source in a public issue. See [SECURITY.md](SECURITY.md).
+Report security issues to hyx110702@163.com; do not post credentials or private source in a public issue. See [SECURITY.md](SECURITY.md).
 
 ## License
 
-Code is released under the [GNU General Public License v3.0](LICENSE), SPDX identifier `GPL-3.0-only`; a modified distribution keeps the license and copyright notices and publishes the corresponding source under the same license.
+Code is released under the [GNU General Public License v3.0](LICENSE), SPDX `GPL-3.0-only`. Modified distributions must keep the licence and copyright notices and publish the corresponding source under the same licence.
 
-The name, logo, wordmark, app icon and screenshots are **not covered by the code license** and remain all rights reserved; the GPL grants no trademark rights. Remove and replace those brand assets when you redistribute a modified version; see [TRADEMARK.md](TRADEMARK.md).
+Names, logos, wordmarks, application icons and screenshots are **not licensed with the code** and remain all rights reserved; GPL does not grant trademark rights. Modified redistributions must remove and replace these brand assets; see [TRADEMARK.md](TRADEMARK.md).
 
-**Name**: the full name is `Void Of Voltage`; the repository, tags, asset filenames and everyday prose use `VOV`. Write `Void Of Voltage (VOV)` on first mention, then VOV only — the full name stays in legal files, the installer product name and window titles.
+**Naming**: the formal name is `Void Of Voltage`; the repository, tags, asset filenames and everyday prose use `VOV`. First mention in docs and UI says `Void Of Voltage (VOV)`, then VOV. Only legal files, the installer product name, window titles and the tray tooltip keep the formal name.
 
-Third-party dependencies keep their own licenses. Brands with a public simplified mark use Simple Icons graphic data (CC0); the rest use monograms drawn for VOV. Both remain the trademarks of their owners and are used only to say which brand a device belongs to.
+Third-party dependencies keep their own licences. Brand marks come from three kinds of graphic data: public simplified marks from Simple Icons (CC0), redraws of official reference images, and VOV's own wordmark fallbacks; all are manufacturer trademarks used only to indicate which brand a device belongs to.
 
 ---
 

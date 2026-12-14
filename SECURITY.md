@@ -19,19 +19,24 @@
 
 VOV 是一个只读的本机外设电量工具：
 
-- **只读设备**：只发查询报文，不写灯效、DPI、回报率、宏或固件。
-- **免管理员**：当前用户安装与运行，不需要管理员权限。
+- **只读设备**：只发查询报文，不写灯效、DPI、回报率、宏或固件；没有写入入口。
+- **免管理员**：当前用户安装与运行，不需要管理员权限；从提权环境启动会自动降权到 Explorer 的普通用户令牌。
 - **无服务、无驱动**：不注册 Windows 服务，不加载内核驱动。
-- **零遥测**：没有统计、崩溃上报、后台网络请求或设备指纹。
-- **唯一联网**：启动时一次 GitHub Release API 查询（可在设置 06 页关掉），以及用户主动点的「检查更新」；后者下载本仓库发布的 <code>win64.zip</code>。
-- **数据在本机**：<code>%APPDATA%\VOV\state.json</code> 保存偏好、设备名、隐藏/置顶、日志和通知记忆；删除该目录即清空。
+- **零遥测**：没有统计、崩溃上报、行为上传或设备指纹。Raw Input 只用来判断某台设备是否有活动以安排唤醒读取，只取设备句柄、类型与 VID/PID，不读坐标、按键或输入内容。
+- **联网范围**：
+  - 启动更新检查默认开启（可在设置 06 页关闭）；启动约 6 秒后在后台线程访问 `https://github.com/Ysto1oarX/VOV/releases/latest` 的跳转地址取出最新 tag，再对推导出的 `VOV-<tag>-win64.zip` 资产地址发 HEAD 请求核对 Content-Length；任一步失败才回退到 `api.github.com`。
+  - 只有用户点击「检查更新」才会下载并安装：依次调用系统 `curl.exe`、`tar.exe`、`cmd.exe`，解包后只检查 `vov.exe` 存在，然后写更新脚本、退出并重启。
+- **数据在本机**：
+  - `%APPDATA%\VOV\state.json` 保存偏好、设备名、隐藏 / 置顶、历史与日志；`notify-state.json` 保存低电 / 满电的 6 小时去重记忆；`pet/` 保存自定义角色图。
+  - `%LOCALAPPDATA%\VOV` 保存 boot / band / hover / edges / crash / hang 日志、任务栏位置与对齐、更新暂存；`%LOCALAPPDATA%\com.vov.desktop\EBWebView` 是 WebView2 缓存。
+  - 删除 `%APPDATA%\VOV` 与 `%LOCALAPPDATA%\VOV`（以及要清除浏览器缓存时的 `com.vov.desktop`）才等于完整重置。
 
 ## 更新校验
 
-- 只从 <code>github.com/Ysto1oarX/VOV</code> 的 Release 下载。
-- 只接受名为 <code>VOV-&lt;版本&gt;-win64.zip</code> 的附件，并校验 zip 内的文件清单。
-- HTTPS 由系统 WebView2 / Rust 网络栈完成。
-- **没有代码签名**：安装包是自签名构建，其他电脑首次运行可能出现 SmartScreen「未知发布者」。这是已知限制，不是漏洞；如果你需要可验证签名的构建，请邮件联系作者 hyx110702@163.com。
+- 只从 `github.com/Ysto1oarX/VOV` 的 Release 下载；跳转检查成功路径只接受推导出的 `VOV-<版本>-win64.zip`，失败回退时接受 Release 中的 `-win64.zip` 资产。
+- 下载后由 `tar.exe` 解包到 `%LOCALAPPDATA%\VOV\update`，目前**只校验解包后的 `vov.exe` 存在**；没有独立哈希、数字签名或 zip 清单校验。
+- HTTPS 由系统 `curl.exe` 完成。
+- **没有代码签名**：当前安装包不是自签名构建，也没有 Authenticode 签名；其他电脑首次运行可能出现 SmartScreen「未知发布者」，点「仍要运行」即可。这不是漏洞，但意味着不能靠操作系统验证发布者身份。需要可验证签名的构建时请邮件联系作者 hyx110702@163.com。
 
 ## 不在范围
 
