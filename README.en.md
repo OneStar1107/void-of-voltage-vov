@@ -51,7 +51,7 @@ Four rules run through every surface: **no reading shows —, never 0%**; **quer
 | **Three tray icon sets** | Brand mark as the progress bar, three level colours, charge bolt; white ink on a dark taskbar, dark ink on a light one |
 | **Three panel structures** | Instrument column / card grid / paper receipt, over one set of search, pin, rename, hide and surface switches |
 | **Six widget forms** | Multi-device, ring, squircle, capsule, classic battery, light digits; S / M / L sizes, four anchors |
-| **Real read paths** | ASUS Omni, XIBERIA T7 / T7 GT, Logitech HID++ 2.0, Windows Bluetooth battery; query only, never write |
+| **Real read paths** | ASUS Omni, ASUS Bluetooth vendor GATT, XIBERIA T7 / T7 GT, Logitech HID++ 2.0, Windows Bluetooth battery; query only, never write |
 | **Six states** | OK / low / charging / full / asleep / unknown, plus connecting and unplugged |
 | **Eight settings pages** | Devices / appearance / widget / alerts / reading / general / statistics / about; every change is written immediately |
 | **Follows Windows light and dark** | The taskbar band and tray icons switch ink live; panels and settings keep their own skin |
@@ -157,11 +157,12 @@ Six forms: multi-device, ring, squircle, capsule, classic battery, light digits;
 <details>
 <summary><b>Reading devices</b></summary>
 
-All four read paths live in Rust, so protocol parsing is unit-tested without hardware. Query reports only, never writes.
+Every read path lives in Rust, so protocol parsing is unit-tested without hardware. Query reports only, never writes.
 
 | Path | Transport | Query and parsing |
 | --- | --- | --- |
 | **ASUS Omni** | ROG Strix Flare X / Gladius III AP, 2.4G, `0xFF00` keyboard and `0xFF01` mouse | 14-byte vendor report, paired PID `0x1C25` / `0x1A72`; must be read with `FILE_FLAG_OVERLAPPED` |
+| **ASUS Bluetooth vendor GATT** | Bluetooth private service `FFF0` / characteristic `FFF2` | Keyboard `12 01` frame: byte[5] / byte[10] level, byte[8] charge bit; mouse `12 07` frame: byte[4] level, byte[9] charge bit |
 | **XIBERIA T7** | 36F9:F008, `0xFF00` | `55 65 00`, 300 ms timeout, byte[3] is the level |
 | **XIBERIA T7 GT** | 36F9:F009, `0xFF90` | `55 10 01 00`, 900 ms timeout, byte[7] is the level; an empty link-down reply means it sits on the dock or a cable |
 | **Logitech HID++ 2.0** | `0x1000` / `0x1001` / `0x1004` | Byte-level parsing with unit tests |

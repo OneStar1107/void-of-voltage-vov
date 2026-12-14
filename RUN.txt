@@ -1,4 +1,4 @@
-Void Of Voltage (VOV) 0.9.4.1.0.9.3 - portable build
+Void Of Voltage (VOV) 0.9.6 - portable build
 
 1. Unzip anywhere.
 2. Run vov.exe. No admin rights, no services, no device writes.
@@ -6,7 +6,8 @@ Void Of Voltage (VOV) 0.9.4.1.0.9.3 - portable build
    (it follows the skin): refresh now / start with Windows / taskbar position /
    settings / quit.
 4. Only one copy runs at a time: a second launch exits immediately.
-5. Reads: ASUS Omni (0xFF00 keyboard, 0xFF01 mouse, paired PIDs), XIBERIA T7
+5. Reads: ASUS Omni (0xFF00 keyboard, 0xFF01 mouse, paired PIDs), ASUS
+   Bluetooth vendor GATT (FFF0/FFF2: keyboard 12 01, mouse 12 07), XIBERIA T7
    (36F9:F008, 55 65 00) and T7 GT (36F9:F009, 55 10 01 00), Logitech HID++
    2.0 (0x1000/0x1001/0x1004), Windows Bluetooth battery. Read-only queries only.
 6. A device that does not answer keeps its last reading and greys out; it never
@@ -17,7 +18,8 @@ Void Of Voltage (VOV) 0.9.4.1.0.9.3 - portable build
    cable) is reported as charging on USB power, with the last real level.
 7. Read cadence follows Settings > Reading (1/5/15/30 min); the two ASUS Omni
    channels are polled on their own - 500 ms while you are at the keyboard, 2 s
-   idle - because their charge bit is the only signal that a cable went in. A
+   idle. ASUS Bluetooth peripherals are read on demand and wake on keyboard or
+   mouse input; a sleeping Bluetooth keyboard stops being polled. A
    HID device that is plugged in or removed is read at once, then re-read for
    the next 7 s. A 2.4G channel that stops answering is called asleep after
    four silent passes (about 2 s at the fast cadence).
