@@ -435,6 +435,9 @@ fn provider_label(protocol: &str) -> String {
         "evo-keyboard" => "TickType EVO · 33-byte receiver query".to_string(),
         "hyperx" => "HyperX · simple status query".to_string(),
         "hyperx-alpha-wireless" => "HyperX Cloud Alpha Wireless · FF43 link-checked status".to_string(),
+        "hyperx-flight" => "HyperX Cloud Flight · 21 FF 05 电压估算".to_string(),
+        "hyperx-cloud3s" => "HyperX Cloud III S · 01C0 64-byte Report 0x0C".to_string(),
+        "hyperx-haste1" => "HyperX Pulsefire Haste Wireless · FF00 51 00 status".to_string(),
         "hyperx-flight2" => "HyperX Cloud Flight 2 · FF90 passive (read-only)".to_string(),
         "corsair-bragi" => "Corsair Bragi · 65-byte GET 0x02 / 0x0F".to_string(),
         "corsair-headset-v2" => "Corsair Headset V2 · Bragi GET 0x0F / 0x10".to_string(),
@@ -1719,6 +1722,20 @@ mod tests {
         assert_ne!(alpha, simple);
         assert_ne!(flight2, simple);
         assert_ne!(alpha, flight2);
+        let flight = provider_label("hyperx-flight");
+        let cloud3s = provider_label("hyperx-cloud3s");
+        let haste1 = provider_label("hyperx-haste1");
+        assert!(flight.contains("Cloud Flight") && flight.contains("电压估算"));
+        assert!(cloud3s.contains("Cloud III S") && cloud3s.contains("0x0C"));
+        assert!(haste1.contains("Haste Wireless"));
+        for label in [&flight, &cloud3s, &haste1] {
+            assert_ne!(*label, simple);
+            assert_ne!(*label, alpha);
+            assert_ne!(*label, flight2);
+        }
+        assert_ne!(flight, cloud3s);
+        assert_ne!(flight, haste1);
+        assert_ne!(cloud3s, haste1);
     }
 
     /// Architecture gate: sampling orchestration consumes unified Samples and
