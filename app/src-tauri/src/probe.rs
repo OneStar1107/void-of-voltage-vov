@@ -441,6 +441,7 @@ fn provider_label(protocol: &str) -> String {
         "razer-90b" => "Razer · 90-byte feature report".to_string(),
         "steelseries" => "SteelSeries · 64-byte output query".to_string(),
         "rapoo" => "Rapoo · 24AE 被动接收（不发送命令）".to_string(),
+        "sony-inzone" => "Sony INZONE · HCI 64-byte Report 0x02".to_string(),
         "shanwan" => "ShanWan 手柄 · 仅识别（无公开电量协议）".to_string(),
         other if other.starts_with("adapter:") => {
             format!("适配规则 · {}", &other["adapter:".len()..])
@@ -460,6 +461,15 @@ fn known_for(store: &StateStore, candidate: &vov_hid::scan::Candidate) -> Option
     // serve one device each from collapsing onto the first vidpid+kind match.
     if store.by_id(&candidate.id).is_some() {
         return Some(candidate.id.clone());
+    }
+    // Sony INZONE Buds emits three rows (left / right / case) from one
+    // receiver vidpid, all with kind "headset". Only their own id identifies
+    // a unit; the vidpid+kind and model-key fallbacks below would otherwise
+    // fold right and case into whichever row was inserted first.
+    if candidate.protocol == vov_core::protocols::sony_inzone::ID
+        && candidate.id.split('-').count() > 5
+    {
+        return None;
     }
     // A known kind must match the row's kind. The old any-kind fallback merged
     // the mouse channel of one receiver into the keyboard row (both share
@@ -1858,5 +1868,58 @@ mod extended_tests {
         assert_eq!(kind_for_collection(0xFF00, 0x0001, ""), "unknown");
         // A product name still wins when it carries a type word.
         assert_eq!(kind_for_collection(0x0001, 0x0002, "Mechanical Keyboard"), "keyboard");
+    }
+
+    #[test]
+    fn sony_buds_units_stay_three_rows_through_known_for() {
+        use vov_core::DataBundle;
+        let dir = std::env::temp_dir().join(format!("vov-probe-sony-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("state.json");
+        let mut store = StateStore::open_with_data(path, DataBundle::embedded().expect("data"))
+            .expect("open store");
+        let candidate = |id: &str, name_zh: &str, name_en: &str| vov_hid::scan::Candidate {
+            id: id.to_string(),
+            vidpid: "054C:0EC2".to_string(),
+            product: "INZONE Buds receiver".to_string(),
+            name_zh: name_zh.to_string(),
+            name_en: name_en.to_string(),
+            instance: "receiver-1".to_string(),
+            protocol: vov_core::protocols::sony_inzone::ID.to_string(),
+            kind: "headset".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery: None,
+            charge_flag: None,
+            trust: "documented".to_string(),
+            connected: false,
+            sampled_at_ms: None,
+            note: String::new(),
+        };
+        let left = candidate("hid-054c-0ec2-ff04-1-left", "Sony INZONE Buds 左耳", "Sony INZONE Buds Left");
+        let right = candidate("hid-054c-0ec2-ff04-1-right", "Sony INZONE Buds 右耳", "Sony INZONE Buds Right");
+        let case = candidate("hid-054c-0ec2-ff04-1-case", "Sony INZONE Buds 充电盒", "Sony INZONE Buds Case");
+        // Nothing in the store yet: the first row is created and the other two
+        // must not adopt it merely because they share vidpid and kind.
+        assert_eq!(known_for(&store, &left), None);
+        let row: Device = serde_json::from_value(json!({
+            "id": left.id,
+            "name": { "zh": left.name_zh, "en": left.name_en },
+            "brand": "sony",
+            "type": "headset",
+            "conn": "rf",
+            "bt": "2.4G",
+            "battery": 50,
+            "trust": "documented",
+            "provider": provider_label(&left.protocol),
+            "vidpid": "054C:0EC2"
+        }))
+        .expect("device row");
+        store.upsert_device(row).expect("insert left ear");
+        assert_eq!(known_for(&store, &left).as_deref(), Some(left.id.as_str()));
+        assert_eq!(known_for(&store, &right), None, "right ear must not fold into left");
+        assert_eq!(known_for(&store, &case), None, "case must not fold into left");
+        assert_eq!(provider_label("sony-inzone"), "Sony INZONE · HCI 64-byte Report 0x02");
     }
 }
