@@ -29,6 +29,12 @@ pub struct Candidate {
     pub protocol: String,
     /// mouse | keyboard | headset | gamepad | receiver | unknown
     pub kind: String,
+    /// Logical model identity shared by the wired, 2.4G and Bluetooth endpoints
+    /// of one model (e.g. `asus-azoth-x`). `None` means "not declared": the
+    /// merge falls back to the localized name + kind, still under the
+    /// uniqueness guard. Only evidence-backed pairs may declare one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_key: Option<String>,
     /// rf | bt | usb
     pub conn: String,
     pub battery: Option<i32>,
@@ -202,6 +208,12 @@ fn peripheral_profile(services: &[u16]) -> bool {
 pub const PAIRED_KEYBOARD_PID: u16 = 0x1C25;
 pub const PAIRED_MOUSE_PID: u16 = 0x1A72;
 
+/// Logical model keys shared by the wired, 2.4G and Bluetooth endpoints of one
+/// model. The wired pairing was observed on this machine (1C24 ↔ 1C25,
+/// 1A70 ↔ 1A72); the Bluetooth PIDs are the ones bt_localized knows.
+pub const MODEL_ASUS_AZOTH_X: &str = "asus-azoth-x";
+pub const MODEL_ASUS_GLADIUS3_AP: &str = "asus-gladius3-ap";
+
 /// The channel a known product id belongs to.
 fn known_pid_page(pid: u16) -> Option<u16> {
     match pid {
@@ -353,114 +365,291 @@ pub fn bt_localized(vidpid: &str, product: &str) -> Option<(&'static str, &'stat
     None
 }
 
-/// Merge the endpoints that are the same physical device over different links.
-///
-/// One keyboard can be visible twice: attached through its dongle and paired
-/// over Bluetooth at the same time. The owner counts that as one device, so
-/// exactly one row survives, and it keeps the receiver row's id: switching the
-/// keyboard between links must update that row, never add another one.
-///
-/// Which link wins: a live receiver first (it also reports the charge bit),
-/// then a live Bluetooth link, then the receiver again (the pairing table
-/// proves the device exists behind a dongle that stayed silent this pass).
-fn merge_transports(mut devices: Vec<Candidate>) -> Vec<Candidate> {
-    fn same_device(left: &Candidate, right: &Candidate) -> bool {
-        left.kind == right.kind && left.name_zh == right.name_zh && left.name_en == right.name_en
+/// Bluetooth endpoint of a model that also exists over wired/2.4G. Only the
+/// pairs the pairing table / known PIDs prove; every other model keeps the
+/// name-based fallback of [model_key_of].
+fn bt_model_key(vidpid: &str, product: &str) -> Option<&'static str> {
+    let vidpid = vidpid.to_ascii_uppercase();
+    let lower = product.to_ascii_lowercase();
+    // Same precedence as bt_localized: 1A87 is the older Azoth and must never
+    // pick up the Azoth X identity, whatever its advertised name says.
+    if vidpid == "0B05:1A87" {
+        return None;
     }
-
-    /// 接收器那条是这台设备的锚点：配对表证明设备存在，id 也长期不变。
-    fn is_anchor(candidate: &Candidate) -> bool {
-        candidate.vidpid.eq_ignore_ascii_case("0B05:1ACE")
+    if vidpid == "0B05:1C27" || lower.contains("azoth x") {
+        return Some(MODEL_ASUS_AZOTH_X);
     }
+    if lower.contains("azoth") {
+        return None;
+    }
+    if vidpid == "0B05:1A74" || lower.contains("giii") || lower.contains("gladius") {
+        return Some(MODEL_ASUS_GLADIUS3_AP);
+    }
+    None
+}
 
-    let mut drop = vec![false; devices.len()];
+/// Logical model identity of a persisted row or of a candidate without an
+/// explicit [Candidate::model_key]. A state row only carries the localized name
+/// and kind across transports, so the few known models map their canonical
+/// names back to the same keys the scan declares; everything else uses the
+/// display name + kind, which is the identity non-ASUS families already had.
+pub fn model_key_of(kind: &str, name_zh: &str, name_en: &str) -> String {
+    match (kind, name_zh, name_en) {
+        ("keyboard", "ROG 夜魔 X", "ROG Azoth X") => MODEL_ASUS_AZOTH_X.to_string(),
+        ("mouse", "ROG 战刃 3 AP", "ROG Gladius III Wireless AP") => {
+            MODEL_ASUS_GLADIUS3_AP.to_string()
+        }
+        _ => format!("{kind}|{name_zh}|{name_en}"),
+    }
+}
 
-    // 1) 有线 + 接收器：同一台设备的两个端点，只留锚点那一条。
-    //    读数取真正应答的那条，于是切到有线时值来自有线、切回时来自接收器，
-    //    而任务栏上始终是同一行。
-    let mut grouped = vec![false; devices.len()];
-    for start in 0..devices.len() {
-        if grouped[start] || devices[start].conn == "bt" {
+impl Candidate {
+    /// Logical model identity shared by every transport of one model.
+    pub fn logical_model_key(&self) -> String {
+        match &self.model_key {
+            Some(key) if !key.is_empty() => key.clone(),
+            _ => model_key_of(&self.kind, &self.name_zh, &self.name_en),
+        }
+    }
+}
+
+/// Which live endpoint's answer is the most current when two are equally fresh.
+/// USB first (the cable is the physical link in use), then 2.4G, then Bluetooth.
+fn source_priority(conn: &str) -> u8 {
+    match conn {
+        "usb" => 3,
+        "rf" => 2,
+        "bt" => 1,
+        _ => 0,
+    }
+}
+
+/// Which row survives a merge: the receiver row is the long-lived anchor when
+/// there is one, then wired, then Bluetooth. No vendor PID is special-cased.
+fn anchor_priority(conn: &str) -> u8 {
+    match conn {
+        "rf" => 3,
+        "usb" => 2,
+        "bt" => 1,
+        _ => 0,
+    }
+}
+
+fn reading_tier(candidate: &Candidate) -> u8 {
+    if !candidate.connected {
+        return 0;
+    }
+    if candidate.battery.is_some() || candidate.charge_flag.is_some() {
+        2
+    } else {
+        1
+    }
+}
+
+fn endpoint_token(candidate: &Candidate) -> String {
+    let raw = if candidate.instance.is_empty() {
+        candidate.id.as_str()
+    } else {
+        candidate.instance.as_str()
+    };
+    // Interfaces (mi_XX) of one composite HID device still belong to one
+    // physical instance: several collections of one receiver must keep folding
+    // together. The per-device hash after '#' stays, so two identical receivers
+    // keep two different tokens.
+    raw.split('&')
+        .filter(|part| !part.to_ascii_lowercase().starts_with("mi_"))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// Fold the current reading of one logical device onto `anchor`.
+///
+/// The newest valid source decides conn/protocol/note and (when it has one)
+/// the level. A charge-only wired endpoint keeps the newest valid level another
+/// live endpoint reported, so plugging the cable never invents 100% and never
+/// erases the receiver's percentage. A completely silent device keeps the
+/// anchor row untouched (asleep behind a live receiver).
+fn fold_reading(devices: &mut [Candidate], anchor: usize, members: &[usize]) {
+    let mut primary: Option<usize> = None;
+    for &index in members {
+        if !devices[index].connected {
             continue;
         }
-        grouped[start] = true;
-        let mut members = vec![start];
-        for other in (start + 1)..devices.len() {
-            if grouped[other] || devices[other].conn == "bt" {
-                continue;
+        let key = (
+            reading_tier(&devices[index]),
+            devices[index].sampled_at_ms.unwrap_or(0),
+            source_priority(&devices[index].conn),
+        );
+        let better = match primary {
+            None => true,
+            Some(best) => {
+                let b = &devices[best];
+                key > (
+                    reading_tier(b),
+                    b.sampled_at_ms.unwrap_or(0),
+                    source_priority(&b.conn),
+                )
             }
-            if same_device(&devices[start], &devices[other]) {
-                grouped[other] = true;
-                members.push(other);
+        };
+        if better {
+            primary = Some(index);
+        }
+    }
+    let Some(primary) = primary else {
+        return;
+    };
+
+    let level = devices[primary].battery.or_else(|| {
+        members
+            .iter()
+            .copied()
+            .filter(|&index| devices[index].connected && devices[index].battery.is_some())
+            .max_by_key(|&index| {
+                (
+                    devices[index].sampled_at_ms.unwrap_or(0),
+                    source_priority(&devices[index].conn),
+                    std::cmp::Reverse(index),
+                )
+            })
+            .and_then(|index| devices[index].battery)
+    });
+    let charge = devices[primary].charge_flag.or_else(|| {
+        members
+            .iter()
+            .copied()
+            .filter(|&index| devices[index].connected && devices[index].charge_flag.is_some())
+            .max_by_key(|&index| {
+                (
+                    devices[index].sampled_at_ms.unwrap_or(0),
+                    source_priority(&devices[index].conn),
+                    std::cmp::Reverse(index),
+                )
+            })
+            .and_then(|index| devices[index].charge_flag)
+    });
+
+    let connected = devices[primary].connected;
+    let conn = devices[primary].conn.clone();
+    let protocol = devices[primary].protocol.clone();
+    let trust = devices[primary].trust.clone();
+    let note = devices[primary].note.clone();
+    let sampled_at_ms = devices[primary].sampled_at_ms;
+    let model_key = devices[primary].model_key.clone();
+
+    let row = &mut devices[anchor];
+    row.connected = connected;
+    row.battery = level;
+    row.charge_flag = charge;
+    row.conn = conn;
+    row.protocol = protocol;
+    row.trust = trust;
+    row.note = note;
+    row.sampled_at_ms = sampled_at_ms;
+    if row.model_key.is_none() {
+        row.model_key = model_key;
+    }
+}
+
+/// Merge the endpoints that are the same physical device over different links.
+///
+/// A device can be visible on its USB cable, through its 2.4G receiver and over
+/// Bluetooth, sometimes several at once. The owner counts that as one device:
+/// one row survives, the receiver's id when there is a receiver (so switching
+/// links never adds a row), and the reading/conn come from the newest live
+/// source. If a link is absent or silent the remaining endpoints still answer
+/// for the same row.
+///
+/// Two same-model devices must stay two rows. Endpoints are grouped by logical
+/// model + kind, then by transport and physical instance: if any transport has
+/// more than one distinct instance of that model, the group is ambiguous (two
+/// receivers, two wired keyboards, two Bluetooth devices) and is never folded
+/// across transports.
+fn merge_transports(mut devices: Vec<Candidate>) -> Vec<Candidate> {
+    // A zero, negative or offline level is "no reading", never 0%. Sanitize
+    // before any merge so a bogus value cannot win, and so charge-only levels
+    // cannot be mistaken for a percentage.
+    for device in &mut devices {
+        let valid = device.connected
+            && device.battery.is_some_and(|level| (1..=100).contains(&level));
+        if !valid {
+            device.battery = None;
+        }
+    }
+    let count = devices.len();
+    let mut visited = vec![false; count];
+    let mut drop = vec![false; count];
+
+    for start in 0..count {
+        if visited[start] {
+            continue;
+        }
+        let model = devices[start].logical_model_key();
+        let kind = devices[start].kind.clone();
+        let mut members = Vec::new();
+        for index in start..count {
+            if !visited[index]
+                && devices[index].kind == kind
+                && devices[index].logical_model_key() == model
+            {
+                visited[index] = true;
+                members.push(index);
             }
         }
         if members.len() < 2 {
             continue;
         }
-        let anchor = members
-            .iter()
-            .copied()
-            .find(|&index| is_anchor(&devices[index]))
-            .unwrap_or(members[0]);
-        if let Some(live) = members.iter().copied().find(|&index| devices[index].connected) {
-            if live != anchor {
-                devices[anchor].battery = devices[live].battery;
-                devices[anchor].connected = devices[live].connected;
-                devices[anchor].charge_flag = devices[live].charge_flag;
-                devices[anchor].conn = devices[live].conn.clone();
-                devices[anchor].protocol = devices[live].protocol.clone();
-                devices[anchor].trust = devices[live].trust.clone();
-                devices[anchor].note = devices[live].note.clone();
-            }
-        }
-        for member in members {
-            if member != anchor {
+
+        // Several collections of one physical endpoint share its instance and
+        // link: fold them into the first, exactly as before.
+        let mut endpoints: Vec<usize> = Vec::new();
+        for &member in &members {
+            let twin = endpoints.iter().copied().find(|&existing| {
+                devices[existing].conn == devices[member].conn
+                    && endpoint_token(&devices[existing]) == endpoint_token(&devices[member])
+            });
+            if let Some(existing) = twin {
+                fold_reading(&mut devices, existing, &[existing, member]);
                 drop[member] = true;
+            } else {
+                endpoints.push(member);
             }
         }
-    }
 
-    // 2) 蓝牙副本：并进同名的非蓝牙行，行 id 用那一行。
-    let anchors: Vec<usize> = devices
-        .iter()
-        .enumerate()
-        .filter(|(index, candidate)| !drop[*index] && candidate.conn != "bt")
-        .map(|(index, _)| index)
-        .collect();
-
-    let mut adopt: Vec<(usize, String)> = Vec::new();
-    for index in 0..devices.len() {
-        if drop[index] || devices[index].conn != "bt" {
+        // A transport with two distinct physical instances of one model is two
+        // real devices. Do not merge anything across links for that model —
+        // choosing which receiver a cable belongs to would be a guess.
+        let mut ambiguous = false;
+        for (position, &left) in endpoints.iter().enumerate() {
+            for &right in &endpoints[(position + 1)..] {
+                if devices[left].conn == devices[right].conn {
+                    ambiguous = true;
+                }
+            }
+        }
+        if ambiguous || endpoints.len() < 2 {
             continue;
         }
-        let Some(twin) = anchors
+        let anchor = *endpoints
             .iter()
-            .copied()
-            .find(|&other| same_device(&devices[other], &devices[index]))
-        else {
-            continue;
-        };
-        if !devices[twin].connected && devices[index].connected {
-            drop[twin] = true;
-            adopt.push((index, devices[twin].id.clone()));
-        } else {
-            drop[index] = true;
+            .max_by_key(|&&index| {
+                (
+                    anchor_priority(&devices[index].conn),
+                    std::cmp::Reverse(index),
+                )
+            })
+            .expect("at least two endpoints");
+        fold_reading(&mut devices, anchor, &endpoints);
+        for &endpoint in &endpoints {
+            if endpoint != anchor {
+                drop[endpoint] = true;
+            }
         }
     }
 
     devices
         .into_iter()
         .enumerate()
-        .filter_map(|(index, mut candidate)| {
-            if let Some((_, id)) = adopt.iter().find(|(at, _)| *at == index) {
-                candidate.id = id.clone();
-                return Some(candidate);
-            }
-            if drop[index] {
-                return None;
-            }
-            Some(candidate)
-        })
+        .filter_map(|(index, candidate)| if drop[index] { None } else { Some(candidate) })
         .collect()
 }
 
@@ -1067,6 +1256,20 @@ pub fn scan() -> Scan {
         };
         let (name_zh, name_en) = asus_names(paired_pid, info.usage_page);
         let kind = asus_kind(paired_pid, info.usage_page).to_string();
+        // One logical model across the wired endpoint (1C24/1A70), the paired
+        // receiver channel (1C25/1A72) and Bluetooth. Unknown paired PIDs keep
+        // no key: their generic name must not fold into a known model.
+        let model_key = if info.pid == asus_omni::PID_WIRED_KEYBOARD
+            || paired_pid == Some(PAIRED_KEYBOARD_PID)
+        {
+            Some(MODEL_ASUS_AZOTH_X.to_string())
+        } else if info.pid == asus_omni::PID_WIRED_MOUSE
+            || paired_pid == Some(PAIRED_MOUSE_PID)
+        {
+            Some(MODEL_ASUS_GLADIUS3_AP.to_string())
+        } else {
+            None
+        };
         let mut driver = asus_omni::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
         let id = format!(
             "hid-{:04x}-{:04x}-{:04x}-{}",
@@ -1092,6 +1295,7 @@ pub fn scan() -> Scan {
                 instance: info.key.clone(),
                 protocol: asus_omni::ID.to_string(),
                 kind,
+                model_key: model_key.clone(),
                 // 有线要标成 usb：power 层据此按「这条链路本身传电」判定，
                 // 而不是当成只证明接收器存在的 2.4G。
                 conn: if wired { "usb".to_string() } else { "rf".to_string() },
@@ -1114,6 +1318,7 @@ pub fn scan() -> Scan {
                     instance: info.key.clone(),
                     protocol: asus_omni::ID.to_string(),
                     kind,
+                    model_key: model_key.clone(),
                     conn: if wired { "usb".to_string() } else { "rf".to_string() },
                     battery: None,
                     // No answer means no charge bit this pass: `None`, not false.
@@ -1176,6 +1381,7 @@ pub fn scan() -> Scan {
                     instance: info.key.clone(),
                     protocol: xiberia::ID.to_string(),
                     kind: "headset".to_string(),
+                    model_key: None,
                     conn: "rf".to_string(),
                     // A docked/cabled answer proves power, not a percentage:
                     // keep the last real level and let the power machine show
@@ -1208,6 +1414,7 @@ pub fn scan() -> Scan {
                     instance: info.key.clone(),
                     protocol: xiberia::ID.to_string(),
                     kind: "headset".to_string(),
+                    model_key: None,
                     conn: "rf".to_string(),
                     battery: None,
                     charge_flag: None,
@@ -1255,6 +1462,7 @@ pub fn scan() -> Scan {
                     instance: info.key.clone(),
                     protocol: hidpp::ID.to_string(),
                     kind: kind_from_collection(info.usage_page, info.usage, &info.product).to_string(),
+                    model_key: None,
                     conn: "rf".to_string(),
                     battery: Some(reading.battery as i32),
                     charge_flag: reading.charging,
@@ -1284,6 +1492,7 @@ pub fn scan() -> Scan {
                         instance: info.key.clone(),
                         protocol: "hidpp-unread".to_string(),
                         kind: kind_from_collection(info.usage_page, info.usage, &info.product).to_string(),
+                        model_key: None,
                         conn: "rf".to_string(),
                         battery: None,
                         charge_flag: None,
@@ -1328,6 +1537,7 @@ pub fn scan() -> Scan {
                 instance: info.key.clone(),
                 protocol: "hid-strength".to_string(),
                 kind: kind.to_string(),
+                model_key: None,
                 conn: "rf".to_string(),
                 battery: Some(strength.battery as i32),
                 charge_flag: None,
@@ -1389,6 +1599,7 @@ pub fn scan() -> Scan {
                         instance: info.key.clone(),
                         protocol: "compx".to_string(),
                         kind: entry.kind.clone(),
+                        model_key: None,
                         conn: entry.conn.clone(),
                         battery: Some(reading.battery as i32),
                         charge_flag: reading.charging,
@@ -1455,6 +1666,7 @@ pub fn scan() -> Scan {
                         instance: info.key.clone(),
                         protocol: "evision-kb".to_string(),
                         kind: "keyboard".to_string(),
+                        model_key: None,
                         conn: row.conn.to_string(),
                         battery: Some(reading.battery as i32),
                         charge_flag: reading.charging,
@@ -1515,6 +1727,7 @@ pub fn scan() -> Scan {
                         instance: info.key.clone(),
                         protocol: "airoha-race".to_string(),
                         kind: kind.to_string(),
+                        model_key: None,
                         conn: conn.to_string(),
                         battery: Some(reading.battery as i32),
                         charge_flag: reading.charging,
@@ -1577,6 +1790,7 @@ pub fn scan() -> Scan {
                     instance: info.key.clone(),
                     protocol: "xiberia-k02bs".to_string(),
                     kind: "headset".to_string(),
+                    model_key: None,
                     conn: "rf".to_string(),
                     battery: None,
                     charge_flag: None,
@@ -1606,6 +1820,7 @@ pub fn scan() -> Scan {
                         instance: info.key.clone(),
                         protocol: "mchose-audio".to_string(),
                         kind: "headset".to_string(),
+                        model_key: None,
                         conn: "rf".to_string(),
                         battery: Some(reading.battery as i32),
                         charge_flag: reading.charging,
@@ -1655,6 +1870,7 @@ pub fn scan() -> Scan {
                     instance: info.key.clone(),
                     protocol: "flydigi-v1".to_string(),
                     kind: "gamepad".to_string(),
+                    model_key: None,
                     conn: "rf".to_string(),
                     battery: Some(reading.battery as i32),
                     charge_flag: reading.charging,
@@ -1711,6 +1927,7 @@ pub fn scan() -> Scan {
                         instance: info.key.clone(),
                         protocol: "sinowealth".to_string(),
                         kind: "mouse".to_string(),
+                        model_key: None,
                         conn: "rf".to_string(),
                         battery: Some(reading.battery as i32),
                         charge_flag: reading.charging,
@@ -1778,6 +1995,7 @@ pub fn scan() -> Scan {
             instance: info.key.clone(),
             protocol: "evo-keyboard".to_string(),
             kind: "keyboard".to_string(),
+            model_key: None,
             conn: "rf".to_string(),
             battery,
             charge_flag,
@@ -1832,6 +2050,7 @@ pub fn scan() -> Scan {
                     instance: info.key.clone(),
                     protocol: "dareu-jm".to_string(),
                     kind: "mouse".to_string(),
+                    model_key: None,
                     conn: if info.pid == 0x1117 { "usb" } else { "rf" }.to_string(),
                     battery: None,
                     charge_flag: None,
@@ -1861,6 +2080,7 @@ pub fn scan() -> Scan {
             instance: info.key.clone(),
             protocol: "dareu-jm".to_string(),
             kind: "mouse".to_string(),
+            model_key: None,
             conn: if info.pid == 0x1117 { "usb" } else { "rf" }.to_string(),
             battery: Some(reading.battery as i32),
             charge_flag: reading.charging,
@@ -1911,6 +2131,7 @@ pub fn scan() -> Scan {
                 instance: info.key.clone(),
                 protocol: "hyperx".to_string(),
                 kind: row.kind.to_string(),
+                model_key: None,
                 conn: "rf".to_string(),
                 battery,
                 charge_flag,
@@ -1961,6 +2182,7 @@ pub fn scan() -> Scan {
             instance: info.key.clone(),
             protocol: "aula-hfd".to_string(),
             kind: "keyboard".to_string(),
+            model_key: None,
             conn: if info.vid == 0x0C45 && info.pid == 0x800A { "usb" } else { "rf" }.to_string(),
             battery,
             charge_flag,
@@ -2004,6 +2226,7 @@ pub fn scan() -> Scan {
                     instance: info.key.clone(),
                     protocol: "aula-by".to_string(),
                     kind: "keyboard".to_string(),
+                    model_key: None,
                     conn: "rf".to_string(),
                     battery: Some(reading.battery as i32),
                     charge_flag: reading.charging,
@@ -2043,6 +2266,7 @@ pub fn scan() -> Scan {
             instance: info.key.clone(),
             protocol: "shanwan".to_string(),
             kind: "gamepad".to_string(),
+            model_key: None,
             conn: "rf".to_string(),
             battery: None,
             charge_flag: None,
@@ -2085,6 +2309,7 @@ pub fn scan() -> Scan {
             instance: info.key.clone(),
             protocol: "atk-nano".to_string(),
             kind: "mouse".to_string(),
+            model_key: None,
             conn: row.conn.to_string(),
             battery,
             charge_flag,
@@ -2128,6 +2353,7 @@ pub fn scan() -> Scan {
             instance: info.key.clone(),
             protocol: "skn-ultralink".to_string(),
             kind: row.kind.to_string(),
+            model_key: None,
             conn: "rf".to_string(),
             battery,
             charge_flag,
@@ -2172,6 +2398,7 @@ pub fn scan() -> Scan {
                     id, vidpid, product: if product.is_empty() { name.clone() } else { product },
                     name_zh: name.clone(), name_en: name, instance: info.key.clone(),
                     protocol: "razer-90b".to_string(), kind: kind.to_string(), conn,
+                    model_key: None,
                     battery: Some(reading.battery as i32), charge_flag: reading.charging,
                     trust: "documented".to_string(), connected: true,
                     sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
@@ -2188,6 +2415,7 @@ pub fn scan() -> Scan {
                         id, vidpid, product: info.product.clone(), name_zh: name.clone(), name_en: name,
                         instance: info.key.clone(), protocol: "razer-90b".to_string(),
                         kind: if info.usage == 0x0006 { "keyboard" } else { "mouse" }.to_string(),
+                        model_key: None,
                         conn, battery: None, charge_flag: None, trust: "documented".to_string(),
                         connected: true, sampled_at_ms: None,
                         note: format!("Razer device recognised; battery query did not answer: {error}"),
@@ -2236,6 +2464,7 @@ pub fn scan() -> Scan {
             instance: info.key.clone(),
             protocol: vov_core::protocols::mchose_glw::ID.to_string(),
             kind: "keyboard".to_string(),
+            model_key: None,
             conn: "rf".to_string(),
             battery,
             charge_flag,
@@ -2285,6 +2514,7 @@ pub fn scan() -> Scan {
             instance: info.key.clone(),
             protocol: vov_core::protocols::vgn_kc2::ID.to_string(),
             kind: "mouse".to_string(),
+            model_key: None,
             conn: "rf".to_string(),
             battery,
             charge_flag,
@@ -2341,6 +2571,7 @@ pub fn scan() -> Scan {
                 instance: info.key.clone(),
                 protocol: vov_core::protocols::steelseries::ID.to_string(),
                 kind: row.kind.to_string(),
+                model_key: None,
                 conn: "rf".to_string(),
                 battery,
                 charge_flag,
@@ -2371,6 +2602,7 @@ pub fn scan() -> Scan {
                 instance: info.key.clone(),
                 protocol: vov_core::protocols::steelseries::ID.to_string(),
                 kind: row.kind.to_string(),
+                model_key: None,
                 conn: "rf".to_string(),
                 battery: None,
                 charge_flag: None,
@@ -2420,6 +2652,7 @@ pub fn scan() -> Scan {
                 instance: info.key.clone(),
                 protocol: vov_core::protocols::corsair_bragi::ID.to_string(),
                 kind: row.kind.to_string(),
+                model_key: None,
                 conn: "rf".to_string(),
                 battery,
                 charge_flag,
@@ -2470,6 +2703,7 @@ pub fn scan() -> Scan {
                 instance: info.key.clone(),
                 protocol: vov_core::protocols::corsair_headset::ID.to_string(),
                 kind: "headset".to_string(),
+                model_key: None,
                 conn: row.conn.to_string(),
                 battery,
                 charge_flag,
@@ -2522,6 +2756,7 @@ pub fn scan() -> Scan {
                         instance: info.key.clone(),
                         protocol: protocol.clone(),
                         kind: kind.to_string(),
+                        model_key: None,
                         conn: rule.conn.clone(),
                         battery: Some(reading.battery as i32),
                         charge_flag: reading.charging,
@@ -2688,6 +2923,10 @@ pub fn scan() -> Scan {
             instance: node.instance.clone(),
             protocol: hid_battery::ID.to_string(),
             kind: kind.to_string(),
+            // Explicit key for the models whose wired/receiver rows share it;
+            // every other Bluetooth peripheral falls back to its localized name.
+            model_key: bt_model_key(node.vidpid.as_deref().unwrap_or(""), &node.name)
+                .map(str::to_string),
             conn: "bt".to_string(),
             battery,
             // Windows 只发布电量、不发布电源状态；但华硕私有 GATT 服务 `FFF0`
@@ -2733,6 +2972,7 @@ mod tests {
             instance: "instance".to_string(),
             protocol: "test".to_string(),
             kind: kind.to_string(),
+            model_key: None,
             conn: conn.to_string(),
             battery: None,
             charge_flag: None,
@@ -3040,5 +3280,321 @@ mod tests {
         let standard = hid_info(0x391D, 0x1A20, 0x0001, 0x0002, 64, 0, "2.4G Receiver", r"\\?\hid#vid_391d&pid_1a20&mi_00&col01#a", "group-a");
         let with_standard = [kc2.clone(), standard];
         assert!(vgn_kc2_eligible(&kc2, &with_standard).is_some());
+    }
+
+    #[test]
+    fn wired_charge_only_keeps_receiver_percent_and_sets_charged_state() {
+        let mut receiver = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
+        receiver.vidpid = "0B05:1ACE".to_string();
+        receiver.instance = "receiver-1".to_string();
+        receiver.battery = Some(74);
+        receiver.charge_flag = Some(false);
+        receiver.sampled_at_ms = Some(100);
+        let mut wired = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "usb", true);
+        wired.vidpid = "0B05:1C24".to_string();
+        wired.instance = "wired-1".to_string();
+        wired.battery = None;
+        wired.charge_flag = Some(true);
+        wired.sampled_at_ms = Some(200);
+        let kept = merge_transports(vec![receiver, wired]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].conn, "usb");
+        assert_eq!(kept[0].battery, Some(74), "charge-only wired keeps the receiver level, not 100");
+        assert_eq!(kept[0].charge_flag, Some(true));
+    }
+
+    #[test]
+    fn two_identical_receivers_stay_separate() {
+        let mut first = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
+        first.instance = "receiver-a".to_string();
+        first.id = "id-receiver-a".to_string();
+        first.battery = Some(80);
+        let mut second = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
+        second.instance = "receiver-b".to_string();
+        second.id = "id-receiver-b".to_string();
+        second.battery = Some(55);
+        let kept = merge_transports(vec![first, second]);
+        assert_eq!(kept.len(), 2, "two receivers of one model are two physical devices");
+    }
+
+    #[test]
+    fn wired_zero_or_offline_never_becomes_zero_percent() {
+        let mut receiver = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
+        receiver.vidpid = "0B05:1ACE".to_string();
+        receiver.instance = "receiver-1".to_string();
+        receiver.battery = Some(74);
+        receiver.sampled_at_ms = Some(100);
+        let mut wired = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "usb", true);
+        wired.vidpid = "0B05:1C24".to_string();
+        wired.instance = "wired-1".to_string();
+        wired.battery = Some(0);
+        wired.sampled_at_ms = Some(200);
+        wired.note = "FF AA".to_string();
+        let kept = merge_transports(vec![receiver, wired]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].battery, Some(74), "a bogus 0 must not replace a real level");
+
+        let mut lone = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "usb", true);
+        lone.battery = Some(0);
+        let kept = merge_transports(vec![lone]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].battery, None, "0 is never a level");
+
+        let mut offline = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "usb", false);
+        offline.battery = Some(0);
+        offline.note = "FF AA".to_string();
+        let kept = merge_transports(vec![offline]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].battery, None);
+        assert!(!kept[0].connected);
+    }
+
+    #[test]
+    fn newest_valid_source_wins_over_an_older_live_endpoint() {
+        let mut wired = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "usb", true);
+        wired.vidpid = "0B05:1C24".to_string();
+        wired.instance = "wired-1".to_string();
+        wired.battery = Some(66);
+        wired.sampled_at_ms = Some(100);
+        let mut receiver = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
+        receiver.vidpid = "0B05:1ACE".to_string();
+        receiver.instance = "receiver-1".to_string();
+        receiver.battery = Some(61);
+        receiver.sampled_at_ms = Some(300);
+        let kept = merge_transports(vec![wired, receiver]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].conn, "rf", "the newest answer decides which link is shown");
+        assert_eq!(kept[0].battery, Some(61));
+    }
+
+    #[test]
+    fn explicit_model_key_merges_a_non_asus_wired_and_receiver_pair() {
+        // No 0B05 receiver anywhere: the pair is tied together only by the
+        // declared model key, even though the wired endpoint has its own name.
+        let mut receiver = candidate(
+            "VGN 蜻蜓 F1 V2 SE+",
+            "VGN Dragonfly F1 V2 SE+",
+            "mouse",
+            "rf",
+            true,
+        );
+        receiver.vidpid = "391D:1A32".to_string();
+        receiver.instance = "receiver-vgn".to_string();
+        receiver.id = "id-receiver".to_string();
+        receiver.model_key = Some("vgn-dragonfly-f1-v2-se-plus".to_string());
+        receiver.battery = Some(58);
+        receiver.sampled_at_ms = Some(100);
+        let mut wired = candidate(
+            "VGN 蜻蜓 F1 V2 SE+ (有线)",
+            "VGN Dragonfly F1 V2 SE+ (Wired)",
+            "mouse",
+            "usb",
+            true,
+        );
+        wired.vidpid = "391D:1038".to_string();
+        wired.instance = "wired-vgn".to_string();
+        wired.id = "id-wired".to_string();
+        wired.model_key = Some("vgn-dragonfly-f1-v2-se-plus".to_string());
+        wired.battery = Some(63);
+        wired.charge_flag = Some(true);
+        wired.sampled_at_ms = Some(200);
+        let kept = merge_transports(vec![wired, receiver]);
+        assert_eq!(kept.len(), 1, "same model key, different names, one row");
+        assert_eq!(kept[0].id, "id-receiver", "the receiver row is the anchor whatever its order");
+        assert_eq!(kept[0].conn, "usb");
+        assert_eq!(kept[0].battery, Some(63));
+        assert_eq!(kept[0].charge_flag, Some(true));
+    }
+
+    #[test]
+    fn unplug_wired_falls_back_to_receiver_reading_without_new_row() {
+        let mut receiver = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
+        receiver.vidpid = "0B05:1ACE".to_string();
+        receiver.instance = "receiver-1".to_string();
+        receiver.id = "id-receiver".to_string();
+        receiver.battery = Some(72);
+        receiver.sampled_at_ms = Some(100);
+        let mut wired = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "usb", true);
+        wired.vidpid = "0B05:1C24".to_string();
+        wired.instance = "wired-1".to_string();
+        wired.id = "id-wired".to_string();
+        wired.battery = Some(66);
+        wired.charge_flag = Some(true);
+        wired.sampled_at_ms = Some(200);
+
+        let plugged = merge_transports(vec![receiver.clone(), wired.clone()]);
+        assert_eq!(plugged.len(), 1);
+        assert_eq!(plugged[0].id, "id-receiver");
+        assert_eq!(plugged[0].conn, "usb");
+        assert_eq!(plugged[0].battery, Some(66));
+
+        // Cable pulled: the wired endpoint disappears, the receiver answers now.
+        let mut after = receiver.clone();
+        after.battery = Some(71);
+        after.sampled_at_ms = Some(300);
+        let kept = merge_transports(vec![after]);
+        assert_eq!(kept.len(), 1, "unplugging does not create another row");
+        assert_eq!(kept[0].id, "id-receiver");
+        assert_eq!(kept[0].conn, "rf");
+        assert_eq!(kept[0].battery, Some(71));
+
+        // If the stale wired endpoint is still enumerated but silent, it must
+        // neither win nor turn the reading into 0%.
+        let mut silent = wired.clone();
+        silent.connected = false;
+        silent.battery = None;
+        silent.charge_flag = None;
+        silent.note = "FF AA".to_string();
+        let kept = merge_transports(vec![receiver, silent]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].id, "id-receiver");
+        assert_eq!(kept[0].conn, "rf");
+        assert_eq!(kept[0].battery, Some(72));
+    }
+
+    #[test]
+    fn a_second_receiver_or_bluetooth_twin_blocks_cross_transport_merging() {
+        let mut first = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
+        first.instance = "receiver-a".to_string();
+        first.id = "id-receiver-a".to_string();
+        first.battery = Some(80);
+        first.sampled_at_ms = Some(100);
+        let mut second = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
+        second.instance = "receiver-b".to_string();
+        second.id = "id-receiver-b".to_string();
+        second.battery = Some(55);
+        second.sampled_at_ms = Some(110);
+        let mut wired = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "usb", true);
+        wired.instance = "wired-1".to_string();
+        wired.id = "id-wired".to_string();
+        wired.battery = Some(66);
+        wired.sampled_at_ms = Some(200);
+
+        // With two receivers of this model we cannot prove which one the cable
+        // belongs to, so nothing is folded — three endpoints, three rows.
+        let kept = merge_transports(vec![first.clone(), second.clone(), wired.clone()]);
+        assert_eq!(kept.len(), 3);
+        assert!(kept.iter().all(|row| row.battery.is_some()));
+
+        // Two same-model Bluetooth devices stay two rows as well.
+        let mut bt_one = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "bt", true);
+        bt_one.instance = "bt-aa".to_string();
+        bt_one.id = "bt-aa".to_string();
+        let mut bt_two = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "bt", true);
+        bt_two.instance = "bt-bb".to_string();
+        bt_two.id = "bt-bb".to_string();
+        let kept = merge_transports(vec![bt_one, bt_two]);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].id, "bt-aa");
+        assert_eq!(kept[1].id, "bt-bb");
+    }
+
+    #[test]
+    fn several_interfaces_of_one_receiver_still_collapse_into_one_row() {
+        let mut first = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
+        first.instance = "hid#vid_0b05&pid_1ace&mi_02&7&abc&0&0001".to_string();
+        first.id = "id-first".to_string();
+        first.battery = Some(60);
+        let mut second = first.clone();
+        second.instance = "hid#vid_0b05&pid_1ace&mi_03&7&abc&0&0001".to_string();
+        second.id = "id-second".to_string();
+        second.battery = Some(62);
+        second.sampled_at_ms = Some(50);
+        let kept = merge_transports(vec![first, second]);
+        assert_eq!(kept.len(), 1, "two interfaces of one receiver are one row");
+        assert_eq!(kept[0].id, "id-first");
+        assert_eq!(kept[0].battery, Some(62), "the fresher interface answer wins");
+    }
+
+    #[test]
+    fn bluetooth_plus_wired_plus_receiver_same_model_merge_is_stable() {
+        let mut receiver = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
+        receiver.vidpid = "0B05:1ACE".to_string();
+        receiver.instance = "receiver-1".to_string();
+        receiver.id = "id-receiver".to_string();
+        receiver.battery = Some(70);
+        receiver.charge_flag = Some(false);
+        receiver.sampled_at_ms = Some(100);
+        let mut wired = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "usb", true);
+        wired.vidpid = "0B05:1C24".to_string();
+        wired.instance = "wired-1".to_string();
+        wired.id = "id-wired".to_string();
+        wired.battery = Some(66);
+        wired.charge_flag = Some(true);
+        wired.sampled_at_ms = Some(200);
+        let mut bluetooth = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "bt", true);
+        bluetooth.vidpid = "0B05:1C27".to_string();
+        bluetooth.instance = "bt-addr".to_string();
+        bluetooth.id = "bt-addr".to_string();
+        bluetooth.model_key = Some(MODEL_ASUS_AZOTH_X.to_string());
+        bluetooth.battery = Some(68);
+        bluetooth.sampled_at_ms = Some(50);
+
+        // Both arrival orders yield the same row id and the newest reading.
+        let forward = merge_transports(vec![
+            bluetooth.clone(),
+            wired.clone(),
+            receiver.clone(),
+        ]);
+        let backward = merge_transports(vec![
+            receiver.clone(),
+            wired.clone(),
+            bluetooth.clone(),
+        ]);
+        for kept in [&forward, &backward] {
+            assert_eq!(kept.len(), 1, "BT + wired + receiver is one logical device");
+            assert_eq!(kept[0].id, "id-receiver");
+            assert_eq!(kept[0].conn, "usb");
+            assert_eq!(kept[0].battery, Some(66));
+            assert_eq!(kept[0].charge_flag, Some(true));
+        }
+
+        // Wired gone, receiver answers fresher than Bluetooth: still the same row.
+        let mut receiver_now = receiver.clone();
+        receiver_now.battery = Some(70);
+        receiver_now.sampled_at_ms = Some(300);
+        let kept = merge_transports(vec![bluetooth.clone(), receiver_now]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].id, "id-receiver");
+        assert_eq!(kept[0].conn, "rf");
+        assert_eq!(kept[0].battery, Some(70));
+
+        // Receiver silent, Bluetooth is the only live source: same id, BT wins.
+        let mut receiver_silent = receiver;
+        receiver_silent.connected = false;
+        receiver_silent.battery = None;
+        receiver_silent.charge_flag = None;
+        let mut bluetooth_live = bluetooth;
+        bluetooth_live.connected = true;
+        let kept = merge_transports(vec![receiver_silent, bluetooth_live]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].id, "id-receiver");
+        assert_eq!(kept[0].conn, "bt");
+        assert_eq!(kept[0].battery, Some(68));
+    }
+
+    #[test]
+    fn bluetooth_model_keys_match_the_wired_and_receiver_ones() {
+        assert_eq!(bt_model_key("0B05:1C27", "ROG AZOTH X"), Some(MODEL_ASUS_AZOTH_X));
+        assert_eq!(
+            bt_model_key("0B05:1A74", "ROG GIII WIRELESS AIMPOINT"),
+            Some(MODEL_ASUS_GLADIUS3_AP)
+        );
+        assert_eq!(bt_model_key("0B05:1A87", "ROG AZOTH"), None);
+        assert_eq!(bt_model_key("0B05:1A87", "ROG AZOTH X"), None);
+        assert_eq!(bt_model_key("1234:5678", "Some Headset"), None);
+        assert_eq!(
+            model_key_of("keyboard", "ROG 夜魔 X", "ROG Azoth X"),
+            MODEL_ASUS_AZOTH_X
+        );
+        assert_eq!(
+            model_key_of("mouse", "ROG 战刃 3 AP", "ROG Gladius III Wireless AP"),
+            MODEL_ASUS_GLADIUS3_AP
+        );
+        // The older Azoth is another keyboard and must not join the Azoth X row.
+        assert_ne!(
+            model_key_of("keyboard", "ROG 夜魔", "ROG Azoth"),
+            MODEL_ASUS_AZOTH_X
+        );
     }
 }
