@@ -355,6 +355,7 @@ fn show_label(
                     if let Some(id) = focus.clone() {
                         let _ = app.emit("vov://panel-focus", id);
                     }
+                    prewarm_settings(app);
                 }
                 Err(error) => eprintln!("{error}"),
             }
@@ -366,6 +367,9 @@ fn show_label(
     if let Some(id) = LAST_FOCUS.lock().ok().and_then(|value| value.clone()) {
         let _ = app.emit("vov://panel-focus", id);
     }
+    // The gear in the panel is the other way into settings: warm that window
+    // while the owner is looking at the panel, so the click shows it instantly.
+    prewarm_settings(app);
     Ok(())
 }
 
@@ -852,7 +856,7 @@ pub fn note_settings_closed() {
 /// Create/refresh the hidden settings page when the tray menu opens, so choosing
 /// “设置” shows an already painted window.
 pub fn prewarm_settings(app: &AppHandle) {
-    crate::uiop::defer_named(app, "settings-prewarm", 180, move |app| {
+    crate::uiop::defer_named(app, "settings-prewarm", 120, move |app| {
         let skin = current_skin();
         let doc = settings_doc(skin);
         if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {

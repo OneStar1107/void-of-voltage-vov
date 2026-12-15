@@ -10,6 +10,7 @@
 //! instead of guessing.
 
 pub mod adapter;
+pub mod atk_v2;
 pub mod aula_hfd;
 pub mod asus_ble;
 pub mod compx;
@@ -20,6 +21,7 @@ pub mod flydigi_v1;
 pub mod mchose_audio;
 pub mod race;
 pub mod shanwan;
+pub mod skn;
 pub mod sinowealth;
 pub mod asus_omni;
 pub mod hid_battery;

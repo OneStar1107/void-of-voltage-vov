@@ -1826,6 +1826,88 @@ pub fn scan() -> Scan {
         consumed.insert(info.path.clone());
     }
 
+    // 3.66 ATK / VXE 0xFF05 V2 mice (A9 PLUS 2.0 / 3.0 families). 64-byte V2
+    //      frames: 0x07 battery, 0x0F charge, 0x4A identity; target 1 (mouse
+    //      behind the dongle) then target 0 as the IO fallback.
+    for info in &collections {
+        if consumed.contains(&info.path) || info.output_len < 64 || info.input_len < 8 {
+            continue;
+        }
+        let Some(row) = vov_core::protocols::atk_v2::row_for(info.vid, info.pid, info.usage_page, info.usage) else {
+            continue;
+        };
+        let (battery, charge_flag, name, note) = match crate::atk_v2_io::query(row, info) {
+            Ok((reading, name)) => (
+                Some(reading.battery as i32), reading.charging, name, reading.note,
+            ),
+            Err(error) => {
+                errors.push(format!("atk-v2 {}: {error}", info.label()));
+                (None, None, row.name.to_string(), format!("{} recognised; battery query did not answer: {error}", row.name))
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { name.clone() } else { info.product.clone() },
+            name_zh: name.clone(),
+            name_en: name,
+            instance: info.key.clone(),
+            protocol: "atk-nano".to_string(),
+            kind: "mouse".to_string(),
+            conn: row.conn.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+        break;
+    }
+
+    // 3.67 SKN Ultra-Link 8K receiver family (0xFFC1:0001): B3 06 query.
+    for info in &collections {
+        if consumed.contains(&info.path) || info.output_len < 64 {
+            continue;
+        }
+        let Some(row) = vov_core::protocols::skn::row_for(info.vid, info.pid, info.usage_page, info.usage) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::skn_io::query(row, info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("skn-ultralink {}: {error}", info.label()));
+                (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { row.name.to_string() } else { info.product.clone() },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: "skn-ultralink".to_string(),
+            kind: "mouse".to_string(),
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+        break;
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();

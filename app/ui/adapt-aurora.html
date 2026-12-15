@@ -54,7 +54,6 @@
         <span class="hint" id="step1Hint"></span>
         <button type="button" class="pill solid" id="generate">生成诊断与提示词</button>
       </div>
-      <p class="info" id="candidateInfo"></p>
     </section>
 
     <section class="card" id="step2">
@@ -73,14 +72,14 @@
         <span class="hint" id="testHint"></span>
         <button type="button" class="pill" id="testRule">校验并实测</button>
         <button type="button" class="pill solid" id="saveRule">保存规则</button>
+        <button type="button" class="pill" id="shareRule" disabled>提交给 VOV</button>
       </div>
       <div id="testResult" class="result" role="status" aria-live="polite"></div>
     </section>
 
     <section class="card" id="rules">
       <div class="cardhead"><h2>已保存的适配规则</h2><span class="kicker">LIBRARY</span></div>
-      <div id="rules" class="rules"><span class="muted">正在读取…</span></div>
-      <p class="note">内置规则随版本更新；用户规则保存在 %APPDATA%\VOV\adapters.json，保存后下一次扫描立即生效。实测通过前，导入的规则不会被标为已验证。</p>
+      <div id="ruleList" class="rules"><span class="muted">正在读取…</span></div>
     </section>
 
     <p class="status" id="status" role="status" aria-live="polite"></p>

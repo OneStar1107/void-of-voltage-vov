@@ -1,0 +1,101 @@
+//! SKN Ultra-Link 8K family (also 京造 JZ M5 / VGN Dragonfly 3 Turbo series): 0xFFC1:0001 mice.
+//!
+//! Facts from X-Battery readonly_table.rs (SknUltraLink8k): request B3 06 ... (64B);
+//! replies: B4 06 .. byte20 = level (low 7 bits) + charging (bit 7), or
+//! B6 E2 . byte3=online(1) byte4=charging(1) byte5=level 1..100, byte3=0 offline.
+//! The family shares a 2.4G receiver / wired mouse protocol. Other brands on
+//! the same receiver family are included with exact VID:PID rows.
+
+use super::{Error, Reading};
+
+pub const ID: &str = "skn-ultralink";
+
+pub struct Row { pub vid: u16, pub pid: u16, pub page: u16, pub usage: u16, pub name: &'static str }
+
+pub const ROWS: &[Row] = &[
+    Row { vid: 0x362D, pid: 0xD028, page: 0xFFC1, usage: 0x0001, name: "SKN Ultra-Link 8K" },
+    Row { vid: 0x362D, pid: 0xD107, page: 0xFFC1, usage: 0x0001, name: "京造 JZ M5" },
+    Row { vid: 0x391D, pid: 0x1023, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo" },
+    Row { vid: 0x391D, pid: 0x1024, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo+" },
+    Row { vid: 0x391D, pid: 0x1025, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Turbo" },
+    Row { vid: 0x391D, pid: 0x1026, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Turbo+" },
+    Row { vid: 0x391D, pid: 0x103C, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 MINI Turbo" },
+    Row { vid: 0x391D, pid: 0x103D, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 MINI Turbo+" },
+    Row { vid: 0x391D, pid: 0x1042, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Air Turbo" },
+];
+
+pub fn row_for(vid: u16, pid: u16, page: u16, usage: u16) -> Option<&'static Row> {
+    ROWS.iter().find(|r| r.vid == vid && r.pid == pid && r.page == page && r.usage == usage)
+}
+
+pub fn request() -> [u8; 64] {
+    let mut r = [0u8; 64];
+    r[0] = 0xB3;
+    r[1] = 0x06;
+    r
+}
+
+pub fn parse(reply: &[u8]) -> Result<Reading, Error> {
+    // Accept both the raw reply and one carrying report id 0 in front.
+    let cands: [&[u8]; 2] = [reply, if reply.first() == Some(&0) && reply.len() > 1 { &reply[1..] } else { reply }];
+    for frame in cands {
+        if frame.len() >= 21 && frame[0] == 0xB4 && frame[1] == 0x06 {
+            let raw = frame[20];
+            let pct = raw & 0x7F;
+            if pct == 0 {
+                return Err(Error::no_reading("SKN Ultra-Link 8K receiver reports offline (level 0)".to_string()));
+            }
+            if pct > 100 { return Err(Error::OutOfRange(pct as i64)); }
+            let charging = Some(raw & 0x80 != 0);
+            return Ok(Reading::new(pct, charging, format!("SKN Ultra-Link B4 06: level {}% at byte20 low7, charge bit 0x80={}", pct, charging == Some(true))));
+        }
+        if frame.len() >= 6 && frame[0] == 0xB6 && frame[1] == 0xE2 {
+            if frame[3] == 0 {
+                return Err(Error::no_reading("SKN Ultra-Link 8K receiver reports offline (B6 E2 status 0)".to_string()));
+            }
+            if frame[3] == 1 && (1..=100).contains(&frame[5]) {
+                let charging = Some(frame[4] == 0x01);
+                return Ok(Reading::new(frame[5], charging, format!("SKN Ultra-Link B6 E2: level {}% at byte5, charging={}", frame[5], charging == Some(true))));
+            }
+        }
+    }
+    Err(Error::unexpected(format!("not a SKN Ultra-Link 8K reply ({:02X} {:02X})", reply.first().copied().unwrap_or(0), reply.get(1).copied().unwrap_or(0))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_is_b3_06() {
+        let r = request();
+        assert_eq!(&r[..2], &[0xB3, 0x06]);
+        assert!(r[2..].iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn parses_both_documented_reply_families() {
+        let mut b4 = [0u8; 64]; b4[0] = 0xB4; b4[1] = 0x06; b4[20] = 0x80 | 64;
+        let r = parse(&b4).unwrap();
+        assert_eq!(r.battery, 64);
+        assert_eq!(r.charging, Some(true));
+        let mut wrapped = vec![0u8]; wrapped.extend_from_slice(&b4);
+        assert_eq!(parse(&wrapped).unwrap().battery, 64);
+        let mut b6 = [0u8; 64]; b6[0] = 0xB6; b6[1] = 0xE2; b6[3] = 1; b6[4] = 0; b6[5] = 43;
+        let r = parse(&b6).unwrap();
+        assert_eq!(r.battery, 43);
+        assert_eq!(r.charging, Some(false));
+        b6[3] = 0;
+        assert!(parse(&b6).is_err());
+        b6[3] = 1; b6[5] = 0;
+        assert!(parse(&b6).is_err());
+    }
+
+    #[test]
+    fn rows_are_exact_to_the_receiver_family() {
+        assert_eq!(ROWS.len(), 9);
+        assert_eq!(row_for(0x362D, 0xD028, 0xFFC1, 0x0001).unwrap().name, "SKN Ultra-Link 8K");
+        assert!(row_for(0x362D, 0xD028, 0xFF60, 0x0061).is_none());
+        assert!(row_for(0x362D, 0xD107, 0xFFC1, 0x0001).is_some());
+    }
+}

@@ -27,7 +27,6 @@
     <a href="#step2"><b>02</b><span>生成提示词</span></a>
     <a href="#step3"><b>03</b><span>实测与保存</span></a>
     <a href="#rules"><b>04</b><span>已保存规则</span></a>
-    <div class="rail-foot">只读查询<br>诊断仅本机<br>不上传</div>
   </nav>
   <main class="doc">
     <p class="lead">给未识别、型号不对或读不到电量的外设，生成只读诊断与提示词，交给任意 Agent 写出适配规则；把返回的规则粘贴进来，实测后保存。</p>
@@ -54,7 +53,6 @@
         <span class="hint" id="step1Hint"></span>
         <button type="button" class="btn solid" id="generate">生成诊断与提示词</button>
       </div>
-      <p class="info" id="candidateInfo"></p>
     </section>
 
     <section class="sec" id="step2">
@@ -73,14 +71,14 @@
         <span class="hint" id="testHint"></span>
         <button type="button" class="btn" id="testRule">校验并实测</button>
         <button type="button" class="btn solid" id="saveRule">保存规则</button>
+        <button type="button" class="btn" id="shareRule" disabled>提交给 VOV</button>
       </div>
       <div id="testResult" class="result" role="status" aria-live="polite"></div>
     </section>
 
     <section class="sec" id="rules">
       <div class="sechead"><span class="no">04</span><h2>已保存的适配规则</h2></div>
-      <div id="rules" class="rules"><span class="muted">正在读取…</span></div>
-      <p class="note">内置规则随版本更新；用户规则保存在 %APPDATA%\VOV\adapters.json，保存后下一次扫描立即生效。实测通过前，导入的规则不会被标为已验证。</p>
+      <div id="ruleList" class="rules"><span class="muted">正在读取…</span></div>
     </section>
 
     <p class="status" id="status" role="status" aria-live="polite"></p>

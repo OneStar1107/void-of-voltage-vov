@@ -201,6 +201,7 @@ Void Of Voltage（VOV）把鼠标、键盘、耳机、手柄的电量放到你�
 | **西伯利亚 K02BS** | `10D6:4801`（产品名 `K02BS`） | 2.4G 下显示品牌、型号与类型，不虚构电量；蓝牙模式走 Windows 蓝牙电池属性 |
 | **TickType EVO80 / EVO75** | `36B0:3002` 接收器（`EVO80 2.4G` / `EVO75 2.4G`），`0xFF60:0x0061` 33 字节 | EVO80 先发 `08 00 07`（VIA custom 7），失败再走 PMO 会话 `AA 10 / 30 / 11`；EVO75 只识别为键盘，不虚构电量（蓝牙走系统电池） |
 | **AULA HFD / Sonix** | 狼蛛 F87 Pro V2D/MINI 60/NOVA98/F87 Pro V2C（AA10 33B）；F108Pro / KB98 / F98 Pro V3（Sonix `20 01` 33B） | 33 字节输出查询 `00 AA 10 18…` 或 `00 20 01…21`；回包分别取 byte25 / byte3 电量，充电未知 |
+| **SKN 青龙 / ATK A9 Plus** | SKN 青龙 362D:D028（Sonix 20 01）；ATK A9 Plus 2.0/3.0、ATK 8K NANO、VXE R1 SE+（373B 0xFF05 V2，0x07 电量/0x0F 充电/0x4A 型号）；SKN Ultra-Link 8K / 京造 JZ M5 / VGN 蜻蜓 3 系列（362D/391D 0xFFC1，B3 06） | 2.4G 接收器或 64 字节厂商查询；读到真实电量与可用充电位 |
 | **HyperX 飓风** | Cloud II `03F0:0696/018B`、Cloud III `03F0:05B7/0C9D`、Cloud II Core `03F0:0995/0795`、Cloud Alpha 2 `03F0:08BE`、Pulsefire Haste 2 `03F0:0D97/0F98` | `06 FF BB 02`、`66 89`、`50 02` 单次只读查询；按型号取电量与可用的充电位 |
 | **山湾手柄** | ShanWan `2563:0523` 等、`20BC`（须产品名含 ShanWan/山湾）、`25F0:C131` | 仅识别为 gamepad；无公开电量协议，电量显示 — |
 | **Dareu Jm 17 字节** | 达尔优 `260D` 的 `1114 / 1117 / 1175 / 1185 / 1193 / 1261`（A950 AIR 电擎版候选 `1185` / `1193`）及产品名含 A950 的 `0xFF02:0x0002` 集合 | 先 `08 03` 确认唤醒，再 `08 04` 读电量（byte 6 电量、byte 7 充电枚举）；不依赖 Compx 08 04 单发 |

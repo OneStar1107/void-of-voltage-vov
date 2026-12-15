@@ -15,6 +15,23 @@ use super::{Error, Reading};
 
 pub const ID: &str = "aula-hfd";
 
+/// 2.4G dongles known to speak Sonix 20 01 on FF60:0061 (BatteryHub sonix.rs table,
+/// public protocol facts). SKN Qinglong (362D:D028) is one of them; the rest
+/// broaden coverage to other brands sharing the Sonix receiver family.
+const SONIX_DONGLES: &[(u16, u16)] = &[
+    (0x05AC, 0x024F), (0x0C45, 0xFEFE), (0x0C45, 0xFDFD),
+    (0x342D, 0xE479), (0x342D, 0xE489), (0x342D, 0xE485), (0x342D, 0xE4BC),
+    (0x342D, 0xE4C2), (0x342D, 0xE407), (0x388D, 0x0003), (0x0DB0, 0x0CA0),
+    (0x36B0, 0x30BD), (0x342D, 0xE51A), (0x342D, 0xE487), (0x342D, 0xE537),
+    (0x19F5, 0x3245), (0x362D, 0xD028), (0x362D, 0xD030), (0x362D, 0xD101),
+    (0x342D, 0xE49F), (0x0DB0, 0x8A8F), (0x373B, 0x111F), (0x55D4, 0x0664),
+    (0xFFFE, 0x003D), (0xFFFE, 0x0047), (0x373B, 0x1053), (0x6D66, 0x8888),
+    (0x373B, 0x1151), (0x373B, 0x1193), (0x373B, 0x11FF), (0x6D66, 0x8572),
+    (0x36B0, 0x3122), (0x342D, 0xE4C5), (0x342D, 0xE471), (0x19F5, 0x32F5),
+    (0x36B0, 0x3035), (0x36B0, 0x3005), (0x342D, 0xEA80), (0x36B0, 0x2003),
+    (0x362D, 0xD107),
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Proto {
     Aa10,
@@ -32,12 +49,15 @@ pub fn classify(vid: u16, pid: u16, page: u16, usage: u16, product: &str) -> Opt
     if vid == 0x0C45 && pid == 0xFEFC && page == 0xFF80 && usage == 0x0001 && aa10_name {
         return Some(Proto::Aa10);
     }
-    let sonix_name = lower.contains("f108") || lower.contains("kb98") || lower.contains("f98pro");
-    if vid == 0x05AC && pid == 0x024F && page == 0xFF60 && usage == 0x0061 && sonix_name {
-        return Some(Proto::Sonix);
-    }
-    if vid == 0x0C45 && pid == 0x800A && page == 0xFF60 && usage == 0x0061 && sonix_name {
-        return Some(Proto::Sonix);
+    if page == 0xFF60 && usage == 0x0061 {
+        // F99 MAX uses a different two-page HFD protocol; never send 20 01 to it.
+        if !lower.contains("f99 max") && SONIX_DONGLES.contains(&(vid, pid)) {
+            return Some(Proto::Sonix);
+        }
+        let sonix_name = lower.contains("f108") || lower.contains("kb98") || lower.contains("f98pro");
+        if vid == 0x0C45 && pid == 0x800A && sonix_name {
+            return Some(Proto::Sonix);
+        }
     }
     None
 }
@@ -173,6 +193,9 @@ mod tests {
         assert_eq!(classify(0x05AC, 0x024F, 0xFF60, 0x61, "KB98 Dongle"), Some(Proto::Sonix));
         assert_eq!(classify(0x05AC, 0x024F, 0xFF60, 0x61, "F99 MAX Dongle"), None);
         assert_eq!(classify(0x05AC, 0x024F, 0xFF60, 0x61, "F98Pro V3 Dongle"), Some(Proto::Sonix));
-        assert_eq!(classify(0x0C45, 0xFEFE, 0xFF60, 0x61, "Generic Gamepad"), None);
+        assert_eq!(classify(0x0C45, 0xFEFE, 0xFF60, 0x61, "Generic Gamepad"), Some(Proto::Sonix), "AJAZZ / other Sonix dongles are covered by the allowlist");
+        assert_eq!(classify(0x362D, 0xD028, 0xFF60, 0x61, "SKN Qinglong"), Some(Proto::Sonix));
+        assert_eq!(classify(0x373B, 0x111F, 0xFF60, 0x61, "ATK A87 Pro"), Some(Proto::Sonix));
+        assert_eq!(classify(0x373B, 0x111F, 0xFF00, 0x0001, "ATK A87 Pro"), None);
     }
 }

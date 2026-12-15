@@ -640,6 +640,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             adapt::vov_adapt_list,
             adapt::vov_adapt_save,
             adapt::vov_adapt_remove,
+            adapt::vov_adapt_share,
             adapt::vov_adapt_show,
             adapt::vov_adapt_ready,
             adapt::vov_adapt_close,

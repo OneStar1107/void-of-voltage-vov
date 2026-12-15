@@ -504,6 +504,112 @@ pub async fn vov_adapt_test(text: String, vidpid: String) -> AdaptTestOutcome {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdaptShareOutcome {
+    pub ok: bool,
+    pub error: Option<String>,
+    pub json: String,
+    pub issue_url: String,
+    pub needs_paste: bool,
+}
+
+/// Build a de-identified submission package from tested rule text. Only the
+/// declarative rule objects + the device labels the user typed + app version
+/// are included: no paths, user names, serial numbers or other devices.
+fn build_submission(
+    text: &str,
+    vidpid: &str,
+    brand: &str,
+    model: &str,
+    connection: &str,
+) -> Result<(String, String, String, bool), String> {
+    let mut rules = parse_rules(text)?;
+    for rule in &mut rules {
+        // A submission is a hypothesis until someone else can verify it.
+        rule.verified = false;
+    }
+    let created_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let submission = serde_json::json!({
+        "schema": "vov-adapter-submission/1",
+        "appVersion": env!("CARGO_PKG_VERSION"),
+        "createdAtMs": created_ms,
+        "device": {
+            "vidpid": vidpid.trim().to_ascii_uppercase(),
+            "brand": clean_field(brand),
+            "model": clean_field(model),
+            "connection": clean_field(connection),
+        },
+        "userReportedLiveTest": true,
+        "rules": rules,
+    });
+    let json = serde_json::to_string_pretty(&submission)
+        .map_err(|error| format!("E_ADAPT share json: {error}"))?;
+    let title = format!(
+        "[适配提交] {} {} · {}",
+        if brand.trim().is_empty() { "未填品牌" } else { brand.trim() },
+        if model.trim().is_empty() { "未填型号" } else { model.trim() },
+        vidpid.trim().to_ascii_uppercase()
+    );
+    let title: String = title.chars().take(120).collect();
+    let base = "https://github.com/Ysto1oarX/VOV/issues/new";
+    let fence = "```";
+    let with_body = format!(
+        "由 VOV AI 适配助手实测通过后导出（只读规则，不含路径/用户名/序列号）。检查后点 Submit 即可。\n\n{}json\n{}\n{}\n",
+        fence, json, fence
+    );
+    let mut url = tauri::Url::parse(base).map_err(|error| error.to_string())?;
+    url.query_pairs_mut()
+        .append_pair("title", &title)
+        .append_pair("labels", "adapter-submission")
+        .append_pair("body", &with_body);
+    if url.as_str().len() <= 7500 {
+        return Ok((json, url.to_string(), title, false));
+    }
+    // URL too long for a pre-filled body: copy the package to the clipboard
+    // from the page and open a short issue template instead.
+    let short = format!("由 VOV AI 适配助手导出。提交包已复制到剪贴板，请把它粘贴到下面（保留 json 代码块）：\n\n{}json\n\n{}\n", fence, fence);
+    let mut url = tauri::Url::parse(base).map_err(|error| error.to_string())?;
+    url.query_pairs_mut()
+        .append_pair("title", &title)
+        .append_pair("labels", "adapter-submission")
+        .append_pair("body", &short);
+    Ok((json, url.to_string(), title, true))
+}
+
+/// Explicit, user-initiated share: opens the repository's new-issue page with
+/// the tested rule pre-filled. No background upload / telemetry is involved.
+#[tauri::command]
+pub fn vov_adapt_share(
+    text: String,
+    vidpid: String,
+    brand: String,
+    model: String,
+    connection: String,
+) -> AdaptShareOutcome {
+    match build_submission(&text, &vidpid, &brand, &model, &connection) {
+        Err(error) => AdaptShareOutcome {
+            ok: false, error: Some(error), json: String::new(), issue_url: String::new(), needs_paste: false,
+        },
+        Ok((json, issue_url, _title, needs_paste)) => {
+            match std::process::Command::new("rundll32.exe")
+                .args(["url.dll,FileProtocolHandler", &issue_url])
+                .spawn()
+            {
+                Ok(_) => AdaptShareOutcome { ok: true, error: None, json, issue_url, needs_paste },
+                Err(error) => AdaptShareOutcome {
+                    ok: false,
+                    error: Some(format!("无法打开浏览器（{error}）；提交包已生成，可以手动复制到 GitHub Issue。")),
+                    json, issue_url, needs_paste,
+                },
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct AdaptList {
     pub builtin: Vec<AdapterRule>,
     pub user: Vec<AdapterRule>,
@@ -794,7 +900,7 @@ fn prewarm_job(app: &AppHandle) {
 /// Called by the settings window once it is built or brought forward. Delayed a
 /// little so it never competes with the settings page's own first frame.
 pub fn prewarm(app: &AppHandle) {
-    crate::uiop::defer_named(app, "adapt-prewarm", 240, move |app| {
+    crate::uiop::defer_named(app, "adapt-prewarm", 90, move |app| {
         if app.get_webview_window("settings").is_none() {
             return;
         }
@@ -881,4 +987,17 @@ mod tests {
         assert!(schema.contains("\"expect\""));
         assert!(schema.contains("\"io\""));
     }
+    #[test]
+    fn a_submission_package_contains_only_the_declarative_rule_and_labels() {
+        let text = r#"{"id":"demo-mouse","name":"Demo Mouse","brand":"","vid":"1234","pid":"5678","usage_page":"0xFF00","usage":"0x0001","query":"13 4A 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5E","io":"output","kind":"mouse","conn":"rf","expect":[{"offset":0,"mask":"0xFF","value":"0x13"}],"battery":{"offset":5,"mask":"0xFF","scale":1,"add":0}}"#;
+        let (json, url, _title, _needs) = build_submission(text, "1234:5678", "demo", "Demo Mouse", "rf").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["schema"], "vov-adapter-submission/1");
+        assert_eq!(v["rules"][0]["id"], "demo-mouse");
+        assert_eq!(v["rules"][0]["verified"], false);
+        assert!(url.starts_with("https://github.com/Ysto1oarX/VOV/issues/new?"));
+        assert!(!json.contains("C:\\\\"), "submission must not carry local paths");
+        assert!(!json.contains("serial"), "submission must not carry serial numbers");
+    }
+
 }

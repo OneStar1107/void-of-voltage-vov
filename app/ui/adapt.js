@@ -31,23 +31,8 @@
   function connLabel(conn) {
     return conn === 'usb' ? 'USB' : conn === 'bt' ? '蓝牙' : '2.4G / 无线';
   }
-  function describeCandidate(c) {
-    if (!c) { $('candidateInfo').textContent = ''; return; }
-    var parts = [];
-    parts.push('VID:PID ' + c.vidpid);
-    parts.push('类型 ' + (c.kind || 'unknown'));
-    parts.push('HID collection ' + (c.collections || []).length + ' 个');
-    if (c.known && c.known.length) {
-      var k = c.known[0];
-      parts.push('VOV 当前：' + k.protocol + ' · ' + (k.stateKey || '') + ' · ' + (k.battery == null ? '—' : k.battery + '%'));
-    } else {
-      parts.push('VOV 目前没有这台设备的读数行');
-    }
-    $('candidateInfo').textContent = parts.join(' · ');
-  }
   function pickCandidate() {
     var c = selected();
-    describeCandidate(c);
     if (!c) return;
     var known = c.known && c.known[0];
     if (known && known.brand && known.brand !== 'unknown') $('brand').value = known.brand;
@@ -79,20 +64,21 @@
   function renderList(list) {
     list = list || { builtin: [], user: [] };
     var user = list.user || [];
-    var builtin = list.builtin || [];
-    var html = '<div class="rule"><span class="name">内置规则：' + builtin.length + ' 条</span>' +
-      '<code>' + esc(builtin.map(function (r) { return r.name; }).join('、')) + '</code></div>';
-    if (!user.length) {
-      html += '<div class="rule"><span class="name muted">还没有导入的用户规则</span></div>';
-    } else {
-      html += user.map(function (r) {
-        return '<div class="rule"><span class="name">' + esc(r.name) + ' <code>' + esc(r.id) + ' · ' + esc(r.io) +
-          ' · ' + esc(r.vid) + ':' + esc(r.pid) + '</code></span>' +
-          '<span class="pill">' + (r.verified ? '已验证' : '未实测') + '</span>' +
-          '<button type="button" data-remove="' + esc(r.id) + '">删除</button></div>';
-      }).join('');
-    }
-    $('rules').innerHTML = html;
+    var section = $('rules');
+    var listEl = $('ruleList');
+    if (!listEl) return;
+    // Built-in rules keep running in the backend; the frontend no longer shows
+    // their count/names. The saved-rules block exists only when the user has
+    // imported rules it can actually manage.
+    if (section) section.style.display = user.length ? '' : 'none';
+    var navs = document.querySelectorAll('a[href="#rules"]');
+    for (var i = 0; i < navs.length; i++) navs[i].style.display = user.length ? '' : 'none';
+    listEl.innerHTML = user.map(function (r) {
+      return '<div class="rule"><span class="name">' + esc(r.name) + ' <code>' + esc(r.id) + ' · ' + esc(r.io) +
+        ' · ' + esc(r.vid) + ':' + esc(r.pid) + '</code></span>' +
+        '<span class="pill">' + (r.verified ? '已验证' : '未实测') + '</span>' +
+        '<button type="button" data-remove="' + esc(r.id) + '">删除</button></div>';
+    }).join('');
   }
   function loadList() {
     return invoke('vov_adapt_list').then(function (list) {
@@ -157,8 +143,9 @@
       });
       if (!(outcome.rows || []).length && !outcome.error) html += '<div class="res">没有结果。</div>';
       $('testResult').innerHTML = html;
+      $('shareRule').disabled = !outcome.ok;
       if (outcome.ok) {
-        status('实测成功：至少一条规则读到了真实电量。确认无误后点「保存规则」。', 'ok');
+        status('实测成功：至少一条规则读到了真实电量。可以「保存规则」，也可以「提交给 VOV」分享给开发者。', 'ok');
       } else {
         status('没有读到有效电量。检查设备是否已连接、规则里的 vid/pid/usage 过滤是否正确。', 'bad');
       }
@@ -178,6 +165,33 @@
       }
     }).catch(function (error) { status('保存调用失败：' + error, 'bad'); });
   }
+  function shareRule() {
+    var text = $('ruleText').value.trim();
+    if (!text) { status('没有可提交的规则。', 'bad'); return; }
+    var c = selected();
+    var payload = {
+      text: text,
+      vidpid: c ? c.vidpid : '',
+      brand: ($('brand').value || '').trim(),
+      model: ($('model').value || '').trim(),
+      connection: $('connection').value || 'rf'
+    };
+    $('shareRule').disabled = true;
+    invoke('vov_adapt_share', payload).then(function (out) {
+      if (out && out.json && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(out.json).catch(function () {});
+      }
+      if (out && out.ok) {
+        status(out.needsPaste
+          ? '提交包已复制，GitHub 新建 Issue 页面已打开：粘贴提交包后点 Submit。'
+          : 'GitHub 新建 Issue 页面已打开（提交包已预填）：检查后点 Submit 即可。', 'ok');
+      } else {
+        status((out && out.error) || '提交失败：请重试或复制规则文本。', 'bad');
+      }
+    }).catch(function (error) {
+      status('提交调用失败：' + error, 'bad');
+    }).then(function () { $('shareRule').disabled = false; });
+  }
   function removeRule(id) {
     invoke('vov_adapt_remove', { id: id }).then(function (outcome) {
       renderList(outcome.list);
@@ -193,7 +207,10 @@
     $('copyPrompt').addEventListener('click', copyPrompt);
     $('testRule').addEventListener('click', runTest);
     $('saveRule').addEventListener('click', saveRule);
-    $('rules').addEventListener('click', function (event) {
+    $('shareRule').addEventListener('click', shareRule);
+    $('ruleText').addEventListener('input', function () { $('shareRule').disabled = true; });
+    var ruleList = $('ruleList');
+    if (ruleList) ruleList.addEventListener('click', function (event) {
       var button = event.target.closest('[data-remove]');
       if (button) removeRule(button.getAttribute('data-remove'));
     });
