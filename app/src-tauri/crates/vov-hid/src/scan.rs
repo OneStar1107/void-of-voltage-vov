@@ -1129,6 +1129,18 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            if let Some(row) = vov_core::protocols::atk_x1_ultimate::admit(
+                info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+            ) {
+                return Some(match crate::atk_x1_ultimate_io::query(row, &info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             if let Some(row) = vov_core::protocols::atk_hfd::admit(
                 info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
             ) {
@@ -1337,10 +1349,24 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
             if evo_model == Some("EVO75") {
                 return None;
             }
+            if let Some(rb) = vov_core::protocols::pmo_keyboard::admit(
+                info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+            ) {
+                if !info.product.to_ascii_lowercase().contains("evo") {
+                    return Some(match crate::pmo_keyboard_io::query(&info, rb) {
+                        Ok((reading, _)) => QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        },
+                        Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    });
+                }
+            }
             // CompX 17-byte rows and standard HID Battery Strength fields are
             // answered by the generic path; without this branch the warm poll
             // would treat them as unreachable on the first re-read.
-            if info.input_len >= 33 && info.output_len >= 33 {
+            if info.input_len == 33 && info.output_len == 33 {
                 if let Some(proto) = vov_core::protocols::aula_hfd::classify(
                     info.vid, info.pid, info.usage_page, info.usage, &info.product,
                 ) {
@@ -3692,38 +3718,38 @@ pub fn scan() -> Scan {
         {
             continue;
         }
-        match crate::flydigi_v1_io::query(info) {
-            Ok(reading) => {
-                let name = if info.product.is_empty() {
-                    "飞智手柄".to_string()
-                } else {
-                    info.product.clone()
-                };
-                devices.push(Candidate {
-                    id: format!(
-                        "hid-{:04x}-{:04x}-{:04x}-{}",
-                        info.vid, info.pid, info.usage_page, info.usage
-                    ),
-                    vidpid: info.vidpid(),
-                    product: name.clone(),
-                    name_zh: name.clone(),
-                    name_en: name.clone(),
-                    instance: info.key.clone(),
-                    protocol: "flydigi-v1".to_string(),
-                    kind: "gamepad".to_string(),
-                    model_key: None,
-                    conn: "rf".to_string(),
-                    battery: Some(reading.battery as i32),
-                    charge_flag: reading.charging,
-                    trust: "documented".to_string(),
-                    connected: true,
-                    sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
-                    note: reading.note,
-                });
-                consumed.insert(info.path.clone());
+        let name = if info.product.is_empty() { "飞智手柄".to_string() } else { info.product.clone() };
+        let (battery, charge_flag, note) = match crate::flydigi_v1_io::query(info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("flydigi-v1 {}: {error}", info.label()));
+                (None, None, format!("Flydigi V1 controller recognised; battery query did not answer: {error}"))
             }
-            Err(error) => errors.push(format!("flydigi-v1 {}: {error}", info.label())),
+        };
+        let candidate = Candidate {
+            id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage),
+            vidpid: info.vidpid(),
+            product: name.clone(),
+            name_zh: name.clone(),
+            name_en: name.clone(),
+            instance: info.key.clone(),
+            protocol: "flydigi-v1".to_string(),
+            kind: "gamepad".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        };
+        if let Some(index) = devices.iter().position(|d| d.protocol == "flydigi-v1" && d.vidpid == info.vidpid()) {
+            if battery.is_some() { devices[index] = candidate; }
+        } else {
+            devices.push(candidate);
         }
+        consumed.insert(info.path.clone());
     }
 
     // 3.60 Sinowealth 65-byte feature protocol: exact-PID rows only (Glorious
@@ -3838,6 +3864,55 @@ pub fn scan() -> Scan {
             kind: "keyboard".to_string(),
             model_key: None,
             conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+        break;
+    }
+
+    // 3.61b PMO RDR keyboards (PMO 80 / Wave75 / P75 / Aurora 80) on the shared
+    //       36B0:3002 receiver or wired 36B0:3004/302B/3009/3012. A receiver
+    //       is identified through read-only CMD_GET_DEVICEINFO (0x12); battery
+    //       is CMD_GET_BATTERY_STATUS (0x30); the session always writes STOP.
+    for info in &collections {
+        if consumed.contains(&info.path) || info.product.to_ascii_lowercase().contains("evo") {
+            continue;
+        }
+        let Some(rb) = vov_core::protocols::pmo_keyboard::admit(
+            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+        ) else {
+            continue;
+        };
+        let wired = vov_core::protocols::pmo_keyboard::wired_names(info.pid);
+        let (battery, charge_flag, note, zh, en) = match crate::pmo_keyboard_io::query(info, rb) {
+            Ok((reading, model)) => {
+                let (zh, en) = wired.map(|(z, e)| (z.to_string(), e.to_string()))
+                    .unwrap_or_else(|| (model.clone(), model.clone()));
+                (Some(reading.battery as i32), reading.charging, reading.note, zh, en)
+            }
+            Err(error) => {
+                errors.push(format!("pmo-keyboard {}: {error}", info.label()));
+                let (zh, en) = wired.map(|(z, e)| (z.to_string(), e.to_string()))
+                    .unwrap_or_else(|| ("PMO 2.4G 键盘".to_string(), "PMO 2.4G Keyboard".to_string()));
+                (None, None, format!("PMO keyboard recognised; battery query did not answer: {error}"), zh, en)
+            }
+        };
+        devices.push(Candidate {
+            id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { en.clone() } else { info.product.clone() },
+            name_zh: zh,
+            name_en: en,
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::pmo_keyboard::ID.to_string(),
+            kind: "keyboard".to_string(),
+            model_key: None,
+            conn: if info.pid == vov_core::protocols::pmo_keyboard::RECEIVER_PID { "rf" } else { "usb" }.to_string(),
             battery,
             charge_flag,
             trust: "documented".to_string(),
@@ -3989,9 +4064,13 @@ pub fn scan() -> Scan {
     // 3.64 AULA HFD AA10 / Sonix 20 01 / F99 MAX two-page keyboard protocols (see
     //      vov_core::protocols::aula_hfd for the exact admission rules).
     for info in &collections {
-        if consumed.contains(&info.path) || info.input_len < 33 || info.output_len < 33 {
+        if consumed.contains(&info.path) || info.input_len != 33 || info.output_len != 33 {
             continue;
         }
+        // Valkyrie VK99 / VK75 / VK-87 share the 05AC:024F / 0C45:FEFE Sonix/HFD
+        // 33-byte receiver; keep the product label readable on both languages.
+        let lower_name = info.product.to_ascii_lowercase();
+        let valkyrie = |needle: &str| lower_name.contains(needle);
         let Some(proto) = vov_core::protocols::aula_hfd::classify(
             info.vid, info.pid, info.usage_page, info.usage, &info.product,
         ) else {
@@ -4004,12 +4083,18 @@ pub fn scan() -> Scan {
                 (None, None, format!("AULA keyboard recognised; battery query did not answer: {error}"))
             }
         };
-        let display = if matches!(proto, vov_core::protocols::aula_hfd::Proto::F99Max) {
-            "AULA F99 MAX".to_string()
+        let (display_zh, display_en) = if matches!(proto, vov_core::protocols::aula_hfd::Proto::F99Max) {
+            ("AULA F99 MAX".to_string(), "AULA F99 MAX".to_string())
+        } else if valkyrie("vk99") {
+            ("瓦尔基里 VK99".to_string(), "Valkyrie VK99".to_string())
+        } else if valkyrie("vk75") || valkyrie("vk 75") {
+            ("瓦尔基里 VK75".to_string(), "Valkyrie VK75".to_string())
+        } else if valkyrie("vk-87") || valkyrie("vk87") {
+            ("瓦尔基里 VK-87".to_string(), "Valkyrie VK-87".to_string())
         } else if info.product.is_empty() {
-            "AULA 键盘".to_string()
+            ("无线键盘".to_string(), "Wireless keyboard".to_string())
         } else {
-            info.product.clone()
+            (info.product.clone(), info.product.clone())
         };
         devices.push(Candidate {
             id: format!(
@@ -4018,8 +4103,8 @@ pub fn scan() -> Scan {
             ),
             vidpid: info.vidpid(),
             product: info.product.clone(),
-            name_zh: display.clone(),
-            name_en: display,
+            name_zh: display_zh,
+            name_en: display_en,
             instance: info.key.clone(),
             protocol: "aula-hfd".to_string(),
             kind: "keyboard".to_string(),
@@ -5112,6 +5197,46 @@ pub fn scan() -> Scan {
             name_en: row.name.to_string(),
             instance: info.key.clone(),
             protocol: vov_core::protocols::atk_nearlink::ID.to_string(),
+            kind: "mouse".to_string(),
+            model_key: None,
+            conn: row.conn.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: (battery.is_some() || charge_flag.is_some()).then(|| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
+    // 3.76b ATK X1 Ultimate (X1 大师版): 373B:11D9 8K dongle / 373B:103D,
+    //       FF02:0002, 17-byte report 0x08 command 0x04; level byte 6, wired flag
+    //       byte 7. Exact collection and 17/17-byte proof only.
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = vov_core::protocols::atk_x1_ultimate::admit(
+            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+        ) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::atk_x1_ultimate_io::query(row, info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("atk-x1-ultimate {}: {error}", info.label()));
+                (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+            }
+        };
+        devices.push(Candidate {
+            id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { row.name.to_string() } else { info.product.clone() },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::atk_x1_ultimate::ID.to_string(),
             kind: "mouse".to_string(),
             model_key: None,
             conn: row.conn.to_string(),
@@ -6554,6 +6679,35 @@ pub fn scan() -> Scan {
     if !pads.is_empty() {
         let xinput = xinput_candidates(&pads, &devices);
         devices.extend(xinput);
+    }
+
+    // 3.92 Misiom (觅声) wireless headsets through the installed O HUB XMOS/JXi
+    //      audio control driver (IOCTL 0x2214D3). Non-HID: enumerated separately.
+    for found in crate::misiom_io::scan() {
+        let (battery, charge_flag, note) = match &found.reading {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note.clone()),
+            Err(error) => (None, None, format!("{} recognised; control-driver battery query did not answer: {error}", found.en)),
+        };
+        let mut hash: u64 = 0xcbf29ce484222325;
+        for b in found.key.bytes() { hash ^= b as u64; hash = hash.wrapping_mul(0x100000001b3); }
+        devices.push(Candidate {
+            id: format!("misiom-{:04x}-{:04x}-{:016x}", found.vid, found.pid, hash),
+            vidpid: format!("{:04X}:{:04X}", found.vid, found.pid),
+            product: found.en.to_string(),
+            name_zh: found.zh.to_string(),
+            name_en: found.en.to_string(),
+            instance: found.key.clone(),
+            protocol: vov_core::protocols::misiom::ID.to_string(),
+            kind: "headset".to_string(),
+            model_key: Some(format!("misiom|{:04x}:{:04x}", found.vid, found.pid)),
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
     }
 
     // 5. One physical device must not be listed twice. A Bluetooth copy that is

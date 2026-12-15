@@ -274,6 +274,9 @@ mod tests {
         assert_eq!(classify(0x05AC, 0x024F, 0xFF80, 0x61, "F99 MAX Dongle"), None);
         assert_eq!(classify(0x05AC, 0x024F, 0xFF60, 0x62, "F99 MAX Dongle"), None);
         assert_eq!(classify(0x05AC, 0x024F, 0xFF60, 0x61, "F98Pro V3 Dongle"), Some(Proto::Sonix));
+        // Valkyrie VK99/VK75 receivers share this Sonix/HFD 33-byte layout.
+        assert_eq!(classify(0x05AC, 0x024F, 0xFF60, 0x61, "VK99Pro Wireless Receiver"), Some(Proto::Sonix));
+        assert_eq!(classify(0x0C45, 0xFEFE, 0xFF60, 0x61, "Valkyrie VK99"), Some(Proto::Sonix));
         assert_eq!(classify(0x0C45, 0xFEFE, 0xFF60, 0x61, "Generic Gamepad"), Some(Proto::Sonix), "AJAZZ / other Sonix dongles are covered by the allowlist");
         assert_eq!(classify(0x362D, 0xD028, 0xFF60, 0x61, "SKN Qinglong"), None, "SKN D028 uses the FFC1 Ultra-Link family, not Sonix");
         assert_eq!(classify(0x362D, 0xD030, 0xFF60, 0x61, "Keychron Link"), Some(Proto::Sonix));

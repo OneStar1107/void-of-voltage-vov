@@ -34,8 +34,30 @@ fn query_single(
     info: &hid::DeviceInfo,
     frame: [u8; 33],
     parse: fn(&[u8]) -> Result<Reading, vov_core::protocols::Error>,
+    valkyrie_handshake: bool,
 ) -> Result<Reading, String> {
     let device = hid::open(&info.path)?;
+    if valkyrie_handshake {
+        // Valkyrie VK75/VK99 desktop driver: 0x02 device-open handshake (also
+        // sent twice) before 20 01. Replies are drained and never parsed as a level.
+        let mut hs = [0u8; 33];
+        hs[1] = 0x02;
+        hs[32] = 0x02;
+        for _ in 0..2 {
+            if device.write_report(&hs).is_err() {
+                let _ = device.set_output_report(&hs);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        for _ in 0..6 {
+            match device.read_report(33, 25) {
+                Ok(r) if r.first() == Some(&0x02) || (r.len() >= 2 && r[0] == 0x00 && r[1] == 0x02) => break,
+                Ok(_) => continue,
+                Err(_) => break,
+            }
+        }
+    }
     let mut last_error = "E_AULA: no reply".to_string();
     for attempt in 0..2 {
         let sent = if attempt == 0 {
@@ -107,8 +129,12 @@ pub fn query(proto: Proto, info: &hid::DeviceInfo) -> Result<Reading, String> {
         return Err("E_AULA: collection has no 33-byte input/output report".to_string());
     }
     match proto {
-        Proto::Aa10 => query_single(info, aula::aa10_query(), aula::parse_aa10),
-        Proto::Sonix => query_single(info, aula::sonix_query(), aula::parse_sonix),
+        Proto::Aa10 => query_single(info, aula::aa10_query(), aula::parse_aa10, false),
+        Proto::Sonix => {
+            let lower = info.product.to_ascii_lowercase();
+            let vk = lower.contains("valkyrie") || lower.contains("vk") || info.product.contains("瓦尔基里");
+            query_single(info, aula::sonix_query(), aula::parse_sonix, vk)
+        }
         Proto::F99Max => query_f99max(info),
     }
 }
