@@ -17,6 +17,7 @@ pub mod flydigi_v1_io;
 pub mod hyperx_io;
 pub mod mchose_audio_io;
 pub mod race_io;
+pub mod rapoo_io;
 pub mod razer_io;
 pub mod sinowealth_io;
 pub mod skn_io;

@@ -428,6 +428,7 @@ fn provider_label(protocol: &str) -> String {
         "atk-nano" => "ATK / VXE · 0xFF05 V2".to_string(),
         "skn-ultralink" => "SKN Ultra-Link · B3 06".to_string(),
         "razer-90b" => "Razer · 90-byte feature report".to_string(),
+        "rapoo" => "Rapoo · 24AE 被动接收（不发送命令）".to_string(),
         "shanwan" => "ShanWan 手柄 · 仅识别（无公开电量协议）".to_string(),
         other if other.starts_with("adapter:") => {
             format!("适配规则 · {}", &other["adapter:".len()..])

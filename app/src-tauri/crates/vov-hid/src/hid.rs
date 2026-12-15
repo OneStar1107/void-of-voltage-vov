@@ -339,6 +339,13 @@ pub fn open(path: &str) -> Result<Device, String> {
     open_with(path, 0, share)
 }
 
+/// Open a read-only handle (GENERIC_READ only, no write access and no
+/// zero-access fallback). Passive protocol readers use this so the OS itself
+/// rejects any report write attempt.
+pub fn open_read(path: &str) -> Result<Device, String> {
+    open_with(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE)
+}
+
 impl Device {
     fn wait(&self, event: &Event, overlapped: &mut OVERLAPPED, timeout_ms: u32) -> Result<u32, String> {
         let waited = unsafe { WaitForSingleObject(event.0, timeout_ms) };
