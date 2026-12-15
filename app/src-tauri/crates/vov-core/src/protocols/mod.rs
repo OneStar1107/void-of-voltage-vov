@@ -24,6 +24,7 @@ pub mod flydigi_v1;
 pub mod mchose_audio;
 pub mod mchose_glw;
 pub mod race;
+pub mod rapoo;
 pub mod razer;
 pub mod shanwan;
 pub mod skn;

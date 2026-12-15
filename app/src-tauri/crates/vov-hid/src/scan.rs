@@ -770,6 +770,43 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         // 表里那行保留的是接收器的 id，所以这里必须允许用有线端点回答，
         // 否则插线时快读只会问一个不应答的接收器通道，把在线设备标成休眠。
         for info in hid::list() {
+            // Rapoo 24AE passive rows: no request exists. Read the pushed frame
+            // drained from the read-only handle kept open by rapoo_io. The id's
+            // last part is the decimal usage (scan writes "{}", not "{:04x}").
+            if vid == vov_core::protocols::rapoo::VID && info.vid == vid && info.pid == pid {
+                let usage = parts.get(3).and_then(|part| part.parse::<u16>().ok());
+                if info.usage_page == page && usage == Some(info.usage) {
+                    if let Some(row) =
+                        vov_core::protocols::rapoo::row_for(info.pid, info.usage_page, info.usage)
+                    {
+                        if info.input_len > 0 {
+                            if let Some(reading) = crate::rapoo_io::poll(&info, row.family) {
+                                return Some(QuickReading {
+                                    battery: Some(reading.battery as i32),
+                                    charge: reading.charging,
+                                    connected: true,
+                                });
+                            }
+                            // The receiver pushes about every 3 s, so the queue is often
+                            // empty at a 250-500 ms charge poll. QuickReading re-stamps an
+                            // answer at poll time, so cap the reuse at 10 s: long enough to
+                            // bridge the push cadence, short enough that a switched-off
+                            // device falls through to the normal sleep path.
+                            if let Some(last) = crate::rapoo_io::last_within(
+                                &info.path,
+                                std::time::Duration::from_secs(10),
+                            ) {
+                                return Some(QuickReading {
+                                    battery: Some(last.battery as i32),
+                                    charge: last.charging,
+                                    connected: true,
+                                });
+                            }
+                        }
+                        return Some(QuickReading { battery: None, charge: None, connected: false });
+                    }
+                }
+            }
             let same_pid = info.pid == pid
                 || (vid == asus_omni::VID_ASUS
                     && pid == asus_omni::PID_OMNI_RECEIVER
@@ -1228,11 +1265,32 @@ fn vgn_kc2_eligible(
 
 /// Everything one scan found. Never fails: a device that cannot be read lands in
 /// "errors" so the UI can say why instead of silently showing nothing.
+/// Exact VID:PID + collection matches inside one device-key group for the
+/// Rapoo passive families. Only rows listed in `protocols::rapoo::ROWS`
+/// qualify: no wildcard PID, no other usage page.
+fn rapoo_choices<'a>(
+    group: &[&'a hid::DeviceInfo],
+    pid: u16,
+) -> Vec<(&'a hid::DeviceInfo, &'static vov_core::protocols::rapoo::Row)> {
+    group
+        .iter()
+        .filter(|info| info.pid == pid)
+        .filter_map(|info| {
+            vov_core::protocols::rapoo::row_for(pid, info.usage_page, info.usage)
+                .map(|row| (*info, row))
+        })
+        .collect()
+}
+
 pub fn scan() -> Scan {
     let started = Instant::now();
     let mut devices = Vec::new();
     let mut errors = Vec::new();
     let collections = hid::list();
+    // Passive Rapoo readers keep a read-only handle between scans so pushed
+    // reports queued by Windows are not lost; close handles whose collection
+    // is no longer enumerated.
+    crate::rapoo_io::reap(collections.iter().map(|info| info.path.as_str()));
     // Collections already answered by a vendor driver; the standard battery
     // strength field and adapter rules never create a second row for them.
     let mut consumed: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -2772,6 +2830,117 @@ pub fn scan() -> Scan {
     }
 
 
+    // 3.74 Rapoo 24AE passive input families (zero device requests):
+    //      VT nRF54L mice (FF00:0002 Input 07), the VT9 passive family
+    //      (FF00:0002, 1221 FF00:000E, Input BB) and the V700DIY-98 keyboard
+    //      (FF00:0002 / FF00:000E, Input BD 01 or fallback 07). The receiver
+    //      pushes these frames; rapoo_io keeps a read-only handle open per
+    //      collection and drains the queue, so a report between scans is not
+    //      lost. Nothing is ever written. All 24AE vendor collections of a
+    //      known PID are consumed together so adapter rules cannot list the
+    //      same device twice.
+    let mut rapoo_groups: std::collections::BTreeMap<String, Vec<&hid::DeviceInfo>> =
+        std::collections::BTreeMap::new();
+    for info in &collections {
+        if info.vid == vov_core::protocols::rapoo::VID
+            && vov_core::protocols::rapoo::pid_known(info.pid)
+        {
+            rapoo_groups.entry(info.key.clone()).or_default().push(info);
+        }
+    }
+    for related in rapoo_groups.values() {
+        let pid = related[0].pid;
+        if related.iter().any(|info| info.pid != pid) {
+            continue;
+        }
+        for info in related {
+            if info.usage_page == vov_core::protocols::rapoo::PAGE {
+                consumed.insert(info.path.clone());
+            }
+        }
+        let choices = rapoo_choices(related, pid);
+        if choices.is_empty() {
+            continue;
+        }
+        // An earlier generic reader (standard Battery Strength) may already
+        // own a live row for this receiver; never add a second one.
+        let vidpid = related[0].vidpid();
+        if devices.iter().any(|device| {
+            device.connected
+                && device.vidpid.eq_ignore_ascii_case(&vidpid)
+                && device.kind == choices[0].1.kind
+        }) {
+            continue;
+        }
+        let family = choices[0].1.family;
+        if choices.iter().any(|(_, row)| row.family != family) {
+            errors.push(format!("rapoo 24AE:{pid:04X}: mixed families on one PID; not opened"));
+            continue;
+        }
+        // Every mouse family has exactly one eligible collection; two of them
+        // is an ambiguous receiver and must not be guessed. The keyboard lists
+        // its two vendor collections and uses whichever reports first.
+        if family != vov_core::protocols::rapoo::Family::V700Diy && choices.len() != 1 {
+            errors.push(format!(
+                "rapoo 24AE:{pid:04X}: {} eligible FF00 collections (need exactly one); not opened",
+                choices.len()
+            ));
+            continue;
+        }
+        let mut picked = None;
+        for (info, row) in &choices {
+            if info.input_len == 0 {
+                continue;
+            }
+            let reading = crate::rapoo_io::poll(info, family);
+            if reading.is_some() || family != vov_core::protocols::rapoo::Family::V700Diy {
+                picked = Some((*info, *row, reading));
+                break;
+            }
+        }
+        let (info, row, reading) = match picked {
+            Some(found) => found,
+            None => {
+                let Some((info, row)) = choices.first().copied() else { continue };
+                (info, row, None)
+            }
+        };
+        let connected = reading.is_some();
+        let (battery, charge_flag, note) = match reading {
+            Some(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            None => (
+                None,
+                None,
+                format!("{} recognised; no passive report this poll (receiver silent/asleep)", row.name),
+            ),
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() {
+                row.name.to_string()
+            } else {
+                info.product.clone()
+            },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: "rapoo".to_string(),
+            kind: row.kind.to_string(),
+            model_key: None,
+            conn: row.conn.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected,
+            sampled_at_ms: connected.then(|| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
@@ -3651,4 +3820,36 @@ mod tests {
             MODEL_ASUS_AZOTH_X
         );
     }
+
+    #[test]
+    fn rapoo_choices_match_exact_rows_without_wildcards() {
+        let mut nrf = hid::DeviceInfo::default();
+        nrf.vid = vov_core::protocols::rapoo::VID;
+        nrf.pid = 0x1411;
+        nrf.usage_page = 0xFF00;
+        nrf.usage = 0x0002;
+        let mut sibling = nrf.clone();
+        sibling.usage = 0x0001;
+        let group = vec![&nrf, &sibling];
+        let choices = rapoo_choices(&group, 0x1411);
+        assert_eq!(choices.len(), 1);
+        assert_eq!(choices[0].1.family, vov_core::protocols::rapoo::Family::Nrf54L);
+        assert!(rapoo_choices(&group, 0x1412).is_empty(), "the pid must match too");
+        // The keyboard lists both vendor collections; the others list one.
+        let mut kb2 = nrf.clone();
+        kb2.pid = 0x1924;
+        kb2.usage = 0x0002;
+        let mut kb14 = kb2.clone();
+        kb14.usage = 0x000E;
+        assert_eq!(rapoo_choices(&[&kb2, &kb14], 0x1924).len(), 2);
+        let mut vt9 = nrf.clone();
+        vt9.pid = 0x1221;
+        vt9.usage = 0x000E;
+        let mut vt9_wrong = vt9.clone();
+        vt9_wrong.usage = 0x0002;
+        let vt9_choices = rapoo_choices(&[&vt9, &vt9_wrong], 0x1221);
+        assert_eq!(vt9_choices.len(), 1, "1221 passive fallback is FF00:000E only");
+        // No wildcard: an unknown PID never matches even on FF00:0002.
+        assert!(rapoo_choices(&[&nrf], 0xFFFF).is_empty());
+        assert!(rapoo_choices(&[&nrf], 0x1849).is_empty());    }
 }
