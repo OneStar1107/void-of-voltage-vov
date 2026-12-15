@@ -28,6 +28,7 @@ pub mod hyperx_io;
 pub mod hyperx_alpha_wireless_io;
 pub mod hyperx_flight2_io;
 pub mod mchose_audio_io;
+pub mod mchose_a7_io;
 pub mod mchose_glw_io;
 pub mod mchose_glw_ext_io;
 pub mod mchose_qhw_io;

@@ -546,6 +546,26 @@ impl Device {
         }
         Ok(buffer)
     }
+
+    /// Read one numbered feature report. HidD_GetFeature takes the report ID in
+    /// the first buffer byte before the call; zeroing it would always ask for
+    /// report 0 instead of the 0x11 report selected by the protocol.
+    pub fn get_feature_id(&self, report_id: u8, len: usize) -> Result<Vec<u8>, String> {
+        let mut buffer = vec![0u8; len.max(2)];
+        buffer[0] = report_id;
+        let ok = unsafe {
+            HidD_GetFeature(
+                self.handle,
+                buffer.as_mut_ptr() as *mut c_void,
+                buffer.len() as u32,
+            )
+        };
+        if !ok {
+            let code = unsafe { GetLastError() };
+            return Err(format!("E_HID: no numbered feature report (os {code})"));
+        }
+        Ok(buffer)
+    }
 }
 
 #[cfg(test)]

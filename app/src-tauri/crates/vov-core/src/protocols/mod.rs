@@ -29,6 +29,7 @@ pub mod evo_keyboard;
 pub mod flydigi_v1;
 pub mod hecate_audio;
 pub mod mchose_audio;
+pub mod mchose_a7;
 pub mod mchose_glw;
 pub mod mchose_glw_ext;
 pub mod mchose_qhw;

@@ -1482,6 +1482,46 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            if vov_core::protocols::mchose_a7::v3_is_candidate(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                &info.product,
+                info.input_len,
+                info.output_len,
+                &info.input_report_ids,
+                &info.output_report_ids,
+            ) {
+                return Some(match crate::mchose_a7_io::query_v3(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if vov_core::protocols::mchose_a7::v2_is_candidate(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                &info.product,
+                info.feature_len,
+                info.input_len,
+                info.output_len,
+                &info.path,
+            ) {
+                return Some(match crate::mchose_a7_io::query_v2(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             if let Some(row) = vov_core::protocols::vgn_kc2::row_for(
                 info.vid,
                 info.pid,
@@ -3853,6 +3893,176 @@ pub fn scan() -> Scan {
             note,
         });
         consumed.insert(info.path.clone());
+    }
+
+    // 3.69d MCHOSE A7 V3 receivers (3837:1018/1014, FF01:0001, Report 0x4D).
+    //       Product-string allowlist keeps other shared-PID V3 models out. A
+    //       recognized device whose descriptor/read fails is still published
+    //       with no level so the row stays visible instead of disappearing.
+    let mut a7_v3_groups: Vec<(String, Vec<&hid::DeviceInfo>)> = Vec::new();
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || !vov_core::protocols::mchose_a7::v3_identifies(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                &info.product,
+            )
+        {
+            continue;
+        }
+        if let Some((_, members)) = a7_v3_groups.iter_mut().find(|(key, _)| key == &info.key) {
+            members.push(info);
+        } else {
+            a7_v3_groups.push((info.key.clone(), vec![info]));
+        }
+    }
+    for (_key, members) in a7_v3_groups {
+        let info = members[0];
+        let name = info.product.trim().to_string();
+        let (battery, charge_flag, note) = if members.len() != 1 {
+            errors.push(format!(
+                "mchose-a7-v3 {}: {} matching FF01:0001 collections are ambiguous; nothing sent",
+                info.label(), members.len()
+            ));
+            (None, None, format!("{name} recognised; ambiguous matching collections, not queried"))
+        } else if !vov_core::protocols::mchose_a7::v3_is_candidate(
+            info.vid,
+            info.pid,
+            info.usage_page,
+            info.usage,
+            &info.product,
+            info.input_len,
+            info.output_len,
+            &info.input_report_ids,
+            &info.output_report_ids,
+        ) {
+            errors.push(format!(
+                "mchose-a7-v3 {}: descriptor gate failed (needs 64-byte I/O and sole Report 0x4D); nothing sent",
+                info.label()
+            ));
+            (
+                None,
+                None,
+                format!("{name} recognised; descriptor gate failed (64/64 and sole Report 0x4D required), not queried"),
+            )
+        } else {
+            match crate::mchose_a7_io::query_v3(info) {
+                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+                Err(error) => {
+                    errors.push(format!("mchose-a7-v3 {}: {error}", info.label()));
+                    (None, None, format!("{name} recognised; battery query did not answer: {error}"))
+                }
+            }
+        };
+        devices.push(Candidate {
+            id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { name.clone() } else { info.product.clone() },
+            name_zh: name.clone(),
+            name_en: name.clone(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::mchose_a7::ID_V3.to_string(),
+            kind: "mouse".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        for member in &members {
+            consumed.insert(member.path.clone());
+        }
+    }
+
+    // 3.69e MCHOSE V2 mouse family (A7 V2 Ultra on 3837:100b, A7 Pro on
+    //        5253:1021, M7/L7/A7 shared receivers) via inverted Feature 0x11.
+    //        Recognized rows are retained with no level when the feature gate
+    //        fails or the mouse is asleep; only the allowlisted collection is
+    //        ever selected (never the FF0B CFU sibling or Report 0x12).
+    let mut v2_mouse_groups: Vec<(String, Vec<&hid::DeviceInfo>)> = Vec::new();
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || !vov_core::protocols::mchose_a7::v2_identifies(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                &info.product,
+            )
+        {
+            continue;
+        }
+        if let Some((_, members)) = v2_mouse_groups.iter_mut().find(|(key, _)| key == &info.key) {
+            members.push(info);
+        } else {
+            v2_mouse_groups.push((info.key.clone(), vec![info]));
+        }
+    }
+    for (_key, members) in v2_mouse_groups {
+        let info = members[0];
+        let name = info.product.trim().to_string();
+        let (battery, charge_flag, note) = if members.len() != 1 {
+            errors.push(format!(
+                "mchose-v2-mouse {}: {} matching FF01:0001 collections are ambiguous; nothing sent",
+                info.label(), members.len()
+            ));
+            (None, None, format!("{name} recognised; ambiguous matching collections, not queried"))
+        } else if !vov_core::protocols::mchose_a7::v2_is_candidate(
+            info.vid,
+            info.pid,
+            info.usage_page,
+            info.usage,
+            &info.product,
+            info.feature_len,
+            info.input_len,
+            info.output_len,
+            &info.path,
+        ) {
+            errors.push(format!(
+                "mchose-v2-mouse {}: identity/product matched but feature or A7 Pro topology gate failed; nothing sent",
+                info.label()
+            ));
+            (
+                None,
+                None,
+                format!("{name} recognised; feature/topology gate failed, not queried"),
+            )
+        } else {
+            match crate::mchose_a7_io::query_v2(info) {
+                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+                Err(error) => {
+                    errors.push(format!("mchose-v2-mouse {}: {error}", info.label()));
+                    (None, None, format!("{name} recognised; battery query did not answer: {error}"))
+                }
+            }
+        };
+        let conn = vov_core::protocols::mchose_a7::v2_conn(info.vid, info.pid);
+        devices.push(Candidate {
+            id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { name.clone() } else { info.product.clone() },
+            name_zh: name.clone(),
+            name_en: name.clone(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::mchose_a7::ID_V2.to_string(),
+            kind: "mouse".to_string(),
+            model_key: None,
+            conn: conn.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        for member in &members {
+            consumed.insert(member.path.clone());
+        }
     }
 
     // 3.70 VGN kc2 wireless mouse receivers (391D:1A20..1A3C, 1A3E, FFC1:0001).

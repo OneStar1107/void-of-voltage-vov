@@ -451,6 +451,8 @@ fn provider_label(protocol: &str) -> String {
         "mchose-qhw" => "MCHOSE · QHW Report 0x4D battery query".to_string(),
         "mchose-glw-func" => "MCHOSE · GLW func config 05 (G75 V2 / K99 V3)".to_string(),
         "mchose-k87s" => "MCHOSE · K87S GLW active profile (10% bands)".to_string(),
+        "mchose-a7-v3" => "MCHOSE A7 V3 · V3 8K Report 0x4D power query".to_string(),
+        "mchose-v2-mouse" => "MCHOSE A7/M7/L7 · V2 Feature 0x11 inverted status".to_string(),
         "vgn-dragonfly3" => "VGN Dragonfly 3 · 55 30 battery query".to_string(),
         "razer-90b" => "Razer · 90-byte feature report".to_string(),
         "steelseries" => "SteelSeries · 64-byte output query".to_string(),
@@ -1856,6 +1858,8 @@ mod extended_tests {
             ("mchose-qhw", &["MCHOSE", "QHW", "0x4D"][..]),
             ("mchose-glw-func", &["MCHOSE", "G75 V2", "K99 V3"][..]),
             ("mchose-k87s", &["MCHOSE", "K87S", "10%"][..]),
+            ("mchose-a7-v3", &["MCHOSE", "A7 V3", "0x4D"][..]),
+            ("mchose-v2-mouse", &["MCHOSE", "V2", "0x11"][..]),
             ("vgn-dragonfly3", &["VGN Dragonfly 3", "55 30"][..]),
         ] {
             let label = provider_label(protocol);
