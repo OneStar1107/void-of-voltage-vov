@@ -62,6 +62,10 @@ pub struct Ink {
     pub link: Argb,
     pub pill: Argb,
     pub pill_line: Argb,
+    /// Wired-only power state: the ∞ figure, full rail and plug badge share this.
+    pub wired: Argb,
+    /// The plug glyph inside the filled badge.
+    pub wired_on: Argb,
 }
 
 /// The palette of a skin on a dark or light taskbar.
@@ -83,6 +87,8 @@ pub fn palette(_skin: Skin, theme: Theme) -> Ink {
             link: Argb::rgb(0x4c, 0x6b, 0x7e),
             pill: Argb::rgba(0x1d, 0x1d, 0x1f, 11),
             pill_line: Argb::rgba(0x1d, 0x1d, 0x1f, 51),
+            wired: Argb::rgb(0x0b, 0x7a, 0x70),
+            wired_on: Argb::rgb(0xff, 0xff, 0xff),
         }
     } else {
         Ink {
@@ -101,6 +107,8 @@ pub fn palette(_skin: Skin, theme: Theme) -> Ink {
             link: Argb::rgb(0xa8, 0xc0, 0xd0),
             pill: Argb::rgba(0xff, 0xff, 0xff, 36),
             pill_line: Argb::rgba(0xff, 0xff, 0xff, 56),
+            wired: Argb::rgb(0x66, 0xe0, 0xcf),
+            wired_on: Argb::rgb(0x06, 0x17, 0x1a),
         }
     }
 }

@@ -100,6 +100,7 @@
       (device.state === 'low' ? ' low' : '') +
       (device.state === 'asleep' ? ' asleep' : '') +
       (device.state === 'connecting' ? ' connecting' : '') +
+      (device.state === 'wired' ? ' wired' : '') +
       (device.state === 'unknown' ? ' unk' : '');
     button.dataset.id = device.id;
     button.setAttribute('role', 'listitem');
@@ -107,7 +108,7 @@
     button.dataset.power = powerOf(device);
     button.setAttribute('aria-label', device.state === 'connecting'
       ? RP.nameOf(device) + ' · ' + t(device.stateKey) + (pct === '\u2014' ? '' : ' · ' + t('lastPct', { n: pct }))
-      : RP.nameOf(device) + ' · ' + pct + (pct === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)) +
+      : RP.nameOf(device) + ' · ' + pct + (pct === '\u2014' || device.state === 'wired' ? '' : '%') + ' · ' + (device.state === 'wired' ? t(device.stateKey) : (device.powerLabel || t(device.stateKey))) +
         (device.pinned ? ' · ' + t('devPinned') : ''));
     button.tabIndex = 0;
 
@@ -155,7 +156,7 @@
     } else {
       pv.insertAdjacentHTML('beforeend', chargeMark(device));
       pv.appendChild(document.createTextNode(pct));
-      if (pct !== '\u2014') {
+      if (pct !== '\u2014' && device.state !== 'wired') {
         var unit = document.createElement('i');
         unit.textContent = '%';
         pv.appendChild(unit);

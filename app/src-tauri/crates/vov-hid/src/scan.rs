@@ -53,6 +53,19 @@ pub struct Candidate {
     pub note: String,
 }
 
+impl Candidate {
+    /// A USB endpoint that is present, answers as a power-only peripheral and
+    /// explicitly has no battery channel. Only protocols marked here may claim
+    /// this; a battery-capable reader that failed stays Unknown (—) instead.
+    pub fn is_wired_only(&self) -> bool {
+        self.conn == "usb"
+            && self.connected
+            && self.battery.is_none()
+            && self.charge_flag.is_none()
+            && matches!(self.protocol.as_str(), "xinput" | "wired-hid")
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Scan {
     pub devices: Vec<Candidate>,
@@ -991,6 +1004,16 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
             }
             return None;
         }
+        // 弱水时砂 炽天使 2.4G dongle：消费控制 HID 集合没有任何电量通道
+        // （见 protocols::rose），但设备确实在线，快读返回 alive、不报电量。
+        if vid == vov_core::protocols::rose::VID_24G
+            && pid == vov_core::protocols::rose::PID_24G
+            && page == vov_core::protocols::rose::CONSUMER_PAGE
+            && parts.get(3).and_then(|part| part.parse::<u16>().ok())
+                == Some(vov_core::protocols::rose::CONSUMER_CONTROL)
+        {
+            return Some(QuickReading { battery: None, charge: None, connected: true });
+        }
         // 同一台 ASUS 键盘可能挂在接收器上，也可能插着线（0B05:1C24）。
         // 表里那行保留的是接收器的 id，所以这里必须允许用有线端点回答，
         // 否则插线时快读只会问一个不应答的接收器通道，把在线设备标成休眠。
@@ -1024,13 +1047,21 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                             // bridge the push cadence, short enough that a switched-off
                             // device falls through to the normal sleep path.
                             if row.family != vov_core::protocols::rapoo::Family::Gen1Ba {
-                                if let Some(last) = crate::rapoo_io::last_within(
+                                if crate::rapoo_io::last_within(
                                     &info.path,
-                                    std::time::Duration::from_secs(10),
-                                ) {
+                                    std::time::Duration::from_millis(
+                                        vov_core::protocols::rapoo::PASSIVE_SILENCE_MS,
+                                    ),
+                                )
+                                .is_some()
+                                {
+                                    // A pushed report only proves the mouse was recently in use.
+                                    // Inside the documented idle-silence grace it is alive, but it
+                                    // is NOT a fresh measurement: keep the last real battery and
+                                    // send an alive heartbeat so no fake sample enters history.
                                     return Some(QuickReading {
-                                        battery: Some(last.battery as i32),
-                                        charge: last.charging,
+                                        battery: None,
+                                        charge: None,
                                         connected: true,
                                     });
                                 }
@@ -1076,6 +1107,23 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                         || info.pid == asus_omni::PID_WIRED_MOUSE));
             if info.vid != vid || !same_pid || info.usage_page != page {
                 continue;
+            }
+            if vov_core::protocols::kzzi_kb::admit(
+                info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+            ) {
+                return Some(match crate::kzzi_kb_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if vov_core::protocols::rose::is_24g_dongle(
+                info.vid, info.pid, info.usage_page, info.usage,
+            ) {
+                return Some(QuickReading { battery: None, charge: None, connected: true });
             }
             // Razer 90-byte feature reports also exist on battery-only primary
             // mouse collections whose capabilities advertise no feature report.
@@ -4175,6 +4223,110 @@ pub fn scan() -> Scan {
     // 3.65 ShanWan (山湾/山弯) controller recognition only. No public battery
     //      protocol exists for these pads (checked in the 2026-12-15 survey), so
     //      the row is added with battery None and never invents a level.
+    // 3.64c KZZI K20 2.4G receiver (258A:017D, FF02:0002, 20-byte Report 0x13).
+    //       The official KZZI HUB (EV) driver maps the K20 to this 258A PID; the
+    //       Bluetooth mode keeps using the standard Windows Bluetooth reader.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || !vov_core::protocols::kzzi_kb::admit(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                info.input_len,
+                info.output_len,
+            )
+        {
+            continue;
+        }
+        let (battery, charge_flag, note) = match crate::kzzi_kb_io::query(info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("kzzi-kb {}: {error}", info.label()));
+                (
+                    None,
+                    None,
+                    format!("KZZI K20 recognised; battery query did not answer: {error}"),
+                )
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() {
+                "KZZI K20".to_string()
+            } else {
+                info.product.clone()
+            },
+            name_zh: "珂芝 K20".to_string(),
+            name_en: "KZZI K20".to_string(),
+            instance: info.key.clone(),
+            protocol: "kzzi-kb".to_string(),
+            kind: "keyboard".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+        break;
+    }
+
+    // 3.64d Rose First Angel 2.4G dongle (38FF:0001, Consumer Control HID).
+    //       Hardware captures prove the dongle exposes no battery channel; the
+    //       headset is still recognised with no level (—), and Bluetooth mode
+    //       reads the Windows HFP battery property as before.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || !vov_core::protocols::rose::is_24g_dongle(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+            )
+        {
+            continue;
+        }
+        let (name_zh, name_en) = vov_core::protocols::rose::display_names();
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() {
+                name_en.to_string()
+            } else {
+                info.product.clone()
+            },
+            name_zh: name_zh.to_string(),
+            name_en: name_en.to_string(),
+            instance: info.key.clone(),
+            protocol: "rose".to_string(),
+            kind: "headset".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery: None,
+            charge_flag: None,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: None,
+            note: "ROSE FIRST ANGEL 2.4G dongle recognised; this dongle has no battery channel — Bluetooth mode uses the Windows battery property".to_string(),
+        });
+        consumed.insert(info.path.clone());
+        break;
+    }
+
+    // 3.65 ShanWan (山湾/山弯) controller recognition only. No public battery
+    //      protocol exists for these pads (checked in the 2026-12-15 survey), so
+    //      the row is added with battery None and never invents a level.
     let mut shanwan_seen: Vec<(u16, u16)> = Vec::new();
     for info in &collections {
         if consumed.contains(&info.path) || shanwan_seen.contains(&(info.vid, info.pid)) {
@@ -5054,6 +5206,7 @@ pub fn scan() -> Scan {
         }
         let mut tried = None;
         let mut reading = None;
+        let mut cached_alive = false;
         for (info, row) in &ordered {
             if info.input_len == 0 {
                 continue;
@@ -5067,6 +5220,17 @@ pub fn scan() -> Scan {
                 tried = Some((*info, *row));
                 reading = candidate;
                 break;
+            }
+            if row.family != vov_core::protocols::rapoo::Family::Gen1Ba
+                && crate::rapoo_io::last_within(
+                    &info.path,
+                    std::time::Duration::from_millis(
+                        vov_core::protocols::rapoo::PASSIVE_SILENCE_MS,
+                    ),
+                )
+                .is_some()
+            {
+                cached_alive = true;
             }
             if tried.is_none() {
                 tried = Some((*info, *row));
@@ -5087,9 +5251,20 @@ pub fn scan() -> Scan {
         let any_active = choices
             .iter()
             .any(|(_, row)| row.family == vov_core::protocols::rapoo::Family::Gen1Ba);
-        let connected = reading.is_some();
+        // The passive mice only push while in use; a quiet queue within the
+        // documented idle grace is still a live link. Keep the last real battery
+        // in the store (battery None -> alive sample), not a new measurement.
+        let connected = reading.is_some() || cached_alive;
         let (battery, charge_flag, note) = match reading {
             Some(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            None if cached_alive => (
+                None,
+                None,
+                format!(
+                    "{} recognised; passive heartbeats quiet but within the 90 s idle grace (link alive, no new measurement)",
+                    row.name
+                ),
+            ),
             None => (
                 None,
                 None,
@@ -6672,6 +6847,56 @@ pub fn scan() -> Scan {
                 consistency,
                 node.services
             ),
+        });
+    }
+
+    // 4a. Generic USB HID wired-only keyboards and mice. Walk collections that
+    //     no battery reader claimed. A vidpid already represented by a reader
+    //     is never duplicated; the row is honest about having no percentage.
+    let mut wired_seen: std::collections::HashSet<(String, String)> =
+        std::collections::HashSet::new();
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || info.usage_page != 0x01
+            || (info.usage != 0x02 && info.usage != 0x06)
+        {
+            continue;
+        }
+        let product = info.product.trim();
+        if product.is_empty() {
+            continue;
+        }
+        let vidpid = info.vidpid();
+        if devices
+            .iter()
+            .any(|device| device.vidpid.eq_ignore_ascii_case(&vidpid))
+        {
+            continue;
+        }
+        let kind = if info.usage == 0x02 { "mouse" } else { "keyboard" };
+        if !wired_seen.insert((vidpid.clone(), kind.to_string())) {
+            continue;
+        }
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid,
+            product: info.product.clone(),
+            name_zh: info.product.clone(),
+            name_en: info.product.clone(),
+            instance: info.key.clone(),
+            protocol: "wired-hid".to_string(),
+            kind: kind.to_string(),
+            model_key: None,
+            conn: "usb".to_string(),
+            battery: None,
+            charge_flag: None,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+            note: "USB HID wired-only: present, no battery channel".to_string(),
         });
     }
 

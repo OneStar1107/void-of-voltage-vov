@@ -134,6 +134,12 @@ pub struct Device {
     /// charging".
     #[serde(default)]
     pub power: PowerState,
+    /// A device that is powered only by its USB cable: it has no battery
+    /// channel, so there is no percentage to report. Set by discovery from a
+    /// power-only protocol (generic wired HID, XInput wired); persists so the
+    /// state survives a restart until the same row switches transport.
+    #[serde(default, rename = "wiredOnly", skip_serializing_if = "is_false")]
+    pub wired_only: bool,
     /// When [Device::battery] was last actually measured, in ms since the Unix
     /// epoch. 0 means "never measured": a state file written before this field
     /// existed, or a row that only ever carried the wizard's estimate.
@@ -368,6 +374,9 @@ pub enum DeviceState {
     /// being re-established. It is a *waiting* state, not a reading, so the UI
     /// must not keep painting the last percentage as if it were current.
     Connecting,
+    /// USB-powered only: online, no battery to measure. The UI draws ∞ on the
+    /// chip instead of inventing 100% / —.
+    Wired,
     Unknown,
 }
 
@@ -381,6 +390,7 @@ impl DeviceState {
             DeviceState::Full => "full",
             DeviceState::Asleep => "asleep",
             DeviceState::Connecting => "connecting",
+            DeviceState::Wired => "wired",
             DeviceState::Unknown => "unknown",
         }
     }
@@ -393,6 +403,7 @@ impl DeviceState {
             DeviceState::Full => "stFull",
             DeviceState::Asleep => "stAsleep",
             DeviceState::Connecting => "stConnecting",
+            DeviceState::Wired => "stWired",
             DeviceState::Unknown => "stUnknown",
         }
     }

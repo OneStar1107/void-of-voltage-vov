@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 306,
+  "keyCount": 311,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -37,6 +37,7 @@
     "stFull": "满电",
     "stAsleep": "已休眠",
     "stConnecting": "正在连接",
+    "stWired": "有线供电",
     "stUnknown": "读不到",
     "stDisconnected": "未连接",
     "stDisconnectedAgo": "未连接 · {m} 分钟前读数",
@@ -114,6 +115,10 @@
     "lookSkin": "皮肤",
     "skinHint": "五套皮肤功能完全一致，只换表现层。点另一套会在新标签打开它自己的完整应用。",
     "lookDual": "每块显示器都显示",
+    "lookDisplay": "显示器",
+    "dispPrimary": "主显示器",
+    "dispSecondary": "副显示器",
+    "dispAll": "全部显示器",
     "lookFollow": "跟随系统明暗",
     "lookTransition": "换肤过渡",
     "msTransition": "220ms · 淡入",
@@ -345,6 +350,7 @@
     "stFull": "Full",
     "stAsleep": "Asleep",
     "stConnecting": "Connecting",
+    "stWired": "Wired power",
     "stUnknown": "Unavailable",
     "stDisconnected": "Not connected",
     "stDisconnectedAgo": "Not connected · read {m} min ago",
@@ -422,6 +428,10 @@
     "lookSkin": "Skin",
     "skinHint": "All five skins share every feature; only the surface changes. Another skin opens its own full app in a new tab.",
     "lookDual": "Show on every display",
+    "lookDisplay": "Display",
+    "dispPrimary": "Main display",
+    "dispSecondary": "Secondary display",
+    "dispAll": "All displays",
     "lookFollow": "Follow system theme",
     "lookTransition": "Skin transition",
     "msTransition": "220ms · fade",
@@ -758,6 +768,10 @@
       "zh": "正在连接",
       "en": "Connecting"
     },
+    "stWired": {
+      "zh": "有线供电",
+      "en": "Wired power"
+    },
     "stUnknown": {
       "zh": "读不到",
       "en": "Unavailable"
@@ -1065,6 +1079,22 @@
     "lookDual": {
       "zh": "每块显示器都显示",
       "en": "Show on every display"
+    },
+    "lookDisplay": {
+      "zh": "显示器",
+      "en": "Display"
+    },
+    "dispPrimary": {
+      "zh": "主显示器",
+      "en": "Main display"
+    },
+    "dispSecondary": {
+      "zh": "副显示器",
+      "en": "Secondary display"
+    },
+    "dispAll": {
+      "zh": "全部显示器",
+      "en": "All displays"
     },
     "lookFollow": {
       "zh": "跟随系统明暗",

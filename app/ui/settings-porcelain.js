@@ -227,7 +227,7 @@
   }
   function pctCell(dev) {
     var p = RP.fmtPct(dev);
-    return p === '\u2014' ? '\u2014' : p + '<u>%</u>';
+    return p === '\u2014' || p === '\u221e' ? p : p + '<u>%</u>';
   }
   /* Per-device display surfaces: the three switches every ledger row carries.
      chipShow / trayShow / widgetShow are the snapshot's own fields (absent means
@@ -817,7 +817,7 @@
     h += cl(lab('ringStyle'), seg('ringStyle', get('ringStyle'), [['continuous', T('ringContinuous')], ['segmented', T('ringSegmented')]], T('ringStyle')));
     h += cl(lab('pairedName'), sw('pairedName', T('pairedName')));
     h += cl(lab('lookSkin'), skins, { wide: true, msg: 'skin' });
-    h += cl(lab('lookDual'), sw('dualScreen', T('lookDual')));
+    h += cl(lab('lookDisplay'), RP.displayChooserHtml('porcelain'), { wide: true });
     h += '</div></section>';
     return h;
   }
@@ -989,7 +989,7 @@
         var hit = dev && d.id === dev.id;
         var nm = RP.nameOf(d);
         return '<button type="button" data-act="statsDev" data-v="' + d.id + '" data-k="d:' + d.id + '" aria-pressed="' + (hit ? 'true' : 'false') +
-          '" class="' + (hit ? 'on' : '') + '" aria-label="' + esc(nm) + '" title="' + esc(nm + ' · ' + RP.fmtPct(d) + '%') + '">' +
+          '" class="' + (hit ? 'on' : '') + '" aria-label="' + esc(nm) + '" title="' + esc(nm + ' · ' + RP.fmtPct(d) + (RP.fmtPct(d) === '\u221e' ? '' : '%')) + '">' +
           '<span class="nmx">' + esc(nm) + '</span></button>';
       }).join('') + '</div>');
     h += '</div>';
@@ -1684,7 +1684,7 @@
     var on = WIZ.deviceId === device.id && !WIZ.probeId;
     var br = RP.brandOf(device);
     var pct = RP.fmtPct(device);
-    var meta = [RP.typeLabel(device), device.provider || '', pct === '\u2014' ? L('读不到', 'no reading') : pct + '%'];
+    var meta = [RP.typeLabel(device), device.provider || '', pct === '\u2014' ? L('读不到', 'no reading') : (pct === '\u221e' ? pct : pct + '%')];
     return '<button type="button" class="prow' + (on ? ' on' : '') + '" data-act="wizDev" data-v="' + esc(device.id) +
       '" data-k="w:dev:' + esc(device.id) + '" aria-pressed="' + on + '">' +
       '<span class="radio">' + (on ? '<i></i>' : '') + '</span>' +

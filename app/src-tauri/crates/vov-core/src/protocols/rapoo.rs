@@ -50,6 +50,18 @@ pub const R7_MIN_LEN: usize = 9;
 pub const R7_REPORT_ID: u8 = 0x07;
 pub const GEN1_INPUT_ID: u8 = 0xBA;
 pub const GEN1_MIN_LEN: usize = 3;
+/// Silent-but-linked grace for passive Rapoo families.
+///
+/// The dongle only pushes 0x07 while the mouse is active; a normal idle gap is
+/// 13–39 seconds and silence is NOT offline. Keep a cached reading as proof of
+/// life for this long so a quiet mouse stays online instead of entering the
+/// "connecting" transition after ten seconds of inactivity.
+pub const PASSIVE_SILENCE_MS: u64 = 90_000;
+
+/// Whether a passive reading seen `age_ms` ago still proves the link is up.
+pub fn within_passive_grace(age_ms: u64) -> bool {
+    age_ms <= PASSIVE_SILENCE_MS
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
@@ -812,5 +824,13 @@ mod tests {
         assert!(parse_gen1_ba(&[0xBA, 0x01]).is_err());
         assert!(parse_gen1_ba(&[0xBB, 0xB0, 0x01]).is_err());
         assert!(parse_gen1_ba(&[0xBB, 0xB1, 0x01, 0x40, 0x06, 0x01, 0x15]).is_err());
+    }
+
+    #[test]
+    fn passive_silence_grace_covers_normal_idle_gaps_but_not_power_off() {
+        assert!(within_passive_grace(0));
+        assert!(within_passive_grace(39_000), "a normal idle gap is not offline");
+        assert!(within_passive_grace(PASSIVE_SILENCE_MS));
+        assert!(!within_passive_grace(PASSIVE_SILENCE_MS + 1));
     }
 }

@@ -37,6 +37,7 @@ pub mod hyperx_cloud3s_io;
 pub mod hyperx_flight2_io;
 pub mod hyperx_flight_io;
 pub mod hyperx_haste_io;
+pub mod kzzi_kb_io;
 pub mod mchose_audio_io;
 pub mod mchose_a7_io;
 pub mod mchose_glw_io;

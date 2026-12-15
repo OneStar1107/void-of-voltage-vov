@@ -19,6 +19,9 @@ pub fn state_of(device: &Device, low_threshold: i32) -> DeviceState {
     if device.connecting {
         return DeviceState::Connecting;
     }
+    if device.wired_only && device.battery.is_none() && !device.asleep {
+        return DeviceState::Wired;
+    }
     let Some(battery) = device.battery else {
         return DeviceState::Unknown;
     };

@@ -50,8 +50,12 @@
     return Math.max(0, Math.min(100, value));
   }
   function fracOf(device) {
+    if (wired(device)) return 1;
     var value = rawPct(device);
     return value == null ? 0 : value / 100;
+  }
+  function wired(device) {
+    try { return RP.stateOf(device) === 'wired'; } catch (error) { return false; }
   }
 
   /* The three-tone scale. One definition for every skin and every form: a chip,
@@ -65,6 +69,7 @@
     return 'high';
   }
   function pctText(device) {
+    if (wired(device)) return '\u221e';
     var value = RP.fmtPct(device);
     return value === '\u2014' ? '\u2014' : value + '%';
   }
@@ -112,6 +117,7 @@
     return '';
   }
   function titleFor(device) {
+    if (wired(device)) return [RP.nameOf(device), stateText(device)].filter(Boolean).join(' \u00b7 ');
     if (connecting(device)) {
       // No current percentage: say what is happening and, if there is one, what
       // the last real reading was. An em dash would read as "no reading ever".
@@ -129,7 +135,7 @@
     var cls = 'vb vb-' + form + (state === 'low' ? ' low' : '') + (state === 'asleep' ? ' asleep' : '') +
       (state === 'connecting' ? ' connecting' : '') +
       (state === 'unknown' ? ' unk' : '') +
-      (state === 'unlinked' ? ' unlinked' : '') + (extra ? ' ' + extra : '');
+      (state === 'unlinked' ? ' unlinked' : '') + (state === 'wired' ? ' wired' : '') + (extra ? ' ' + extra : '');
     return ' class="' + cls + '"' + (level ? ' data-level="' + level + '"' : '') +
       ' data-id="' + esc(device.id) + '" style="--vb-frac:' + fracOf(device).toFixed(4) + '"' +
       // No native title: a title= attribute makes WebView2 open its own tooltip
@@ -196,7 +202,32 @@
       ' vector-effect="non-scaling-stroke" stroke-dasharray="' + dash + ' 100"/></svg>';
   }
 
+  function plugSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V8ZM12 17v4"/></svg>';
+  }
+  /* Wired-only chip (approved 0.11.7): the same plate, with ∞ in the figure
+     slot, a 9px plug badge on the mark and a full power rail. The same tokens
+     follow dark/light taskbars. */
+  function wiredChip(device, skin, opts) {
+    var ghost = opts && opts.watermark ? watermark(device, skin) : '';
+    var mark = '<span class="vb-mark">' + RP.brandMark(device.brand, skin === 'aurora' ? 16 : 15) +
+      '<i class="vb-plug" aria-hidden="true">' + plugSvg() + '</i></span>';
+    var num = '<span class="vb-num vb-inf" aria-hidden="true">\u221e</span>';
+    var head = '<span' + attrs(device, 'chip', 'wired') + '>';
+    if (skin === 'porcelain') {
+      return head + ghost + mark + '<span class="vb-stack">' + num + '<span class="vb-rule"></span></span></span>';
+    }
+    if (skin === 'aurora') {
+      return head + ghost + mark + num +
+        '<svg class="vb-arcs" viewBox="0 0 100 7" preserveAspectRatio="none" aria-hidden="true" focusable="false">' +
+        '<path class="vb-arc-track" d="' + ARC_PATH + '" pathLength="100" fill="none" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
+        '<path class="vb-arc-fill" d="' + ARC_PATH + '" pathLength="100" fill="none" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="100 100"/></svg></span>';
+    }
+    return head + ghost + mark + num + '<span class="vb-gauge vb-power" aria-hidden="true"><i></i></span></span>';
+  }
+
   function chip(device, skin, opts) {
+    if (wired(device)) return wiredChip(device, skin, opts);
     var ghost = opts && opts.watermark ? watermark(device, skin) : '';
     var mark = '<span class="vb-mark">' + RP.brandMark(device.brand, skin === 'aurora' ? 16 : 15) + '</span>';
     if (skin === 'porcelain') {
@@ -518,10 +549,13 @@
      has no level to draw, so it stays out instead of borrowing the "0%" the
      product bans. Sleeping devices count against the same slot budget as live
      ones: the row is measured once, from the list this returns. */
-  function visibleList(devices) {
+  function visibleList(devices, form) {
     /* The taskbar switch is defined once, in RP.bandScope(); this module only
-       adds the band's own requirement that there be a level to print. */
-    return RP.bandScope(devices).filter(function (device) { return rawPct(device) != null; });
+       adds the band's own requirement that there be a level to print. A wired-
+       only row has no level: its own chip variant (form === 'chip') draws ∞. */
+    return RP.bandScope(devices).filter(function (device) {
+      return rawPct(device) != null || (form === 'chip' && wired(device));
+    });
   }
 
   /* Items only, no width fitting: draws the first opts.max devices. Kept for a
@@ -534,7 +568,7 @@
     // Snapshot order, which is the panel's drag order. Pinning is the panel's
     // "lock on top" and never moves a device in the band: the user asked for the
     // order they arranged in the panel.
-    var list = visibleList(devices);
+    var list = visibleList(devices, form);
     var max = opts.max == null ? list.length : Math.max(0, opts.max);
     var shown = list.slice(0, max);
     // A caller that asked for zero items gets nothing, not the "no devices"
@@ -591,7 +625,7 @@
     var width = isFinite(px) && px > 0 ? px : 544;
     var gap = gapFor(skin);
     var room = Math.max(0, width - BAND_PAD);
-    var list = visibleList(devices);
+    var list = visibleList(devices, form);
     var limit = slotLimit(list.length, form, skin, width, side);
     // A caller may ask for a lower cap (the band's measured safety pass, the
     // two-device skin cards); it can only lower the count, never raise it.

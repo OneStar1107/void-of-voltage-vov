@@ -781,6 +781,7 @@ pub async fn vov_wizard_finish(
                 // level, not claiming anything about power.
                 charging: false,
                 power: vov_core::PowerState::Unknown,
+                wired_only: false,
                 asleep: !candidate.connected,
                 connecting: false,
                 pinned: false,
@@ -1438,6 +1439,11 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                 {
                     applied += 1;
                 }
+                // 有线-only 能力跟着链路走：同一行切到 2.4G/蓝牙并读得到电量时，
+                // 这个标记必须清掉，否则会继续画成有线供电。
+                if let Ok(true) = store.set_wired_only(&id, candidate.is_wired_only()) {
+                    applied += 1;
+                }
                 // Every candidate goes through the unified Sample entry, including
                 // one that did not answer: Alive updates presence only, Miss lets
                 // presence age the row, and Verdict is the only measurement.
@@ -1479,6 +1485,7 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     // it on this very pass if the device answered.
                     charging: false,
                     power: vov_core::PowerState::Unknown,
+                    wired_only: candidate.is_wired_only(),
                     asleep: !candidate.connected,
                     connecting: false,
                     pinned: false,

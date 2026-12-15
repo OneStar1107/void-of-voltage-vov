@@ -585,3 +585,70 @@
 .reduce .vovband .vb-capbar.vb-wait i { animation: none; opacity: .5; }
 .reduce .vovband .vb-arcs.vb-wait .vb-arc-wait { animation: none; opacity: .7; }
 .reduce .vovband .vb-wait-spin { animation: none; }
+
+/* ===== wired-only chip (0.11.7) — ∞ + plug badge + full power rail =====
+   Same plate as the battery chip; only the figure, a 9px mark badge and the
+   rail change. --vb-wired is the one cold accent, with a darker ink for light
+   taskbars so contrast stays readable on both themes. */
+.vovband {
+  --vb-wired: #66E0CF;
+  --vb-wired-on: #06171A;
+}
+.vovband[data-theme="light"] {
+  --vb-wired: #0B7A70;
+  --vb-wired-on: #FFFFFF;
+}
+.vovband .vb.wired { --vb-frac: 1; --vb-lv: var(--vb-wired); }
+.vovband .vb.wired .vb-inf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--vb-wired);
+  line-height: 1;
+  font-variant-numeric: normal;
+  letter-spacing: 0;
+  position: relative;
+  z-index: 1;
+}
+.vovband .vb.wired .vb-plug {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--vb-wired);
+  color: var(--vb-wired-on);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  line-height: 1;
+  z-index: 3;
+  pointer-events: none;
+}
+.vovband .vb.wired .vb-plug svg { display: block; width: 6px; height: 6px; }
+.vovband[data-skin="void"] .vb.wired .vb-inf {
+  font-family: var(--vb-disp);
+  font-size: 15px;
+  font-weight: 700;
+  padding-bottom: 1px;
+}
+.vovband[data-skin="void"] .vb.wired .vb-gauge { background: transparent; }
+.vovband[data-skin="void"] .vb.wired .vb-gauge i { width: 100% !important; background: var(--vb-wired); border-radius: 1.25px; }
+.vovband[data-skin="aurora"] .vb.wired .vb-inf {
+  font-family: var(--vb-disp);
+  font-size: 17px;
+  font-weight: 500;
+  padding-bottom: 1px;
+}
+.vovband[data-skin="aurora"] .vb.wired .vb-arc-track { opacity: 0; }
+.vovband[data-skin="aurora"] .vb.wired .vb-arc-fill { stroke: var(--vb-wired); stroke-width: 1.05; opacity: .95; }
+.vovband[data-skin="porcelain"] .vb.wired .vb-inf {
+  font-family: var(--vb-serif);
+  font-style: italic;
+  font-size: 17px;
+  font-weight: 400;
+  padding-bottom: 1px;
+}
+.vovband[data-skin="porcelain"] .vb.wired .vb-rule { width: 100%; background: var(--vb-wired); opacity: 1; }

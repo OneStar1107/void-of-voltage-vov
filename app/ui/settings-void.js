@@ -830,7 +830,7 @@
       ? '<div class="dnum unk"><span class="dash" aria-hidden="true">\u2014</span>' +
         '<button type="button" class="adapt" data-act="wizard" data-v="' + esc(device.id) + '">' +
         esc(t('adaptNow')) + '</button></div>'
-      : '<div class="dnum">' + (state === 'charging' ? bolt() : '') + esc(pctOf(device)) + '<i>%</i></div>';
+      : '<div class="dnum">' + (state === 'charging' ? bolt() : '') + esc(pctOf(device)) + (state === 'wired' ? '' : '<i>%</i>') + '</div>';
 
     return '<div class="drow' + (lowOf(device) ? ' low' : '') + (state === 'asleep' ? ' asleep' : '') +
       (unknown ? ' unk' : '') + '" data-devrow="' + esc(device.id) + '" tabindex="0"' +
@@ -1099,7 +1099,7 @@
         row(t('ringStyle'), seg('ringStyle', prefs.ringStyle,
           [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]])) +
         row(t('pairedName'), sw('toggle', 'pairedName', !!prefs.pairedName, t('pairedName'))) +
-        row(t('lookDual'), sw('toggle', 'dualScreen', !!prefs.dualScreen, t('lookDual')))) +
+        rowSpan(t('lookDisplay'), RP.displayChooserHtml('void'))) +
       '</section>';
   }
 
@@ -1776,6 +1776,9 @@
       case 'displayMode':
         written('displayMode', value);
         break;
+      case 'displayTarget':
+        written('displayTarget', value);
+        break;
       case 'widgetReset': {
         var reset = RP.resetWidgetPosition();
         if (reset && reset.catch) reset.catch(function (error) { toastFail(error); });
@@ -2367,7 +2370,7 @@
     var on = WIZ.deviceId === device.id && !WIZ.probeId;
     var brand = brandOf(device);
     var pct = pctOf(device);
-    var meta = [RP.typeLabel(device), device.provider || '', pct === '\u2014' ? L('读不到', 'no reading') : pct + '%'];
+    var meta = [RP.typeLabel(device), device.provider || '', pct === '\u2014' ? L('读不到', 'no reading') : (pct === '\u221e' ? pct : pct + '%')];
     return '<button type="button" class="wzpick' + (on ? ' on' : '') + '" data-act="wizDev" data-v="' + esc(device.id) +
       '" data-f="wz:dev:' + esc(device.id) + '" aria-pressed="' + on + '">' +
       '<span class="lg" style="--bc:' + esc(brand.color) + '">' + RP.brandMark(device.brand, 15) + '</span>' +

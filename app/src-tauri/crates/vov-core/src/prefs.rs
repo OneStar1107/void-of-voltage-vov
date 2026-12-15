@@ -30,7 +30,10 @@ pub struct Prefs {
     pub mini_bar: bool,
     pub pet: String,
     pub paired_name: bool,
-    pub dual_screen: bool,
+    /// Which display hosts the taskbar strip and desktop widget:
+    /// "primary" (main monitor), "secondary" (first secondary monitor), or
+    /// "all" (taskbar strip on every taskbar).
+    pub display_target: String,
     pub follow_system: bool,
     pub refresh_min: i64,
     pub charge_boost: bool,
@@ -102,6 +105,15 @@ impl Prefs {
             }
         }
         prefs.sanitize(defaults, options);
+        // Old state files stored a boolean dualScreen. Preserve the user's
+        // intent when migrating: true becomes "all", false stays "primary".
+        if let Some(stored_object) = stored.and_then(Value::as_object) {
+            if !stored_object.contains_key("displayTarget")
+                && stored_object.get("dualScreen").and_then(Value::as_bool) == Some(true)
+            {
+                prefs.display_target = "all".to_string();
+            }
+        }
         prefs
     }
 

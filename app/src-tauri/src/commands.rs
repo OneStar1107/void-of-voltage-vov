@@ -173,13 +173,13 @@ pub fn vov_taskbar_side(app: AppHandle, side: String) -> CmdResult<()> {
     // puts the chips next to Start - image 3); centre/left remain available
     // there through the menu.
     crate::taskbar::normalize_align();
-    let dual = app
+    let target = app
         .state::<crate::AppState>()
         .store
         .lock()
-        .map(|store| store.prefs().dual_screen)
-        .unwrap_or(false);
-    rebuild_band(&app, dual)?;
+        .map(|store| store.prefs().display_target.clone())
+        .unwrap_or_else(|_| "primary".to_string());
+    rebuild_band(&app, target)?;
     // The settings preview and the panel read the side from Rust; give them the
     // new value without waiting for the next state event.
     let _ = app.emit("vov://taskbar-side", &side);
@@ -187,7 +187,7 @@ pub fn vov_taskbar_side(app: AppHandle, side: String) -> CmdResult<()> {
 }
 
 /// Destroy every hosted band and attach them again from the saved side.
-fn rebuild_band(app: &AppHandle, dual: bool) -> CmdResult<()> {
+fn rebuild_band(app: &AppHandle, target: String) -> CmdResult<()> {
     let run = move |app: &AppHandle| -> Result<(), String> {
         crate::taskbar::teardown(app);
         /* Attach the replacement on a later turn. Destroying the old host and
@@ -197,7 +197,7 @@ fn rebuild_band(app: &AppHandle, dual: bool) -> CmdResult<()> {
            host reads the same values the command just wrote. */
         crate::uiop::defer_named(app, "band-setup", 300, move |app| {
             // setup_locked, not setup: the job already holds the window gate.
-            if let Err(error) = crate::taskbar::setup_locked(app, dual) {
+            if let Err(error) = crate::taskbar::setup_locked(app, &target) {
                 eprintln!("E_TASKBAR: {error}");
             }
             crate::taskbar::ensure_click_hook(app);
@@ -636,13 +636,13 @@ pub fn vov_settings_ready(window: tauri::WebviewWindow, at: Option<u64>, state: 
     ));
 }
 
-/// Minimize the settings window without closing it. The window is recreated on
-/// the next open, so a minimized one is simply reused until then.
+/// Minimize to the tray: hide the settings window, keeping the loaded WebView
+/// alive so the next open is instant. VOV has no taskbar window of its own;
+/// the single GUID tray icon is its resting place.
 #[tauri::command]
-pub fn vov_settings_minimize(window: tauri::WebviewWindow) -> CmdResult<()> {
-    window
-        .minimize()
-        .map_err(|error| format!("E_SETTINGS: cannot minimize: {error}"))
+pub fn vov_settings_minimize(app: AppHandle) -> CmdResult<()> {
+    crate::panel::close_settings(&app);
+    Ok(())
 }
 
 #[tauri::command]

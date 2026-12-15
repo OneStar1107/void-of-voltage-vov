@@ -38,6 +38,8 @@ pub const ROWS: &[Row] = &[
     Row { vid: 0x373B, pid: 0x133F, page: 0xFF05, usage: 0x0001, name: "VXE R1 SE+ 1K", conn: "rf", target: 1 },
     Row { vid: 0x373B, pid: 0x1264, page: 0xFF05, usage: 0x0001, name: "ATK / VXE 鼠标", conn: "usb", target: 0 },
     Row { vid: 0x373B, pid: 0x124C, page: 0xFF05, usage: 0x0001, name: "VXE R1 NK", conn: "usb", target: 0 },
+    Row { vid: 0x373B, pid: 0x1222, page: 0xFF05, usage: 0x0001, name: "ATK A9 SE NK", conn: "rf", target: 1 },
+    Row { vid: 0x373B, pid: 0x130F, page: 0xFF05, usage: 0x0001, name: "ATK A9 SE NK", conn: "rf", target: 1 },
 ];
 
 pub fn row_for(vid: u16, pid: u16, page: u16, usage: u16) -> Option<&'static Row> {
@@ -177,9 +179,11 @@ mod tests {
 
     #[test]
     fn rows_cover_a9_plus_families_without_overreaching() {
-        assert_eq!(ROWS.len(), 7);
+        assert_eq!(ROWS.len(), 9);
         assert_eq!(row_for(0x373B, 0x1216, 0xFF05, 0x0001).unwrap().target, 1);
         assert_eq!(row_for(0x373B, 0x1263, 0xFF05, 0x0001).unwrap().name, "ATK A9 PLUS 2.0 NK");
+        assert_eq!(row_for(0x373B, 0x1222, 0xFF05, 0x0001).unwrap().name, "ATK A9 SE NK");
+        assert_eq!(row_for(0x373B, 0x130F, 0xFF05, 0x0001).unwrap().name, "ATK A9 SE NK");
         assert!(row_for(0x373B, 0x1216, 0xFF02, 0x0002).is_none());
         assert!(row_for(0x3554, 0x1216, 0xFF05, 0x0001).is_none());
     }

@@ -119,13 +119,13 @@
     button.dataset.power = power;
     button.setAttribute('aria-label', s === 'connecting'
       ? RP.nameOf(device) + ' · ' + t(device.stateKey) + (value === '\u2014' ? '' : ' · ' + t('lastPct', { n: value }))
-      : RP.nameOf(device) + ' · ' + value + (value === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
+      : RP.nameOf(device) + ' · ' + value + (value === '\u2014' || value === '\u221e' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
     button.innerHTML =
       (device.pinned ? starSvg(false) : '<span class="pinplus" aria-hidden="true">' + plusSvg() + '</span>') +
       '<span class="dcicon">' + typeIcon(device) + '</span>' +
       '<span class="dcpct">' + (s === 'connecting'
         ? '<span class="au-wait" aria-hidden="true"><i></i><i></i><i></i></span>'
-        : value + (value === '\u2014' ? '' : '<i>%</i>')) + '</span>' +
+        : value + (value === '\u2014' || value === '\u221e' ? '' : '<i>%</i>')) + '</span>' +
       '<span class="au-line"><span class="dcname">' + RP.escape(RP.nameOf(device)) + '</span>' + mark(device) + '</span>';
     button.addEventListener('focus', function () { focusId = device.id; });
     button.addEventListener('click', function (event) {

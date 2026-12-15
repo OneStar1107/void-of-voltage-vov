@@ -71,6 +71,7 @@ fn sample_device(battery: Option<i32>, charging: bool, asleep: bool) -> Device {
         } else {
             vov_core::PowerState::Unknown
         },
+        wired_only: false,
         asleep,
         connecting: false,
         pinned: false,

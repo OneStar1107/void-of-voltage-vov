@@ -311,7 +311,7 @@ const boxRules = [
   ['the band is owned by the taskbar, not topmost', /SetWindowLongPtrW\(hwnd, GWLP_HWNDPARENT/.test(hostText)
     && !/HWND_TOPMOST/.test(hostText)],
   ['the z-order keeper exists and is called', /fn keep_above_taskbar/.test(hostText)
-    && /keep_above_taskbar\(hwnd\)/.test(hostText)],
+    && /keep_above_taskbar\(hwnd,/.test(hostText)],
   ['a click starts the fast z-order burst', /fn start_raise_burst/.test(hostText)
     && /fn raise_now/.test(hostText)],
   ['a band with no free strip is hidden and loses its hits', /hidden_for_space/.test(hostText)
@@ -354,7 +354,7 @@ check('right-strip-is-right-aligned',
   ['taskbar.rs effective_align + three menu pages hiding align:left/center on the right strip']);
 
 /* 7. status colours ------------------------------------------------------ */
-const states = ['ok', 'low', 'charging', 'full', 'asleep', 'unknown', 'connecting'];
+const states = ['ok', 'low', 'charging', 'full', 'asleep', 'unknown', 'connecting', 'wired'];
 const tooltip = readUI('tooltip.html');
 const missingStates = states.filter((s) => !new RegExp('\\.d\\.' + s + '\\b').test(tooltip));
 check('tooltip-paints-every-state', missingStates.length === 0, missingStates);

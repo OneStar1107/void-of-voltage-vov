@@ -16,9 +16,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
+use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateBitmap, CreateDIBSection, DeleteObject, GetDC, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER,
@@ -26,7 +27,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_STATE, NIF_TIP, NIIF_NONE, NIM_ADD,
+    Shell_NotifyIconW, NIF_GUID, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_STATE, NIF_TIP, NIIF_NONE, NIM_ADD,
     NIM_DELETE, NIM_MODIFY, NIS_HIDDEN, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -41,6 +42,15 @@ const ICON_24: i32 = 24;
 const ICON_32: i32 = 32;
 const CALLBACK_MSG: u32 = WM_APP + 1;
 const WM_LBUTTONUP: usize = 0x0202;
+const WM_RBUTTONUP: usize = 0x0205;
+
+/// The one and only application tray notifier. A fixed GUID makes Windows 11
+/// bind it to one stable NotifyIconSettings row (instead of a hash of the
+/// executable path), so "Other system tray icons" shows exactly one VOV entry
+/// and its promoted state survives upgrades.
+const APP_TRAY_UID: u32 = 0x5000;
+pub const APP_TRAY_GUID_STRING: &str = "{9C3E1A52-7B64-4D0E-9A41-7C0F3F5B2D11}";
+const APP_TRAY_GUID: GUID = GUID::from_u128(0x9C3E1A52_7B64_4D0E_9A41_7C0F3F5B2D11);
 
 #[derive(Clone)]
 pub struct TrayDevice {
@@ -51,6 +61,8 @@ pub struct TrayDevice {
     /// panel renders, so the tooltip never invents its own vocabulary.
     pub state: String,
     pub pct: Option<f64>,
+    /// USB-powered only: tooltip says the state once, never "—".
+    pub wired: bool,
     pub charging: bool,
     pub brand: String,
     /// `device.type` — mouse, keyboard, headset, gamepad or receiver.
@@ -75,6 +87,7 @@ enum Command {
         /// of only that the message was queued.
         ack: Sender<bool>,
     },
+    RefreshIcon,
 }
 
 static SENDER: OnceLock<Sender<Command>> = OnceLock::new();
@@ -90,6 +103,21 @@ pub fn sync(app: &AppHandle, devices: Vec<TrayDevice>) {
     let _ = APP.set(app.clone());
     let Some(tx) = sender() else { return };
     let _ = tx.send(Command::Devices(devices));
+}
+
+/// Start the single application tray icon without registering any device
+/// icons. Safe to call more than once.
+pub fn start(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+    let _ = sender();
+}
+
+/// Repaint the application icon after the taskbar theme changed. The GUID
+/// identity stays the same, so Windows updates it in place.
+pub fn refresh_app_icon() {
+    if let Some(tx) = sender() {
+        let _ = tx.send(Command::RefreshIcon);
+    }
 }
 
 /// The tray thread's command channel, started on first use.
@@ -141,6 +169,26 @@ const HOST_CLASS: [u16; 11] = [
 ];
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == CALLBACK_MSG && (wp as u32 == APP_TRAY_UID || wp == 0) {
+        let Some(app) = APP.get().cloned() else {
+            return 0;
+        };
+        match lp as usize {
+            WM_LBUTTONUP => {
+                let _ = app.clone().run_on_main_thread(move || {
+                    crate::panel::toggle(&app);
+                });
+                return 0;
+            }
+            WM_RBUTTONUP => {
+                let _ = app.clone().run_on_main_thread(move || {
+                    let _ = crate::menu::popup(&app);
+                });
+                return 0;
+            }
+            _ => {}
+        }
+    }
     if msg == CALLBACK_MSG && (lp as usize) == WM_LBUTTONUP {
         let uid = wp as u32;
         let target = slots()
@@ -164,7 +212,9 @@ unsafe fn run(rx: std::sync::mpsc::Receiver<Command>) {
         eprintln!("E_TRAYDEV: host window failed");
         return;
     }
+    unsafe { add_app_icon(hwnd) };
     let mut live: Vec<(String, u32)> = Vec::new();
+    let mut last_prune = Instant::now();
     loop {
         match rx.recv_timeout(Duration::from_millis(120)) {
             Ok(Command::Devices(devices)) => unsafe { apply(hwnd, &devices, &mut live) },
@@ -177,8 +227,17 @@ unsafe fn run(rx: std::sync::mpsc::Receiver<Command>) {
                 let shown = unsafe { show_balloon(hwnd, &live, &title, &body, device.as_deref()) };
                 let _ = ack.send(shown);
             }
+            Ok(Command::RefreshIcon) => unsafe { add_app_icon(hwnd); },
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
+        }
+        // Windows recreates a NotifyIconSettings row whenever a device icon is
+        // added or modified. Drop those rows continuously so Windows' "Other
+        // system tray icons" page only ever lists the one GUID application
+        // entry; the live device icons remain in the overflow tray.
+        if last_prune.elapsed() >= Duration::from_millis(800) {
+            last_prune = Instant::now();
+            crate::traypromote::prune_after_sync(&[]);
         }
         unsafe {
             let mut msg: MSG = std::mem::zeroed();
@@ -354,25 +413,29 @@ unsafe fn show_balloon(
     body: &str,
     device: Option<&str>,
 ) -> bool {
-    let borrowed = device
-        .and_then(|id| {
-            live.iter()
-                .find(|(candidate, _)| candidate == id)
-                .map(|(_, uid)| *uid)
-        })
-        .or_else(|| live.first().map(|(_, uid)| *uid));
-    if let Some(uid) = borrowed {
-        if unsafe { toast(hwnd, uid, title, body) } {
-            return true;
-        }
-        // The device icon is gone (Explorer restarted, or the row was reset):
-        // that is not a reason to drop the alert, so fall through to the fallback.
-        eprintln!("E_TRAYDEV: notifier {uid} refused the toast; falling back");
+    let _ = (live, device);
+    // Always use the single GUID application icon as the balloon owner. Using
+    // or registering any other notifier here would make Windows persist a
+    // second VOV row in "Other system tray icons".
+    unsafe { toast_app(hwnd, title, body) }
+}
+
+/// One NIF_INFO update on the GUID application notifier.
+unsafe fn toast_app(hwnd: HWND, title: &str, body: &str) -> bool {
+    let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+    data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+    data.hWnd = hwnd;
+    data.uID = APP_TRAY_UID;
+    data.uFlags = NIF_INFO | NIF_GUID;
+    data.guidItem = APP_TRAY_GUID;
+    data.dwInfoFlags = NIIF_NONE;
+    write_wide(&mut data.szInfoTitle, title);
+    write_wide(&mut data.szInfo, body);
+    let ok = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) } != 0;
+    if !ok {
+        eprintln!("E_TRAYDEV: GUID application notifier refused the toast");
     }
-    if !unsafe { ensure_balloon_notifier(hwnd) } {
-        return false;
-    }
-    unsafe { toast(hwnd, BALLOON_UID, title, body) }
+    ok
 }
 
 /// One NIF_INFO update on an existing notifier. Returns the shell's answer.
@@ -430,6 +493,35 @@ unsafe fn ensure_balloon_notifier(hwnd: HWND) -> bool {
     ok
 }
 
+/// Register or repaint the single GUID-identified application icon.
+unsafe fn add_app_icon(hwnd: HWND) -> bool {
+    let icon = unsafe { app_icon_hicon() };
+    let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+    data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+    data.hWnd = hwnd;
+    data.uID = APP_TRAY_UID;
+    data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_GUID;
+    data.uCallbackMessage = CALLBACK_MSG;
+    data.hIcon = icon;
+    data.guidItem = APP_TRAY_GUID;
+    set_tip(&mut data, "Void Of Voltage · 外设电量");
+    let mut action = NIM_ADD;
+    let mut ok = unsafe { Shell_NotifyIconW(action, &data) } != 0;
+    if !ok {
+        action = NIM_MODIFY;
+        ok = unsafe { Shell_NotifyIconW(action, &data) } != 0;
+    }
+    if !ok {
+        eprintln!("E_TRAYDEV: application icon registration failed");
+    }
+    unsafe {
+        if !icon.is_null() {
+            DestroyIcon(icon);
+        }
+    }
+    ok
+}
+
 /// Copy text into one of NOTIFYICONDATAW's fixed UTF-16 buffers, zero-filling
 /// it first so a shorter body cannot inherit a stale tail.
 fn write_wide(buffer: &mut [u16], text: &str) {
@@ -468,6 +560,13 @@ fn tip_text(device: &TrayDevice) -> String {
         None => "—".to_string(),
     };
     let state = device.state.trim();
+    if device.wired {
+        return if state.is_empty() {
+            device.name.trim().to_string()
+        } else {
+            format!("{} · {}", device.name.trim(), state)
+        };
+    }
     if state.is_empty() {
         format!("{} · {level}", device.name.trim())
     } else {

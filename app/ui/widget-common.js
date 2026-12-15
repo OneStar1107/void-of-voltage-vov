@@ -171,6 +171,7 @@
   function stateClass(d) {
     if (!d) return ' unk';
     if (waiting(d)) return ' connecting';
+    if (d.state === 'wired') return ' wired';
     if (unknown(d)) return ' unk';
     if (low(d)) return ' low';
     if (charging(d)) return ' charging';

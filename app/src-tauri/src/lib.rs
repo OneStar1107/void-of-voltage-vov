@@ -6,6 +6,7 @@ mod band_host;
 mod boot;
 mod commands;
 mod dock;
+mod displays;
 mod elevation;
 mod fullscreen;
 mod instance;
@@ -129,6 +130,7 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
                     view.device.battery.map(|value| value as f64)
                 },
                 charging: view.state == "charging",
+                wired: view.state == "wired",
                 brand: view.brand_abbr.clone(),
                 kind: view.device.device_type.clone(),
                 badge: snapshot.prefs.tray_glyph,
@@ -174,26 +176,6 @@ pub fn push_tray_devices(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) 
     }
 }
 
-/// One-time migration: stop registering one tray icon per device.
-///
-/// The old per-device notifiers all appeared as "Void Of Voltage" in Windows'
-/// tray settings, with no way to tell the application apart; the cleanup pass in
-/// `traypromote` removes the keys they left. A marker file keeps this from
-/// overriding a user who switches a device icon back on later.
-fn migrate_tray_devices(app: &tauri::AppHandle) {
-    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return };
-    let dir = std::path::PathBuf::from(local).join("VOV");
-    let marker = dir.join("tray-devices-off-v1");
-    if marker.exists() {
-        return;
-    }
-    let state = app.state::<AppState>();
-    if let Ok(mut store) = state.store.lock() {
-        let _ = store.set_all_tray_show(false);
-    }
-    let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(&marker, b"1");
-}
 
 /// Apply the two display preferences: which surface is shown, and whether the
 /// taskbar band window exists. Safe to call after every state change.
@@ -202,11 +184,11 @@ pub fn apply_surfaces(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) {
     if snapshot.prefs.surfaces == "tray" {
         taskbar::teardown(app);
     } else if !taskbar::present(app)
-        || taskbar::bands_mismatch(app, snapshot.prefs.dual_screen)
+        || taskbar::bands_mismatch(app, &snapshot.prefs.display_target)
     {
         // A preference change (dual screen, surfaces) can add or remove hosts;
         // setup is idempotent and closes the extras itself.
-        spawn_taskbar_host(app.clone(), snapshot.prefs.dual_screen);
+        spawn_taskbar_host(app.clone(), snapshot.prefs.display_target.clone());
     }
 }
 
@@ -217,21 +199,21 @@ pub fn apply_surfaces(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) {
 /// then clips in the middle of a chip. Explorer does not restart for a scaling
 /// change, so nothing else recreates it. This is the one path that does.
 pub fn rebuild_taskbar_bands(app: &tauri::AppHandle) {
-    let dual = app
+    let target = app
         .state::<AppState>()
         .store
         .lock()
-        .map(|store| store.prefs().dual_screen)
-        .unwrap_or(false);
+        .map(|store| store.prefs().display_target.clone())
+        .unwrap_or_else(|_| "primary".to_string());
     taskbar::teardown(app);
-    spawn_taskbar_host(app.clone(), dual);
+    spawn_taskbar_host(app.clone(), target);
 }
 
 /// Attach the taskbar host off the setup path. The band is a native window now
 /// (no WebView2 environment to collide with), but the attach still hits a
 /// cross-process SetParent that has to wait for Explorer's layout, so it keeps
 /// the same retry loop and the same "Explorer is not answering" skip.
-fn spawn_taskbar_host(app: tauri::AppHandle, dual_screen: bool) {
+fn spawn_taskbar_host(app: tauri::AppHandle, target: String) {
     if ATTACHING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -245,13 +227,14 @@ fn spawn_taskbar_host(app: tauri::AppHandle, dual_screen: bool) {
             }
             crate::boot::mark(&format!("band-attach-try:{attempt}"));
             let main = app.clone();
+            let target = target.clone();
             let (tx, rx) = std::sync::mpsc::channel();
             if app
                 .run_on_main_thread(move || {
                     // The low-level mouse hook is serviced by the thread that
                     // installs it, so it has to be this one (the event loop),
                     // not the retry thread.
-                    let result = taskbar::setup(&main, dual_screen);
+                    let result = taskbar::setup(&main, &target);
                     if result.is_ok() {
                         taskbar::ensure_click_hook(&main);
                     }
@@ -633,6 +616,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_panel_hide,
             commands::vov_panel_skin,
             commands::vov_taskbar_metrics,
+            displays::vov_display_layout,
             commands::vov_set_device_surface,
             adapt::vov_adapt_candidates,
             adapt::vov_adapt_diagnostics,
@@ -676,7 +660,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Rolling CPU sample for the About page: started before any window so
             // the first About read is already a cached millisecond answer.
             crate::metrics::prime();
-            migrate_tray_devices(app.handle());
             let snapshot = {
                 let state = app.state::<AppState>();
                 let store = state
@@ -979,11 +962,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 updater::check_on_launch(app.handle());
             }
 
-            // Tauri's notifier is GUID-based: Windows only writes a
-            // NotifyIconSettings row for it when the owner opens the "other system
-            // tray icons" page, so there is nothing to promote before that. The
-            // icon itself is in the overflow list with a real tooltip; once the
-            // row exists this pass puts it back on the taskbar.
+            // The single GUID tray notifier is registered above. Windows creates
+            // its NotifyIconSettings row on NIM_ADD; this pass pins that row to
+            // the visible taskbar (IsPromoted = 1) once Explorer has written it.
             std::thread::spawn(|| {
                 std::thread::sleep(std::time::Duration::from_millis(1600));
                 traypromote::promote_app_icon();

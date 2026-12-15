@@ -17,7 +17,7 @@
     "miniBar": false,
     "pet": "none",
     "pairedName": true,
-    "dualScreen": false,
+    "displayTarget": "primary",
     "followSystem": true,
     "refreshMin": 5,
     "chargeBoost": true,

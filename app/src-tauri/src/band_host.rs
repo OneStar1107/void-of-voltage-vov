@@ -22,9 +22,10 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
-    ScreenToClient, SelectObject, ValidateRect, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO,
-    BITMAPINFOHEADER, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW,
+    MonitorFromWindow, ReleaseDC, ScreenToClient, SelectObject, ValidateRect, AC_SRC_ALPHA,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
+    MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
@@ -253,6 +254,40 @@ fn taskbar_window() -> HWND {
     unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) }
 }
 
+/// Secondary taskbar windows (one per monitor that Windows draws a taskbar on),
+/// sorted left-to-right so index 1..N is stable across calls.
+fn secondary_taskbar_windows() -> Vec<HWND> {
+    let class: Vec<u16> = "Shell_SecondaryTrayWnd\0".encode_utf16().collect();
+    let mut list: Vec<(i32, HWND)> = Vec::new();
+    let mut after: HWND = std::ptr::null_mut();
+    loop {
+        let hwnd = unsafe {
+            FindWindowExW(std::ptr::null_mut(), after, class.as_ptr(), std::ptr::null())
+        };
+        if hwnd.is_null() {
+            break;
+        }
+        let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let _ = unsafe { GetWindowRect(hwnd, &mut rect) };
+        list.push((rect.left, hwnd));
+        after = hwnd;
+    }
+    list.sort_by_key(|(left, _)| *left);
+    list.into_iter().map(|(_, hwnd)| hwnd).collect()
+}
+
+/// The real Explorer taskbar HWND for one band index: 0 is the primary taskbar,
+/// N is the Nth secondary taskbar.
+fn taskbar_window_for(index: i32) -> HWND {
+    if index <= 0 {
+        return taskbar_window();
+    }
+    secondary_taskbar_windows()
+        .get(index as usize - 1)
+        .copied()
+        .unwrap_or(std::ptr::null_mut())
+}
+
 /// The taskbar HWND for the UIA sampler (0 when Explorer is not up).
 pub(crate) fn taskbar_hwnd() -> isize {
     taskbar_window() as isize
@@ -373,7 +408,7 @@ fn contract_edges(
 /// The hosted library measures its own slot (and leaves a 250 px hole before
 /// the tray on this machine), so VOV positions its own window against the real
 /// taskbar children instead. Everything here is a pure read of Win32 rects.
-fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
+fn band_box(index: i32, side: &str, scale: f64, height_px: i32) -> Placement {
     // A fullscreen window leaves the taskbar exactly where it is, so none of the
     // rect checks below can see it. Ask the shell and the foreground window
     // instead (see fullscreen.rs); one 500 ms relayout round is the most a
@@ -387,7 +422,7 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
     // icons, which appear with the bar instead of a quarter second later. With
     // bar_is_covered the verdict is exact, so a delay here only makes the strip
     // lag behind the bar it rides on.
-    match shell_box(side, scale, height_px) {
+    match shell_box(index, side, scale, height_px) {
         ShellBar::Place(target) => return Placement::Place(target),
         // The Windows bar is there and simply full. Do not fall through to a
         // dock: the bar the owner is looking at is this one.
@@ -398,14 +433,15 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
     }
     // The Windows bar is gone (auto-hidden, replaced by a dock, or Explorer is
     // rebuilding) and something bar-shaped sits at the bottom of the screen.
+    if index == 0 {
     if let Some(bar) = crate::dock::find() {
         let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
         let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
         if let Some((x, y, w, h)) = crate::dock::strip_box(
             &bar,
             side,
-            current_scale(),
-            height_dip(height_px, current_scale()),
+            scale,
+            height_dip(height_px, scale),
             (screen_w, screen_h),
         ) {
             return Placement::Place(BandBox {
@@ -424,6 +460,7 @@ fn band_box(side: &str, scale: f64, height_px: i32) -> Placement {
                 anchor: "dock",
             });
         }
+    }
     }
     Placement::NoTaskbar
 }
@@ -452,8 +489,8 @@ enum ShellBar {
 ///
 /// Everything here is a pure read of Win32 rects plus the UIA sample for a
 /// left-aligned bar's app group.
-fn shell_box(side: &str, scale: f64, height_px: i32) -> ShellBar {
-    let taskbar = taskbar_window();
+fn shell_box(index: i32, side: &str, scale: f64, height_px: i32) -> ShellBar {
+    let taskbar = taskbar_window_for(index);
     if taskbar.is_null() {
         return ShellBar::Missing;
     }
@@ -478,7 +515,15 @@ fn shell_box(side: &str, scale: f64, height_px: i32) -> ShellBar {
     // An auto-hidden taskbar slides below the screen; the overlay must go with
     // it instead of floating over the desktop - and that is exactly the moment
     // a dock may take the strip's place (see dock.rs).
-    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    let mut monitor_info: MONITORINFO = unsafe { std::mem::zeroed() };
+    monitor_info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    let monitor = unsafe { MonitorFromWindow(taskbar, MONITOR_DEFAULTTONEAREST) };
+    let _ = unsafe { GetMonitorInfoW(monitor, &mut monitor_info) };
+    let screen_h = if monitor_info.rcMonitor.bottom > monitor_info.rcMonitor.top {
+        monitor_info.rcMonitor.bottom
+    } else {
+        unsafe { GetSystemMetrics(SM_CYSCREEN) }
+    };
     if taskbar_h < 8 || tb.top >= screen_h - 2 || tb.bottom <= 0 || unsafe { IsWindowVisible(taskbar) } == 0 {
         return ShellBar::Missing;
     }
@@ -599,10 +644,12 @@ fn place_band(index: i32, generation: u64) -> bool {
         return false;
     };
     let hwnd = record.hwnd as HWND;
+    let scale = scale_for_index(index);
     let target = match band_box(
+        index,
         &record.side,
-        current_scale(),
-        (record.height_dip * record.scale).round() as i32,
+        scale,
+        (record.height_dip * scale).round() as i32,
     ) {
         Placement::Place(target) => target,
         // Explorer is rebuilding the bar, the taskbar is auto-hidden, the
@@ -689,7 +736,7 @@ fn place_band(index: i32, generation: u64) -> bool {
         // Opening a taskbar flyout raises Shell_TrayWnd above every third-party
         // topmost overlay. Geometry alone would never notice, which is how the
         // chips stayed hidden in image 1 until the next layout change.
-        keep_above_taskbar(hwnd);
+        keep_above_taskbar(hwnd, taskbar_window_for(index));
         return false;
     }
     unsafe {
@@ -703,9 +750,9 @@ fn place_band(index: i32, generation: u64) -> bool {
             SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
         )
     };
-    keep_above_taskbar(hwnd);
+    keep_above_taskbar(hwnd, taskbar_window_for(index));
     update_state(generation, |record| {
-        record.scale = current_scale();
+        record.scale = scale;
         record.width_dip = f64::from(target.w) / record.scale;
         record.height_dip = f64::from(target.h) / record.scale;
     });
@@ -749,8 +796,7 @@ const GW_HWNDNEXT: u32 = 2;
 /// the band *below whatever sits directly above the taskbar*: that is exactly
 /// "above the bar, below its flyout". The band never fights a menu for the top
 /// spot, and a flyout that overlaps the strip still paints over the chips.
-fn keep_above_taskbar(hwnd: HWND) {
-    let tray = taskbar_window();
+fn keep_above_taskbar(hwnd: HWND, tray: HWND) {
     if tray.is_null() || hwnd.is_null() || tray == hwnd {
         return;
     }
@@ -975,23 +1021,23 @@ pub(crate) fn relayout(app: &AppHandle) {
     // through the window gate; the reviving flag keeps a failing Explorer from
     // queueing one job per tick.
     let reaped = reap_dead();
-    let dual = app
+    let target = app
         .state::<crate::AppState>()
         .store
         .lock()
-        .map(|store| store.prefs().dual_screen)
-        .unwrap_or(false);
-    if (reaped > 0 || crate::taskbar::bands_mismatch(app, dual))
+        .map(|store| store.prefs().display_target.clone())
+        .unwrap_or_else(|_| "primary".to_string());
+    if (reaped > 0 || crate::taskbar::bands_mismatch(app, &target))
         && !REVIVING.swap(true, Ordering::SeqCst)
     {
         let _ = crate::uiop::defer_named(app, "band-revive", 200, |app| {
-            let dual = app
+            let target = app
                 .state::<crate::AppState>()
                 .store
                 .lock()
-                .map(|store| store.prefs().dual_screen)
-                .unwrap_or(false);
-            let _ = crate::taskbar::setup_locked(app, dual);
+                .map(|store| store.prefs().display_target.clone())
+                .unwrap_or_else(|_| "primary".to_string());
+            let _ = crate::taskbar::setup_locked(app, &target);
             REVIVING.store(false, Ordering::SeqCst);
         });
     }
@@ -1064,6 +1110,31 @@ pub(crate) fn has_band(index: i32) -> bool {
 /// How many band windows exist (one per taskbar).
 pub(crate) fn count() -> usize {
     STATE.lock().map(|records| records.len()).unwrap_or(0)
+}
+
+/// Band indexes that currently have a host record.
+pub(crate) fn indices() -> Vec<i32> {
+    STATE
+        .lock()
+        .map(|records| records.iter().map(|record| record.index).collect())
+        .unwrap_or_default()
+}
+
+/// Close every band whose taskbar index is not in `wanted`.
+pub(crate) fn retain_indices(wanted: &[i32]) {
+    let extra: Vec<(i32, u64)> = STATE
+        .lock()
+        .map(|records| {
+            records
+                .iter()
+                .filter(|record| !wanted.contains(&record.index))
+                .map(|record| (record.index, record.generation))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (index, generation) in extra {
+        teardown_generation(index, generation);
+    }
 }
 
 /// True while at least one band window exists.
@@ -1183,6 +1254,21 @@ fn current_scale() -> f64 {
     } else {
         1.0
     }
+}
+
+/// DPI scale of one taskbar's monitor. Secondary taskbars can run at a
+/// different scale than the primary display; using the primary scale there
+/// would mis-size and mis-position the strip.
+fn scale_for_index(index: i32) -> f64 {
+    let taskbar = taskbar_window_for(index);
+    let dpi = if taskbar.is_null() { 0 } else { unsafe { GetDpiForWindow(taskbar) } };
+    if dpi > 0 {
+        let scale = dpi as f64 / 96.0;
+        if scale.is_finite() && scale > 0.0 {
+            return scale;
+        }
+    }
+    current_scale()
 }
 
 fn register_class() -> bool {
@@ -1475,7 +1561,23 @@ fn build_model(snapshot: &Snapshot, width_dip: f64, height_dip: f64, scale: f64)
         if view.device.hidden || !view.device.chip_show {
             continue;
         }
+        let wired = view.state == "wired";
         let Some(battery) = view.device.battery else {
+            if !wired {
+                continue;
+            }
+            // A wired-only row has no level. It still earns a chip: the
+            // renderer draws ∞ + the plug badge + a full power rail instead.
+            devices.push(vov_band::BandDevice {
+                id: view.device.id.clone(),
+                name: view.name_text.clone(),
+                brand: view.device.brand.clone(),
+                kind: view.device.device_type.clone(),
+                pct: None,
+                pct_text: "\u{221e}".to_string(),
+                state: State::parse(&view.state),
+                tip: tip_text(snapshot, view),
+            });
             continue;
         };
         devices.push(vov_band::BandDevice {
@@ -1541,6 +1643,16 @@ fn tip_text(snapshot: &Snapshot, view: &vov_core::DeviceView) -> String {
         parts.retain(|part| !part.is_empty());
         return parts.join(" \u{00b7} ");
     }
+    if view.state == "wired" {
+        // Only "name · wired power" — ∞ is not a percentage and must never be
+        // printed with a % sign.
+        let parts = vec![view.name_text.clone(), state_word];
+        return parts
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" \u{00b7} ");
+    }
     let unit = if view.pct == em_dash { "" } else { "%" };
     let level = if view.est {
         format!("\u{2248}{}{}", view.pct, unit)
@@ -1571,7 +1683,7 @@ pub(crate) fn create_locked(app: &AppHandle, index: i32) -> Result<(), String> {
     // taskbar how much room there is.
     let width_dip = desired_width_dip(&side);
     let height_dip = HEIGHT_DIP;
-    let scale = current_scale();
+    let scale = scale_for_index(index);
     let width_px = (width_dip * scale).round().max(1.0) as i32;
     let height_px = (height_dip * scale).round().max(1.0) as i32;
     let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
@@ -1580,7 +1692,10 @@ pub(crate) fn create_locked(app: &AppHandle, index: i32) -> Result<(), String> {
     // band follows instead of being covered for 250–550 ms (the owner-visible
     // flicker). The cost is that Explorer destroys the owned window on restart;
     // reap_dead() notices and setup_locked() rebuilds it.
-    let owner = taskbar_window();
+    let owner = taskbar_window_for(index);
+    if owner.is_null() {
+        return Err(format!("E_BAND: no taskbar exists for display index {index}"));
+    }
     // Created off-screen: it is shown once while still a top-level window (the
     // deskband contract), and this keeps that moment invisible.
     let hwnd = unsafe {
@@ -1667,7 +1782,7 @@ pub(crate) fn create_locked(app: &AppHandle, index: i32) -> Result<(), String> {
     // (-32000,-32000), which also made IsWindowVisible lie to every sampler.
     place_band(index, generation);
     paint_index(app, index, false);
-    keep_above_taskbar(hwnd);
+    keep_above_taskbar(hwnd, owner);
     trace_geometry(hwnd, "shown");
     trace(&format!(
         "create: idx={index} gen={generation} dip={width_dip:.1}x{height_dip:.1} scale={scale:.3}"

@@ -127,6 +127,8 @@ pub enum State {
     Full,
     Asleep,
     Connecting,
+    /// USB-powered only: ∞ + plug badge + full cold rail, never a percentage.
+    Wired,
     Unknown,
 }
 
@@ -139,6 +141,7 @@ impl State {
             State::Full => "full",
             State::Asleep => "asleep",
             State::Connecting => "connecting",
+            State::Wired => "wired",
             State::Unknown => "unknown",
         }
     }
@@ -150,6 +153,7 @@ impl State {
             "full" => State::Full,
             "asleep" => State::Asleep,
             "connecting" => State::Connecting,
+            "wired" => State::Wired,
             "unknown" => State::Unknown,
             // 未连接 / 连接超时：绝不能被当成 Ok（绿色在线）。归入 Unknown 的中性暗色。
             "unlinked" | "disconnected" => State::Unknown,

@@ -57,7 +57,7 @@
       return '<span class="pw" aria-hidden="true"><i></i><i></i><i></i></span>';
     }
     var value = RP.fmtPct(device);
-    return value === '\u2014' ? '\u2014' : value + '<u>%</u>';
+    return value === '\u2014' || value === '\u221e' ? value : value + '<u>%</u>';
   }
   /* One source for the verdict, the same as the other two skins: Rust device.power.
      Only "charging" draws the bolt; "fullOnPower" draws a solid ink check, because
@@ -106,7 +106,7 @@
     button.dataset.power = powerOf(device);
     button.setAttribute('aria-label', device.state === 'connecting'
       ? RP.nameOf(device) + ' · ' + t(device.stateKey) + (RP.fmtPct(device) === '\u2014' ? '' : ' · ' + t('lastPct', { n: RP.fmtPct(device) }))
-      : RP.nameOf(device) + ' · ' + RP.fmtPct(device) + (RP.fmtPct(device) === '\u2014' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
+      : RP.nameOf(device) + ' · ' + RP.fmtPct(device) + (RP.fmtPct(device) === '\u2014' || RP.fmtPct(device) === '\u221e' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
     button.innerHTML =
       '<span class="rk"><i></i></span>' +
       '<span class="rm"><span class="rn"><b>' + RP.escape(RP.nameOf(device)) + '</b><i class="ld"></i>' +

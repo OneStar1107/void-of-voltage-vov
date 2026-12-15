@@ -597,7 +597,7 @@
       '<span class="sicon" style="--bc:' + esc(brand.color) + '">' + RP.brandMark(d.brand, 18) + '</span>' +
       '<div class="sinfo"><span class="au-line">' + name + '</span>' +
       '<span class="sub">' + esc(sub.filter(Boolean).join(' \u00b7 ')) + '</span></div>' +
-      '<b class="spct ' + pctCls(d) + '">' + esc(pct) + (pct === '\u2014' ? '' : '%') + '</b>' +
+      '<b class="spct ' + pctCls(d) + '">' + esc(pct) + (pct === '\u2014' || pct === '\u221e' ? '' : '%') + '</b>' +
       (d.hidden ? '' : surfCell(d)) +
       '<div class="sacts">' +
       '<button type="button" data-act="pin" data-v="' + esc(d.id) + '" data-f="pin:' + esc(d.id) + '"' + (pinnedOn ? ' class="on"' : '') +
@@ -919,9 +919,8 @@
       VOVSkinCards.html(prefs.skin || 'aurora') + noteFor('skin', ''), '');
 
     h += card(L('显示与主题', 'Display & theme'),
-      row('dualScreen', t('lookDual'), tgl('dualScreen', t('lookDual')), '') +
-      note('双屏开关目前只保存偏好，窗口与托盘的绘制还没有读取它。',
-        'The dual-screen switch only saves its preference; the window and tray drawing do not read it yet.'), '');
+      '<div class="srow block" data-row="displayTarget"><div class="sl"><b>' + esc(t('lookDisplay')) + '</b></div>' +
+      '<div class="sc">' + RP.displayChooserHtml('aurora') + '</div></div>' + noteFor('displayTarget', ''));
     return h;
   }
 
@@ -1637,7 +1636,7 @@
       [t('navWidget'), wformLabel(prefs.widgetForm) + ' \u00b7 ' + sizeLabel(prefs.widgetSize)],
       [L('任务栏与托盘', 'Taskbar & tray'),
         t({ both: 'surfBoth', taskbar: 'surfTaskbar', tray: 'surfTray' }[prefs.surfaces] || 'surfBoth')],
-      [t('lookDual'), prefs.dualScreen ? t('on') : t('off')],
+      [t('lookDisplay'), RP.displayTargetLabel()],
       [t('displayMode'),
         t({ card: 'dispCard', taskbar: 'dispTaskbar', right: 'dispRight', icon: 'dispIcon' }[prefs.displayMode] || 'dispCard')],
       [t('widgetFilter'), prefs.widgetFilter === 'featured' ? t('filterFeatured') : t('filterAll')],
@@ -2583,7 +2582,7 @@
     var on = WIZ.deviceId === device.id && !WIZ.probeId;
     var brand = RP.brandOf(device);
     var pct = RP.fmtPct(device);
-    var meta = [RP.typeLabel(device), device.provider || '', pct === '\u2014' ? L('读不到', 'no reading') : pct + '%'];
+    var meta = [RP.typeLabel(device), device.provider || '', pct === '\u2014' ? L('读不到', 'no reading') : (pct === '\u221e' ? pct : pct + '%')];
     return '<button type="button" class="' + (on ? 'on' : '') + '" data-act="wizDev" data-v="' + esc(device.id) +
       '" data-f="wz:dev:' + esc(device.id) + '" aria-pressed="' + on + '">' +
       '<span class="sicon" style="--bc:' + esc(brand.color) + '">' + RP.brandMark(device.brand, 18) + '</span>' +

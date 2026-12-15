@@ -1250,3 +1250,42 @@ body.reduce .vovwiz .wzpath { transition: none; }
 .statprog i { display: block; height: 100%; background: currentColor; }
 .statprog-t { display: block; }
 @media (prefers-reduced-motion: reduce) { .statprog i { transition: none; } }
++
+
+/* ===== 显示器布局选择器（真实显示器拓扑，SVG 绘制） ===== */
+.dmap { display: flex; flex-direction: column; gap: 10px; width: 100%; min-width: 0; max-width: 100%; }
+.dmap-frame { position: relative; width: 100%; overflow: hidden; }
+.dmap-svg { display: block; width: 100%; height: 210px; }
+.dmap-svg text { user-select: none; pointer-events: none; }
+.dmap-mon { cursor: pointer; outline: none; }
+.dmap-mon .dmap-tile { stroke-width: 2; transition: stroke .15s ease, stroke-width .15s ease; }
+.dmap-mon:hover .dmap-tile { stroke-width: 2.5; }
+.dmap-mon:focus-visible .dmap-tile { stroke-width: 3; stroke-dasharray: 6 4; }
+.dmap-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 28px; }
+.dmap-current { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.dmap-current i { display: inline-block; width: 6px; height: 6px; flex: 0 0 auto; }
+.dmap-all { cursor: pointer; }
+.dmap-all:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.dmap-wait { width: 100%; height: 210px; border-radius: 8px; background: rgba(128,128,128,.08); }
+
+/* VOID —— 深色工作台 / 索引编号 / 红色选中框 */
+.dmap--void .dmap-frame { background-color: #0d0e11; border: 1px solid rgba(255,255,255,.16); border-radius: 2px; background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px); background-size: 24px 24px; }
+.dmap--void .dmap-svg { height: 214px; }
+.dmap--void .dmap-stop-a { stop-color: #263140; }
+.dmap--void .dmap-stop-b { stop-color: #121820; }
+.dmap--void .dmap-mon .dmap-tile { stroke: rgba(255,255,255,.26); }
+.dmap--void .dmap-mon:hover .dmap-tile { stroke: rgba(255,255,255,.62); }
+.dmap--void .dmap-mon.on .dmap-tile { stroke: #ff5f4e; stroke-width: 3; filter: drop-shadow(0 0 8px rgba(255,95,78,.28)); }
+.dmap--void .dmap-num { fill: #f3f4f6; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-weight: 700; }
+.dmap--void .dmap-name { fill: #c2c8d0; font: 600 13px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .02em; }
+.dmap--void .dmap-res { fill: #8d95a1; font: 500 12px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.dmap--void .dmap-badge-bg { fill: #ff5f4e; }
+.dmap--void .dmap-badge { fill: #0b0b0d; font: 700 10px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: .08em; }
+.dmap--void .dmap-check-bg { fill: #ff5f4e; }
+.dmap--void .dmap-check { fill: none; stroke: #0b0b0d; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dmap--void .dmap-current { color: #aeb4bd; font: 500 11px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .02em; }
+.dmap--void .dmap-current i { background: #ff5f4e; }
+.dmap--void .dmap-all { padding: 5px 10px; border: 1px solid rgba(255,255,255,.22); border-radius: 2px; background: transparent; color: #c9ced6; font: 600 11px/1.3 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .04em; }
+.dmap--void .dmap-all:hover { border-color: rgba(255,255,255,.55); color: #fff; }
+.dmap--void .dmap-all.on { border-color: #ff5f4e; color: #ffb4aa; background: rgba(255,95,78,.1); }
+.dmap--void .dmap-wait { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); border-radius: 2px; }

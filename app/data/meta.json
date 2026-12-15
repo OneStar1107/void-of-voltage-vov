@@ -9,11 +9,11 @@
     ]
   },
   "generatedBy": "tools/extract-data.mjs",
-  "generatedAt": "2026-12-14T18:53:12.906Z",
+  "generatedAt": "2026-12-15T19:42:40.277Z",
   "engine": {
     "file": "design/prototypes/core.js",
-    "bytes": 66313,
-    "sha256": "8b9d2adfe486f0840bc1ca76150ae8f03dce1179d3e20d7e328e66d20303ff24",
+    "bytes": 66739,
+    "sha256": "06fd3a295adf8e2966a026f7309299f0e5c3d50836d46283fbc3f63d7e3ae362",
     "skins": [
       "void",
       "aurora",

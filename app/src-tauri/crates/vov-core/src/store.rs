@@ -2161,6 +2161,21 @@ impl StateStore {
         Ok(true)
     }
 
+    /// Mark a row as USB-powered-only (no battery channel) or clear that mark
+    /// when its transport/capability changes. Only discovery calls this; a real
+    /// battery reading always keeps the ordinary percentage path.
+    pub fn set_wired_only(&mut self, id: &str, wired: bool) -> Result<bool, VovError> {
+        let Some(device) = self.devices.iter_mut().find(|device| device.id == id) else {
+            return Ok(false);
+        };
+        if device.wired_only == wired {
+            return Ok(false);
+        }
+        device.wired_only = wired;
+        self.changed()?;
+        Ok(true)
+    }
+
     /// Remove one row. Used to retire a Bluetooth copy that the scan merge has
     /// folded into the receiver row: leaving it would put a second, identical
     /// chip on the band for one physical device.
@@ -2408,9 +2423,13 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
             // the moment a real level arrives the projection disappears.
             let projection = self.projection(device, now_ms);
             let shown_level = projection.map(|item| item.level).or(device.battery);
-            let pct = match shown_level {
-                Some(level) => level.to_string(),
-                None => UNKNOWN_PERCENT.to_string(),
+            let pct = if state == DeviceState::Wired {
+                "\u{221e}".to_string()
+            } else {
+                match shown_level {
+                    Some(level) => level.to_string(),
+                    None => UNKNOWN_PERCENT.to_string(),
+                }
             };
             // A device that reports while charging gets the learned curve too,
             // not the shipped 12 %/h placeholder: the same model that projects a
@@ -2784,6 +2803,7 @@ mod reorder_tests {
             battery: Some(88),
             charging: false,
             power: PowerState::Unknown,
+            wired_only: false,
             battery_at: 0,
             rise_at: 0,
             asleep: false,
@@ -2923,6 +2943,7 @@ mod reading_tests {
             battery: None,
             charging: false,
             power: PowerState::Unknown,
+            wired_only: false,
             battery_at: 0,
             rise_at: 0,
             asleep: true,
@@ -4192,6 +4213,34 @@ mod reading_tests {
         assert_eq!(online.devices[0].pct, "83");
     }
 
+    #[test]
+    fn a_wired_only_row_is_wired_power_not_unknown_or_zero() {
+        let mut store = open_temp();
+        let now = crate::rules::now_millis().max(1) as u64;
+        store.set_conn_label("m1", "usb", "2.4G").expect("wire conn");
+        store.set_device("m1", &serde_json::json!({ "battery": null, "asleep": false })).expect("no battery channel");
+        store.set_wired_only("m1", true).expect("wired capability");
+        let sample = Sample::alive(now, now, Transport::Wired, "documented", "USB HID wired-only");
+        store.apply_sample("m1", &sample, now).expect("alive");
+        let snapshot = store.snapshot_at(now).expect("snapshot");
+        let view = snapshot.devices.iter().find(|view| view.device.id == "m1").expect("row");
+        assert_eq!(view.state, "wired");
+        assert_eq!(view.state_key, "stWired");
+        assert_eq!(view.pct, "\u{221e}");
+        assert!(view.device.battery.is_none(), "no fake battery level");
+        assert!(view.remaining.is_none(), "no runtime forecast for wired power");
+        // A disconnected/offline wired-only row is not kept alive by the flag.
+        let mut later = now;
+        for _ in 0..12 {
+            later += 30_000;
+            let miss = Sample::miss(later, Transport::Wired, "documented", "USB HID wired-only");
+            store.apply_sample("m1", &miss, later).expect("unplug");
+        }
+        let gone = store.snapshot_at(later).expect("snapshot");
+        let row = gone.devices.iter().find(|view| view.device.id == "m1").expect("row");
+        assert_ne!(row.state, "wired", "unplugged wired-only must stop claiming power");
+    }
+
 }
 
 
@@ -4233,6 +4282,7 @@ mod history_tests {
             battery: Some(88),
             charging: false,
             power: PowerState::Unknown,
+            wired_only: false,
             battery_at: 0,
             rise_at: 0,
             asleep: false,

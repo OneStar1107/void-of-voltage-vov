@@ -675,3 +675,42 @@ body.reduce .vovwiz .prow,body.reduce .vovwiz .opt{transition:none}
 .statprog i { display: block; height: 100%; background: currentColor; }
 .statprog-t { display: block; }
 @media (prefers-reduced-motion: reduce) { .statprog i { transition: none; } }
++
+
+/* ===== 显示器布局选择器（真实显示器拓扑，SVG 绘制） ===== */
+.dmap { display: flex; flex-direction: column; gap: 10px; width: 100%; min-width: 0; max-width: 100%; }
+.dmap-frame { position: relative; width: 100%; overflow: hidden; }
+.dmap-svg { display: block; width: 100%; height: 210px; }
+.dmap-svg text { user-select: none; pointer-events: none; }
+.dmap-mon { cursor: pointer; outline: none; }
+.dmap-mon .dmap-tile { stroke-width: 2; transition: stroke .15s ease, stroke-width .15s ease; }
+.dmap-mon:hover .dmap-tile { stroke-width: 2.5; }
+.dmap-mon:focus-visible .dmap-tile { stroke-width: 3; stroke-dasharray: 6 4; }
+.dmap-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 28px; }
+.dmap-current { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.dmap-current i { display: inline-block; width: 6px; height: 6px; flex: 0 0 auto; }
+.dmap-all { cursor: pointer; }
+.dmap-all:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.dmap-wait { width: 100%; height: 210px; border-radius: 8px; background: rgba(128,128,128,.08); }
+
+/* PORCELAIN —— 纸白 / 墨线 / 印章红选中 */
+.dmap--porcelain .dmap-frame { background-color: #fbfaf6; border: 1px solid #d9d4c8; border-radius: 0; background-image: radial-gradient(rgba(40,38,33,.06) .7px, transparent .7px); background-size: 12px 12px; }
+.dmap--porcelain .dmap-svg { height: 210px; }
+.dmap--porcelain .dmap-stop-a { stop-color: #ece6d8; }
+.dmap--porcelain .dmap-stop-b { stop-color: #ddd5c4; }
+.dmap--porcelain .dmap-mon .dmap-tile { stroke: #a8a294; }
+.dmap--porcelain .dmap-mon:hover .dmap-tile { stroke: #5f5b52; }
+.dmap--porcelain .dmap-mon.on .dmap-tile { stroke: #1c1b18; stroke-width: 2.8; }
+.dmap--porcelain .dmap-num { fill: #22211e; font-family: Georgia, "Times New Roman", "Songti SC", serif; font-weight: 600; }
+.dmap--porcelain .dmap-name { fill: #514d44; font: 500 13px/1 Georgia, "Times New Roman", "Songti SC", serif; }
+.dmap--porcelain .dmap-res { fill: #787266; font: 500 11.5px/1 ui-monospace, Consolas, monospace; letter-spacing: .02em; }
+.dmap--porcelain .dmap-badge-bg { fill: #22211e; }
+.dmap--porcelain .dmap-badge { fill: #fbfaf6; font: 600 10px/1 ui-monospace, Consolas, monospace; letter-spacing: .04em; }
+.dmap--porcelain .dmap-check-bg { fill: #b33a2a; }
+.dmap--porcelain .dmap-check { fill: none; stroke: #fbfaf6; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dmap--porcelain .dmap-current { color: #3f3c35; font: 400 12.5px/1.5 Georgia, "Times New Roman", "Songti SC", serif; }
+.dmap--porcelain .dmap-current i { width: 7px; height: 7px; background: #b33a2a; transform: rotate(45deg); }
+.dmap--porcelain .dmap-all { padding: 2px 0 3px; border-bottom: 1px solid #8f897b; background: transparent; color: #5a554b; font: 500 11px/1.4 ui-monospace, Consolas, monospace; letter-spacing: .08em; }
+.dmap--porcelain .dmap-all:hover { color: #1c1b18; border-bottom-color: #1c1b18; }
+.dmap--porcelain .dmap-all.on { color: #b33a2a; border-bottom-color: #b33a2a; }
+.dmap--porcelain .dmap-wait { border-radius: 0; background: #f5f2ea; border: 1px solid #e2ddd1; }

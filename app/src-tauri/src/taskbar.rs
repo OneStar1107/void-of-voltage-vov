@@ -335,30 +335,30 @@ pub fn windows_taskbar_centered() -> bool {
         .unwrap_or(true)
 }
 
-pub fn setup(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
+pub fn setup(app: &AppHandle, target: &str) -> Result<(), String> {
     if !crate::is_main_thread() {
         return Err("E_TASKBAR: setup must run on the event loop".to_string());
     }
     match crate::uiop::enter() {
-        Some(_permit) => setup_locked(app, dual_screen),
+        Some(_permit) => setup_locked(app, target),
         None => Err("E_TASKBAR: another window operation is in flight".to_string()),
     }
 }
 
 /// The body of setup. Runs on the event loop, inside a window-gate job.
-pub(crate) fn setup_locked(app: &AppHandle, dual_screen: bool) -> Result<(), String> {
+pub(crate) fn setup_locked(app: &AppHandle, target: &str) -> Result<(), String> {
     // A right-side band is right-aligned by definition. Migrating the file here
     // fixes a state written by an older build (side=right, align=left) before
     // the first frame is drawn.
     normalize_align();
-    // "每块显示器都显示": one native band per real taskbar. Off means the
-    // primary taskbar only; bands for a display that is gone are closed below.
     if !explorer_taskbar_responding() {
         return Err("E_TASKBAR: Explorer is not responding; not attaching this round".to_string());
     }
-    let secondary_count = if dual_screen { secondary_taskbar_count() } else { 0 };
+    // The display target picks the real taskbar window(s) that host the strip:
+    // primary only, the first secondary monitor, or every taskbar.
+    let wanted = wanted_band_indices(target);
     let mut failures: Vec<String> = Vec::new();
-    for index in 0..=secondary_count {
+    for &index in &wanted {
         if crate::band_host::has_band(index) {
             continue;
         }
@@ -370,7 +370,7 @@ pub(crate) fn setup_locked(app: &AppHandle, dual_screen: bool) -> Result<(), Str
     // Turning the preference off (or unplugging a display) must remove the
     // extra bands, not leave them painting over a taskbar that no longer owns
     // them.
-    crate::band_host::trim_above(secondary_count);
+    crate::band_host::retain_indices(&wanted);
     crate::band_host::start_watch(app);
     // React to foreground / window-geometry changes instead of waiting for the
     // 500 ms watchdog: a mode switch must move the strip in one frame.
@@ -387,9 +387,20 @@ pub(crate) fn setup_locked(app: &AppHandle, dual_screen: bool) -> Result<(), Str
 /// Whether the native band set differs from what the preferences ask for.
 /// apply_surfaces uses it to attach a second band when "every display" is turned
 /// on, and to tear the extras down when it is turned off.
-pub fn bands_mismatch(_app: &AppHandle, dual_screen: bool) -> bool {
-    let wanted = 1 + if dual_screen { secondary_taskbar_count() } else { 0 };
-    crate::band_host::count() as i32 != wanted
+pub fn bands_mismatch(_app: &AppHandle, target: &str) -> bool {
+    let mut current = crate::band_host::indices();
+    let mut wanted = wanted_band_indices(target);
+    current.sort_unstable();
+    wanted.sort_unstable();
+    current != wanted
+}
+
+/// Taskbar band hosts wanted for a display target. Index 0 is the primary
+/// taskbar; index N is the Nth secondary taskbar (left-to-right order on
+/// current Windows builds). "secondary" falls back to primary when no
+/// secondary taskbar exists, so the strip never disappears on a single screen.
+pub(crate) fn wanted_band_indices(target: &str) -> Vec<i32> {
+    crate::displays::band_indices_for_target(target)
 }
 
 pub fn save_align(align: &str) {

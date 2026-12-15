@@ -123,12 +123,34 @@ pub fn logical_size(snapshot: &Snapshot) -> (f64, f64) {
 
 /// The three fixed placements. "card" is free and remembers its drag, so it
 /// answers None and the caller keeps the stored position.
+fn chosen_monitor(window: &WebviewWindow, target: &str) -> Option<tauri::Monitor> {
+    let primary = window.primary_monitor().ok().flatten();
+    if target == "secondary" || target.starts_with("mon:") {
+        if let Ok(list) = window.available_monitors() {
+            if let Some(want) = target.strip_prefix("mon:") {
+                for monitor in list {
+                    if monitor.name().map(|name| name == want).unwrap_or(false) {
+                        return Some(monitor);
+                    }
+                }
+                return primary.or_else(|| window.current_monitor().ok().flatten());
+            }
+            for monitor in list {
+                let is_primary = primary
+                    .as_ref()
+                    .map(|p| p.position() == monitor.position() && p.size() == monitor.size())
+                    .unwrap_or(false);
+                if !is_primary {
+                    return Some(monitor);
+                }
+            }
+        }
+    }
+    primary.or_else(|| window.current_monitor().ok().flatten())
+}
+
 fn anchored(window: &WebviewWindow, snapshot: &Snapshot, width: i32, height: i32, scale: f64) -> Option<(i32, i32)> {
-    let monitor = window
-        .primary_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| window.current_monitor().ok().flatten())?;
+    let monitor = chosen_monitor(window, &snapshot.prefs.display_target)?;
     let area = monitor.work_area();
     let left = area.position.x;
     let top = area.position.y;
@@ -302,10 +324,32 @@ fn place(window: &WebviewWindow, snapshot: &Snapshot) -> Result<(), String> {
     let (width, height) = (size.width as i32, size.height as i32);
     let (x, y) = match anchored(window, snapshot, width, height, scale) {
         Some(position) => position,
-        None => match (snapshot.widget.x, snapshot.widget.y) {
-            (Some(x), Some(y)) => (x, y),
-            _ => default_position(window, width, height, scale),
-        },
+        None => {
+            let target = snapshot.prefs.display_target.as_str();
+            let on_target = match (snapshot.widget.x, snapshot.widget.y) {
+                // The default stays "primary" for existing installs: a card the
+                // owner already dragged to another monitor keeps its remembered
+                // position instead of being yanked home by the new preference.
+                (Some(_x), Some(_y)) if target != "secondary" && !target.starts_with("mon:") => true,
+                (Some(x), Some(y)) => chosen_monitor(window, target)
+                    .map(|monitor| {
+                        let area = monitor.work_area();
+                        let cx = x + width / 2;
+                        let cy = y + height / 2;
+                        cx >= area.position.x
+                            && cx < area.position.x + area.size.width as i32
+                            && cy >= area.position.y
+                            && cy < area.position.y + area.size.height as i32
+                    })
+                    .unwrap_or(false),
+                _ => false,
+            };
+            if on_target {
+                (snapshot.widget.x.unwrap(), snapshot.widget.y.unwrap())
+            } else {
+                default_position_for(window, snapshot, width, height, scale)
+            }
+        }
     };
     let (x, y) = clamp(window, x, y, width, height, scale);
     window
@@ -314,6 +358,21 @@ fn place(window: &WebviewWindow, snapshot: &Snapshot) -> Result<(), String> {
     remember(x, y, width, height, scale, snapshot);
     APPLYING.store(false, Ordering::SeqCst);
     Ok(())
+}
+
+fn default_position_for(window: &WebviewWindow, snapshot: &Snapshot, width: i32, _height: i32, scale: f64) -> (i32, i32) {
+    let monitor = chosen_monitor(window, &snapshot.prefs.display_target);
+    match monitor {
+        Some(monitor) => {
+            let area = monitor.work_area();
+            let inset = (DEFAULT_INSET * scale) as i32;
+            (
+                area.position.x + area.size.width as i32 - width - inset,
+                area.position.y + inset,
+            )
+        }
+        None => (0, 0),
+    }
 }
 
 fn default_position(window: &WebviewWindow, width: i32, _height: i32, scale: f64) -> (i32, i32) {

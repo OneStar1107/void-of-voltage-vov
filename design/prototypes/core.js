@@ -188,7 +188,7 @@
     miniBar: false,            // 任务栏旁的迷你条
     pet: 'none',               // none | slime | ghost | cat | robot（角色组件）
     pairedName: true,          // 面板里显示已配对的主机名
-    dualScreen: false,
+    displayTarget: 'primary',  // primary | secondary | all（任务栏电量区与小组件所在显示器）
     followSystem: true,
     /* reading */
     refreshMin: 5,             // 1 | 5 | 15 | 30
@@ -294,6 +294,8 @@
     /* The link answered a moment ago and is being rebuilt. The waiting state, so
        the label never carries a percentage of its own. */
     stConnecting:       { zh: '正在连接', en: 'Connecting' },
+    /* A USB-powered-only device: online, with no battery to measure. */
+    stWired:            { zh: '有线供电', en: 'Wired power' },
     stUnknown:          { zh: '读不到', en: 'Unavailable' },
     stDisconnected:     { zh: '未连接', en: 'Not connected' },
     /* 超过 30 分钟没有任何真实读数：接收器的 FF AA 对「睡了」和「切走了」
@@ -390,6 +392,10 @@
     lookSkin:           { zh: '皮肤', en: 'Skin' },
     skinHint:           { zh: '五套皮肤功能完全一致，只换表现层。点另一套会在新标签打开它自己的完整应用。', en: 'All five skins share every feature; only the surface changes. Another skin opens its own full app in a new tab.' },
     lookDual:           { zh: '每块显示器都显示', en: 'Show on every display' },
+    lookDisplay:        { zh: '显示器', en: 'Display' },
+    dispPrimary:        { zh: '主显示器', en: 'Main display' },
+    dispSecondary:      { zh: '副显示器', en: 'Secondary display' },
+    dispAll:            { zh: '全部显示器', en: 'All displays' },
     lookFollow:         { zh: '跟随系统明暗', en: 'Follow system theme' },
     lookTransition:     { zh: '换肤过渡', en: 'Skin transition' },
     msTransition:       { zh: '220ms · 淡入', en: '220ms · fade' },

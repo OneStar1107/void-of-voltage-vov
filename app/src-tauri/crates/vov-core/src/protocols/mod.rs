@@ -63,6 +63,8 @@ pub mod hyperx_cloud3s;
 pub mod hyperx_flight;
 pub mod hyperx_flight2;
 pub mod hyperx_haste;
+pub mod kzzi_kb;
+pub mod rose;
 pub mod xiberia;
 
 /// A battery reading that a protocol actually produced.

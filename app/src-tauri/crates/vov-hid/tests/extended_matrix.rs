@@ -46,7 +46,12 @@ fn race_report(race_frame: &[u8]) -> Vec<u8> {
 #[test]
 fn every_compx_table_row_builds_a_valid_query_and_decodes_a_reply() {
     let devices = compx::devices();
-    assert_eq!(devices.len(), 37, "Compx exact table row count");
+    assert_eq!(devices.len(), 39, "Compx exact table row count");
+    assert!(
+        devices.iter().any(|d| d.pid.eq_ignore_ascii_case("10C9"))
+            && devices.iter().any(|d| d.pid.eq_ignore_ascii_case("1135")),
+        "ATK A9 SE NK receiver / wired rows are present"
+    );
     assert!(
         !devices.iter().any(|d| d.vid.eq_ignore_ascii_case("260D")),
         "Dareu 260D rows live in the Dareu Jm module, not Compx"

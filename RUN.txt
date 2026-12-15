@@ -1,4 +1,4 @@
-Void Of Voltage (VOV) 0.11.6 - portable build
+Void Of Voltage (VOV) 0.11.7 - portable build
 
 1. Unzip anywhere.
 2. Run vov.exe. No admin rights, no services, no device writes.
@@ -14,6 +14,8 @@ Void Of Voltage (VOV) 0.11.6 - portable build
    fresh reading for 30 minutes, reads "not connected" while keeping the last
    real level. A T7 GT answering with its 2.4G link down (charging dock or USB
    cable) is reported as on power, with the last real level.
+   A wired-only keyboard, mouse or gamepad with no battery channel shows ∞
+   with a plug badge and a solid power rail instead of 100% or an em dash.
 7. Periodic reads follow Settings > Reading (1 / 5 / 15 / 30 min, default 5).
    With charge boost on, a charging device is read at most every minute; when
    all devices are asleep or unavailable the interval doubles, capped at one

@@ -371,6 +371,26 @@
       "brand_name": "VGN",
       "kind": "mouse",
       "conn": "rf"
+    },
+    {
+      "vid": "373B",
+      "pid": "10C9",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK A9 SE NK",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "373B",
+      "pid": "1135",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK A9 SE NK",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "usb"
     }
   ]
 }

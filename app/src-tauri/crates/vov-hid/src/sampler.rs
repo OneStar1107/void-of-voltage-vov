@@ -421,6 +421,7 @@ mod tests {
             battery: None,
             charging: false,
             power: PowerState::Unknown,
+            wired_only: false,
             asleep: false,
             connecting: false,
             pinned: false,

@@ -16,6 +16,8 @@
   var listen = tauri && tauri.event && tauri.event.listen;
 
   var snapshot = null;
+  var displays = [];
+  var displayMapSeq = 0;
   var subscribers = [];
   var unlisten = null;
 
@@ -288,7 +290,7 @@
        here because a device with no level has nothing honest to draw. */
     widgetScope: function (list) {
       var out = (list || RP.visible()).filter(function (d) {
-        return d && !d.hidden && d.battery != null && d.widgetShow !== false;
+        return d && !d.hidden && d.widgetShow !== false && (d.battery != null || d.state === 'wired');
       });
       return RP.prefs.widgetFilter === 'featured' ? out.filter(function (d) { return d.pinned; }) : out;
     },
@@ -448,6 +450,104 @@
     },
 
     /* ---------- preferences ---------- */
+    displays: [],
+    displayTargetId: function () {
+      var list = Array.isArray(displays) ? displays : [];
+      if (!list.length) return '';
+      var target = (snapshot && snapshot.prefs && snapshot.prefs.displayTarget) || 'primary';
+      if (target === 'primary' || target === 'all') {
+        var main = list.filter(function (m) { return m.primary; })[0] || list[0];
+        return main ? main.id : '';
+      }
+      if (target === 'secondary') {
+        var other = list.filter(function (m) { return !m.primary; })[0];
+        return other ? other.id : (list[0] ? list[0].id : '');
+      }
+      var hit = list.filter(function (m) { return m.id === target; })[0];
+      if (hit) return hit.id;
+      var fallback = list.filter(function (m) { return m.primary; })[0] || list[0];
+      return fallback ? fallback.id : '';
+    },
+    displayTargetLabel: function () {
+      var list = Array.isArray(displays) ? displays : [];
+      var target = (snapshot && snapshot.prefs && snapshot.prefs.displayTarget) || 'primary';
+      if (target === 'all' && list.length > 1) return RP.t('dispAll');
+      var id = RP.displayTargetId();
+      var hit = list.filter(function (m) { return m.id === id; })[0];
+      if (hit) return (RP.lang === 'en' ? 'Display ' : '显示器 ') + hit.number;
+      return RP.t('dispPrimary');
+    },
+    displayChooserHtml: function (skin) {
+      skin = skin === 'aurora' || skin === 'porcelain' ? skin : 'void';
+      return '<div class="dmap dmap--' + skin + '" data-display-chooser="' + skin + '" data-pending="' + (Array.isArray(displays) && displays.length ? '0' : '1') + '">' + RP.displayChooserBody(skin) + '</div>';
+    },
+    displayChooserBody: function (skin) {
+      var list = Array.isArray(displays) ? displays : [];
+      if (!list.length) return '<div class="dmap-wait" aria-hidden="true"></div>';
+      var target = (snapshot && snapshot.prefs && snapshot.prefs.displayTarget) || 'primary';
+      var allOn = target === 'all' && list.length > 1;
+      var selectedId = RP.displayTargetId();
+      var selected = list.filter(function (m) { return m.id === selectedId; })[0] || list[0];
+      var minX = list[0].x, minY = list[0].y, maxX = list[0].x + list[0].width, maxY = list[0].y + list[0].height;
+      var scaleSum = 0;
+      list.forEach(function (m) {
+        minX = Math.min(minX, m.x); minY = Math.min(minY, m.y);
+        maxX = Math.max(maxX, m.x + m.width); maxY = Math.max(maxY, m.y + m.height);
+        scaleSum += (m.scale && m.scale > 0 ? m.scale : 1);
+      });
+      var avg = scaleSum / list.length;
+      var spanX = Math.max(1, (maxX - minX) / avg), spanY = Math.max(1, (maxY - minY) / avg);
+      var s = Math.min(900 / spanX, 190 / spanY);
+      var totalW = spanX * s, totalH = spanY * s;
+      var offX = 50 + (900 - totalW) / 2, offY = 45 + (190 - totalH) / 2;
+      var gid = 'dmap-grad-' + (++displayMapSeq);
+      var tiles = list.map(function (m) {
+        var on = allOn || m.id === selectedId;
+        var x = offX + ((m.x - minX) / avg) * s;
+        var y = offY + ((m.y - minY) / avg) * s;
+        var w = Math.max(20, m.logical_width * s);
+        var h = Math.max(16, m.logical_height * s);
+        var roomy = w >= 155 && h >= 76;
+        var name = m.name || m.label || ('Display ' + m.number);
+        if (name.length > 18) name = name.slice(0, 17) + '\u2026';
+        var label = (RP.lang === 'en' ? 'Display ' : '显示器 ') + m.number + ' \u00b7 ' + name + ' \u00b7 ' + m.width + '\u00d7' + m.height + (m.primary ? (RP.lang === 'en' ? ' \u00b7 primary' : ' \u00b7 主显示器') : '');
+        var body = '';
+        body += '<rect class="dmap-tile" x="' + (x + 2).toFixed(1) + '" y="' + (y + 2).toFixed(1) + '" width="' + Math.max(8, w - 4).toFixed(1) + '" height="' + Math.max(8, h - 4).toFixed(1) + '" rx="' + (skin === 'porcelain' ? 2 : 10) + '" fill="url(#' + gid + ')"/>';
+        if (roomy) {
+          body += '<text class="dmap-name" x="' + (x + 13).toFixed(1) + '" y="' + (y + 23).toFixed(1) + '">' + RP.escape(name) + '</text>';
+          if (m.primary) {
+            var badge = RP.lang === 'en' ? 'PRIMARY' : '主屏';
+            var bw = m.primary && RP.lang === 'en' ? 58 : 40;
+            body += '<rect class="dmap-badge-bg" x="' + (x + w - bw - 11).toFixed(1) + '" y="' + (y + 10).toFixed(1) + '" width="' + bw + '" height="18" rx="9"/>' +
+              '<text class="dmap-badge" x="' + (x + w - bw / 2 - 11).toFixed(1) + '" y="' + (y + 22.5).toFixed(1) + '" text-anchor="middle">' + badge + '</text>';
+          }
+          body += '<text class="dmap-res" x="' + (x + 13).toFixed(1) + '" y="' + (y + h - 12).toFixed(1) + '">' + m.width + '\u00d7' + m.height + '</text>';
+        }
+        var num = Math.max(24, Math.min(50, Math.min(w, h) * 0.38));
+        body += '<text class="dmap-num" x="' + (x + w / 2).toFixed(1) + '" y="' + (y + h / 2 + num * 0.34).toFixed(1) + '" text-anchor="middle" font-size="' + num.toFixed(0) + '">' + m.number + '</text>';
+        if (on && roomy) body += '<circle class="dmap-check-bg" cx="' + (x + w - 20).toFixed(1) + '" cy="' + (y + h - 21).toFixed(1) + '" r="9"/><path class="dmap-check" d="M' + (x + w - 24.5).toFixed(1) + ' ' + (y + h - 21).toFixed(1) + ' l3 3 l6 -6"/>';
+        return '<g class="dmap-mon' + (on ? ' on' : '') + '" data-display-choose="' + RP.escape(m.id) + '" tabindex="0" role="button" aria-label="' + RP.escape(label) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + body + '</g>';
+      }).join('');
+      var picked = allOn
+        ? (RP.lang === 'en' ? 'All displays \u00b7 ' + list.length : '全部显示器 \u00b7 ' + list.length + ' 台')
+        : (selected.name || selected.label || '') + ' \u00b7 ' + selected.width + '\u00d7' + selected.height + (selected.primary ? (RP.lang === 'en' ? ' \u00b7 Primary' : ' \u00b7 主显示器') : '');
+      var all = list.length > 1
+        ? '<button type="button" class="dmap-all' + (allOn ? ' on' : '') + '" data-display-choose="all" aria-pressed="' + (allOn ? 'true' : 'false') + '">' + RP.escape(RP.t('dispAll')) + '</button>'
+        : '';
+      return '<div class="dmap-frame"><svg class="dmap-svg" viewBox="0 0 1000 280" preserveAspectRatio="xMidYMid meet" role="group" aria-label="' + RP.escape(RP.lang === 'en' ? 'Display arrangement. Choose a display.' : '显示器排列，点击选择显示器') + '">' +
+        '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="dmap-stop-a"/><stop offset="1" class="dmap-stop-b"/></linearGradient></defs>' + tiles + '</svg></div>' +
+        '<div class="dmap-foot"><span class="dmap-current"><i aria-hidden="true"></i>' + RP.escape(picked) + '</span>' + all + '</div>';
+    },
+    refreshDisplayChoosers: function () {
+      if (typeof document === 'undefined') return;
+      var hosts = document.querySelectorAll('[data-display-chooser]');
+      for (var i = 0; i < hosts.length; i++) {
+        var skin = hosts[i].getAttribute('data-display-chooser') || 'void';
+        var next = RP.displayChooserBody(skin);
+        if (hosts[i].innerHTML !== next) hosts[i].innerHTML = next;
+        hosts[i].setAttribute('data-pending', Array.isArray(displays) && displays.length ? '0' : '1');
+      }
+    },
     getPref: function (key) { return RP.prefs[key]; },
     setPref: function (key, value) { return call('vov_set_pref', { key: key, value: value }); },
     resetPrefs: function () { return call('vov_reset_prefs'); },
@@ -704,8 +804,17 @@
       if (EMBED) return Promise.resolve(RP);
       return Promise.reject(new Error('E_TAURI: open this page through the Tauri shell'));
     }
-    return invoke('vov_bootstrap').then(function (next) {
-      apply(next);
+    return Promise.all([
+      invoke('vov_bootstrap'),
+      invoke('vov_display_layout').catch(function () { return []; })
+    ]).then(function (pair) {
+      displays = Array.isArray(pair[1]) ? pair[1] : [];
+      RP.displays = displays;
+      apply(pair[0]);
+      try {
+        RP.refreshDisplayChoosers();
+        global.setTimeout(function () { RP.refreshDisplayChoosers(); }, 30);
+      } catch (error) { /* pages redraw after ready and pick it up then */ }
       if (listen) {
         return listen('vov://state', function (event) { apply(event.payload); }).then(function (stop) {
           unlisten = stop;
@@ -748,10 +857,29 @@
     }
   }
   if (typeof document !== 'undefined') {
+    document.addEventListener('click', function (event) {
+      var el = event.target && event.target.closest ? event.target.closest('[data-display-choose]') : null;
+      if (!el) return;
+      var pick = el.getAttribute('data-display-choose') || '';
+      if (!pick) return;
+      event.preventDefault();
+      RP.setPref('displayTarget', pick).then(function () { RP.refreshDisplayChoosers(); }).catch(function () { /* existing state event re-renders */ });
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      var el = event.target && event.target.closest ? event.target.closest('[data-display-choose]') : null;
+      if (!el) return;
+      event.preventDefault();
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { markDragDescendants(); });
     else markDragDescendants();
     if (global.MutationObserver) {
       new MutationObserver(function () { markDragDescendants(); }).observe(document.documentElement, { childList: true, subtree: true });
+      new MutationObserver(function () {
+        if (typeof RP.refreshDisplayChoosers !== 'function') return;
+        if (document.querySelector('[data-display-chooser][data-pending="1"]')) RP.refreshDisplayChoosers();
+      }).observe(document.documentElement, { childList: true, subtree: true });
     }
   }
 
