@@ -1674,3 +1674,55 @@ mod tests {
         }
     }
 }
+
+
+#[cfg(test)]
+mod extended_tests {
+    use super::*;
+
+    /// The 39 Compx names and the builtin adapter rules must resolve through the
+    /// real brand_for() path to a key that exists in brands.json, and the new
+    /// collection-usage type inference must answer every common top-level usage.
+    #[test]
+    fn new_protocol_tables_resolve_to_known_brands_and_types() {
+        let data = vov_core::DataBundle::embedded().expect("embedded data");
+        let devices = vov_core::protocols::compx::devices();
+        let mut resolved = 0usize;
+        let mut unknown = Vec::new();
+        for device in &devices {
+            let vidpid = format!("{}:{}", device.vid, device.pid);
+            let brand = brand_for(&vidpid, &device.name);
+            assert!(data.brands.contains_key(&brand), "{brand} missing for {}", device.name);
+            assert_eq!(device.kind, "mouse", "Compx row type for {}", device.name);
+            if brand == "unknown" {
+                unknown.push(device.name.clone());
+            } else {
+                resolved += 1;
+            }
+        }
+        assert!(
+            resolved * 2 >= devices.len(),
+            "only {resolved}/{} Compx names resolved a brand (unknown: {unknown:?})",
+            devices.len()
+        );
+        assert_eq!(brand_for("3554:F58A", "VXE R1 Wireless"), "atk");
+        assert_eq!(brand_for("260D:1175", "DAREU Receiver"), "dareu");
+        assert_eq!(brand_for("41E4:2001", "MCHOSE K87"), "mchose");
+        assert_eq!(brand_for("5253:1020", "MCHOSE M7 Ultra"), "mchose");
+        for rule in vov_hid::adapter::builtin_rules() {
+            assert!(data.brands.contains_key(&rule.brand), "rule {} brand {}", rule.id, rule.brand);
+            let vidpid = format!("{}:{}", rule.vid, rule.pid);
+            assert_eq!(brand_for(&vidpid, &rule.name), rule.brand, "rule {}", rule.id);
+            assert!(matches!(rule.kind.as_str(), "mouse" | "keyboard"), "rule {} kind {}", rule.id, rule.kind);
+        }
+        // HID usage type inference (used for collections without a usable name).
+        use vov_hid::scan::kind_for_collection;
+        assert_eq!(kind_for_collection(0x0001, 0x0002, "USB Receiver"), "mouse");
+        assert_eq!(kind_for_collection(0x0001, 0x0006, ""), "keyboard");
+        assert_eq!(kind_for_collection(0x0001, 0x0005, ""), "gamepad");
+        assert_eq!(kind_for_collection(0x000C, 0x0001, ""), "headset");
+        assert_eq!(kind_for_collection(0xFF00, 0x0001, ""), "unknown");
+        // A product name still wins when it carries a type word.
+        assert_eq!(kind_for_collection(0x0001, 0x0002, "Mechanical Keyboard"), "keyboard");
+    }
+}

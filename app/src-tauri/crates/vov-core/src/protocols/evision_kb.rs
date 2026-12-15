@@ -76,7 +76,7 @@ mod tests {
         buf[0] = 0x04;
         buf[1] = 0x04;
         buf[2] = 0x00;
-        buf[4] = 0x1A;
+        buf[3] = 0x1A;
         buf[8] = 0x55;
         buf[9] = 0x01;
         let r = parse(&buf, 0).unwrap();
