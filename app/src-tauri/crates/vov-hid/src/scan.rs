@@ -1409,6 +1409,79 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            if let Some(row) = vov_core::protocols::mchose_glw_ext::row_for(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                &info.product,
+            ) {
+                if vov_core::protocols::mchose_glw_ext::is_candidate(
+                    row,
+                    info.input_len,
+                    info.output_len,
+                    info.feature_len,
+                    &info.input_report_ids,
+                    &info.output_report_ids,
+                    &info.path,
+                ) {
+                    return Some(match crate::mchose_glw_ext_io::query(&info) {
+                        Ok(reading) => QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        },
+                        Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    });
+                }
+            }
+            if vov_core::protocols::mchose_qhw::is_candidate(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                &info.product,
+                info.input_len,
+                info.output_len,
+                &info.input_report_ids,
+                &info.output_report_ids,
+            ) {
+                return Some(match crate::mchose_qhw_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if vov_core::protocols::vgn_dragonfly3::row_for(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+            )
+            .is_some()
+                && vov_core::protocols::vgn_dragonfly3::is_candidate(
+                    info.vid,
+                    info.pid,
+                    info.usage_page,
+                    info.usage,
+                    info.input_len,
+                    info.output_len,
+                    &info.input_report_ids,
+                    &info.output_report_ids,
+                )
+            {
+                return Some(match crate::vgn_dragonfly3_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             if let Some(row) = vov_core::protocols::vgn_kc2::row_for(
                 info.vid,
                 info.pid,
@@ -1506,6 +1579,119 @@ fn mchose_glw_eligible(info: &hid::DeviceInfo, all: &[hid::DeviceInfo]) -> bool 
         })
         .count()
         == 1
+}
+
+/// MCHOSE GLW extension admission: exact product identity on the shared
+/// 3837:3033 receiver, model-specific descriptor gate, and exactly one
+/// identity-matching collection (even a duplicate with bad caps is ambiguous).
+fn mchose_glw_ext_eligible(
+    info: &hid::DeviceInfo,
+    all: &[hid::DeviceInfo],
+) -> Option<&'static vov_core::protocols::mchose_glw_ext::Row> {
+    use vov_core::protocols::mchose_glw_ext;
+    let row = mchose_glw_ext::row_for(
+        info.vid,
+        info.pid,
+        info.usage_page,
+        info.usage,
+        &info.product,
+    )?;
+    if !mchose_glw_ext::is_candidate(
+        row,
+        info.input_len,
+        info.output_len,
+        info.feature_len,
+        &info.input_report_ids,
+        &info.output_report_ids,
+        &info.path,
+    ) {
+        return None;
+    }
+    let count = all
+        .iter()
+        .filter(|other| {
+            other.key == info.key
+                && mchose_glw_ext::row_for(
+                    other.vid,
+                    other.pid,
+                    other.usage_page,
+                    other.usage,
+                    &other.product,
+                )
+                .is_some_and(|other_row| other_row.model == row.model)
+        })
+        .count();
+    (count == 1).then_some(row)
+}
+
+/// MCHOSE QHW admission: exact allowlisted product, FF80:0001, sole report ID
+/// 0x4D in both directions, descriptor capacities in range, and one eligible
+/// collection identity in the interface group (myfinder rejects duplicates
+/// even when the second copy has unusable caps).
+fn mchose_qhw_eligible(info: &hid::DeviceInfo, all: &[hid::DeviceInfo]) -> bool {
+    use vov_core::protocols::mchose_qhw;
+    if !mchose_qhw::is_candidate(
+        info.vid,
+        info.pid,
+        info.usage_page,
+        info.usage,
+        &info.product,
+        info.input_len,
+        info.output_len,
+        &info.input_report_ids,
+        &info.output_report_ids,
+    ) {
+        return false;
+    }
+    all.iter()
+        .filter(|other| {
+            other.key == info.key
+                && mchose_qhw::identifies(
+                    other.vid,
+                    other.pid,
+                    other.usage_page,
+                    other.usage,
+                    &other.product,
+                )
+        })
+        .count()
+        == 1
+}
+
+/// VGN Dragonfly 3 admission: exact 391D:1A01/1A03 FF01:0010, 65-byte
+/// unnumbered input/output with sole report ID 0, one matching collection.
+fn vgn_dragonfly3_eligible(
+    info: &hid::DeviceInfo,
+    all: &[hid::DeviceInfo],
+) -> Option<&'static str> {
+    use vov_core::protocols::vgn_dragonfly3;
+    let name = vgn_dragonfly3::row_for(info.vid, info.pid, info.usage_page, info.usage)?;
+    if !vgn_dragonfly3::is_candidate(
+        info.vid,
+        info.pid,
+        info.usage_page,
+        info.usage,
+        info.input_len,
+        info.output_len,
+        &info.input_report_ids,
+        &info.output_report_ids,
+    ) {
+        return None;
+    }
+    let count = all
+        .iter()
+        .filter(|other| {
+            other.key == info.key
+                && vgn_dragonfly3::row_for(
+                    other.vid,
+                    other.pid,
+                    other.usage_page,
+                    other.usage,
+                )
+                .is_some()
+        })
+        .count();
+    (count == 1).then_some(name)
 }
 
 /// VGN kc2 admission: exact VID:PID row, FFC1:0001, 64-byte input/output,
@@ -3523,6 +3709,152 @@ pub fn scan() -> Scan {
         consumed.insert(info.path.clone());
     }
 
+    // 3.69a MCHOSE GLW extension models (G75 V2, K99 V3 single function-config;
+    //       K87S active-profile traversal that publishes ten-percent bands).
+    //       Exact product identity, model-specific descriptor/interface gates
+    //       and one matching collection per interface group; read-only only.
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = mchose_glw_ext_eligible(info, &collections) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::mchose_glw_ext_io::query(info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("mchose-glw-ext {}: {error}", info.label()));
+                (
+                    None,
+                    None,
+                    format!("{} recognised; battery query did not answer: {error}", row.name),
+                )
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() {
+                row.name.to_string()
+            } else {
+                info.product.clone()
+            },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: row.id.to_string(),
+            kind: "keyboard".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
+    // 3.69b MCHOSE QHW keyboards (G98 V3 / K87 V3 / G87 V3 on 3837:1015,
+    //       FF80:0001, numbered Report 0x4D request/reply). Exact product
+    //       allowlist and single report ID; one query, padded to 65 or the
+    //       descriptor's actual output length.
+    for info in &collections {
+        if consumed.contains(&info.path) || !mchose_qhw_eligible(info, &collections) {
+            continue;
+        }
+        let name = vov_core::protocols::mchose_qhw::model_for(&info.product).unwrap_or("MCHOSE QHW");
+        let (battery, charge_flag, note) = match crate::mchose_qhw_io::query(info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("mchose-qhw {}: {error}", info.label()));
+                (
+                    None,
+                    None,
+                    format!("{name} recognised; battery query did not answer: {error}"),
+                )
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() {
+                name.to_string()
+            } else {
+                info.product.clone()
+            },
+            name_zh: name.to_string(),
+            name_en: name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::mchose_qhw::ID.to_string(),
+            kind: "keyboard".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
+    // 3.69c VGN Dragonfly 3 SE / Pro receivers (391D:1A01 / 1A03, FF01:0010,
+    //       unnumbered 65-byte reports, only 55 30, charging unknown).
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(name) = vgn_dragonfly3_eligible(info, &collections) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::vgn_dragonfly3_io::query(info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("vgn-dragonfly3 {}: {error}", info.label()));
+                (
+                    None,
+                    None,
+                    format!("{name} recognised; battery query did not answer: {error}"),
+                )
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() {
+                name.to_string()
+            } else {
+                info.product.clone()
+            },
+            name_zh: name.to_string(),
+            name_en: name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::vgn_dragonfly3::ID.to_string(),
+            kind: "mouse".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
     // 3.70 VGN kc2 wireless mouse receivers (391D:1A20..1A3C, 1A3E, FFC1:0001).
     //      Numbered 64-byte Reports B3 06 -> B4 06, level at byte 20 low 7 bits;
     //      charging unknown. The documented interface number is part of the
@@ -5115,6 +5447,105 @@ mod tests {
     }
 
     #[test]
+    fn mchose_qhw_admission_requires_exact_product_ids_and_unambiguous_collection() {
+        let product = "MCHOSE G98 V3 2.4G";
+        let mut qhw = hid_info(0x3837, 0x1015, 0xFF80, 0x0001, 32, 16, product, r"\\?\hid#vid_3837&pid_1015&mi_01&col02#a", "group-a");
+        qhw.input_report_ids = vec![0x4D];
+        qhw.output_report_ids = vec![0x4D];
+        assert!(mchose_qhw_eligible(&qhw, &[qhw.clone()]));
+        for other_name in ["MCHOSE K87 V3 2.4G", "MCHOSE G87 V3 2.4G"] {
+            let mut other = qhw.clone();
+            other.product = other_name.to_string();
+            assert!(mchose_qhw_eligible(&other, &[other.clone()]), "{other_name}");
+        }
+        for mutation in 0..7 {
+            let mut wrong = qhw.clone();
+            match mutation {
+                0 => wrong.product = "MCHOSE K99 V3 2.4G".to_string(),
+                1 => wrong.pid = 0x1017,
+                2 => wrong.usage_page = 0xFF31,
+                3 => wrong.input_report_ids = vec![0x00],
+                4 => wrong.output_report_ids = vec![0x00],
+                5 => wrong.input_len = 10,
+                _ => wrong.output_len = 8,
+            }
+            assert!(!mchose_qhw_eligible(&wrong, &[wrong.clone()]), "mutation {mutation}");
+        }
+        // A second identity-matching collection makes the group ambiguous even
+        // when its own caps are unusable.
+        let mut twin = qhw.clone();
+        twin.path = r"\\?\hid#vid_3837&pid_1015&mi_01&col03#a".to_string();
+        twin.input_report_ids.clear();
+        let both = [qhw.clone(), twin.clone()];
+        assert!(!mchose_qhw_eligible(&qhw, &both));
+        assert!(!mchose_qhw_eligible(&twin, &both));
+        let mut second = qhw.clone();
+        second.key = "group-b".to_string();
+        second.path = r"\\?\hid#vid_3837&pid_1015&mi_01&col02#b".to_string();
+        let pair = [qhw.clone(), second.clone()];
+        assert!(mchose_qhw_eligible(&qhw, &pair));
+        assert!(mchose_qhw_eligible(&second, &pair));
+    }
+
+    #[test]
+    fn mchose_glw_ext_admission_is_model_specific_and_never_reuses_g87() {
+        let path1 = r"\\?\hid#vid_3837&pid_3033&mi_01&col01#a";
+        let mut g75 = hid_info(0x3837, 0x3033, 0x0001, 0x0000, 65, 65, "MCHOSE G75 V2 2.4G", path1, "group-a");
+        g75.input_report_ids = vec![0];
+        g75.output_report_ids = vec![0];
+        assert_eq!(mchose_glw_ext_eligible(&g75, &[g75.clone()]).map(|row| row.model), Some(vov_core::protocols::mchose_glw_ext::Model::G75V2));
+        let mut k99 = g75.clone();
+        k99.product = "MCHOSE K99 V3 2.4G".to_string();
+        assert_eq!(mchose_glw_ext_eligible(&k99, &[k99.clone()]).map(|row| row.model), Some(vov_core::protocols::mchose_glw_ext::Model::K99V3));
+        let mut k99_wrong_if = k99.clone();
+        k99_wrong_if.path = r"\\?\hid#vid_3837&pid_3033&mi_00&col01#a".to_string();
+        assert!(mchose_glw_ext_eligible(&k99_wrong_if, &[k99_wrong_if.clone()]).is_none());
+        let mut g75_feature = g75.clone();
+        g75_feature.feature_len = 64;
+        assert!(mchose_glw_ext_eligible(&g75_feature, &[g75_feature.clone()]).is_none());
+        let mut g87 = g75.clone();
+        g87.product = "MCHOSE G87 V2 2.4G".to_string();
+        assert!(mchose_glw_ext_eligible(&g87, &[g87.clone()]).is_none(), "existing G87 path stays in mchose_glw");
+        let mut k87s = g75.clone();
+        k87s.product = "MCHOSE K87S 2.4G".to_string();
+        k87s.input_report_ids = vec![5];
+        k87s.feature_len = 64;
+        assert_eq!(mchose_glw_ext_eligible(&k87s, &[k87s.clone()]).map(|row| row.model), Some(vov_core::protocols::mchose_glw_ext::Model::K87S));
+        let mut twin = k99.clone();
+        twin.path = r"\\?\hid#vid_3837&pid_3033&mi_01&col02#a".to_string();
+        let both = [k99.clone(), twin.clone()];
+        assert!(mchose_glw_ext_eligible(&k99, &both).is_none());
+        assert!(mchose_glw_ext_eligible(&twin, &both).is_none());
+    }
+
+    #[test]
+    fn vgn_dragonfly3_admission_requires_exact_pid_collection_and_ids() {
+        let mut se = hid_info(0x391D, 0x1A01, 0xFF01, 0x0010, 65, 65, "Dragonfly 3 SE", r"\\?\hid#vid_391d&pid_1a01&col02#a", "group-a");
+        se.input_report_ids = vec![0];
+        se.output_report_ids = vec![0];
+        assert_eq!(vgn_dragonfly3_eligible(&se, &[se.clone()]), Some("VGN Dragonfly3 SE"));
+        let mut pro = se.clone();
+        pro.pid = 0x1A03;
+        assert_eq!(vgn_dragonfly3_eligible(&pro, &[pro.clone()]), Some("VGN Dragonfly3 Pro"));
+        for mutation in 0..5 {
+            let mut wrong = se.clone();
+            match mutation {
+                0 => wrong.pid = 0x1A20,
+                1 => wrong.usage_page = 0xFF05,
+                2 => wrong.input_report_ids = vec![1],
+                3 => wrong.output_report_ids = vec![1],
+                _ => wrong.input_len = 64,
+            }
+            assert!(vgn_dragonfly3_eligible(&wrong, &[wrong.clone()]).is_none(), "mutation {mutation}");
+        }
+        let mut twin = se.clone();
+        twin.path = r"\\?\hid#vid_391d&pid_1a01&col03#a".to_string();
+        let both = [se.clone(), twin.clone()];
+        assert!(vgn_dragonfly3_eligible(&se, &both).is_none());
+        assert!(vgn_dragonfly3_eligible(&twin, &both).is_none());
+    }
+
+    #[test]
     fn wired_charge_only_keeps_receiver_percent_and_sets_charged_state() {
         let mut receiver = candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", true);
         receiver.vidpid = "0B05:1ACE".to_string();
@@ -6142,4 +6573,3 @@ mod xinput_tests {
         }
     }
 }
-

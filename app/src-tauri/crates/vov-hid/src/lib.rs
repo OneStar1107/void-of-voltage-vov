@@ -29,6 +29,8 @@ pub mod hyperx_alpha_wireless_io;
 pub mod hyperx_flight2_io;
 pub mod mchose_audio_io;
 pub mod mchose_glw_io;
+pub mod mchose_glw_ext_io;
+pub mod mchose_qhw_io;
 pub mod race_io;
 pub mod rapoo_io;
 pub mod razer_io;
@@ -37,6 +39,7 @@ pub mod skn_io;
 pub mod sony_inzone_io;
 pub mod sony_gamepad_io;
 pub mod vgn_kc2_io;
+pub mod vgn_dragonfly3_io;
 pub mod steelseries_io;
 /// 蓝牙链路的充电状态（华硕私有 GATT 服务 `FFF0` / `FFF2`）。
 pub mod bt_gatt;

@@ -448,6 +448,10 @@ fn provider_label(protocol: &str) -> String {
         "skn-ultralink" => "SKN Ultra-Link · B3 06".to_string(),
         "vgn-kc2" => "VGN kc2 · B3 06".to_string(),
         "mchose-glw" => "MCHOSE · G87 V2 GLW config".to_string(),
+        "mchose-qhw" => "MCHOSE · QHW Report 0x4D battery query".to_string(),
+        "mchose-glw-func" => "MCHOSE · GLW func config 05 (G75 V2 / K99 V3)".to_string(),
+        "mchose-k87s" => "MCHOSE · K87S GLW active profile (10% bands)".to_string(),
+        "vgn-dragonfly3" => "VGN Dragonfly 3 · 55 30 battery query".to_string(),
         "razer-90b" => "Razer · 90-byte feature report".to_string(),
         "steelseries" => "SteelSeries · 64-byte output query".to_string(),
         "rapoo" => "Rapoo · 24AE 被动接收（不发送命令）".to_string(),
@@ -1843,6 +1847,24 @@ mod extended_tests {
             assert!(label.contains("ATK") && label.contains(needle), "{protocol}: {label}");
             assert_ne!(label, provider_label("unknown-protocol"));
         }
+    }
+
+    #[test]
+    fn mchose_qhw_glw_ext_and_vgn_dragonfly3_labels_are_explicit() {
+        let neutral = provider_label("unknown-protocol");
+        for (protocol, needles) in [
+            ("mchose-qhw", &["MCHOSE", "QHW", "0x4D"][..]),
+            ("mchose-glw-func", &["MCHOSE", "G75 V2", "K99 V3"][..]),
+            ("mchose-k87s", &["MCHOSE", "K87S", "10%"][..]),
+            ("vgn-dragonfly3", &["VGN Dragonfly 3", "55 30"][..]),
+        ] {
+            let label = provider_label(protocol);
+            for needle in needles {
+                assert!(label.contains(needle), "{protocol}: {label} missing {needle}");
+            }
+            assert_ne!(label, neutral, "{protocol} must not fall through to the generic label");
+        }
+        assert_eq!(provider_label("mchose-qhw"), "MCHOSE · QHW Report 0x4D battery query");
     }
 
     /// The 39 Compx names and the builtin adapter rules must resolve through the
