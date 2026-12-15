@@ -11,6 +11,8 @@ pub mod atk_hfd_io;
 pub mod atk_holtek_io;
 pub mod atk_nearlink_io;
 pub mod asus_rog_io;
+pub mod asus_rog_audio_io;
+pub mod asus_rog_mouse_io;
 pub mod atk_v2_io;
 pub mod aula_by_io;
 pub mod aula_hfd_io;

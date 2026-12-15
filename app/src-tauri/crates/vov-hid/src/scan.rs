@@ -742,6 +742,101 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         let vid = u16::from_str_radix(parts[0], 16).ok()?;
         let pid = u16::from_str_radix(parts[1], 16).ok()?;
         let page = u16::from_str_radix(parts[2], 16).ok()?;
+        // ASUS ROG headsets (3.85): the stored id may name the receiver
+        // endpoint while the cable answers for the same model (Pelta
+        // 1B84/1B82, Strix Go 18D6/18D7). Try every qualifying collection of
+        // that logical model, wired first, and prefer a real answer over an
+        // asleep endpoint. These exact PIDs never reach the generic ASUS Omni
+        // driver below when their own collection guard rejects a collection.
+        if vid == vov_core::protocols::asus_rog_audio::VID {
+            if vov_core::protocols::asus_rog_audio::row_for(pid).is_some() {
+                let all = hid::list();
+                let mut eligible: Vec<(
+                    &'static vov_core::protocols::asus_rog_audio::Row,
+                    &hid::DeviceInfo,
+                )> = all
+                    .iter()
+                    .filter_map(|info| {
+                        let row =
+                            vov_core::protocols::asus_rog_audio::row_for(info.pid)?;
+                        (info.vid == vid
+                            && info.usage_page == page
+                            && vov_core::protocols::asus_rog_audio::same_model(
+                                pid, info.pid,
+                            )
+                            && vov_core::protocols::asus_rog_audio::collection_matches(
+                                row,
+                                info.vid,
+                                info.pid,
+                                info.usage_page,
+                                info.usage,
+                                hid::interface_number(&info.path),
+                                info.input_len,
+                                info.output_len,
+                                info.feature_len,
+                            ))
+                        .then_some((row, info))
+                    })
+                    .collect();
+                // The cable is the live link when both endpoints are present.
+                eligible.sort_by_key(|(row, _)| row.conn != "usb");
+                let matched = !eligible.is_empty();
+                for (row, info) in eligible {
+                    if let Ok(reading) = crate::asus_rog_audio_io::query(row, info) {
+                        return Some(QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        });
+                    }
+                }
+                return if matched {
+                    Some(QuickReading { battery: None, charge: None, connected: false })
+                } else {
+                    None
+                };
+            }
+        }
+        // ASUS ROG direct / SpeedNova mice (3.86): exact PID + page +
+        // interface + report-length guard. A qualifying but silent endpoint
+        // stays connected=false with battery None; a non-qualifying collection
+        // is never sent to the generic ASUS Omni path.
+        if vid == vov_core::protocols::asus_rog_mouse::VID {
+            if let Some(row) = vov_core::protocols::asus_rog_mouse::row_for(pid) {
+                let all = hid::list();
+                let mut matched = false;
+                for info in &all {
+                    if info.vid != vid || info.pid != pid || info.usage_page != page {
+                        continue;
+                    }
+                    if !vov_core::protocols::asus_rog_mouse::collection_matches(
+                        row,
+                        info.vid,
+                        info.pid,
+                        info.usage_page,
+                        info.usage,
+                        hid::interface_number(&info.path),
+                        info.input_len,
+                        info.output_len,
+                    ) {
+                        continue;
+                    }
+                    matched = true;
+                    if let Ok(reading) = crate::asus_rog_mouse_io::query(row, info) {
+                        return Some(QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        });
+                    }
+                }
+                return if matched {
+                    Some(QuickReading { battery: None, charge: None, connected: false })
+                } else {
+                    None
+                };
+            }
+        }
         // Sony INZONE H5 / H9 II / Buds: one validated FF04 collection per
         // receiver. Buds yields three rows from the same collection, so the
         // row id's suffix selects left / right / case.
@@ -1816,6 +1911,201 @@ fn asus_rog_candidate(
     (candidate, error_line)
 }
 
+/// Collections of one ASUS ROG headset that pass the exact VID:PID, vendor
+/// collection, interface and report-length guard of `asus_rog_audio`.
+fn asus_rog_audio_choices<'a>(
+    row: &vov_core::protocols::asus_rog_audio::Row,
+    collections: &'a [hid::DeviceInfo],
+) -> Vec<&'a hid::DeviceInfo> {
+    collections
+        .iter()
+        .filter(|info| {
+            vov_core::protocols::asus_rog_audio::collection_matches(
+                row,
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                hid::interface_number(&info.path),
+                info.input_len,
+                info.output_len,
+                info.feature_len,
+            )
+        })
+        .collect()
+}
+
+/// One battery-bearing endpoint per exact ROG headset PID. Several matching
+/// collections of one receiver collapse into one row; the caller tries each.
+fn asus_rog_audio_groups<'a>(
+    collections: &'a [hid::DeviceInfo],
+) -> Vec<(
+    &'static vov_core::protocols::asus_rog_audio::Row,
+    Vec<&'a hid::DeviceInfo>,
+)> {
+    vov_core::protocols::asus_rog_audio::ROWS
+        .iter()
+        .filter_map(|row| {
+            let choices = asus_rog_audio_choices(row, collections);
+            (!choices.is_empty()).then_some((row, choices))
+        })
+        .collect()
+}
+
+/// Build the one candidate row for an ASUS ROG headset. A failed/silent query
+/// still yields a recognised row with battery None and connected false, never
+/// 0 % and never a dropped device.
+fn asus_rog_audio_candidate(
+    row: &vov_core::protocols::asus_rog_audio::Row,
+    info: &hid::DeviceInfo,
+    answer: Result<vov_core::protocols::Reading, String>,
+) -> (Candidate, Option<String>) {
+    let error_line = answer
+        .as_ref()
+        .err()
+        .map(|error| format!("asus-rog-audio {}: {error}", info.label()));
+    let (battery, charge_flag, connected, sampled_at_ms, note) = match answer {
+        Ok(reading) => (
+            Some(reading.battery as i32),
+            reading.charging,
+            true,
+            Some(vov_core::rules::now_millis().max(0) as u64),
+            reading.note,
+        ),
+        Err(error) => (
+            None,
+            None,
+            false,
+            None,
+            format!(
+                "{} recognised; battery query did not answer: {error}",
+                row.name_en
+            ),
+        ),
+    };
+    let candidate = Candidate {
+        id: format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        ),
+        vidpid: info.vidpid(),
+        product: if info.product.is_empty() {
+            row.name_en.to_string()
+        } else {
+            info.product.clone()
+        },
+        name_zh: row.name_zh.to_string(),
+        name_en: row.name_en.to_string(),
+        instance: info.key.clone(),
+        protocol: vov_core::protocols::asus_rog_audio::ID.to_string(),
+        kind: "headset".to_string(),
+        model_key: None,
+        conn: row.conn.to_string(),
+        battery,
+        charge_flag,
+        trust: row.trust.to_string(),
+        connected,
+        sampled_at_ms,
+        note,
+    };
+    (candidate, error_line)
+}
+
+/// Collections of one ASUS ROG direct / SpeedNova mouse that pass the exact
+/// VID:PID, vendor collection, interface and report-length guard.
+fn asus_rog_mouse_choices<'a>(
+    row: &vov_core::protocols::asus_rog_mouse::Row,
+    collections: &'a [hid::DeviceInfo],
+) -> Vec<&'a hid::DeviceInfo> {
+    collections
+        .iter()
+        .filter(|info| {
+            vov_core::protocols::asus_rog_mouse::collection_matches(
+                row,
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                hid::interface_number(&info.path),
+                info.input_len,
+                info.output_len,
+            )
+        })
+        .collect()
+}
+
+fn asus_rog_mouse_groups<'a>(
+    collections: &'a [hid::DeviceInfo],
+) -> Vec<(
+    &'static vov_core::protocols::asus_rog_mouse::Row,
+    Vec<&'a hid::DeviceInfo>,
+)> {
+    vov_core::protocols::asus_rog_mouse::ROWS
+        .iter()
+        .filter_map(|row| {
+            let choices = asus_rog_mouse_choices(row, collections);
+            (!choices.is_empty()).then_some((row, choices))
+        })
+        .collect()
+}
+
+/// Build the one candidate row for an ASUS ROG mouse. A silent wired mouse or
+/// asleep receiver still gets its recognised row with battery None.
+fn asus_rog_mouse_candidate(
+    row: &vov_core::protocols::asus_rog_mouse::Row,
+    info: &hid::DeviceInfo,
+    answer: Result<vov_core::protocols::Reading, String>,
+) -> (Candidate, Option<String>) {
+    let error_line = answer
+        .as_ref()
+        .err()
+        .map(|error| format!("asus-rog-mouse {}: {error}", info.label()));
+    let (battery, charge_flag, connected, sampled_at_ms, note) = match answer {
+        Ok(reading) => (
+            Some(reading.battery as i32),
+            reading.charging,
+            true,
+            Some(vov_core::rules::now_millis().max(0) as u64),
+            reading.note,
+        ),
+        Err(error) => (
+            None,
+            None,
+            false,
+            None,
+            format!(
+                "{} recognised; battery query did not answer: {error}",
+                row.name_en
+            ),
+        ),
+    };
+    let candidate = Candidate {
+        id: format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        ),
+        vidpid: info.vidpid(),
+        product: if info.product.is_empty() {
+            row.name_en.to_string()
+        } else {
+            info.product.clone()
+        },
+        name_zh: row.name_zh.to_string(),
+        name_en: row.name_en.to_string(),
+        instance: info.key.clone(),
+        protocol: vov_core::protocols::asus_rog_mouse::ID.to_string(),
+        kind: "mouse".to_string(),
+        model_key: None,
+        conn: row.conn.to_string(),
+        battery,
+        charge_flag,
+        trust: "documented".to_string(),
+        connected,
+        sampled_at_ms,
+        note,
+    };
+    (candidate, error_line)
+}
 
 /// Candidates for Xbox pads exposed through XInput 1.4 (USB cable or the Xbox
 /// Wireless Adapter). XInput publishes no percentage: wireless pads only have
@@ -4537,6 +4827,88 @@ pub fn scan() -> Scan {
         }
     }
 
+    // 3.85 ASUS ROG headsets. GearLink: Delta II (1AFA / 1D41), Pelta
+    //      dongle (1B84) + USB-C wired (1B82), Cetra SpeedNova (1AD3) on
+    //      FF00:0001 interface 3 with exactly 64/64-byte reports; read-only
+    //      `CC 12 07` battery and optional `CC 12 08` charging. Strix Go 2.4
+    //      (18D6 dongle / 18D7 USB) uses the single feature-report 0xFF
+    //      status request and is a 25 % voltage estimate (trust=estimated).
+    //      A silent/asleep headset still yields its recognised row with
+    //      battery None (shown as —), never 0 %. Pelta's two endpoint rows
+    //      share the same display name so merge_transports folds them into
+    //      one logical device when both are present.
+    for (row, choices) in asus_rog_audio_groups(&collections) {
+        let choices = choices
+            .into_iter()
+            .filter(|info| !consumed.contains(&info.path))
+            .collect::<Vec<_>>();
+        if choices.is_empty() {
+            continue;
+        }
+        let mut picked: Option<(&hid::DeviceInfo, Result<vov_core::protocols::Reading, String>)> =
+            None;
+        for info in &choices {
+            let attempt = crate::asus_rog_audio_io::query(row, info);
+            let ok = attempt.is_ok();
+            if picked.is_none() || ok {
+                picked = Some((*info, attempt));
+            }
+            if ok {
+                break;
+            }
+        }
+        let Some((info, answer)) = picked else { continue };
+        let (candidate, error_line) = asus_rog_audio_candidate(row, info, answer);
+        if let Some(error_line) = error_line {
+            errors.push(error_line);
+        }
+        devices.push(candidate);
+        for other in &collections {
+            if other.vid == info.vid && other.pid == info.pid {
+                consumed.insert(other.path.clone());
+            }
+        }
+    }
+
+    // 3.86 ASUS ROG direct / SpeedNova mice. Wired Harpe Ace Mini (1B63) and
+    //      Keris II Ace (1B16): MI_00 FF01:0001 65/65-byte, unnumbered report
+    //      0, `00 12 07` + zeros. Harpe II Ace over the SpeedNova 8K receiver
+    //      (1AD0, MI_02) and Gladius IV Ace (1DBF, MI_03): FF01:0001
+    //      64/64-byte, report 3, `03 12 07` + zeros. Never overlaps asus_omni
+    //      (1ACE / 1C24 / 1A70) or the 65/65 asus_rog keyboard rows.
+    for (row, choices) in asus_rog_mouse_groups(&collections) {
+        let choices = choices
+            .into_iter()
+            .filter(|info| !consumed.contains(&info.path))
+            .collect::<Vec<_>>();
+        if choices.is_empty() {
+            continue;
+        }
+        let mut picked: Option<(&hid::DeviceInfo, Result<vov_core::protocols::Reading, String>)> =
+            None;
+        for info in &choices {
+            let attempt = crate::asus_rog_mouse_io::query(row, info);
+            let ok = attempt.is_ok();
+            if picked.is_none() || ok {
+                picked = Some((*info, attempt));
+            }
+            if ok {
+                break;
+            }
+        }
+        let Some((info, answer)) = picked else { continue };
+        let (candidate, error_line) = asus_rog_mouse_candidate(row, info, answer);
+        if let Some(error_line) = error_line {
+            errors.push(error_line);
+        }
+        devices.push(candidate);
+        for other in &collections {
+            if other.vid == info.vid && other.pid == info.pid {
+                consumed.insert(other.path.clone());
+            }
+        }
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
@@ -5741,6 +6113,176 @@ mod tests {
         assert!(ok.sampled_at_ms.is_some());
         assert_eq!(ok.id, "hid-0b05-196b-ff00-1");
         assert!(error_line.is_none());
+    }
+
+    #[test]
+    fn asus_rog_audio_groups_only_take_the_documented_headset_collection() {
+        // Delta II: MI_03 FF00:0001 64/64. Other collections of the same
+        // headset, wrong interfaces and 65/65 channels are ignored.
+        let good = hid_info(0x0B05, 0x1AFA, 0xFF00, 0x0001, 64, 64, "ROG DELTA II", r"\\?\hid#vid_0b05&pid_1afa&mi_03&col01#a", "a1");
+        let other_iface = hid_info(0x0B05, 0x1AFA, 0xFF00, 0x0001, 64, 64, "ROG DELTA II", r"\\?\hid#vid_0b05&pid_1afa&mi_02&col01#a", "a2");
+        let other_len = hid_info(0x0B05, 0x1AFA, 0xFF00, 0x0001, 65, 65, "ROG DELTA II", r"\\?\hid#vid_0b05&pid_1afa&mi_03&col02#a", "a3");
+        let standard = hid_info(0x0B05, 0x1AFA, 0x0001, 0x0000, 8, 0, "ROG DELTA II", r"\\?\hid#vid_0b05&pid_1afa&mi_00#a", "a4");
+        let collections = [good.clone(), other_iface, other_len, standard];
+        let groups = asus_rog_audio_groups(&collections);
+        assert_eq!(groups.len(), 1, "one row for the Delta II");
+        assert_eq!(groups[0].0.pid, 0x1AFA);
+        assert_eq!(groups[0].0.name_en, "ROG Delta II");
+        assert_eq!(groups[0].1.len(), 1);
+        assert_eq!(groups[0].1[0].input_len, 64);
+        assert_eq!(groups[0].1[0].usage_page, 0xFF00);
+        // An Omni receiver channel / keyboard collection never qualifies.
+        let omni = hid_info(0x0B05, 0x1ACE, 0xFF00, 0x0001, 64, 64, "ROG OMNI RECEIVER", r"\\?\hid#vid_0b05&pid_1ace&mi_02&col02#a", "omni");
+        let kb = hid_info(0x0B05, 0x196B, 0xFF00, 0x0001, 65, 65, "ROG CLAYMORE II", r"\\?\hid#vid_0b05&pid_196b&mi_01&col01#a", "kb");
+        assert!(asus_rog_audio_groups(&[omni, kb]).is_empty());
+
+        // Strix Go 2.4 (18D6 / 18D7): feature report 64 or 65 bytes on
+        // MI_03 FF00:0001; its feature channel can exist without input/output.
+        for pid in [0x18D6u16, 0x18D7] {
+            let mut strix = hid_info(0x0B05, pid, 0xFF00, 0x0001, 0, 0, "ROG STRIX GO 2.4", r"\\?\hid#vid_0b05&pid_18d6&mi_03&col01#a", "s1");
+            strix.pid = pid;
+            strix.feature_len = 64;
+            assert_eq!(asus_rog_audio_groups(&[strix]).len(), 1);
+        }
+        let mut short = hid_info(0x0B05, 0x18D6, 0xFF00, 0x0001, 0, 0, "ROG STRIX GO 2.4", r"\\?\hid#vid_0b05&pid_18d6&mi_03&col01#a", "s2");
+        short.feature_len = 23;
+        assert!(asus_rog_audio_groups(&[short]).is_empty());
+    }
+
+    #[test]
+    fn asus_rog_audio_failed_query_emits_a_recognised_headset_without_zero_percent() {
+        let row = vov_core::protocols::asus_rog_audio::row_for(0x1AFA).unwrap();
+        let info = hid_info(0x0B05, 0x1AFA, 0xFF00, 0x0001, 64, 64, "ROG DELTA II", r"\\?\hid#vid_0b05&pid_1afa&mi_03&col01#a", "a1");
+        let (failed, error_line) = asus_rog_audio_candidate(row, &info, Err("E_ASUS_ROG_AUDIO: FF AA".to_string()));
+        assert_eq!(failed.protocol, "asus-rog-audio");
+        assert_eq!(failed.kind, "headset");
+        assert_eq!(failed.name_zh, "ROG 棱镜 2");
+        assert_eq!(failed.name_en, "ROG Delta II");
+        assert_eq!(failed.vidpid, "0B05:1AFA");
+        assert_eq!(failed.id, "hid-0b05-1afa-ff00-1");
+        assert_eq!(failed.battery, None, "a silent headset is never 0%");
+        assert_eq!(failed.charge_flag, None);
+        assert!(!failed.connected);
+        assert_eq!(failed.sampled_at_ms, None);
+        assert!(failed.note.contains("recognised"));
+        assert!(failed.note.contains("ROG Delta II"));
+        assert!(error_line.unwrap().starts_with("asus-rog-audio "));
+
+        let ok_input = hid_info(0x0B05, 0x1B84, 0xFF00, 0x0001, 64, 64, "ROG Pelta", r"\\?\hid#vid_0b05&pid_1b84&mi_03&col03#a", "p1");
+        let pelta = vov_core::protocols::asus_rog_audio::row_for(0x1B84).unwrap();
+        let reading = vov_core::protocols::Reading::new(64, Some(true), "ROG Pelta: 64%".to_string());
+        let (ok, error_line) = asus_rog_audio_candidate(pelta, &ok_input, Ok(reading));
+        assert_eq!(ok.battery, Some(64));
+        assert_eq!(ok.charge_flag, Some(true));
+        assert!(ok.connected);
+        assert!(ok.sampled_at_ms.is_some());
+        assert_eq!(ok.id, "hid-0b05-1b84-ff00-1");
+        assert_eq!(ok.trust, "documented");
+        assert_eq!(ok.model_key, None, "the shared display name drives Pelta transport merging");
+        assert!(error_line.is_none());
+
+        // Strix Go rows are estimates, never presented as exact measurements.
+        let strix_row = vov_core::protocols::asus_rog_audio::row_for(0x18D6).unwrap();
+        let mut strix_info = hid_info(0x0B05, 0x18D6, 0xFF00, 0x0001, 0, 0, "ROG STRIX GO 2.4", r"\\?\hid#vid_0b05&pid_18d6&mi_03&col01#a", "s1");
+        strix_info.feature_len = 64;
+        let estimate = vov_core::protocols::Reading::new(50, Some(false), "ROG Strix Go 2.4: ~50%".to_string());
+        let (est, _) = asus_rog_audio_candidate(strix_row, &strix_info, Ok(estimate));
+        assert_eq!(est.trust, "estimated");
+        assert_eq!(est.kind, "headset");
+    }
+
+    #[test]
+    fn pelta_dongle_and_wired_rows_fold_into_one_logical_headset_and_wired_reading_wins() {
+        let rf = vov_core::protocols::asus_rog_audio::row_for(0x1B84).unwrap();
+        let usb = vov_core::protocols::asus_rog_audio::row_for(0x1B82).unwrap();
+        let rf_info = hid_info(0x0B05, 0x1B84, 0xFF00, 0x0001, 64, 64, "ROG Pelta", r"\\?\hid#vid_0b05&pid_1b84&mi_03&col03#a", "p1");
+        let usb_info = hid_info(0x0B05, 0x1B82, 0xFF00, 0x0001, 64, 64, "ROG Pelta", r"\\?\hid#vid_0b05&pid_1b82&mi_03&col03#b", "p2");
+        let (rf_row, _) = asus_rog_audio_candidate(rf, &rf_info, Ok(vov_core::protocols::Reading::new(40, Some(false), "rf 40".to_string())));
+        let (usb_row, _) = asus_rog_audio_candidate(usb, &usb_info, Ok(vov_core::protocols::Reading::new(67, Some(true), "usb 67".to_string())));
+        assert_eq!(rf_row.id, "hid-0b05-1b84-ff00-1");
+        assert_eq!(usb_row.id, "hid-0b05-1b82-ff00-1");
+        assert_eq!(rf_row.logical_model_key(), usb_row.logical_model_key());
+        let merged = merge_transports(vec![usb_row, rf_row]);
+        assert_eq!(merged.len(), 1, "Pelta cable and dongle are one device");
+        assert_eq!(merged[0].id, "hid-0b05-1b84-ff00-1", "receiver row keeps its id");
+        assert_eq!(merged[0].conn, "usb", "the newer / wired reading supplies the live link");
+        assert_eq!(merged[0].battery, Some(67));
+        assert_eq!(merged[0].charge_flag, Some(true));
+        // Two Pelta receivers stay two rows (ambiguous same-transport twins).
+        let (rf_a, _) = asus_rog_audio_candidate(rf, &rf_info, Ok(vov_core::protocols::Reading::new(40, Some(false), "a".to_string())));
+        let mut rf_b_info = rf_info.clone();
+        rf_b_info.key = r"\\?\hid#vid_0b05&pid_1b84&mi_03#second".to_string();
+        let (rf_b, _) = asus_rog_audio_candidate(rf, &rf_b_info, Ok(vov_core::protocols::Reading::new(41, Some(false), "b".to_string())));
+        let (usb_c, _) = asus_rog_audio_candidate(usb, &usb_info, Ok(vov_core::protocols::Reading::new(67, Some(true), "usb".to_string())));
+        assert_eq!(merge_transports(vec![rf_a, rf_b, usb_c]).len(), 3, "two receivers must not be merged with one cable");
+    }
+
+    #[test]
+    fn asus_rog_mouse_groups_require_exact_interface_lengths_and_owned_pid() {
+        // Harpe Ace Mini (wired): MI_00 FF01:0001 65/65.
+        let mini = hid_info(0x0B05, 0x1B63, 0xFF01, 0x0001, 65, 65, "ROG HARPE ACE MINI", r"\\?\hid#vid_0b05&pid_1b63&mi_00&col03#a", "m1");
+        // Keris II Ace wired shares the contract on its own PID.
+        let keris = hid_info(0x0B05, 0x1B16, 0xFF01, 0x0001, 65, 65, "ROG KERIS II ACE", r"\\?\hid#vid_0b05&pid_1b16&mi_00&col03#a", "m2");
+        // Harpe II Ace on SpeedNova 8K: MI_02 FF01:0001 64/64.
+        let harpe2 = hid_info(0x0B05, 0x1AD0, 0xFF01, 0x0001, 64, 64, "ROG HARPE II ACE", r"\\?\hid#vid_0b05&pid_1ad0&mi_02&col03#a", "m3");
+        // Gladius IV Ace: MI_03 FF01:0001 64/64; MI_02 must not be queried.
+        let gladius = hid_info(0x0B05, 0x1DBF, 0xFF01, 0x0001, 64, 64, "ROG GLADIUS IV ACE", r"\\?\hid#vid_0b05&pid_1dbf&mi_03&col03#a", "m4");
+        let gladius_wrong = hid_info(0x0B05, 0x1DBF, 0xFF01, 0x0001, 64, 64, "ROG GLADIUS IV ACE", r"\\?\hid#vid_0b05&pid_1dbf&mi_02&col03#a", "m5");
+        // Omni receiver channel, keyboard vendor channel and standard mouse
+        // collections must never be admitted by the ROG mouse table.
+        let omni = hid_info(0x0B05, 0x1ACE, 0xFF01, 0x0001, 64, 64, "ROG OMNI RECEIVER", r"\\?\hid#vid_0b05&pid_1ace&mi_02&col03#a", "omni");
+        let kb = hid_info(0x0B05, 0x196B, 0xFF00, 0x0001, 65, 65, "ROG CLAYMORE II", r"\\?\hid#vid_0b05&pid_196b&mi_01&col01#a", "kb");
+        let standard = hid_info(0x0B05, 0x1B63, 0x0001, 0x0002, 12, 0, "ROG HARPE ACE MINI", r"\\?\hid#vid_0b05&pid_1b63&mi_01#a", "m6");
+        let collections = [mini, keris, harpe2, gladius, gladius_wrong, omni, kb, standard];
+        let groups = asus_rog_mouse_groups(&collections);
+        let pids: Vec<u16> = groups.iter().map(|(row, _)| row.pid).collect();
+        assert_eq!(pids, vec![0x1B63, 0x1B16, 0x1AD0, 0x1DBF]);
+        for (row, choices) in &groups {
+            assert_eq!(choices.len(), 1, "{:04X}", row.pid);
+            assert_eq!(choices[0].usage_page, 0xFF01);
+            assert_eq!(choices[0].usage, 0x0001);
+            assert_eq!(hid::interface_number(&choices[0].path), Some(row.interface));
+        }
+    }
+
+    #[test]
+    fn asus_rog_mouse_candidate_success_and_failure_never_invent_a_percentage() {
+        let row = vov_core::protocols::asus_rog_mouse::row_for(0x1B63).unwrap();
+        let info = hid_info(0x0B05, 0x1B63, 0xFF01, 0x0001, 65, 65, "ROG HARPE ACE MINI", r"\\?\hid#vid_0b05&pid_1b63&mi_00&col03#a", "m1");
+        let (failed, error_line) = asus_rog_mouse_candidate(row, &info, Err("E_ASUS_ROG_MOUSE: all-zero reply".to_string()));
+        assert_eq!(failed.protocol, "asus-rog-mouse");
+        assert_eq!(failed.kind, "mouse");
+        assert_eq!(failed.name_en, "ROG Harpe Ace Mini");
+        assert_eq!(failed.name_zh, "ROG 龙鳞 Ace Mini");
+        assert_eq!(failed.vidpid, "0B05:1B63");
+        assert_eq!(failed.id, "hid-0b05-1b63-ff01-1");
+        assert_eq!(failed.battery, None);
+        assert_eq!(failed.charge_flag, None);
+        assert!(!failed.connected);
+        assert_eq!(failed.sampled_at_ms, None);
+        assert!(failed.note.contains("recognised"));
+        assert!(error_line.unwrap().starts_with("asus-rog-mouse "));
+
+        let reading = vov_core::protocols::Reading::new(62, Some(false), "62%".to_string());
+        let (ok, error_line) = asus_rog_mouse_candidate(row, &info, Ok(reading));
+        assert_eq!(ok.battery, Some(62));
+        assert_eq!(ok.charge_flag, Some(false));
+        assert!(ok.connected);
+        assert!(ok.sampled_at_ms.is_some());
+        assert_eq!(ok.trust, "documented");
+        assert!(error_line.is_none());
+
+        // The SpeedNova receiver row lands on its FF01 id, with its own name.
+        let harpe = vov_core::protocols::asus_rog_mouse::row_for(0x1AD0).unwrap();
+        let harpe_info = hid_info(0x0B05, 0x1AD0, 0xFF01, 0x0001, 64, 64, "ROG HARPE II ACE", r"\\?\hid#vid_0b05&pid_1ad0&mi_02&col03#a", "m3");
+        let (c, _) = asus_rog_mouse_candidate(harpe, &harpe_info, Ok(vov_core::protocols::Reading::new(53, Some(false), "53%".to_string())));
+        assert_eq!(c.id, "hid-0b05-1ad0-ff01-1");
+        assert_eq!(c.conn, "rf");
+        assert_eq!(c.name_en, "ROG Harpe II Ace");
+        // A mouse on cable and receiver with different names would stay two rows;
+        // our exact rows have distinct names, so only same PID/transport twins fold.
+        assert_ne!(row.name_en, harpe.name_en);
+        assert_ne!(row.pid, harpe.pid);
     }
 
 
