@@ -58,7 +58,10 @@
     statsDev: null,
     metrics: null,
     metricsError: null,
-    metricsAsked: false,
+    metricsBusy: false,
+    metricsSettled: false,
+    navLock: '',
+    navLockUntil: 0,
     bootError: null,
     // vov_taskbar_metrics is the one width/side/theme the real band lays its
     // slots out in. null until it answers: the preview keeps the band empty
@@ -1096,8 +1099,7 @@
         row(t('ringStyle'), seg('ringStyle', prefs.ringStyle,
           [['continuous', t('ringContinuous')], ['segmented', t('ringSegmented')]])) +
         row(t('pairedName'), sw('toggle', 'pairedName', !!prefs.pairedName, t('pairedName'))) +
-        row(t('lookDual'), sw('toggle', 'dualScreen', !!prefs.dualScreen, t('lookDual')),
-          L('本机只有一块屏；双屏显示未实机验证。', 'One display on this machine; dual-screen is unverified.'))) +
+        row(t('lookDual'), sw('toggle', 'dualScreen', !!prefs.dualScreen, t('lookDual')))) +
       '</section>';
   }
 
@@ -1204,8 +1206,7 @@
           '<input class="tinput" type="time" data-act="dndTo" value="' + esc(prefs.dndTo || '08:00') +
           '" aria-label="' + esc(t('alertDnd') + ' \u00b7 ' + t('to')) + '">' +
           '</div>' +
-          '<span class="mini msg">' + esc(dndNow ? t('notifDnd') : L('当前不在免打扰时段', 'Not in quiet hours now')) +
-          '</span>' + msgHtml('dnd'))) +
+          (dndNow ? '<span class="mini msg">' + esc(t('notifDnd')) + '</span>' : '') + msgHtml('dnd'))) +
       grp(L('场景', 'Context'),
         row(t('alertGame'), sw('toggle', 'gameDefer', !!prefs.gameDefer, t('alertGame')))) +
       '</section>';
@@ -1349,7 +1350,7 @@
       });
       var avg = Math.round(sum / recorded.length);
       var perDay = device.drain ? (device.drain * 24) : null;
-      var sleepPerDay = device.sleepSamples > 0 && device.sleepDrain > 0 ? (device.sleepDrain * 24) : null;
+      var standby = RP.standby(device);
       var totalSamples = recorded.reduce(function (n, slot) { return n + (slot.samples || 0); }, 0);
       var sampleText = totalSamples > 0 ? L(' · 共 ' + totalSamples + ' 次读数', ' · ' + totalSamples + ' readings') : '';
       var threshold = RP.getPref('threshold') || 20;
@@ -1370,18 +1371,8 @@
           (high > low ? ' <span class="mini">' + low + '\u2013' + high + '%</span>' : '') + '</b></div>' +
         '<div class="fact"><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' +
           esc(perDay ? t('statsPerDay', { n: perDay.toFixed(1) }) : '\u2014') +
-          // 待机耗电一直显示：以前「学到才显示」，用户看到的是「功能没了」。
-          // 没数据时说清楚差什么，而不是把整行藏起来。
-          // 卡片宽度有限，`.fact b` 又是 nowrap + ellipsis：文案一旦超长就被截成
-          // 「待机 — 需一次 ≥ 2…」，用户看到的是三个点（2026-12-14 实测）。
-          // 这里只放得下短句，完整条件放进 title。
-          '<br><span class="mini" title="' +
-          esc(L('设备睡着至少 20 分钟、醒来后电量掉了 1% 以上才能学到', 'needs one sleep of 20 min+ that loses at least 1%')) + '">' +
-          esc(L('待机 ', 'standby ')) +
-          (sleepPerDay
-            ? sleepPerDay.toFixed(1) + '% / ' + esc(L('天', 'day'))
-            : '\u2014') +
-          '</span>' +
+          '<br><span class="mini standby" data-standby title="' + esc(standby.title) + '">' +
+          esc(standby.text) + '</span>' +
           '</b></div>' +
         '<div class="fact"><em>' + esc(t('statsLeft')) + '</em><b class="sm">' +
           esc(RP.remainShort(device) || '\u2014') + '</b></div>' +
@@ -1391,7 +1382,7 @@
     }
 
     var deviceOptions = list.slice(0, 5).map(function (item) {
-      return [item.id, brandOf(item).abbr, RP.nameOf(item)];
+      return [item.id, RP.nameOf(item)];
     });
 
     return '<section class="sec" id="sec-stats">' +
@@ -1400,9 +1391,8 @@
       grp(L('范围', 'Range'),
         row(t('statsRange'), seg('statsRange', ui.statsRange, [[7, t('days7')], [14, t('days14')]])) +
         row(t('devices'), deviceOptions.length
-          ? seg('statsDev', ui.statsDev, deviceOptions, 'mono', t('devices'))
-          : '<span class="mini">' + esc(t('noDevices')) + '</span>',
-          device ? RP.nameOf(device) : '')) +
+          ? seg('statsDev', ui.statsDev, deviceOptions, 'names', t('devices'))
+          : '<span class="mini">' + esc(t('noDevices')) + '</span>')) +
       '<div class="grp">' + body + '</div>' +
       '</section>';
   }
@@ -1559,6 +1549,8 @@
     var section = document.getElementById('sec-' + id);
     if (!section) return;
     ui.section = id;
+    ui.navLock = id;
+    ui.navLockUntil = Date.now() + 900;
     markRail();
     RP.settingsPage(id);
     if (id === 'about') loadMetrics();
@@ -1697,14 +1689,22 @@
   }
 
   function loadMetrics() {
-    if (ui.metricsAsked) return;
-    ui.metricsAsked = true;
+    if (ui.metricsBusy) return;
+    ui.metricsBusy = true;
     RP.appMetrics().then(function (metrics) {
+      ui.metricsBusy = false;
       ui.metrics = metrics || null;
       ui.metricsError = null;
       render();
+      /* The first answer can still include the burst that opened this settings
+         window. One refresh after that burst leaves the rolling window turns
+         the displayed idle CPU into the real idle value. */
+      if (!ui.metricsSettled) {
+        ui.metricsSettled = true;
+        window.setTimeout(loadMetrics, 1800);
+      }
     }).catch(function (error) {
-      ui.metricsAsked = false;
+      ui.metricsBusy = false;
       ui.metricsError = errText(error);
       render();
     });
@@ -2636,12 +2636,22 @@
     ticking = true;
     window.requestAnimationFrame(function () {
       ticking = false;
-      var top = doc.scrollTop + 90;
+      /* A nav click keeps its item lit while the smooth scroll is still moving. */
+      if (ui.navLock && Date.now() < ui.navLockUntil) return;
+      ui.navLock = '';
+      var max = doc.scrollHeight - doc.clientHeight;
       var current = PAGES[0].id;
-      PAGES.forEach(function (page) {
-        var section = document.getElementById('sec-' + page.id);
-        if (section && section.offsetTop <= top) current = page.id;
-      });
+      if (max > 0 && doc.scrollTop >= max - 2) {
+        /* The last section is shorter than the pane: its top never reaches the
+           scroll line, so the bottom of the scroll IS the last section. */
+        current = PAGES[PAGES.length - 1].id;
+      } else {
+        var top = doc.scrollTop + 90;
+        PAGES.forEach(function (page) {
+          var section = document.getElementById('sec-' + page.id);
+          if (section && section.offsetTop <= top) current = page.id;
+        });
+      }
       if (current === ui.section) return;
       ui.section = current;
       markRail();
@@ -2660,10 +2670,9 @@
     window.requestAnimationFrame(function () { RP.bootMark('void-paint'); });
     RP.settingsPage(ui.section);
     RP.on(function () { render(); });
-    /* Not here: vov_app_metrics samples the CPU for a full second, and that
-       one-second IPC stall used to run on every load of this page - including
-       the load a skin swap performs. It is read when the About section is
-       actually looked at (see scrollToSection / the scroll spy). */
+    /* The shell's rolling CPU sample makes this answer in milliseconds, so the
+       About values are fetched at boot and are already real when reached. */
+    loadMetrics();
     // Update status survives a page switch and a window reopen, so it is read
     // from the shell instead of being kept in this page only.
     RP.updateState().then(applyUpdate).catch(function () { /* no status yet */ });

@@ -49,6 +49,7 @@
     metrics: null,
     metricsErr: '',
     metricsAt: 0,
+    metricsSettled: false,
     /* The real band's width in CSS px, from vov_taskbar_metrics (the hosted
        window's outer size / scale factor). 0 means "not measured yet": the band
        previews then draw nothing for a frame or two instead of guessing 543 and
@@ -920,8 +921,7 @@
     h += card(L('显示与主题', 'Display & theme'),
       row('dualScreen', t('lookDual'), tgl('dualScreen', t('lookDual')), '') +
       note('双屏开关目前只保存偏好，窗口与托盘的绘制还没有读取它。',
-        'The dual-screen switch only saves its preference; the window and tray drawing do not read it yet.') +
-      note('本机只有一块屏，双屏未真机验证。', 'Dual-screen is unproven: this machine has one display.'), '');
+        'The dual-screen switch only saves its preference; the window and tray drawing do not read it yet.'), '');
     return h;
   }
 
@@ -1197,8 +1197,8 @@
       segLocal('statsRange', days, [[7, t('days7')], [14, t('days14')]])) +
       row('statsDev', t('devices'),
         segLocal('statsDev', d ? d.id : '', list.slice(0, 5).map(function (x) {
-          return [x.id, RP.brandOf(x).abbr];
-        }), true), '');
+          return [x.id, RP.nameOf(x)];
+        }), false), '');
     var recorded = hist.filter(function (x) { return x.recorded; });
     if (!d || pct === '\u2014' || !recorded.length) {
       return card(t('statsCurve'), controls + statsProgress(d));
@@ -1213,7 +1213,7 @@
     });
     var avg = Math.round(sum / recorded.length);
     var drainDay = d.drain ? d.drain * 24 : 0;
-    var sleepDay = d.sleepSamples > 0 && d.sleepDrain > 0 ? d.sleepDrain * 24 : 0;
+    var standby = RP.standby(d);
     var totalSamples = recorded.reduce(function (n, x) { return n + (x.samples || 0); }, 0);
     var sampleText = totalSamples > 0 ? L(' · 共 ' + totalSamples + ' 次读数', ' · ' + totalSamples + ' readings') : '';
     var threshold = Number(RP.getPref('threshold'));
@@ -1236,11 +1236,8 @@
       (high > low ? ' <span class="mini">' + low + '\u2013' + high + '%</span>' : '') + '</b></div>' +
       '<div class="fact"><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' +
       (drainDay > 0 ? esc(t('statsPerDay', { n: drainDay.toFixed(1) })) : '\u2014') +
-      '<br><span class="mini" title="' +
-      esc(L('设备睡着至少 20 分钟、醒来后电量掉了 1% 以上才能学到', 'needs one sleep of 20 min+ that loses at least 1%')) + '">' +
-      esc(L('待机 ', 'standby ')) +
-      (sleepDay > 0 ? sleepDay.toFixed(1) + '% / ' + esc(L('天', 'day')) : '\u2014') +
-      '</span>' +
+      '<br><span class="mini standby" data-standby title="' + esc(standby.title) + '">' +
+      esc(standby.text) + '</span>' +
       '</b></div>' +
       '<div class="fact"><em>' + esc(t('statsLeft')) + '</em><b>' + esc(RP.remainShort(d) || '\u2014') + '</b></div>' +
       '<div class="fact"><em>' + esc(L('已记录', 'Recorded')) + '</em><b>' + recorded.length + ' / ' + days + '</b></div>' +
@@ -1862,6 +1859,10 @@
       state.metrics = m || null;
       state.metricsErr = '';
       if (state.page === 'about') render();
+      if (!state.metricsSettled) {
+        state.metricsSettled = true;
+        window.setTimeout(function () { loadMetrics(true); }, 1800);
+      }
     }).catch(function (err) {
       state.metrics = null;
       state.metricsErr = errText(err);
@@ -2867,6 +2868,9 @@
     /* Tiles are measured, so a window resize (or a late font) moves them. */
     window.addEventListener('resize', function () { placeFormTiles(); });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { placeFormTiles(); });
+    /* The shell answers from a rolling CPU sample without sleeping, so keep the
+       About numbers warm before that page is opened. */
+    loadMetrics(false);
     if (state.page === 'about') loadMetrics(true);
     render();
     RP.settingsPage(state.page);

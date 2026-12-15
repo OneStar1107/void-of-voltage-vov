@@ -40,7 +40,7 @@
   /* ---------------- state that must survive a re-render ---------------- */
   var ui = {
     boot: false, fatal: false, renaming: null, renameDraft: '', statsDays: 7, statsDev: null,
-    metrics: null, metricsState: 0, resetArmed: false, focusKey: null, cur: 'devices',
+    metrics: null, metricsState: 0, metricsBusy: false, metricsSettled: false, resetArmed: false, focusKey: null, cur: 'devices',
     // vov_taskbar_metrics: the one width/side/theme the real band lays its slots
     // out in. null until it answers; the plate then draws an em dash instead of a
     // guessed row (the old 543 default was the source of the drift).
@@ -817,8 +817,7 @@
     h += cl(lab('ringStyle'), seg('ringStyle', get('ringStyle'), [['continuous', T('ringContinuous')], ['segmented', T('ringSegmented')]], T('ringStyle')));
     h += cl(lab('pairedName'), sw('pairedName', T('pairedName')));
     h += cl(lab('lookSkin'), skins, { wide: true, msg: 'skin' });
-    h += cl(lab('lookDual'), sw('dualScreen', T('lookDual')) +
-      mini(L('本机只有一块显示器，双屏未实机验证。', 'One display on this machine; dual display is untested on hardware.')));
+    h += cl(lab('lookDual'), sw('dualScreen', T('lookDual')));
     h += '</div></section>';
     return h;
   }
@@ -1020,13 +1019,8 @@
         (highAll > lowAll ? ' <i class="mini">' + lowAll + '\u2013' + highAll + '%</i>' : '') : '\u2014') + '</b></div>' +
       '<div><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' + (dev && dev.drain
         ? (dev.drain * 24).toFixed(1) + '<small>%</small> ' + esc(L('每天', 'a day')) : '\u2014') +
-        '<br><i class="mini" title="' +
-        esc(L('设备睡着至少 20 分钟、醒来后电量掉了 1% 以上才能学到', 'needs one sleep of 20 min+ that loses at least 1%')) + '">' +
-        esc(L('待机 ', 'standby ')) +
-        (dev && dev.sleepSamples > 0 && dev.sleepDrain > 0
-          ? (dev.sleepDrain * 24).toFixed(1) + '% ' + esc(L('每天', 'a day'))
-          : '\u2014') +
-        '</i>' + '</b></div>' +
+        '<br><i class="mini standby" data-standby title="' + esc(RP.standby(dev).title) + '">' +
+        esc(RP.standby(dev).text) + '</i>' + '</b></div>' +
       '<div><em>' + esc(T('statsLeft')) + '</em><b>' + (dev ? esc(RP.remainShort(dev) || '\u2014') : '\u2014') + '</b></div>' +
       '<div><em>' + esc(L('已记录', 'Recorded')) + '</em><b>' + (usable ? recorded.length + ' / ' + days : '\u2014') + '</b></div></div>';
     h += '</section>';
@@ -1184,6 +1178,11 @@
       if (!el) continue;
       if (el.getBoundingClientRect().top - top <= 80) best = SECTIONS[i][0];
     }
+    /* The last chapter is shorter than the pane, so its heading can never reach
+       the reading line. Reaching the bottom of the scroll means the last chapter. */
+    var maxScroll = scroller.scrollHeight - scroller.clientHeight;
+    if (maxScroll > 0 && scroller.scrollTop >= maxScroll - 2) best = SECTIONS[SECTIONS.length - 1][0];
+    var previous = ui.cur;
     ui.cur = best;
     RP.settingsPage(best);
     var links = document.querySelectorAll('.margin a');
@@ -1195,6 +1194,7 @@
       if (isOn) links[k].setAttribute('aria-current', 'true');
       else links[k].removeAttribute('aria-current');
     }
+    if (best === 'about' && previous !== 'about') loadMetrics();
   }
   function onScroll() {
     if (currentFrame) return;
@@ -1208,6 +1208,7 @@
     catch (e) { el.scrollIntoView(); }
     ui.cur = id;
     RP.settingsPage(id);
+    if (id === 'about') loadMetrics();
     updateCurrent();
   }
 
@@ -1219,13 +1220,20 @@
     }
   }
   function loadMetrics() {
-    if (ui.metricsState !== 0) return;
+    if (ui.metricsBusy) return;
+    ui.metricsBusy = true;
     ui.metricsState = 1;
     var p;
-    try { p = RP.appMetrics(); } catch (e) { ui.metricsState = 3; return; }
-    if (!p || !p.then) { ui.metricsState = 3; return; }
-    p.then(function (m) { ui.metrics = m || null; ui.metricsState = 2; applyMetrics(); },
-      function () { ui.metrics = null; ui.metricsState = 3; applyMetrics(); });
+    try { p = RP.appMetrics(); } catch (e) { ui.metricsBusy = false; ui.metricsState = 3; applyMetrics(); return; }
+    if (!p || !p.then) { ui.metricsBusy = false; ui.metricsState = 3; applyMetrics(); return; }
+    p.then(function (m) {
+      ui.metricsBusy = false; ui.metrics = m || null; ui.metricsState = 2; applyMetrics();
+      if (!ui.metricsSettled) {
+        ui.metricsSettled = true;
+        window.setTimeout(loadMetrics, 1800);
+      }
+    },
+      function () { ui.metricsBusy = false; ui.metrics = null; ui.metricsState = 3; applyMetrics(); });
   }
 
   /* ---------------- clipboard ---------------- */
@@ -2451,7 +2459,7 @@
   function boot() {
     ui.boot = true;
     render();
-    window.setTimeout(loadMetrics, 300);
+    loadMetrics();
     // Update state: whatever the shell already knows (a launch check may still be
     // running) plus every later vov://update event. A shell without the channel
     // leaves the row saying exactly that instead of offering a dead button.

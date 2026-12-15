@@ -1749,9 +1749,37 @@ impl StateStore {
         let mut drain = self.devices[index].drain;
         let mut sleep_drain = self.devices[index].sleep_drain;
         let mut sleep_samples = self.devices[index].sleep_samples;
+        let mut sleep_since = self.devices[index].sleep_since;
+        let mut sleep_last_ms = self.devices[index].sleep_last_ms;
+        let mut sleep_last_drop = self.devices[index].sleep_last_drop;
         let mut power_off_at = self.devices[index].power_off_at;
         if was_on_power && !now_on_power {
             power_off_at = event_ms;
+        }
+        // The standby window is measured from the moment the presence state
+        // really entered sleep (or, for rows written before sleepSince existed,
+        // from the last accepted reading) to the first fresh reading after
+        // waking. It is stored even when the level did not move: "slept 6 h 12 m,
+        // lost 0%" is a real measurement, not the same thing as "never slept".
+        let sleep_started = if sleep_since > 0 { sleep_since } else { before_at };
+        let waking = !asleep_now && (was_asleep || sleep_since > 0);
+        let sleep_minutes = if waking && sleep_started > 0 && event_ms > sleep_started {
+            (event_ms - sleep_started) as f64 / 60_000.0
+        } else {
+            0.0
+        };
+        if waking {
+            if let Some(level_now) = clamped {
+                if sleep_started > 0 && event_ms > sleep_started {
+                    sleep_last_ms = event_ms - sleep_started;
+                    sleep_last_drop = before_level
+                        .map(|from| (from - level_now).max(0))
+                        .unwrap_or(0);
+                }
+            }
+            sleep_since = 0;
+        } else if asleep_now && !was_asleep && sleep_since == 0 {
+            sleep_since = now_ms.max(1);
         }
         if let Some(level_value) = clamped {
             if let Some(from) = before_level.filter(|_| before_at > 0) {
@@ -1767,7 +1795,8 @@ impl StateStore {
                     && (power_off_at == 0 || before_at >= power_off_at)
                 {
                     if was_asleep {
-                        if let Some(learned) = curve::drain_per_hour(from, level_value, minutes) {
+                        let standby_minutes = if sleep_minutes >= 1.0 { sleep_minutes } else { minutes };
+                        if let Some(learned) = curve::drain_per_hour(from, level_value, standby_minutes) {
                             sleep_drain = curve::blend_drain(sleep_drain, learned);
                             sleep_samples = sleep_samples.saturating_add(1);
                         }
@@ -1825,6 +1854,9 @@ impl StateStore {
             || current.drain != drain
             || current.sleep_drain != sleep_drain
             || current.sleep_samples != sleep_samples
+            || current.sleep_since != sleep_since
+            || current.sleep_last_ms != sleep_last_ms
+            || current.sleep_last_drop != sleep_last_drop
             || current.power_off_at != power_off_at
             || (apply_identity
                 && !sample.provider.trim().is_empty()
@@ -1846,6 +1878,9 @@ impl StateStore {
             device.drain = drain;
             device.sleep_drain = sleep_drain;
             device.sleep_samples = sleep_samples;
+            device.sleep_since = sleep_since;
+            device.sleep_last_ms = sleep_last_ms;
+            device.sleep_last_drop = sleep_last_drop;
             device.power_off_at = power_off_at;
             if apply_identity && !sample.provider.trim().is_empty() {
                 device.provider = sample.provider.clone();
@@ -2774,6 +2809,9 @@ mod reorder_tests {
             power_off_at: 0,
             sleep_drain: 0.0,
             sleep_samples: 0,
+            sleep_since: 0,
+            sleep_last_ms: 0,
+            sleep_last_drop: 0,
         }
     }
 
@@ -2910,6 +2948,9 @@ mod reading_tests {
             power_off_at: 0,
             sleep_drain: 0.0,
             sleep_samples: 0,
+            sleep_since: 0,
+            sleep_last_ms: 0,
+            sleep_last_drop: 0,
         }
     }
 
@@ -3530,6 +3571,43 @@ mod reading_tests {
             device.sleep_drain
         );
         assert_eq!(device.drain_samples, 0, "a doze window is not active drain");
+    }
+
+    /// A sleep window is recorded with its real duration even when the level
+    /// did not move; that duration is what the stats card shows before a drain
+    /// rate can be learned. Entering sleep stamps sleepSince for the progress
+    /// display, and waking with a drop still teaches the standby rate over the
+    /// actual sleep window (not over the time since the last reading if that is
+    /// different).
+    #[test]
+    fn a_sleep_window_keeps_its_duration_even_without_a_drop() {
+        let hour = 3_600_000u64;
+        let t0 = 71_000_000u64;
+        let mut store = open_temp();
+        store.apply_reading("m1", &pass(Some(90), t0)).expect("measured");
+        // Two unanswered passes enter the asleep state and stamp sleepSince.
+        let silent = |now| {
+            ReadingUpdate::new(None, "documented", "test", now)
+                .with_online(false)
+                .with_asleep(true)
+                .with_transport(Transport::Rf {
+                    receiver_present: true,
+                })
+        };
+        store.apply_reading("m1", &silent(t0 + 60_001)).expect("silence 1");
+        assert!(!store.by_id("m1").expect("row").asleep, "one miss is not sleep");
+        let asleep_at = t0 + 120_001;
+        store.apply_reading("m1", &silent(asleep_at)).expect("asleep");
+        let device = store.by_id("m1").expect("row");
+        assert!(device.asleep, "the miss enters sleep");
+        assert_eq!(device.sleep_since, asleep_at, "sleepSince is stamped at entry");
+        // Waking six hours later with no level change still records the window.
+        store.apply_reading("m1", &pass(Some(90), asleep_at + 6 * hour)).expect("woke");
+        let device = store.by_id("m1").expect("row");
+        assert_eq!(device.sleep_last_ms, 6 * hour, "real standby duration");
+        assert_eq!(device.sleep_last_drop, 0);
+        assert_eq!(device.sleep_since, 0, "the next sleep starts a new window");
+        assert_eq!(device.sleep_samples, 0, "no drop means no invented rate");
     }
 
     /// The day record keeps how many readings it saw, so the chart can say how
@@ -4180,6 +4258,9 @@ mod history_tests {
             power_off_at: 0,
             sleep_drain: 0.0,
             sleep_samples: 0,
+            sleep_since: 0,
+            sleep_last_ms: 0,
+            sleep_last_drop: 0,
         }
     }
 

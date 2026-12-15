@@ -235,6 +235,19 @@ pub struct Device {
     pub sleep_drain: f64,
     #[serde(default, rename = "sleepSamples", skip_serializing_if = "is_zero_u32")]
     pub sleep_samples: u32,
+    /// When the current sleep started (ms since the epoch). 0 on rows written
+    /// before this field existed; the store then falls back to [Device::battery_at].
+    #[serde(default, rename = "sleepSince", skip_serializing_if = "is_zero")]
+    pub sleep_since: u64,
+    /// Duration of the last completed sleep window (from falling asleep to the
+    /// first fresh measurement after waking), in milliseconds. Recorded even
+    /// when the battery reading did not change, so the UI can show the real
+    /// standby duration before a drain rate is learned.
+    #[serde(default, rename = "sleepLastMs", skip_serializing_if = "is_zero")]
+    pub sleep_last_ms: u64,
+    /// Percent lost across that last completed sleep window (0 when unchanged).
+    #[serde(default, rename = "sleepLastDrop", skip_serializing_if = "is_zero_i32")]
+    pub sleep_last_drop: i32,
     /// When the row last left power, in ms since the epoch. A discharge sample
     /// only counts when the earlier level was measured after this instant, so a
     /// drop that spans a charge session can never be read as runtime.

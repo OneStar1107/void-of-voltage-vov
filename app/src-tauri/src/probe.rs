@@ -807,6 +807,9 @@ pub async fn vov_wizard_finish(
                 power_off_at: 0,
                 sleep_drain: 0.0,
                 sleep_samples: 0,
+                sleep_since: 0,
+                sleep_last_ms: 0,
+                sleep_last_drop: 0,
             };
             store
                 .upsert_device(device)
@@ -1503,6 +1506,9 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                     power_off_at: 0,
                     sleep_drain: 0.0,
                     sleep_samples: 0,
+                    sleep_since: 0,
+                    sleep_last_ms: 0,
+                    sleep_last_drop: 0,
                 };
                 let id = candidate.id.clone();
                 touched.insert(id.clone());

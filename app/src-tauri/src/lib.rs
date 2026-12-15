@@ -673,6 +673,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .setup(|app| {
             use tauri::Manager;
             boot::mark("setup-enter");
+            // Rolling CPU sample for the About page: started before any window so
+            // the first About read is already a cached millisecond answer.
+            crate::metrics::prime();
             migrate_tray_devices(app.handle());
             let snapshot = {
                 let state = app.state::<AppState>();

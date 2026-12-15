@@ -123,7 +123,7 @@ h1.title{font: 400 44/1.06 var(--serif);letter-spacing:-.02em;margin:14px 0 0;te
 .nums button:hover:after{background:var(--line2)}
 .nums button.on{color:var(--ink)}
 .nums button.on:after{background:var(--ink)}
-.nums button .nmx{display:inline-block;max-width:96px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+.nums button .nmx{display:inline-block;vertical-align:bottom}
 .btn{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid #8A8A85;border-radius:3px;background:#fff;
   font: 400 11.5px/1.35 var(--sans);color:var(--ink);transition:border-color var(--t),background var(--t);white-space:nowrap}
 .btn:hover{border-color:var(--ink)}

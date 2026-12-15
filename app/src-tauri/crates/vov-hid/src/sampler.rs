@@ -446,6 +446,9 @@ mod tests {
             power_off_at: 0,
             sleep_drain: 0.0,
             sleep_samples: 0,
+            sleep_since: 0,
+            sleep_last_ms: 0,
+            sleep_last_drop: 0,
         }
     }
 
