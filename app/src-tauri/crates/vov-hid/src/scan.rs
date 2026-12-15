@@ -792,6 +792,44 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            if vov_core::protocols::mchose_glw::is_candidate(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                info.input_len,
+                info.output_len,
+                &info.product,
+            ) {
+                return Some(match crate::mchose_glw_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if let Some(row) = vov_core::protocols::vgn_kc2::row_for(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+            ) {
+                if info.input_len == vov_core::protocols::vgn_kc2::REPORT_LEN
+                    && info.output_len == vov_core::protocols::vgn_kc2::REPORT_LEN
+                    && vov_core::protocols::vgn_kc2::interface_matches(row, &info.path)
+                {
+                    return Some(match crate::vgn_kc2_io::query(&info) {
+                        Ok(reading) => QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        },
+                        Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    });
+                }
+            }
             if let Ok(Some(strength)) = crate::strength::read(&info) {
                 return Some(QuickReading {
                     battery: Some(strength.battery as i32),
@@ -824,6 +862,66 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         return Some(QuickReading { battery: None, charge: None, connected: false });
     }
     fallback
+}
+
+/// Exact GLW admission: identity/capacity gate plus one eligible collection in
+/// the interface group. Two matching collections are ambiguous, so nothing is
+/// sent for either (a collection-wide capacity cannot prove per-slot layout).
+fn mchose_glw_eligible(info: &hid::DeviceInfo, all: &[hid::DeviceInfo]) -> bool {
+    use vov_core::protocols::mchose_glw;
+    mchose_glw::is_candidate(
+        info.vid,
+        info.pid,
+        info.usage_page,
+        info.usage,
+        info.input_len,
+        info.output_len,
+        &info.product,
+    ) && all
+        .iter()
+        .filter(|other| {
+            other.key == info.key
+                && mchose_glw::is_candidate(
+                    other.vid,
+                    other.pid,
+                    other.usage_page,
+                    other.usage,
+                    other.input_len,
+                    other.output_len,
+                    &other.product,
+                )
+        })
+        .count()
+        == 1
+}
+
+/// VGN kc2 admission: exact VID:PID row, FFC1:0001, 64-byte input/output,
+/// documented interface number and one eligible collection in the group.
+fn vgn_kc2_eligible(
+    info: &hid::DeviceInfo,
+    all: &[hid::DeviceInfo],
+) -> Option<&'static vov_core::protocols::vgn_kc2::Row> {
+    use vov_core::protocols::vgn_kc2;
+    let row = vgn_kc2::row_for(info.vid, info.pid, info.usage_page, info.usage)?;
+    if info.input_len != vgn_kc2::REPORT_LEN
+        || info.output_len != vgn_kc2::REPORT_LEN
+        || !vgn_kc2::interface_matches(row, &info.path)
+    {
+        return None;
+    }
+    let count = all
+        .iter()
+        .filter(|other| {
+            other.key == info.key
+                && vgn_kc2::row_for(other.vid, other.pid, other.usage_page, other.usage)
+                    .is_some_and(|other_row| {
+                        vgn_kc2::interface_matches(other_row, &other.path)
+                            && other.input_len == vgn_kc2::REPORT_LEN
+                            && other.output_len == vgn_kc2::REPORT_LEN
+                    })
+        })
+        .count();
+    (count == 1).then_some(row)
 }
 
 /// Everything one scan found. Never fails: a device that cannot be read lands in
@@ -1980,6 +2078,103 @@ pub fn scan() -> Scan {
         }
     }
 
+    // 3.69 MCHOSE G87 V2 2.4G GLW read-only configuration path (3837:3033,
+    //      0001:0000, 64-byte payload in a 65-byte report with report ID 0).
+    //      The PID is shared, so the exact product name and capacities are
+    //      required; a second matching collection in the same interface group
+    //      makes the device ambiguous and nothing is sent. Commands 04/05 only.
+    for info in &collections {
+        if consumed.contains(&info.path) || !mchose_glw_eligible(info, &collections) {
+            continue;
+        }
+        let name = vov_core::protocols::mchose_glw::MODEL;
+        let (battery, charge_flag, note) = match crate::mchose_glw_io::query(info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("mchose-glw {}: {error}", info.label()));
+                (
+                    None,
+                    None,
+                    format!("{name} recognised; battery query did not answer: {error}"),
+                )
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() {
+                name.to_string()
+            } else {
+                info.product.clone()
+            },
+            name_zh: name.to_string(),
+            name_en: name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::mchose_glw::ID.to_string(),
+            kind: "keyboard".to_string(),
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
+    // 3.70 VGN kc2 wireless mouse receivers (391D:1A20..1A3C, 1A3E, FFC1:0001).
+    //      Numbered 64-byte Reports B3 06 -> B4 06, level at byte 20 low 7 bits;
+    //      charging unknown. The documented interface number is part of the
+    //      guard (1, except 0x1A3E on interface 2).
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = vgn_kc2_eligible(info, &collections) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::vgn_kc2_io::query(info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("vgn-kc2 {}: {error}", info.label()));
+                (
+                    None,
+                    None,
+                    format!("{} recognised; battery query did not answer: {error}", row.name),
+                )
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() {
+                row.name.to_string()
+            } else {
+                info.product.clone()
+            },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::vgn_kc2::ID.to_string(),
+            kind: "mouse".to_string(),
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
@@ -2452,5 +2647,89 @@ mod tests {
             candidate("ROG 夜魔 X", "ROG Azoth X", "keyboard", "rf", false),
         ];
         assert_eq!(merge_transports(devices).len(), 2);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn hid_info(
+        vid: u16,
+        pid: u16,
+        page: u16,
+        usage: u16,
+        input_len: u16,
+        output_len: u16,
+        product: &str,
+        path: &str,
+        key: &str,
+    ) -> hid::DeviceInfo {
+        hid::DeviceInfo {
+            path: path.to_string(),
+            key: key.to_string(),
+            vid,
+            pid,
+            product: product.to_string(),
+            usage_page: page,
+            usage,
+            input_len,
+            output_len,
+            feature_len: 0,
+        }
+    }
+
+    #[test]
+    fn mchose_glw_admission_requires_the_exact_product_and_a_unique_collection() {
+        let product = "MCHOSE G87 V2 2.4G";
+        let glw = hid_info(0x3837, 0x3033, 0x0001, 0x0000, 65, 65, product, r"\\?\hid#vid_3837&pid_3033&mi_01&col01#a", "group-a");
+        assert!(mchose_glw_eligible(&glw, &[glw.clone()]));
+        let other_product = hid_info(0x3837, 0x3033, 0x0001, 0x0000, 65, 65, "MCHOSE G75 V2 2.4G", r"\\?\hid#vid_3837&pid_3033&mi_01&col01#a", "group-a");
+        assert!(!mchose_glw_eligible(&other_product, &[other_product.clone()]));
+        let mut wrong = glw.clone();
+        wrong.output_len = 64;
+        assert!(!mchose_glw_eligible(&wrong, &[wrong.clone()]));
+        let mut wrong = glw.clone();
+        wrong.input_len = 66;
+        assert!(!mchose_glw_eligible(&wrong, &[wrong.clone()]));
+        let mut wrong = glw.clone();
+        wrong.usage = 0x0006;
+        assert!(!mchose_glw_eligible(&wrong, &[wrong.clone()]));
+        // A second matching collection in the same interface group is ambiguous.
+        let twin = hid_info(0x3837, 0x3033, 0x0001, 0x0000, 65, 65, product, r"\\?\hid#vid_3837&pid_3033&mi_01&col02#a", "group-a");
+        let both = [glw.clone(), twin.clone()];
+        assert!(!mchose_glw_eligible(&glw, &both));
+        assert!(!mchose_glw_eligible(&twin, &both));
+        // Two physical receivers with different interface groups stay separate.
+        let second = hid_info(0x3837, 0x3033, 0x0001, 0x0000, 65, 65, product, r"\\?\hid#vid_3837&pid_3033&mi_01&col01#b", "group-b");
+        let pair = [glw.clone(), second.clone()];
+        assert!(mchose_glw_eligible(&glw, &pair));
+        assert!(mchose_glw_eligible(&second, &pair));
+    }
+
+    #[test]
+    fn vgn_kc2_admission_checks_interface_lengths_and_collection_uniqueness() {
+        let path1 = r"\\?\hid#vid_391d&pid_1a20&mi_01&col01#a";
+        let kc2 = hid_info(0x391D, 0x1A20, 0xFFC1, 0x0001, 64, 64, "2.4G Receiver", path1, "group-a");
+        assert_eq!(vgn_kc2_eligible(&kc2, &[kc2.clone()]).map(|row| row.name), Some("VGN Dragonfly 3 Turbo"));
+        let wrong_interface = hid_info(0x391D, 0x1A20, 0xFFC1, 0x0001, 64, 64, "2.4G Receiver", r"\\?\hid#vid_391d&pid_1a20&mi_00&col01#a", "group-a");
+        assert!(vgn_kc2_eligible(&wrong_interface, &[wrong_interface.clone()]).is_none());
+        let mut wrong_len = kc2.clone();
+        wrong_len.input_len = 65;
+        assert!(vgn_kc2_eligible(&wrong_len, &[wrong_len.clone()]).is_none());
+        let mut wrong_len = kc2.clone();
+        wrong_len.output_len = 63;
+        assert!(vgn_kc2_eligible(&wrong_len, &[wrong_len.clone()]).is_none());
+        let rt_mi1 = hid_info(0x391D, 0x1A3E, 0xFFC1, 0x0001, 64, 64, "2.4G Receiver", r"\\?\hid#vid_391d&pid_1a3e&mi_01&col01#a", "group-a");
+        let rt_mi2 = hid_info(0x391D, 0x1A3E, 0xFFC1, 0x0001, 64, 64, "2.4G Receiver", r"\\?\hid#vid_391d&pid_1a3e&mi_02&col01#a", "group-a");
+        assert!(vgn_kc2_eligible(&rt_mi1, &[rt_mi1.clone()]).is_none());
+        assert_eq!(vgn_kc2_eligible(&rt_mi2, &[rt_mi2.clone()]).map(|row| row.name), Some("VGN Dragonfly 3 RT+"));
+        let unknown = hid_info(0x391D, 0x1A37, 0xFFC1, 0x0001, 64, 64, "2.4G Receiver", path1, "group-a");
+        assert!(vgn_kc2_eligible(&unknown, &[unknown.clone()]).is_none());
+        // A second eligible collection in the group makes both ambiguous.
+        let twin = hid_info(0x391D, 0x1A20, 0xFFC1, 0x0001, 64, 64, "2.4G Receiver", r"\\?\hid#vid_391d&pid_1a20&mi_01&col02#a", "group-a");
+        let both = [kc2.clone(), twin.clone()];
+        assert!(vgn_kc2_eligible(&kc2, &both).is_none());
+        assert!(vgn_kc2_eligible(&twin, &both).is_none());
+        // Another collection of the same device (standard mouse) does not count.
+        let standard = hid_info(0x391D, 0x1A20, 0x0001, 0x0002, 64, 0, "2.4G Receiver", r"\\?\hid#vid_391d&pid_1a20&mi_00&col01#a", "group-a");
+        let with_standard = [kc2.clone(), standard];
+        assert!(vgn_kc2_eligible(&kc2, &with_standard).is_some());
     }
 }

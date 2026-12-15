@@ -427,6 +427,8 @@ fn provider_label(protocol: &str) -> String {
         "aula-hfd" => "AULA · HFD AA10 / Sonix 20 01".to_string(),
         "atk-nano" => "ATK / VXE · 0xFF05 V2".to_string(),
         "skn-ultralink" => "SKN Ultra-Link · B3 06".to_string(),
+        "vgn-kc2" => "VGN kc2 · B3 06".to_string(),
+        "mchose-glw" => "MCHOSE · G87 V2 GLW config".to_string(),
         "razer-90b" => "Razer · 90-byte feature report".to_string(),
         "shanwan" => "ShanWan 手柄 · 仅识别（无公开电量协议）".to_string(),
         other if other.starts_with("adapter:") => {
