@@ -31,6 +31,7 @@ pub mod steelseries_io;
 pub mod bt_gatt;
 pub mod hid;
 pub mod hidpp_io;
+pub mod logitech_centurion_io;
 pub mod sampler;
 pub mod scan;
 pub mod strength;

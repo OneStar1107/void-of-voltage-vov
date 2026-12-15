@@ -64,7 +64,10 @@ const LONG_LEN: usize = 20;
 
 /// Software id this driver uses. HID++ multiplexes several callers over one
 /// feature through the low nibble of byte 3; a single reader can always use 0.
-const SOFTWARE_ID: u8 = 0x00;
+/// Non-zero HID++ software id: 0 is the notification software id in every
+/// reference implementation (Solaar 0x0B, LGSTrayEx 0x0A, OpenRGB 0x07,
+/// libratbag 0x08, G HUB 0x0D); 0x0C stays distinct from all of them.
+const SOFTWARE_ID: u8 = 0x0C;
 
 /// Root feature (0x0000), function 0: "which feature index owns this id?".
 const ROOT_FEATURE_INDEX: u8 = 0x00;
@@ -1334,7 +1337,7 @@ mod tests {
         let mut d = driver();
         assert_eq!(
             send(d.start()),
-            vec![0x10, 0xFF, 0x00, 0x10, 0x00, 0x00, 0x5A]
+            vec![0x10, 0xFF, 0x00, 0x1C, 0x00, 0x00, 0x5A]
         );
     }
 
@@ -1346,7 +1349,7 @@ mod tests {
         let _ = send(d.start());
         assert_eq!(
             send(d.feed(&ping_reply(DEV))),
-            vec![0x10, 0xFF, 0x00, 0x00, 0x10, 0x04, 0x00]
+            vec![0x10, 0xFF, 0x00, 0x0C, 0x10, 0x04, 0x00]
         );
     }
 
@@ -1358,7 +1361,7 @@ mod tests {
         let _ = send(open_slot(&mut d));
         assert_eq!(
             send(d.feed(&found(DEV, 0x08))),
-            vec![0x10, 0xFF, 0x08, 0x00, 0x00, 0x00, 0x00]
+            vec![0x10, 0xFF, 0x08, 0x0C, 0x00, 0x00, 0x00]
         );
     }
 
@@ -1371,7 +1374,7 @@ mod tests {
         let _ = send(open_slot(&mut d));
         assert_eq!(
             send(d.feed(&absent(DEV))),
-            vec![0x10, 0xFF, 0x00, 0x00, 0x10, 0x00, 0x00]
+            vec![0x10, 0xFF, 0x00, 0x0C, 0x10, 0x00, 0x00]
         );
     }
 
@@ -1406,7 +1409,7 @@ mod tests {
         let info_request = open_unified(&mut d, [0x0F, 0x03, 0x00]);
         assert_eq!(
             info_request,
-            vec![REPORT_SHORT, DEV, 0x08, 0x10, 0x00, 0x00, 0x00]
+            vec![REPORT_SHORT, DEV, 0x08, 0x1C, 0x00, 0x00, 0x00]
         );
         done(d.feed(&reply(DEV, 0x08, UNIFIED_FN_INFO, params)))
     }
@@ -1453,7 +1456,7 @@ mod tests {
         let _ = open_unified(&mut d, [0x0F, 0x03, 0x00]);
         assert_eq!(
             send(d.feed(&reply(DEV, 0x08, UNIFIED_FN_INFO, [0, 0x00, 0x00]))),
-            vec![0x10, DEV, 0x00, 0x00, 0x10, 0x00, 0x00]
+            vec![0x10, DEV, 0x00, 0x0C, 0x10, 0x00, 0x00]
         );
     }
 
@@ -1465,7 +1468,7 @@ mod tests {
         let info_request = open_unified(&mut d, [0x0F, 0x01, 0x00]);
         assert_eq!(
             info_request,
-            vec![REPORT_SHORT, DEV, 0x08, 0x10, 0x00, 0x00, 0x00]
+            vec![REPORT_SHORT, DEV, 0x08, 0x1C, 0x00, 0x00, 0x00]
         );
         let reading = done(d.feed(&reply(DEV, 0x08, UNIFIED_FN_INFO, [0, 0x04, 0x00])));
         assert_eq!(reading.battery, 60);
@@ -1479,7 +1482,7 @@ mod tests {
         let _ = open_unified(&mut d, [0x0F, 0x01, 0x00]);
         assert_eq!(
             send(d.feed(&reply(DEV, 0x08, UNIFIED_FN_INFO, [0, 0x00, 0x00]))),
-            vec![0x10, DEV, 0x00, 0x00, 0x10, 0x00, 0x00]
+            vec![0x10, DEV, 0x00, 0x0C, 0x10, 0x00, 0x00]
         );
     }
 
@@ -1507,11 +1510,11 @@ mod tests {
     fn status_feature_reports_a_discharging_level() {
         let mut d = driver();
         let request = walk_to_feature(&mut d, BATTERY_STATUS_FEATURE);
-        assert_eq!(request, vec![0x10, DEV, 0x00, 0x00, 0x10, 0x00, 0x00]);
+        assert_eq!(request, vec![0x10, DEV, 0x00, 0x0C, 0x10, 0x00, 0x00]);
         let level_request = send(d.feed(&found(DEV, 0x07)));
         assert_eq!(
             level_request,
-            vec![0x10, DEV, 0x07, 0x00, 0x00, 0x00, 0x00]
+            vec![0x10, DEV, 0x07, 0x0C, 0x00, 0x00, 0x00]
         );
         let reading = done(d.feed(&reply(DEV, 0x07, STATUS_FN_LEVEL, [62, 50, 0x00])));
         assert_eq!(reading.battery, 62);
@@ -1540,7 +1543,7 @@ mod tests {
         let _ = send(d.feed(&found(DEV, 0x07)));
         assert_eq!(
             send(d.feed(&reply(DEV, 0x07, STATUS_FN_LEVEL, [0, 0, 0x00]))),
-            vec![0x10, DEV, 0x00, 0x00, 0x10, 0x01, 0x00]
+            vec![0x10, DEV, 0x00, 0x0C, 0x10, 0x01, 0x00]
         );
     }
 
@@ -1568,7 +1571,7 @@ mod tests {
             let _ = send(d.feed(&found(DEV, 0x07)));
             assert_eq!(
                 send(d.feed(&reply(DEV, 0x07, STATUS_FN_LEVEL, [80, 50, status]))),
-                vec![0x10, DEV, 0x00, 0x00, 0x10, 0x01, 0x00],
+                vec![0x10, DEV, 0x00, 0x0C, 0x10, 0x01, 0x00],
                 "status 0x{status:02X} should not produce a level"
             );
         }
@@ -1596,7 +1599,7 @@ mod tests {
         let read_request = send(d.feed(&found(DEV, 0x03)));
         assert_eq!(
             read_request,
-            vec![0x10, DEV, 0x03, 0x00, 0x00, 0x00, 0x00]
+            vec![0x10, DEV, 0x03, 0x0C, 0x00, 0x00, 0x00]
         );
         let reading = done(d.feed(&reply(DEV, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x80])));
         assert_eq!(reading.battery, 78);
@@ -1638,7 +1641,7 @@ mod tests {
         // The next source is 0x1F20 ADC.
         assert_eq!(
             send(step),
-            vec![0x10, DEV, 0x00, 0x00, 0x1F, 0x20, 0x00]
+            vec![0x10, DEV, 0x00, 0x0C, 0x1F, 0x20, 0x00]
         );
     }
 
@@ -1669,9 +1672,9 @@ mod tests {
     fn adc_feature_reports_estimated_level_and_charging() {
         let mut d = driver();
         let request = walk_to_feature(&mut d, ADC_MEASUREMENT_FEATURE);
-        assert_eq!(request, vec![0x10, DEV, 0x00, 0x00, 0x1F, 0x20, 0x00]);
+        assert_eq!(request, vec![0x10, DEV, 0x00, 0x0C, 0x1F, 0x20, 0x00]);
         let adc_request = send(d.feed(&found(DEV, 0x0A)));
-        assert_eq!(adc_request, vec![0x10, DEV, 0x0A, 0x00, 0x00, 0x00, 0x00]);
+        assert_eq!(adc_request, vec![0x10, DEV, 0x0A, 0x0C, 0x00, 0x00, 0x00]);
         let reading = done(d.feed(&reply(DEV, 0x0A, ADC_FN_READ, [0x0F, 0x8A, 0x03])));
         assert_eq!(reading.battery, 78);
         assert_eq!(reading.charging, Some(true));
@@ -1710,7 +1713,7 @@ mod tests {
         // Next source is the CentPP SoC feature 0x0104.
         assert_eq!(
             send(step),
-            vec![0x10, DEV, 0x00, 0x00, 0x01, 0x04, 0x00]
+            vec![0x10, DEV, 0x00, 0x0C, 0x01, 0x04, 0x00]
         );
     }
 
@@ -1722,7 +1725,7 @@ mod tests {
         let step = d.feed(&reply(DEV, 0x0A, ADC_FN_READ, [0x4E, 0x20, 0x01]));
         assert_eq!(
             send(step),
-            vec![0x10, DEV, 0x00, 0x00, 0x01, 0x04, 0x00]
+            vec![0x10, DEV, 0x00, 0x0C, 0x01, 0x04, 0x00]
         );
     }
 
@@ -1732,9 +1735,9 @@ mod tests {
     fn centpp_soc_reports_percentage_and_charging() {
         let mut d = driver();
         let request = walk_to_feature(&mut d, CENTPP_SOC_FEATURE);
-        assert_eq!(request, vec![0x10, DEV, 0x00, 0x00, 0x01, 0x04, 0x00]);
+        assert_eq!(request, vec![0x10, DEV, 0x00, 0x0C, 0x01, 0x04, 0x00]);
         let soc_request = send(d.feed(&found(DEV, 0x0B)));
-        assert_eq!(soc_request, vec![0x10, DEV, 0x0B, 0x00, 0x00, 0x00, 0x00]);
+        assert_eq!(soc_request, vec![0x10, DEV, 0x0B, 0x0C, 0x00, 0x00, 0x00]);
         let reading = done(d.feed(&reply(DEV, 0x0B, CENTPP_FN_SOC, [82, 0x80, 0x00])));
         assert_eq!(reading.battery, 82);
         assert_eq!(reading.charging, Some(true));
@@ -1897,7 +1900,7 @@ mod tests {
         let _ = walk_to_status_register(&mut d);
         let step = d.feed(&legacy_reply(DEV, 0x07, [0, 0, 0]));
         // Device index 1 is pinged next.
-        assert_eq!(send(step), vec![0x10, 0x01, 0x00, 0x10, 0x00, 0x00, 0x5A]);
+        assert_eq!(send(step), vec![0x10, 0x01, 0x00, 0x1C, 0x00, 0x00, 0x5A]);
     }
 
     // ---- error frames ----------------------------------------------------
@@ -1981,7 +1984,7 @@ mod tests {
         // The retried query is answered and the driver moves on to caps.
         assert_eq!(
             send(d.feed(&found(DEV, 0x08))),
-            vec![0x10, DEV, 0x08, 0x00, 0x00, 0x00, 0x00]
+            vec![0x10, DEV, 0x08, 0x0C, 0x00, 0x00, 0x00]
         );
     }
 
@@ -2064,7 +2067,7 @@ mod tests {
         assert_eq!(d.take_read_timeout_ms(), Some(1200));
         assert_eq!(
             send(d.feed(&ping_reply(DEV))),
-            vec![0x10, DEV, 0x00, 0x00, 0x10, 0x04, 0x00]
+            vec![0x10, DEV, 0x00, 0x0C, 0x10, 0x04, 0x00]
         );
     }
 
@@ -2091,7 +2094,7 @@ mod tests {
         assert_eq!(send(d.start()), ping_query_for(0x00));
         assert_eq!(
             send(d.feed(&ping_reply(0x00))),
-            vec![0x10, 0x00, 0x00, 0x00, 0x10, 0x04, 0x00]
+            vec![0x10, 0x00, 0x00, 0x0C, 0x10, 0x04, 0x00]
         );
     }
 
@@ -2103,7 +2106,7 @@ mod tests {
         assert_eq!(send(step), ping_query_for(0xFF));
         assert_eq!(
             send(d.feed(&ping_reply(0xFF))),
-            vec![0x10, 0xFF, 0x00, 0x00, 0x10, 0x04, 0x00]
+            vec![0x10, 0xFF, 0x00, 0x0C, 0x10, 0x04, 0x00]
         );
     }
 
@@ -2124,7 +2127,7 @@ mod tests {
         for _ in 0..5 {
             let request = send(step);
             assert_eq!(request[2], ROOT_FEATURE_INDEX, "request {request:02X?}");
-            assert_eq!(request[3], 0x00, "request {request:02X?}");
+            assert_eq!(request[3], function_byte(ROOT_FN_GET_FEATURE_INDEX), "request {request:02X?}");
             step = d.feed(&absent(0x00));
         }
         assert_eq!(send(step), ping_query_for(0xFF));
@@ -2264,7 +2267,7 @@ mod tests {
         );
         assert_eq!(
             send(d.feed(&answer)),
-            vec![0x10, DEV, 0x08, 0x00, 0x00, 0x00, 0x00]
+            vec![0x10, DEV, 0x08, 0x0C, 0x00, 0x00, 0x00]
         );
     }
 
@@ -2290,7 +2293,7 @@ mod tests {
                 if request[3] == function_byte(ROOT_FN_PING) {
                     assert_eq!(&request[4..], &[0x00, 0x00, PING_PARAM], "request {request:02X?}");
                 } else {
-                    assert_eq!(request[3], 0x00, "root function/software id, {request:02X?}");
+                    assert_eq!(request[3], function_byte(ROOT_FN_GET_FEATURE_INDEX), "root function/software id, {request:02X?}");
                     assert_eq!(request[6], 0x00, "padding, {request:02X?}");
                     let asked = (u16::from(request[4]) << 8) | u16::from(request[5]);
                     assert!(
@@ -2342,5 +2345,49 @@ mod tests {
         let _ = done(d.feed(&reply(DEV, 0x08, UNIFIED_FN_INFO, [50, 0x04, 0x00])));
         let error = failed(d.feed(&reply(DEV, 0x08, UNIFIED_FN_INFO, [10, 0x01, 0x00])));
         assert!(matches!(error, Error::Unexpected { .. }), "got {error:?}");
+    }
+
+    /// GPW1 behind its C539 receiver: the driver talks to slot 1, skips the
+    /// battery features the mouse does not implement and reads 0x1001 voltage.
+    #[test]
+    fn gpw1_receiver_slot_one_reads_battery_voltage() {
+        let mut d = Driver::new(LOGITECH_VID, 0xC539, 0xFF00, "USB Receiver")
+            .use_indices(&[1]);
+        let ping = send(d.start());
+        assert_eq!(ping[1], 1);
+        assert_eq!(ping[3], function_byte(ROOT_FN_PING));
+        let ask = send(d.feed(&ping_reply(1)));
+        assert_eq!(&ask[4..6], &[0x10, 0x04]);
+        let ask = send(d.feed(&absent(1)));
+        assert_eq!(&ask[4..6], &[0x10, 0x00]);
+        let ask = send(d.feed(&absent(1)));
+        assert_eq!(&ask[4..6], &[0x10, 0x01]);
+        let read = send(d.feed(&found(1, 0x03)));
+        assert_eq!(read, vec![0x10, 0x01, 0x03, 0x0C, 0x00, 0x00, 0x00]);
+        let reading = done(d.feed(&reply(1, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x00])));
+        assert_eq!(reading.battery, 78);
+        assert_eq!(reading.charging, Some(false));
+        assert!(reading.note.contains("0x1001"), "note was {reading:?}");
+    }
+
+    /// A GPW1 slot that only speaks HID++ 1.0 falls through to register 0x0D
+    /// on the same slot.
+    #[test]
+    fn gpw1_receiver_slot_one_falls_back_to_charge_register() {
+        let mut d = Driver::new(LOGITECH_VID, 0xC539, 0xFF00, "USB Receiver")
+            .use_indices(&[1]);
+        let _ = send(d.start());
+        let mut step = d.feed(&ping_reply(1));
+        for _ in 0..5 {
+            let request = send(step);
+            assert_eq!(request[1], 1);
+            assert_eq!(request[2], ROOT_FEATURE_INDEX, "request {request:02X?}");
+            step = d.feed(&absent(1));
+        }
+        let register = send(step);
+        assert_eq!(register, legacy_query_for(1, HIDPP10_BATTERY_CHARGE_REGISTER));
+        let reading = done(d.feed(&legacy_reply(1, HIDPP10_BATTERY_CHARGE_REGISTER, [0x4E, 0x00, 0x50])));
+        assert_eq!(reading.battery, 78);
+        assert_eq!(reading.charging, Some(true));
     }
 }
