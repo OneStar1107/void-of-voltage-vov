@@ -464,7 +464,25 @@ fn known_for(store: &StateStore, candidate: &vov_hid::scan::Candidate) -> Option
             fallback = Some(device.id.clone());
         }
     }
-    fallback
+    if let Some(id) = fallback {
+        return Some(id);
+    }
+    // Same logical model on another transport (wired / receiver / Bluetooth).
+    // Reuse the one existing row so switching links keeps the id and the first
+    // scan seeing only one endpoint does not create a second row later. Only
+    // adopt when it is the only row of that model and kind: two same-model
+    // devices must stay two.
+    let model = candidate.logical_model_key();
+    let mut same_model = store.devices().iter().filter(|device| {
+        device.device_type == candidate.kind
+            && vov_hid::scan::model_key_of(&device.device_type, &device.name.zh, &device.name.en)
+                == model
+    });
+    let id = same_model.next()?.id.clone();
+    if same_model.next().is_some() {
+        return None;
+    }
+    Some(id)
 }
 
 /// How this candidate's bytes reach the machine, which decides what "online"
@@ -1472,7 +1490,7 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
         let receiver_rows: Vec<(String, String)> = store
             .devices()
             .iter()
-            .filter(|device| !device.id.starts_with("bt-"))
+            .filter(|device| device.conn != "bt")
             .map(|device| (device.name.zh.clone(), device.device_type.clone()))
             .collect();
 
@@ -1483,7 +1501,7 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
         let stale_names: Vec<String> = store
             .devices()
             .iter()
-            .filter(|device| device.id.starts_with("bt-"))
+            .filter(|device| device.conn == "bt")
             .filter(|device| {
                 vov_hid::scan::bt_localized("", device.name.en.as_str())
                     .map(|(zh, en, _)| zh != device.name.zh || en != device.name.en)
@@ -1517,7 +1535,10 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
             })
             .collect();
         for (id, provider, trust, transport, name_zh, kind) in orphans {
-            let merged_copy = id.starts_with("bt-")
+            // A row that is actually on Bluetooth is a duplicate of its
+            // receiver twin; an id that merely started as `bt-` before the
+            // logical row moved to a receiver is a real row now.
+            let merged_copy = matches!(transport, vov_core::Transport::Bt)
                 && receiver_rows
                     .iter()
                     .any(|(zh, device_type)| *zh == name_zh && *device_type == kind);
@@ -1686,6 +1707,65 @@ mod tests {
             assert!(sampler.contains(adapter), "missing adapter {adapter}");
         }
     }
+
+    #[test]
+    fn a_known_model_row_is_adopted_across_transports_unless_the_model_is_ambiguous() {
+        use vov_core::DataBundle;
+        let dir = std::env::temp_dir().join(format!("vov-probe-known-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("state.json");
+        let mut store = StateStore::open_with_data(path, DataBundle::embedded().expect("data"))
+            .expect("open store");
+        let row = |id: &str, vidpid: &str, conn: &str| -> Device {
+            serde_json::from_value(json!({
+                "id": id,
+                "name": { "zh": "ROG 夜魔 X", "en": "ROG Azoth X" },
+                "brand": "rog",
+                "type": "keyboard",
+                "conn": conn,
+                "bt": "2.4G",
+                "battery": 74,
+                "trust": "verified",
+                "provider": "ASUS Omni",
+                "vidpid": vidpid
+            }))
+            .expect("device row")
+        };
+        store
+            .upsert_device(row("legacy-wired-id", "0B05:1C24", "usb"))
+            .expect("seed wired row");
+        let candidate = vov_hid::scan::Candidate {
+            id: "hid-0b05-1ace-ff00-0001".to_string(),
+            vidpid: "0B05:1ACE".to_string(),
+            product: "ROG Azoth X".to_string(),
+            name_zh: "ROG 夜魔 X".to_string(),
+            name_en: "ROG Azoth X".to_string(),
+            instance: "receiver-1".to_string(),
+            protocol: "asus-omni".to_string(),
+            kind: "keyboard".to_string(),
+            model_key: Some(vov_hid::scan::MODEL_ASUS_AZOTH_X.to_string()),
+            conn: "rf".to_string(),
+            battery: Some(74),
+            charge_flag: Some(false),
+            trust: "verified".to_string(),
+            connected: true,
+            sampled_at_ms: Some(10),
+            note: String::new(),
+        };
+        // The wired row created before the receiver showed up is adopted: same id,
+        // no second row.
+        assert_eq!(known_for(&store, &candidate).as_deref(), Some("legacy-wired-id"));
+
+        // A second same-model row makes the model ambiguous; never collapse it
+        // onto either physical device.
+        store
+            .upsert_device(row("second-wired-id", "0B05:1C24", "usb"))
+            .expect("seed second row");
+        assert_eq!(known_for(&store, &candidate), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }
 
 
