@@ -21,6 +21,7 @@ pub mod dareu_jm;
 pub mod evision_kb;
 pub mod evo_keyboard;
 pub mod flydigi_v1;
+pub mod hecate_audio;
 pub mod mchose_audio;
 pub mod mchose_glw;
 pub mod race;
