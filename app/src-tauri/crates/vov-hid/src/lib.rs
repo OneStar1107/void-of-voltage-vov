@@ -20,6 +20,8 @@ pub mod bt;
 pub mod compx_io;
 pub mod corsair_bragi_io;
 pub mod corsair_headset_io;
+pub mod corsair_legacy_nxp_io;
+pub mod corsair_void_elite_io;
 pub mod dareu_jm_io;
 pub mod eightbitdo_io;
 pub mod evision_io;
