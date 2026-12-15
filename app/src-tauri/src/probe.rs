@@ -453,6 +453,12 @@ fn provider_label(protocol: &str) -> String {
         "skn-ultralink" => "SKN Ultra-Link · B3 06".to_string(),
         "vgn-kc2" => "VGN kc2 · B3 06".to_string(),
         "mchose-glw" => "MCHOSE · G87 V2 GLW config".to_string(),
+        "mchose-qhw" => "MCHOSE · QHW Report 0x4D battery query".to_string(),
+        "mchose-glw-func" => "MCHOSE · GLW func config 05 (G75 V2 / K99 V3)".to_string(),
+        "mchose-k87s" => "MCHOSE · K87S GLW active profile (10% bands)".to_string(),
+        "mchose-a7-v3" => "MCHOSE A7 V3 · V3 8K Report 0x4D power query".to_string(),
+        "mchose-v2-mouse" => "MCHOSE A7/M7/L7 · V2 Feature 0x11 inverted status".to_string(),
+        "vgn-dragonfly3" => "VGN Dragonfly 3 · 55 30 battery query".to_string(),
         "razer-90b" => "Razer · 90-byte feature report".to_string(),
         "razer-pa" => "Razer 耳机 · PA 64-byte output query".to_string(),
         "razer-bsv2" => "Razer BlackShark V2 Pro (2020) · 0xFF feature report".to_string(),
@@ -1866,6 +1872,26 @@ mod extended_tests {
             assert!(label.contains("ATK") && label.contains(needle), "{protocol}: {label}");
             assert_ne!(label, provider_label("unknown-protocol"));
         }
+    }
+
+    #[test]
+    fn mchose_qhw_glw_ext_and_vgn_dragonfly3_labels_are_explicit() {
+        let neutral = provider_label("unknown-protocol");
+        for (protocol, needles) in [
+            ("mchose-qhw", &["MCHOSE", "QHW", "0x4D"][..]),
+            ("mchose-glw-func", &["MCHOSE", "G75 V2", "K99 V3"][..]),
+            ("mchose-k87s", &["MCHOSE", "K87S", "10%"][..]),
+            ("mchose-a7-v3", &["MCHOSE", "A7 V3", "0x4D"][..]),
+            ("mchose-v2-mouse", &["MCHOSE", "V2", "0x11"][..]),
+            ("vgn-dragonfly3", &["VGN Dragonfly 3", "55 30"][..]),
+        ] {
+            let label = provider_label(protocol);
+            for needle in needles {
+                assert!(label.contains(needle), "{protocol}: {label} missing {needle}");
+            }
+            assert_ne!(label, neutral, "{protocol} must not fall through to the generic label");
+        }
+        assert_eq!(provider_label("mchose-qhw"), "MCHOSE · QHW Report 0x4D battery query");
     }
 
     /// The 39 Compx names and the builtin adapter rules must resolve through the
