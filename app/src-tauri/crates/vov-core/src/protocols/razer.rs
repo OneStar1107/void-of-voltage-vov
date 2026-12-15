@@ -20,6 +20,19 @@ pub const CHARGE_CMD: u8 = 0x84;
 /// Mouse transaction ids tried in order (BatteryHub razer.rs / OpenRazer).
 pub const MOUSE_TIDS: [u8; 5] = [0x1F, 0x3F, 0xFF, 0x08, 0x9F];
 
+/// Razer models whose battery capability lives on the primary mouse control
+/// collection even though it advertises no feature reports (`FeatureReportByteLength` 0).
+/// X-Battery's `battery_protocol` table: these PIDs still answer the same 91-byte
+/// feature exchange on the zero-access handle (send/read the 91-byte buffer).
+pub fn battery_only_pid(pid: u16) -> bool {
+    matches!(
+        pid,
+        0x00B3 | 0x00B4 | 0x00B9 | 0x00BF | 0x00C5 | 0x00C8 | 0x00CD
+            | 0x00D1 | 0x00D4 | 0x00D7 | 0x00DB | 0x00DF | 0x00E0 | 0x00E3
+            | 0x00E6 | 0x00F0
+    )
+}
+
 /// PIDs whose battery transaction id differs (BatteryHub keyboard table).
 pub fn keyboard_tid(pid: u16) -> Option<u8> {
     match pid {
@@ -139,6 +152,57 @@ mod tests {
         let mut busy = ok(0x1F, BATTERY_CMD, 2, &[0, 1]);
         busy[1] = 0x01; busy[89] = busy[3..89].iter().fold(0u8, |a, b| a ^ b);
         assert_eq!(decode(&busy, 0x1F, BATTERY_CMD, 2), Reply::Busy);
+    }
+
+    fn frame90(tid: u8, cmd: u8, size: u8, status: u8, args: &[u8]) -> Vec<u8> {
+        let mut p = vec![0u8; 90];
+        p[0] = status; p[1] = tid; p[5] = size; p[6] = BATTERY_CLASS; p[7] = cmd;
+        if !args.is_empty() { p[8..8 + args.len()].copy_from_slice(args); }
+        p[88] = p[2..88].iter().fold(0, |a, b| a ^ b);
+        p
+    }
+
+    #[test]
+    fn battery_only_pids_are_the_reviewed_wireless_models() {
+        for pid in [0x00B3, 0x00B4, 0x00BF, 0x00C5, 0x00D7, 0x00E3, 0x00E6, 0x00F0] {
+            assert!(battery_only_pid(pid), "{pid:04X} must keep the battery-only path");
+        }
+        for pid in [0x00A5, 0x00B6, 0x00B7, 0x00C0, 0x00C1, 0x0001] {
+            assert!(!battery_only_pid(pid), "{pid:04X} is not in the battery-only table");
+        }
+    }
+
+    #[test]
+    fn statuses_and_malformed_frames_are_distinguished() {
+        let good = frame90(0x1F, BATTERY_CMD, 2, 0x02, &[0, 200]);
+        assert!(matches!(decode(&good, 0x1F, BATTERY_CMD, 2), Reply::Ok(_)));
+        for status in [0x01, 0x04, 0x03, 0x05] {
+            let frame = frame90(0x1F, BATTERY_CMD, 2, status, &[0, 200]);
+            let want = match status { 0x01 => Reply::Busy, 0x04 => Reply::Offline, _ => Reply::Unsupported };
+            assert_eq!(decode(&frame, 0x1F, BATTERY_CMD, 2), want);
+        }
+        // A foreign Synapse/RGB reply has status 0x02 but another command.
+        let mut foreign = frame90(0x1F, 0x03, 4, 0x02, &[0, 0, 0, 0]);
+        assert_eq!(decode(&foreign, 0x1F, BATTERY_CMD, 2), Reply::Ignore);
+        foreign[7] = BATTERY_CMD;
+        assert_eq!(decode(&foreign, 0x1F, BATTERY_CMD, 2), Reply::Ignore, "size must match");
+        let mut remaining = good.clone(); remaining[2] = 1; remaining[88] = remaining[2..88].iter().fold(0, |a, b| a ^ b);
+        assert_eq!(decode(&remaining, 0x1F, BATTERY_CMD, 2), Reply::Ignore);
+        let mut protocol = good.clone(); protocol[4] = 1; protocol[88] = protocol[2..88].iter().fold(0, |a, b| a ^ b);
+        assert_eq!(decode(&protocol, 0x1F, BATTERY_CMD, 2), Reply::Ignore);
+        let mut truncated = good.clone(); truncated.truncate(89);
+        assert_eq!(decode(&truncated, 0x1F, BATTERY_CMD, 2), Reply::Ignore);
+    }
+
+    #[test]
+    fn payload_only_and_report_id_wrapped_90b_frames_decode_identically() {
+        let payload = frame90(0x3F, BATTERY_CMD, 2, 0x02, &[0, 255]);
+        let mut wrapped = vec![0u8]; wrapped.extend_from_slice(&payload);
+        assert_eq!(decode(&payload, 0x3F, BATTERY_CMD, 2), decode(&wrapped, 0x3F, BATTERY_CMD, 2));
+        match decode(&payload, 0x3F, BATTERY_CMD, 2) {
+            Reply::Ok(args) => { assert_eq!(args.len(), 80); assert_eq!(args[1], 255); }
+            other => panic!("expected Ok args, got {other:?}"),
+        }
     }
 
     #[test]

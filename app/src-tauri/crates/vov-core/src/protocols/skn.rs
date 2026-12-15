@@ -24,6 +24,17 @@ pub const ROWS: &[Row] = &[
     Row { vid: 0x391D, pid: 0x1042, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Air Turbo", kind: "mouse", readable: true },
     Row { vid: 0x391D, pid: 0x1043, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Air Turbo+", kind: "mouse", readable: true },
     Row { vid: 0x391D, pid: 0x1045, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 RT+", kind: "mouse", readable: true },
+    // Wired / direct-mode PIDs of the same VGN mice (X-Battery readonly_table.rs
+    // 0xFFC1:0001, MI_01/02 64B; same B3 06 query and B4 06 / B6 E2 replies).
+    Row { vid: 0x391D, pid: 0x1A20, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1A21, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo+", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1A22, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Turbo", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1A23, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Turbo+", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1A35, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 MINI Turbo", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1A36, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 MINI Turbo+", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1A3B, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Air Turbo", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1A3C, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Air Turbo+", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1A3E, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 RT+", kind: "mouse", readable: true },
     // Known SKN keyboard identities whose 2.4G battery channel is not verified yet:
     // recognise them as keyboards (—) instead of calling them absent.
     Row { vid: 0x362D, pid: 0xD101, page: 0xFF60, usage: 0x0061, name: "SKN 青龙 4.0（Wireless Link）", kind: "keyboard", readable: false },
@@ -101,11 +112,50 @@ mod tests {
 
     #[test]
     fn rows_are_exact_to_the_receiver_family() {
-        assert_eq!(ROWS.len(), 15);
+        assert_eq!(ROWS.len(), 24);
         assert_eq!(row_for(0x362D, 0xD028, 0xFFC1, 0x0001).unwrap().name, "SKN 青龙 4.0 Ultra");
         assert_eq!(row_for(0x362D, 0xD028, 0xFFC1, 0x0001).unwrap().kind, "keyboard");
         assert!(!row_for(0x362D, 0xD101, 0xFF60, 0x0061).unwrap().readable);
         assert!(row_for(0x362D, 0xD028, 0xFF60, 0x0061).is_none());
         assert!(row_for(0x362D, 0xD107, 0xFFC1, 0x0001).is_some());
+    }
+
+    #[test]
+    fn vgn_wired_mode_pids_share_the_ultralink_mouse_reader() {
+        for pid in [0x1A20, 0x1A21, 0x1A22, 0x1A23, 0x1A35, 0x1A36, 0x1A3B, 0x1A3C, 0x1A3E] {
+            let row = row_for(0x391D, pid, 0xFFC1, 0x0001).unwrap_or_else(|| panic!("missing 391D:{pid:04X}"));
+            assert!(row.readable, "391D:{pid:04X} must be readable");
+            assert_eq!(row.kind, "mouse");
+        }
+        assert!(row_for(0x391D, 0x1A20, 0xFF60, 0x0061).is_none());
+        let mut seen = std::collections::HashSet::new();
+        for row in ROWS {
+            assert!(seen.insert((row.vid, row.pid, row.page, row.usage)), "duplicate SKN row {:04X}:{:04X}", row.vid, row.pid);
+        }
+    }
+
+    #[test]
+    fn malformed_and_offline_frames_are_rejected() {
+        let mut b4 = [0u8; 64]; b4[0] = 0xB4; b4[1] = 0x06; b4[20] = 0x87;
+        let charging_low = parse(&b4).unwrap();
+        assert_eq!(charging_low.battery, 7);
+        assert_eq!(charging_low.charging, Some(true));
+        b4[20] = 0x80;
+        assert!(parse(&b4).is_err(), "level 0 is offline, not 0%");
+        b4[20] = 0x80 | 101;
+        assert!(parse(&b4).is_err(), "level above 100 is out of range");
+        b4[20] = 0x3C;
+        assert!(parse(&b4[..20]).is_err(), "B4 06 needs byte 20");
+        b4[1] = 0x07;
+        assert!(parse(&b4).is_err(), "B4 07 is a different command");
+        let mut b6 = [0u8; 64]; b6[0] = 0xB6; b6[1] = 0xE2; b6[3] = 2; b6[5] = 50;
+        assert!(parse(&b6).is_err(), "B6 E2 status must be exactly 1 for a level");
+        b6[3] = 1; b6[5] = 101;
+        assert!(parse(&b6).is_err(), "B6 E2 level above 100 is invalid");
+        b6[5] = 50; b6[4] = 1;
+        let mut wrapped = vec![0u8]; wrapped.extend_from_slice(&b6);
+        let reading = parse(&wrapped).unwrap();
+        assert_eq!(reading.battery, 50);
+        assert_eq!(reading.charging, Some(true));
     }
 }
