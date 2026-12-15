@@ -560,7 +560,41 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     && pid == asus_omni::PID_OMNI_RECEIVER
                     && (info.pid == asus_omni::PID_WIRED_KEYBOARD
                         || info.pid == asus_omni::PID_WIRED_MOUSE));
-            if info.vid != vid || !same_pid || info.usage_page != page || info.output_len == 0 {
+            if info.vid != vid || !same_pid || info.usage_page != page {
+                continue;
+            }
+            // Razer 90-byte feature reports also exist on battery-only primary
+            // mouse collections whose capabilities advertise no feature report.
+            if crate::razer_io::report_length(&info).is_some() {
+                match crate::razer_io::query(&info) {
+                    Ok((reading, _, _)) => return Some(QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    }),
+                    Err(_) => {
+                        fallback = Some(QuickReading { battery: None, charge: None, connected: false });
+                        continue;
+                    }
+                }
+            }
+            if let Some(row) = vov_core::protocols::skn::row_for(info.vid, info.pid, info.usage_page, info.usage) {
+                if !row.readable {
+                    return Some(QuickReading { battery: None, charge: None, connected: true });
+                }
+                match crate::skn_io::query(row, &info) {
+                    Ok(reading) => return Some(QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    }),
+                    Err(_) => {
+                        fallback = Some(QuickReading { battery: None, charge: None, connected: false });
+                        continue;
+                    }
+                }
+            }
+            if info.output_len == 0 {
                 continue;
             }
             if vid == asus_omni::VID_ASUS {
@@ -647,15 +681,6 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                             connected: true,
                         },
                         Err(_) => QuickReading { battery: None, charge: None, connected: false },
-                    });
-                }
-            }
-            if info.vid == 0x1532 && (90..=128).contains(&info.feature_len) {
-                if let Ok((reading, _, _)) = crate::razer_io::query(&info) {
-                    return Some(QuickReading {
-                        battery: Some(reading.battery as i32),
-                        charge: reading.charging,
-                        connected: true,
                     });
                 }
             }
@@ -799,9 +824,8 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     connected: true,
                 });
             }
-            return None;
         }
-        return None;
+        return fallback;
     }
     if let Some(key) = id.strip_prefix("bt-") {
         for node in crate::bt::read_all() {
@@ -1879,6 +1903,10 @@ pub fn scan() -> Scan {
     }
 
     // 3.67 SKN Ultra-Link 8K receiver family (0xFFC1:0001): B3 06 query.
+    //      Several endpoints can match one family (a receiver and its wired
+    //      sibling); keep trying them until one answers and never stop the
+    //      loop after the first device (a second SKN/VGN receiver must still
+    //      be discovered).
     for info in &collections {
         if consumed.contains(&info.path) || info.output_len < 64 {
             continue;
@@ -1886,23 +1914,31 @@ pub fn scan() -> Scan {
         let Some(row) = vov_core::protocols::skn::row_for(info.vid, info.pid, info.usage_page, info.usage) else {
             continue;
         };
+        let vidpid = info.vidpid();
+        let existing = devices.iter().position(|d| d.vidpid == vidpid && d.protocol == "skn-ultralink");
+        if existing.is_some_and(|i| devices[i].battery.is_some()) {
+            consumed.insert(info.path.clone());
+            continue;
+        }
         let (battery, charge_flag, note) = if !row.readable {
             (None, None, format!("{} recognised; this 2.4G battery protocol is not verified yet — level unknown (—)", row.name))
         } else {
             match crate::skn_io::query(row, info) {
                 Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
                 Err(error) => {
-                    errors.push(format!("skn-ultralink {}: {error}", info.label()));
+                    if existing.is_none() {
+                        errors.push(format!("skn-ultralink {}: {error}", info.label()));
+                    }
                     (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
                 }
             }
         };
-        devices.push(Candidate {
+        let candidate = Candidate {
             id: format!(
                 "hid-{:04x}-{:04x}-{:04x}-{}",
                 info.vid, info.pid, info.usage_page, info.usage
             ),
-            vidpid: info.vidpid(),
+            vidpid,
             product: if info.product.is_empty() { row.name.to_string() } else { info.product.clone() },
             name_zh: row.name.to_string(),
             name_en: row.name.to_string(),
@@ -1913,12 +1949,14 @@ pub fn scan() -> Scan {
             battery,
             charge_flag,
             trust: "documented".to_string(),
-            connected: true,
+            // A readable model whose query failed is present but asleep/offline,
+            // not a healthy heartbeat that keeps an old level online.
+            connected: !row.readable || battery.is_some(),
             sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
             note,
-        });
+        };
+        if let Some(index) = existing { devices[index] = candidate; } else { devices.push(candidate); }
         consumed.insert(info.path.clone());
-        break;
     }
 
     // 3.68 Razer 90-byte feature-report mice/keyboards (VID 1532).
@@ -1927,7 +1965,7 @@ pub fn scan() -> Scan {
     //      Several feature collections can belong to one device, so try them
     //      all and collapse the answer to one row per VID:PID.
     for info in &collections {
-        if consumed.contains(&info.path) || info.vid != 0x1532 || !(90..=128).contains(&info.feature_len) {
+        if consumed.contains(&info.path) || crate::razer_io::report_length(info).is_none() {
             continue;
         }
         let vidpid = info.vidpid();
@@ -1960,7 +1998,6 @@ pub fn scan() -> Scan {
                 };
                 if let Some(index) = existing { devices[index] = candidate; } else { devices.push(candidate); }
                 consumed.insert(info.path.clone());
-                break;
             }
             Err(error) => {
                 if existing.is_none() {
@@ -1970,7 +2007,7 @@ pub fn scan() -> Scan {
                         instance: info.key.clone(), protocol: "razer-90b".to_string(),
                         kind: if info.usage == 0x0006 { "keyboard" } else { "mouse" }.to_string(),
                         conn, battery: None, charge_flag: None, trust: "documented".to_string(),
-                        connected: true, sampled_at_ms: None,
+                        connected: false, sampled_at_ms: None,
                         note: format!("Razer device recognised; battery query did not answer: {error}"),
                     });
                     errors.push(format!("razer-90b {}: {error}", info.label()));

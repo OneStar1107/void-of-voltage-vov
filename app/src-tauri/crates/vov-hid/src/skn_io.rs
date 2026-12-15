@@ -2,17 +2,21 @@
 
 use std::time::{Duration, Instant};
 
-use vov_core::protocols::skn::{self as skn};
+use vov_core::protocols::skn;
 use vov_core::protocols::Reading;
 
 use crate::hid;
 
 pub fn query(row: &skn::Row, info: &hid::DeviceInfo) -> Result<Reading, String> {
-    if info.output_len < 64 {
+    let out_len = info.output_len as usize;
+    if out_len < 64 {
         return Err("E_SKN: collection has no 64-byte output report".to_string());
     }
     let device = hid::open(&info.path)?;
-    let frame = skn::request();
+    // HID writes must equal OutputReportByteLength; only the documented 64-byte
+    // request is filled, every padding byte stays zero.
+    let mut frame = vec![0u8; out_len];
+    frame[..64].copy_from_slice(&skn::request());
     let read_len = (info.input_len as usize).max(21);
     let mut last_error = format!("E_SKN: {} did not answer", row.name);
     for method in 0..2 {
