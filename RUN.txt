@@ -1,4 +1,4 @@
-Void Of Voltage (VOV) 0.11.3 - portable build
+Void Of Voltage (VOV) 0.11.4 - portable build
 
 1. Unzip anywhere.
 2. Run vov.exe. No admin rights, no services, no device writes.
@@ -6,13 +6,7 @@ Void Of Voltage (VOV) 0.11.3 - portable build
    (it follows the skin): refresh now / start with Windows / taskbar position
    (side left or right, align left / centre / right) / settings / quit.
 4. Only one copy runs at a time: a second launch exits immediately.
-5. Reads: ASUS Omni (0xFF00 keyboard, 0xFF01 mouse, wired 0x1C24 / 0x1A70,
-   64-byte vendor report, paired PIDs 0x1C25 / 0x1A72), ASUS Bluetooth vendor
-   GATT (FFF0/FFF2: keyboard 12 01 and AA 55, mouse 12 07; 12 14 and known
-   heartbeats are alive-only), XIBERIA T7 (36F9:F008, 55 65 00) and T7 GT
-   (36F9:F009, 55 10 01 00; a link-down empty reply means on power), Logitech
-   HID++ 2.0 (0x1000/0x1001/0x1004, HID++ 1.0 0x07 fallback), Windows
-   Bluetooth battery. Read-only queries only.
+5. Reads: read-only battery queries for supported peripherals, including ASUS ROG/Omni, Logitech HID++ and LIGHTSPEED headsets, Razer mice/headsets, SteelSeries, Corsair, Rapoo, ATK, HyperX, Sony INZONE/DualSense, 8BitDo, HECATE, XIBERIA, CHERRY, AULA, MCHOSE, VGN, Dareu and more. Windows Bluetooth battery remains supported. A recognised device with no readable level stays visible with an em dash.
 6. A device with no trusted level shows an em dash, never 0%. A device with
    no reply keeps its last measured level and dims. After input activity or a
    wake it first shows "connecting" (three dots in the taskbar chip) until a

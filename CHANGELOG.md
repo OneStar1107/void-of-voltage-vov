@@ -28,6 +28,25 @@
 
 不在仓库里放构建产物：可下载的东西只通过 Release 附件提供。
 
+## 0.11.4 — 2026-12-15
+
+- **罗技 G PRO X Superlight（GPW 1 代）修复**：HID++ 2.0 请求改用非零软件 ID（0x0C），放宽端点长度准入并支持短报告接口回退；接收器只按槽位 1..6 查询，有线先试 device index 1。识别到但读不到电量时保留设备行并显示 —，不再消失。
+- **三模外设合并为一条**：同一型号的 USB 有线、2.4G 接收器与蓝牙连接会合并成一台设备，优先采用可信读数并保留充电状态；识别到但暂时读不到时不再从列表消失。
+- **罗技耳机**：G PRO X 2 LIGHTSPEED、G522、PRO X 3 LIGHTSPEED 通过 LIGHTSPEED 接收器只读查询电量；Logitech HID++ 增加错误帧、重试、长/短接口配对与充电状态读取。
+- **华硕 ROG**：新增龙骑士 2（Claymore II，0B05:196B）与 10 款 ROG 直连键盘；新增 ROG Delta II、Pelta、Cetra SpeedNova、Strix Go 2.4 耳机；新增 Harpe Ace Mini、Keris II Ace、Harpe II Ace、Gladius IV Ace 鼠标。
+- **索尼与手柄**：DualSense / DualSense Edge / DualShock 4 被动读取电量；INZONE H5、H9 II 与 Buds 耳机；Xbox 手柄增加 XInput 1.4 四档电量估算（5/30/65/100%，标注为估算）兜底，并保留蓝牙已连接但没有电池属性的 Xbox 手柄；8BitDo Ultimate 2 Wireless / Bluetooth / Ultimate 3 支持只读电量。
+- **雷蛇耳机与 SKN 修复**：新增 Razer BlackShark V2 Pro（2023 / 2020）、Barracuda Pro、Barracuda X 2022、BlackShark Wireless 耳机读取；修复雷蛇 90 字节协议重试、事务号回退、仅支持电量读数的集合与多集合合并；SKN 青龙 4.0 Ultra 等键盘改走正确查询并补齐 VGN 多款接收器。
+- **SteelSeries**：新增 Arctis 9、Arctis 1、Arctis 7、Arctis Pro Wireless、Apex Pro TKL Wireless（两步查询），以及 NOVA 7 / AEROX 通配识别；SteelSeries 精确型号扩展到 28 行。
+- **Corsair**：新增 Void / Void Pro / Void Elite / HS70 系列 19 个型号与 Legacy NXP 无线鼠标；原有 K65 PLUS、Virtuoso、HS80 等继续可用。
+- **雷柏**：新增 R7 只读快照与 GEN1_BA 主动查询，补齐 69 个有线/2.4G 配对型号（覆盖扩展到 161 行），原有 83 款 24AE 被动读取保留。
+- **ATK 与 HyperX**：新增 ATK MouseInfo 鼠标（FFA0/FF88）与 N9 V2 PRO / Ultimate / ULTRA 耳机，以及 ATK Holtek、NearLink、HFD、HECHI 多族；HyperX 新增 Cloud Alpha Wireless、Cloud Flight 2、Cloud Flight、Cloud III S、Pulsefire Haste Wireless。
+- **迈从 A7 与其他国产外设**：新增迈从 A7 V3（3837:1018 / 1014，Report 0x4D）与 A7 V2 / M7 / L7（Feature 0x11）读取，以及 A7 Pro、QHW G98 / K87 V3 / G87 V3、GLW G75 V2 / K99 V3 / K87S；新增 VGN 蜻蜓 3、CHERRY EVision / MX 2.0S、AULA BY / F99 MAX / HFD 键盘、达尔优、西伯利亚 K03S、HECATE 与漫步者 HECATE 20 款耳机和 GX03 / GX05 TWS。
+
+### 其他修复
+
+- 识别到但暂时读不到电量、或设备正在休眠时，设备保留在列表中并显示 —，不伪造 0%。
+- 读取失败不再静默丢弃设备：错误原因保留在日志/扫描错误中，方便下次排查。
+
 ## 0.11.3 — 2026-12-15
 
 - **雷蛇鼠标可以识别并读电量**：接入 Razer 90 字节 Feature 报告协议（VID 1532，`07/80` 电量、`07/84` 充电），尝试鼠标常用事务号并重试 busy，按 VID:PID 合并多个 feature 集合的结果。
