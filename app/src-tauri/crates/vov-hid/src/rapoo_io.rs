@@ -27,12 +27,18 @@ pub const FIRST_LISTEN_MS: u64 = 1500;
 /// A later poll only drains what Windows has already queued.
 const DRAIN_TIMEOUT_MS: u32 = 1;
 const MAX_DRAIN: usize = 256;
+/// The R7 status snapshot (GET_INPUT_REPORT(7)) is asked at most this often per
+/// open path: the wake watcher calls poll in a tight loop and must not hammer
+/// the receiver with one control transfer per 150 ms.
+const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(1);
 
 struct Cached {
     device: hid::Device,
     family: Family,
     /// The newest valid pushed reading and when the module drained it.
     latest: Option<(Reading, Instant)>,
+    /// When the R7 GET_INPUT_REPORT(7) snapshot was last attempted.
+    last_snapshot: Option<Instant>,
 }
 
 fn cache() -> &'static Mutex<HashMap<String, Cached>> {
@@ -45,6 +51,29 @@ pub fn reap<'a>(present: impl IntoIterator<Item = &'a str>) {
     let present: HashSet<&str> = present.into_iter().collect();
     if let Ok(mut handles) = cache().lock() {
         handles.retain(|path, _| present.contains(path.as_str()));
+    }
+}
+
+/// Families whose report 0x07 can be requested with GET_INPUT_REPORT as well as
+/// drained from the retained read-only handle: the passive nRF54L mice and
+/// their wired R7 partners. Only read-only calls are used; no output report is
+/// ever written on this path.
+fn snapshot_family(family: Family) -> bool {
+    matches!(family, Family::Nrf54L | Family::R7)
+}
+
+/// GET_INPUT_REPORT(7) returns the current 0x07 status snapshot. The buffer
+/// carries report id 0x07 in byte 0. The passive nRF54L parser is kept first;
+/// R7's parser additionally knows the Cybercafe 0xB0 body prefix.
+fn snapshot(device: &hid::Device, family: Family, input_len: usize) -> Option<Reading> {
+    if !snapshot_family(family) || input_len < rapoo::R7_MIN_LEN {
+        return None;
+    }
+    let frame = device.get_input_report(rapoo::R7_REPORT_ID, input_len).ok()?;
+    match rapoo::parse(family, &frame) {
+        Ok(reading) => Some(reading),
+        Err(_) if family == Family::Nrf54L => rapoo::parse_r7(&frame).ok(),
+        Err(_) => None,
     }
 }
 
@@ -105,22 +134,46 @@ pub fn poll(info: &hid::DeviceInfo, family: Family) -> Option<Reading> {
     let mut handles = cache().lock().ok()?;
     let existing_family = handles.get(&info.path).map(|entry| entry.family);
     if existing_family == Some(family) {
+        let now = Instant::now();
         let entry = handles.get_mut(&info.path)?;
         let reading = drain_with(|timeout| entry.device.read_report(input_len, timeout).ok(), family);
         if let Some(fresh) = &reading {
             entry.latest = Some((fresh.clone(), Instant::now()));
+            return reading;
         }
-        return reading;
+        // Queue empty: ask for the current 0x07 snapshot (read-only). The
+        // interval bounds what the 150 ms wake-watcher loop can ask of a
+        // silently sleeping receiver.
+        let due = entry
+            .last_snapshot
+            .is_none_or(|at| now.saturating_duration_since(at) >= SNAPSHOT_INTERVAL);
+        if due && snapshot_family(family) {
+            let snapshot = snapshot(&entry.device, family, input_len);
+            entry.last_snapshot = Some(Instant::now());
+            if let Some(fresh) = snapshot {
+                entry.latest = Some((fresh.clone(), Instant::now()));
+                return Some(fresh);
+            }
+        }
+        return None;
     }
     if existing_family.is_some() {
         handles.remove(&info.path);
     }
     let device = hid::open_read(&info.path).ok()?;
-    let reading = listen(&device, family, input_len, FIRST_LISTEN_MS);
+    // Active R7 snapshot first: a device with no queued push can answer the
+    // GET_INPUT_REPORT(7) snapshot directly. Otherwise wait for a push exactly
+    // as the passive readers always did.
+    let snapshot_reading = snapshot(&device, family, input_len);
+    let last_snapshot = Some(Instant::now());
+    let reading = match snapshot_reading {
+        Some(reading) => Some(reading),
+        None => listen(&device, family, input_len, FIRST_LISTEN_MS),
+    };
     let latest = reading.as_ref().map(|fresh| (fresh.clone(), Instant::now()));
     handles.insert(
         info.path.clone(),
-        Cached { device, family, latest },
+        Cached { device, family, latest, last_snapshot },
     );
     reading
 }

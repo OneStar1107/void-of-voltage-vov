@@ -499,6 +499,27 @@ impl Device {
         Ok(buffer)
     }
 
+    /// Ask for one specific numbered input report without waiting for a new
+    /// push (HidD_GetInputReport control transfer, read-only). `report_id` is
+    /// placed in byte 0, which is what the Rapoo GEN1_BA 0xBA reply and the R7
+    /// status snapshot expect; the returned buffer keeps the report id.
+    pub fn get_input_report(&self, report_id: u8, len: usize) -> Result<Vec<u8>, String> {
+        let mut buffer = vec![0u8; len.max(2)];
+        buffer[0] = report_id;
+        let ok = unsafe {
+            HidD_GetInputReport(
+                self.handle,
+                buffer.as_mut_ptr() as *mut c_void,
+                buffer.len() as u32,
+            )
+        };
+        if !ok {
+            let code = unsafe { GetLastError() };
+            return Err(format!("E_HID: no input report (os {code})"));
+        }
+        Ok(buffer)
+    }
+
     /// Send one feature report (byte 0 = report id). Used by adapter rules whose
     /// io is "feature": the rule sends one fixed query and reads one answer.
     pub fn set_feature(&self, report: &[u8]) -> Result<(), String> {

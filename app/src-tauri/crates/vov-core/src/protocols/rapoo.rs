@@ -20,6 +20,19 @@
 //! reference readers accept 0 as a percentage. Names are the reference names;
 //! the keyboard's full Long Battery Edition suffix exceeds the 32-character
 //! device schema, so it is shortened to V700DIY-98.
+//!
+//! Two active read-only families are registered after the passive rows:
+//!
+//! * R7 wired partners (official VT_nrf54L manifest pairs, Octans R7 rows):
+//!   Input 0x07 on FF00:0002, read with a GET_INPUT_REPORT(7) snapshot first
+//!   (HidD_GetInputReport, zero writes) and the retained passive handle as
+//!   the fallback. Their wireless partners keep the existing passive rows.
+//! * GEN1_BA mice on FF00:000E (Octans `VAR_RAPOO_GEN1_BA`, 0x24AE:1851 from
+//!   X-Battery `rapoo_legacy.rs`, 0x24AE:1870 from `rapoo_office.rs`): one
+//!   read-only battery query `BA <target> AA ...` (32/33/64-byte output, no
+//!   settings, opcode 0xBA only), reply `BA 01 <state> <level>` or
+//!   `01 <state> <level>`, state 1 discharging / 2 charging. A pushed
+//!   `BB B0 ... <state> <level>` frame is accepted as the same reading.
 
 use super::{Error, Reading};
 
@@ -33,6 +46,10 @@ pub const VT9_INPUT_ID: u8 = 0xBB;
 pub const KEYBOARD_INPUT_ID: u8 = 0xBD;
 pub const MIN_LEN: usize = 9;
 pub const VT9_MIN_LEN: usize = 7;
+pub const R7_MIN_LEN: usize = 9;
+pub const R7_REPORT_ID: u8 = 0x07;
+pub const GEN1_INPUT_ID: u8 = 0xBA;
+pub const GEN1_MIN_LEN: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
@@ -42,6 +59,11 @@ pub enum Family {
     Vt9,
     /// V700DIY-98 keyboard: FF00:0002 / FF00:000E, Input 0xBD 01 or 0x07.
     V700Diy,
+    /// Rapoo GEN1_BA mice: FF00:000E, read-only 0xBA battery query (state 1/2).
+    Gen1Ba,
+    /// Wired partners of the VT_nrf54L wireless IDs: FF00:0002 Input 0x07,
+    /// active GET_INPUT_REPORT(7) snapshot plus the passive 0x07 fallback.
+    R7,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -66,6 +88,14 @@ const fn vt9(pid: u16, usage: u16, name: &'static str) -> Row {
 
 const fn keyboard(pid: u16, usage: u16, conn: &'static str) -> Row {
     Row { vid: VID, pid, page: PAGE, usage, name: "Rapoo V700DIY-98", family: Family::V700Diy, kind: "keyboard", conn }
+}
+
+const fn gen1(pid: u16, usage: u16, name: &'static str, conn: &'static str) -> Row {
+    Row { vid: VID, pid, page: PAGE, usage, name, family: Family::Gen1Ba, kind: "mouse", conn }
+}
+
+const fn wired_r7(pid: u16, name: &'static str) -> Row {
+    Row { vid: VID, pid, page: PAGE, usage: USAGE, name, family: Family::R7, kind: "mouse", conn: "usb" }
 }
 
 /// Exact VID:PID + collection rows. There is no wildcard PID here: the Octans
@@ -151,12 +181,98 @@ pub const ROWS: &[Row] = &[
     vt9(0x1601, USAGE, "Rapoo VT9 PRO"),
     vt9(0x1851, USAGE, "Rapoo VT9S"),
     vt9(0x185A, USAGE, "Rapoo VT9 PRO"),
+    // myfinder #1463 MT760 capture: FF00:0002 pushes 7-byte BB B0 .. LL;
+    // X-Battery rap oo_office.rs answers the active 0xBA query on FF00:000E.
+    vt9(0x1870, USAGE, "Rapoo MT760"),
     vt9(0x4405, USAGE, "Rapoo VT9 PRO"),
     // V700DIY-98 Long Battery Edition: 1924 2.4G receiver, 4824 USB cable.
     keyboard(0x1924, USAGE, "rf"),
     keyboard(0x1924, KEYBOARD_USAGE, "rf"),
     keyboard(0x4824, USAGE, "usb"),
     keyboard(0x4824, KEYBOARD_USAGE, "usb"),
+    // Wired partners of the 69 VT_nrf54L wireless manifests (official A HUB
+    // wireless/wired pairs, Octans VAR_RAPOO_MOUSE_R7 rows): FF00:0002 Input
+    // 0x07; the IO layer asks GET_INPUT_REPORT(7) first (zero writes).
+    wired_r7(0x4610, "Rapoo VT0"), // 0x1410
+    wired_r7(0x4611, "Rapoo VT3S"), // 0x1411
+    wired_r7(0x4612, "Rapoo VT3"), // 0x1412
+    wired_r7(0x4613, "Rapoo VT7"), // 0x1413
+    wired_r7(0x4614, "Rapoo VT9"), // 0x1414
+    wired_r7(0x4615, "Rapoo VT1"), // 0x1415
+    wired_r7(0x4616, "Rapoo VT7 MAX"), // 0x1416
+    wired_r7(0x4617, "Rapoo VT3 MAX"), // 0x1417
+    wired_r7(0x4618, "Rapoo VT9 MAX"), // 0x1418
+    wired_r7(0x4620, "Rapoo VT0 MAX"), // 0x1420
+    wired_r7(0x4621, "Rapoo VT3S MAX"), // 0x1421
+    wired_r7(0x4622, "Rapoo VT2"), // 0x1422
+    wired_r7(0x4623, "Rapoo VT2 MAX"), // 0x1423
+    wired_r7(0x4644, "Rapoo VT1 MAX"), // 0x1444
+    wired_r7(0x464A, "Rapoo VT0 MAX MASTER"), // 0x144A
+    wired_r7(0x464B, "Rapoo VT3S MAX MASTER"), // 0x144B
+    wired_r7(0x4651, "Rapoo VT6"), // 0x1451
+    wired_r7(0x4652, "Rapoo VT6 MAX"), // 0x1452
+    wired_r7(0x4653, "Rapoo VT9S V2"), // 0x1453
+    wired_r7(0x4659, "Rapoo VT7S V2"), // 0x1459
+    wired_r7(0x465B, "Rapoo VT4 V2"), // 0x145B
+    wired_r7(0x465D, "Rapoo VT2S V2"), // 0x145D
+    wired_r7(0x4660, "Rapoo VT7 V2"), // 0x1460
+    wired_r7(0x4662, "Rapoo VT3 V2"), // 0x1462
+    wired_r7(0x4664, "Rapoo VT3S V2"), // 0x1464
+    wired_r7(0x4666, "Rapoo VT9 V2"), // 0x1466
+    wired_r7(0x4668, "Rapoo VT2 V2"), // 0x1468
+    wired_r7(0x466A, "Rapoo VT1S V2"), // 0x146A
+    wired_r7(0x466C, "Rapoo VT8 V2"), // 0x146C
+    wired_r7(0x466D, "Rapoo VT3 MAX MASTER V2"), // 0x146D
+    wired_r7(0x466E, "Rapoo VT3S MAX MASTER V2"), // 0x146E
+    wired_r7(0x4670, "Rapoo VT7 MAX MASTER V2"), // 0x1470
+    wired_r7(0x4671, "Rapoo VT7S MAX MASTER V2"), // 0x1471
+    wired_r7(0x4673, "Rapoo VT9 MAX MASTER V2"), // 0x1473
+    wired_r7(0x4674, "Rapoo VT9S MAX MASTER V2"), // 0x1474
+    wired_r7(0x4675, "Rapoo VT2 MAX MASTER V2"), // 0x1475
+    wired_r7(0x4676, "Rapoo VT2S MAX MASTER V2"), // 0x1476
+    wired_r7(0x4677, "Rapoo VT4 MAX MASTER V2"), // 0x1477
+    wired_r7(0x4678, "Rapoo VT8 MAX MASTER V2"), // 0x1478
+    wired_r7(0x46A1, "Rapoo VT0 Air MAX"), // 0x14A1
+    wired_r7(0x46A2, "Rapoo VT3S Air Max"), // 0x14A2
+    wired_r7(0x46A4, "Rapoo VT2K MAX"), // 0x14A4
+    wired_r7(0x46A5, "Rapoo VT3 PRO V2"), // 0x14A5
+    wired_r7(0x46A6, "Rapoo VT3S PRO V2"), // 0x14A6
+    wired_r7(0x46A7, "Rapoo VT7 PRO V2"), // 0x14A7
+    wired_r7(0x46A8, "Rapoo VT7S PRO V2"), // 0x14A8
+    wired_r7(0x46A9, "Rapoo VT9 PRO V2"), // 0x14A9
+    wired_r7(0x46AA, "Rapoo VT9S PRO V2"), // 0x14AA
+    wired_r7(0x4B01, "Rapoo VT9S MAX V2"), // 0x1B01
+    wired_r7(0x4B02, "Rapoo VT7S MAX V2"), // 0x1B02
+    wired_r7(0x4B03, "Rapoo VT4 MAX V2"), // 0x1B03
+    wired_r7(0x4B04, "Rapoo VT2S MAX V2"), // 0x1B04
+    wired_r7(0x4B05, "Rapoo VT7 MAX V2"), // 0x1B05
+    wired_r7(0x4B06, "Rapoo VT3 MAX V2"), // 0x1B06
+    wired_r7(0x4B07, "Rapoo VT3S MAX V2"), // 0x1B07
+    wired_r7(0x4B08, "Rapoo VT9 MAX V2"), // 0x1B08
+    wired_r7(0x4B09, "Rapoo VT2 MAX V2"), // 0x1B09
+    wired_r7(0x4B0A, "Rapoo VT1S MAX V2"), // 0x1B0A
+    wired_r7(0x4B0B, "Rapoo VT8 MAX V2"), // 0x1B0B
+    wired_r7(0x4B0C, "Rapoo VT3 Air MAX V2"), // 0x1B0C
+    wired_r7(0x4B0D, "Rapoo VT3S Air MAX V2"), // 0x1B0D
+    wired_r7(0x4B0E, "Rapoo VT7 Air MAX V2"), // 0x1B0E
+    wired_r7(0x4B0F, "Rapoo VT7S Air MAX V2"), // 0x1B0F
+    wired_r7(0x4B10, "Rapoo VT9 Air MAX V2"), // 0x1B10
+    wired_r7(0x4B11, "Rapoo VT9S Air MAX V2"), // 0x1B11
+    wired_r7(0x4B12, "Rapoo VT2 Air MAX V2"), // 0x1B12
+    wired_r7(0x4B13, "Rapoo VT2S Air MAX V2"), // 0x1B13
+    wired_r7(0x4B14, "Rapoo VT4 Air MAX V2"), // 0x1B14
+    wired_r7(0x4B15, "Rapoo VT8 Air MAX V2"), // 0x1B15
+    // GEN1_BA active read-only battery query rows (FF00:000E, report id 0xBA).
+    // 4400/4510 are the wired partners of 1200/186A; 1601/185A/1851 keep their
+    // existing passive FF00:0002 rows and gain this active FF00:000E candidate.
+    gen1(0x4400, KEYBOARD_USAGE, "Rapoo VT9 Air", "usb"),
+    gen1(0x1601, KEYBOARD_USAGE, "Rapoo VT9 Pro 4K", "rf"),
+    gen1(0x185A, KEYBOARD_USAGE, "Rapoo VT9 PRO", "rf"),
+    gen1(0x186A, KEYBOARD_USAGE, "Rapoo MT760 NL", "rf"),
+    gen1(0x4510, KEYBOARD_USAGE, "Rapoo MT760 NL", "usb"),
+    gen1(0x186B, KEYBOARD_USAGE, "Rapoo VT7ULTRA NL", "rf"),
+    gen1(0x1870, KEYBOARD_USAGE, "Rapoo MT760", "rf"),
+    gen1(0x1851, KEYBOARD_USAGE, "Rapoo VT9S", "rf"),
 ];
 
 /// Exact row lookup by VID:PID + collection. No wildcard usage.
@@ -164,10 +280,18 @@ pub fn row_for(pid: u16, page: u16, usage: u16) -> Option<&'static Row> {
     ROWS.iter().find(|row| row.pid == pid && row.page == page && row.usage == usage)
 }
 
-/// Whether a 24AE PID belongs to one of the passive rows (used by scan to
+/// Whether a 24AE PID belongs to one of the registered rows (used by scan to
 /// group the device's collections before picking the one to open).
 pub fn pid_known(pid: u16) -> bool {
     ROWS.iter().any(|row| row.pid == pid)
+}
+
+/// Whether a PID also has a GEN1_BA FF00:000E row (1601 / 185A / 1851 /
+/// 186A / 186B / 1870 and the two wired 4400 / 4510 rows). The quick probe
+/// only enumerates sibling collections for these PIDs.
+pub fn pid_has_gen1_ba(pid: u16) -> bool {
+    ROWS.iter()
+        .any(|row| row.pid == pid && row.family == Family::Gen1Ba)
 }
 
 /// Decode one pushed nRF54L Input 0x07 report. `state` 0 and unknown states
@@ -276,6 +400,146 @@ pub fn parse_keyboard(frame: &[u8]) -> Result<Reading, Error> {
     }
 }
 
+/// Whether a family needs an active read-only query instead of a purely
+/// passive push listener. Only GEN1_BA writes a query report (0xBA).
+pub fn is_active(family: Family) -> bool {
+    matches!(family, Family::Gen1Ba)
+}
+
+/// Build the single read-only GEN1_BA battery query for a collection's output
+/// report length. `output_len` is the Windows OutputReportByteLength
+/// (includes the report id); the layout comes from Octans
+/// `octans_proto_build_rapoo_gen1_ba` / `octans_proto_rapoo_gen1_target` and
+/// X-Battery `rapoo_legacy.rs` / `rapoo_office.rs`: `BA <target> AA` and
+/// zero padding. `retry` is Octans's second attempt: a non-wired receiver
+/// whose first target was 0xFF switches the routing byte to 0xA5.
+pub fn gen1_ba_request(pid: u16, output_len: usize, retry: bool) -> Option<Vec<u8>> {
+    if !(32..=64).contains(&output_len) {
+        return None;
+    }
+    let routed_wireless = matches!(pid >> 8, 0x12 | 0x16 | 0x18);
+    let target = if pid == 0x186A {
+        0xF7
+    } else if routed_wireless {
+        0xA5
+    } else if retry && !matches!(pid >> 8, 0x40 | 0x41 | 0x44 | 0x45) {
+        0xA5
+    } else {
+        0xFF
+    };
+    let mut request = vec![0u8; output_len];
+    request[0] = GEN1_INPUT_ID;
+    request[1] = target;
+    request[2] = 0xAA;
+    Some(request)
+}
+
+/// Decode one R7 `07` frame: report id 0x07, optional Cybercafe 0xB0 byte
+/// before the body (Octans `octans_proto_parse_rapoo`, VAR_RAPOO_MOUSE_R7),
+/// state at body byte 6 (1 discharging, 2 charging, 3 full; anything else or
+/// level 0 is no measurement), level at body byte 7. This is the layout the
+/// wired R7 rows answer to GET_INPUT_REPORT(7) and the passive 0x07 push.
+pub fn parse_r7(frame: &[u8]) -> Result<Reading, Error> {
+    if frame.len() < R7_MIN_LEN {
+        return Err(Error::short(frame.len(), R7_MIN_LEN));
+    }
+    if frame[0] != R7_REPORT_ID {
+        return Err(Error::unexpected(format!("not a Rapoo R7 07 frame ({:02X})", frame[0])));
+    }
+    let mut data = &frame[1..];
+    if data[0] == 0xB0 {
+        if data.len() < R7_MIN_LEN {
+            return Err(Error::short(frame.len(), 10));
+        }
+        data = &data[1..];
+    }
+    if data.len() < 8 {
+        return Err(Error::short(frame.len(), 9));
+    }
+    let state = data[6];
+    let level = data[7];
+    if !matches!(state, 1 | 2 | 3) {
+        return Err(Error::no_reading(format!("Rapoo R7 state {state:02X} is not 1/2/3")));
+    }
+    if level == 0 {
+        return Err(Error::no_reading("Rapoo R7 frame carries no level (0)".to_string()));
+    }
+    if level > 100 {
+        return Err(Error::OutOfRange(level as i64));
+    }
+    Ok(Reading::new(
+        level,
+        Some(state == 2 || state == 3),
+        format!("Rapoo R7 Input 07: level {level}% at byte 8, state {state:02X} at byte 7 (GET_INPUT_REPORT/read, zero writes)"),
+    ))
+}
+
+/// Decode one GEN1_BA reply (Octans VAR_RAPOO_GEN1_BA branch):
+/// `BA 01 <state> <level> ...` read from the input queue, or
+/// `01 <state> <level> ...` returned by HidD_GetInputReport (the Windows
+/// capture X-Battery's `rapoo_office.rs` / `rapoo_legacy.rs` describe); state
+/// 1 is discharging, 2 charging, level 1..=100. A pushed `BB B0 ...` 7-byte
+/// status frame is accepted as the same reading. A busy reply (0x02) is not.
+pub fn parse_gen1_ba(frame: &[u8]) -> Result<Reading, Error> {
+    if frame.first() == Some(&VT9_INPUT_ID) {
+        if frame.len() < VT9_MIN_LEN {
+            return Err(Error::short(frame.len(), VT9_MIN_LEN));
+        }
+        if frame[1] != 0xB0 {
+            return Err(Error::unexpected(format!("not a Rapoo GEN1_BA BB B0 frame ({:02X})", frame[1])));
+        }
+        let state = frame[5];
+        let level = frame[6];
+        if state != 1 && state != 2 {
+            return Err(Error::no_reading(format!("Rapoo GEN1_BA BB state {state:02X} is not 1/2")));
+        }
+        if level == 0 {
+            return Err(Error::no_reading("Rapoo GEN1_BA BB frame carries no level (0)".to_string()));
+        }
+        if level > 100 {
+            return Err(Error::OutOfRange(level as i64));
+        }
+        return Ok(Reading::new(
+            level,
+            Some(state == 2),
+            format!("Rapoo GEN1_BA push Input BB: level {level}% at byte 6, state {state} at byte 5"),
+        ));
+    }
+    let data = if frame.first() == Some(&GEN1_INPUT_ID) {
+        if frame.len() < 4 {
+            return Err(Error::short(frame.len(), 4));
+        }
+        &frame[1..]
+    } else {
+        frame
+    };
+    if data.len() < GEN1_MIN_LEN {
+        return Err(Error::short(data.len(), GEN1_MIN_LEN));
+    }
+    if data[0] == 0x02 {
+        return Err(Error::no_reading("Rapoo GEN1_BA reply is busy (02)".to_string()));
+    }
+    if data[0] != 0x01 {
+        return Err(Error::unexpected(format!("not a Rapoo GEN1_BA reply ({:02X})", data[0])));
+    }
+    let state = data[1];
+    let level = data[2];
+    if state != 1 && state != 2 {
+        return Err(Error::no_reading(format!("Rapoo GEN1_BA state {state:02X} is not 1/2")));
+    }
+    if level == 0 {
+        return Err(Error::no_reading("Rapoo GEN1_BA reply carries no level (0)".to_string()));
+    }
+    if level > 100 {
+        return Err(Error::OutOfRange(level as i64));
+    }
+    Ok(Reading::new(
+        level,
+        Some(state == 2),
+        format!("Rapoo GEN1_BA BA reply: level {level}% at byte 2, state {state} at byte 1"),
+    ))
+}
+
 /// Decode a raw pushed frame for one family. `family` comes from the exact
 /// VID:PID:collection row the IO layer selected.
 pub fn parse(family: Family, frame: &[u8]) -> Result<Reading, Error> {
@@ -283,6 +547,8 @@ pub fn parse(family: Family, frame: &[u8]) -> Result<Reading, Error> {
         Family::Nrf54L => parse_nrf54l(frame),
         Family::Vt9 => parse_vt9(frame),
         Family::V700Diy => parse_keyboard(frame),
+        Family::Gen1Ba => parse_gen1_ba(frame),
+        Family::R7 => parse_r7(frame),
     }
 }
 
@@ -304,8 +570,13 @@ mod tests {
         let vt9: Vec<&Row> = ROWS.iter().filter(|row| row.family == Family::Vt9).collect();
         let kb: Vec<&Row> = ROWS.iter().filter(|row| row.family == Family::V700Diy).collect();
         assert_eq!(nrf.len(), 69);
-        assert_eq!(vt9.len(), 10);
+        assert_eq!(vt9.len(), 11, "10 VT9 passive rows plus the MT760 FF00:0002 push row");
         assert_eq!(kb.len(), 4);
+        let r7: Vec<&Row> = ROWS.iter().filter(|row| row.family == Family::R7).collect();
+        let gen1: Vec<&Row> = ROWS.iter().filter(|row| row.family == Family::Gen1Ba).collect();
+        assert_eq!(r7.len(), 69, "one wired partner per VT_nrf54L wireless manifest");
+        assert_eq!(gen1.len(), 8);
+        assert_eq!(ROWS.len(), 83 + 1 + 69 + 8, "the original 83 passive rows are preserved plus MT760 and the active rows");
         for (index, row) in ROWS.iter().enumerate() {
             assert_eq!(row.vid, VID);
             assert_eq!(row.page, PAGE);
@@ -333,6 +604,39 @@ mod tests {
         assert!(row_for(0x1411, 0xFF01, 0x0002).is_none());
         assert!(!pid_known(0x1849), "unverified VT9 PID stays excluded");
         assert!(pid_known(0x1411));
+        // The active rows are additions: the passive rows for the same PID
+        // stay in place on their own collection (FF00:0002 vs FF00:000E).
+        assert_eq!(row_for(0x4610, 0xFF00, 0x0002).unwrap().family, Family::R7);
+        assert_eq!(row_for(0x4610, 0xFF00, 0x0002).unwrap().conn, "usb");
+        assert_eq!(row_for(0x4611, 0xFF00, 0x0002).unwrap().name, "Rapoo VT3S");
+        assert_eq!(row_for(0x4B15, 0xFF00, 0x0002).unwrap().name, "Rapoo VT8 Air MAX V2");
+        assert_eq!(row_for(0x185A, 0xFF00, 0x0002).unwrap().family, Family::Vt9);
+        assert_eq!(row_for(0x185A, 0xFF00, 0x000E).unwrap().family, Family::Gen1Ba);
+        assert_eq!(row_for(0x1601, 0xFF00, 0x000E).unwrap().family, Family::Gen1Ba);
+        assert_eq!(row_for(0x1851, 0xFF00, 0x0002).unwrap().family, Family::Vt9);
+        assert_eq!(row_for(0x1851, 0xFF00, 0x000E).unwrap().family, Family::Gen1Ba);
+        assert_eq!(row_for(0x186A, 0xFF00, 0x000E).unwrap().name, "Rapoo MT760 NL");
+        assert_eq!(row_for(0x4510, 0xFF00, 0x000E).unwrap().conn, "usb");
+        assert_eq!(row_for(0x4400, 0xFF00, 0x000E).unwrap().conn, "usb");
+        assert_eq!(row_for(0x1870, 0xFF00, 0x000E).unwrap().name, "Rapoo MT760");
+        assert_eq!(row_for(0x1870, 0xFF00, 0x0002).unwrap().family, Family::Vt9);
+        assert!(row_for(0x1200, 0xFF00, 0x000E).is_none(), "1200 stays on its passive FF00:0002 row");
+        assert!(row_for(0xFFFF, 0xFF00, 0x000E).is_none(), "no wildcard PID for the active family");
+        for row in &r7 {
+            assert_eq!(row.usage, USAGE);
+            assert_eq!(row.kind, "mouse");
+            assert_eq!(row.conn, "usb");
+        }
+        for row in &gen1 {
+            assert_eq!(row.usage, KEYBOARD_USAGE);
+            assert_eq!(row.kind, "mouse");
+        }
+        assert!(pid_known(0x4610));
+        assert!(pid_known(0x1870));
+        assert!(pid_has_gen1_ba(0x185A));
+        assert!(pid_has_gen1_ba(0x1870));
+        assert!(!pid_has_gen1_ba(0x1411), "a pure passive nRF54L PID has no GEN1_BA row");
+        assert!(!pid_has_gen1_ba(0x4610));
     }
 
     #[test]
@@ -421,5 +725,92 @@ mod tests {
         assert_eq!(parse(Family::Nrf54L, &frame07(50, 1)).unwrap().battery, 50);
         assert_eq!(parse(Family::Vt9, &[0xBB, 0xB0, 0x01, 0x40, 0x06, 0x01, 0x15]).unwrap().battery, 21);
         assert_eq!(parse(Family::V700Diy, &frame07(50, 1)).unwrap().battery, 50);
+        assert_eq!(parse(Family::R7, &frame07(50, 2)).unwrap().battery, 50);
+        assert_eq!(parse(Family::Gen1Ba, &[0xBA, 0x01, 0x02, 0x5B]).unwrap().battery, 91);
+    }
+
+    #[test]
+    fn r7_frames_decode_with_and_without_the_cybercafe_b0_byte() {
+        // BatteryHub capture for VT3 Max Gen-2 on 24AE:1417: state 2 at byte 7,
+        // level 0x19 at byte 8, link nibble 2 (cable).
+        let wired = [0x07, 0x22, 0x03, 0x20, 0x03, 0x20, 0x03, 0x02, 0x19, 0x00, 0x04, 0x84, 0x00, 0x17, 0x46, 0x00, 0x02, 0x03, 0x00];
+        let reading = parse_r7(&wired).unwrap();
+        assert_eq!(reading.battery, 25);
+        assert_eq!(reading.charging, Some(true));
+        // myfinder #120 VT3S capture: state 1, level 68%.
+        let reading = parse_r7(&[0x07, 0x10, 0x01, 0x40, 0x06, 0x40, 0x06, 0x01, 0x44]).unwrap();
+        assert_eq!(reading.battery, 68);
+        assert_eq!(reading.charging, Some(false));
+        // State 3 is Full, treated as charging by the existing nRF54L mapping.
+        assert_eq!(parse_r7(&frame07(80, 3)).unwrap().charging, Some(true));
+        // Octans: Cybercafe firmware inserts 0xB0 before the body.
+        let cybercafe = [0x07, 0xB0, 0x10, 0x03, 0x20, 0x03, 0x20, 0x03, 0x01, 0x44, 0x00];
+        let reading = parse_r7(&cybercafe).unwrap();
+        assert_eq!(reading.battery, 68);
+        assert_eq!(reading.charging, Some(false));
+        // Octans rejects state 0; VOV also never turns a zero level into 0%.
+        assert!(matches!(parse_r7(&frame07(76, 0)), Err(Error::NoReading(_))));
+        assert!(matches!(parse_r7(&frame07(0, 1)), Err(Error::NoReading(_))));
+        assert!(matches!(parse_r7(&frame07(101, 1)), Err(Error::OutOfRange(101))));
+        assert!(matches!(parse_r7(&frame07(90, 4)), Err(Error::NoReading(_))));
+        let mut wrong_id = frame07(50, 1);
+        wrong_id[0] = 0x08;
+        assert!(matches!(parse_r7(&wrong_id), Err(Error::Unexpected { .. })));
+        assert!(matches!(parse_r7(&[0x07, 0x00]), Err(Error::ShortReport { got: 2, need: 9 })));
+        assert!(matches!(parse_r7(&[0x07, 0xB0, 0x10, 0x03, 0x20, 0x03, 0x20, 0x03, 0x01]), Err(Error::ShortReport { got: 9, need: 10 })));
+    }
+
+    #[test]
+    fn gen1_ba_requests_use_the_octans_routing_byte_and_report_length() {
+        let req = gen1_ba_request(0x185A, 33, false).unwrap();
+        assert_eq!(req.len(), 33);
+        assert_eq!(&req[..3], &[0xBA, 0xA5, 0xAA]);
+        assert!(req[3..].iter().all(|b| *b == 0));
+        assert_eq!(gen1_ba_request(0x1601, 33, false).unwrap()[1], 0xA5);
+        assert_eq!(gen1_ba_request(0x186A, 64, false).unwrap()[1], 0xF7, "MT760 NL uses the RapooDevice F7 route");
+        assert_eq!(gen1_ba_request(0x186B, 64, false).unwrap()[1], 0xA5);
+        let office = gen1_ba_request(0x1870, 32, false).unwrap();
+        assert_eq!(office.len(), 32, "X-Battery rapoo_office.rs writes 32 bytes for 24AE:1870");
+        assert_eq!(&office[..3], &[0xBA, 0xA5, 0xAA]);
+        assert_eq!(gen1_ba_request(0x1870, 33, false).unwrap()[1], 0xA5);
+        assert_eq!(gen1_ba_request(0x4400, 33, false).unwrap()[1], 0xFF, "wired stays on FF");
+        assert_eq!(gen1_ba_request(0x4510, 33, true).unwrap()[1], 0xFF, "wired has no A5 retry");
+        assert_eq!(gen1_ba_request(0x1300, 33, false).unwrap()[1], 0xFF);
+        assert_eq!(gen1_ba_request(0x1300, 33, true).unwrap()[1], 0xA5, "Octans retries a non-wired FF target as A5");
+        assert!(gen1_ba_request(0x185A, 31, false).is_none());
+        assert!(gen1_ba_request(0x185A, 65, false).is_none());
+    }
+
+    #[test]
+    fn gen1_ba_replies_decode_state_charge_and_reject_busy_or_bad_values() {
+        // X-Battery rapoo_legacy.rs / rapoo_office.rs prefix 01 01 5B / 01 02 64.
+        let with_id = [0xBA, 0x01, 0x01, 0x5B, 0x00, 0x00];
+        let reading = parse_gen1_ba(&with_id).unwrap();
+        assert_eq!(reading.battery, 91);
+        assert_eq!(reading.charging, Some(false));
+        let mut status_first = vec![0u8; 32];
+        status_first[..3].copy_from_slice(&[0x01, 0x02, 0x64]);
+        let reading = parse_gen1_ba(&status_first).unwrap();
+        assert_eq!(reading.battery, 100);
+        assert_eq!(reading.charging, Some(true));
+        // Octans GEN1_BA also accepts the BB push on the same collection.
+        let bb = [0xBB, 0xB0, 0x01, 0x40, 0x06, 0x02, 0x5F];
+        let reading = parse_gen1_ba(&bb).unwrap();
+        assert_eq!(reading.battery, 95);
+        assert_eq!(reading.charging, Some(true));
+        let mut discharging = bb;
+        discharging[5] = 0x01;
+        let reading = parse_gen1_ba(&discharging).unwrap();
+        assert_eq!(reading.charging, Some(false));
+        // Busy replies are not a battery; malformed and out-of-range stay errors.
+        assert!(matches!(parse_gen1_ba(&[0x02, 0x01, 0x5B]), Err(Error::NoReading(_))));
+        assert!(parse_gen1_ba(&[0x01, 0x00, 0x5B]).is_err());
+        assert!(parse_gen1_ba(&[0x01, 0x03, 0x5B]).is_err());
+        assert!(parse_gen1_ba(&[0x01, 0x01, 0x00]).is_err());
+        assert!(matches!(parse_gen1_ba(&[0x01, 0x01, 0x65]), Err(Error::OutOfRange(101))));
+        assert!(parse_gen1_ba(&[0x00, 0x01, 0x5B]).is_err());
+        assert!(parse_gen1_ba(&[0xBA, 0x01]).is_err());
+        assert!(parse_gen1_ba(&[0xBB, 0xB0, 0x01]).is_err());
+        assert!(parse_gen1_ba(&[0xBB, 0xB1, 0x01, 0x40, 0x06, 0x01, 0x15]).is_err());
     }
 }
