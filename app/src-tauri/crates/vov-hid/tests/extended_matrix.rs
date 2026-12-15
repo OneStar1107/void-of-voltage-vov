@@ -224,18 +224,30 @@ fn the_new_protocol_modules_expose_no_write_commands() {
 }
 
 #[test]
-fn every_steelseries_a_tier_row_decodes_its_documented_layout() {
+fn every_steelseries_exact_row_decodes_its_documented_layout() {
     let rows = steelseries::ROWS;
-    assert_eq!(rows.len(), 15, "exact-PID A-tier rows (the two 1038:FFFF wildcard rows stay out)");
+    assert_eq!(rows.len(), 28, "26 Octans exact rows + 2 BatteryHub Aerox Gen 2 rows; the two 1038:FFFF wildcard rows stay out");
     assert!(rows.iter().all(|r| r.vid == 0x1038 && r.pid != 0xFFFF));
     for (index, row) in rows.iter().enumerate() {
         assert!(row.name.starts_with("SteelSeries "), "{}", row.name);
         assert!(row.name.chars().count() <= 32, "{}", row.name);
-        assert!(matches!(row.kind, "mouse" | "headset"), "{}", row.name);
+        assert!(matches!(row.kind, "mouse" | "headset" | "keyboard"), "{}", row.name);
         let query = steelseries::request(row.variant, 64);
         assert_eq!(query.len(), 64);
-        assert!(matches!(query[0], 0x00 | 0x01 | 0x06));
+        assert!(matches!(query[0], 0x00 | 0x01 | 0x06 | 0x40), "{} {:#04X}", row.name, query[0]);
         assert!(query.iter().filter(|b| **b != 0).count() <= 3, "{} must stay a fixed battery-status query", row.name);
+        if steelseries::link_check_required(row.variant, row.pid) {
+            let link = steelseries::link_request(row.variant, 64).expect("two-step link request");
+            assert_eq!(link.len(), 64);
+            assert!(link.iter().filter(|b| **b != 0).count() <= 2, "{} link query must stay fixed", row.name);
+            let expected = match row.variant {
+                steelseries::Variant::ApexPro => &[0x00, 0xBC][..],
+                steelseries::Variant::ProWireless => &[0x41, 0xAA][..],
+                steelseries::Variant::Arctis7 => &[0x06, 0x14][..],
+                other => panic!("unexpected link-gated variant {other:?}"),
+            };
+            assert_eq!(&link[..2], expected, "{}", row.name);
+        }
         let mut reply = vec![0u8; 64];
         let (expected_level, expected_charge) = match row.variant {
             steelseries::Variant::Rival3 => {
@@ -262,11 +274,72 @@ fn every_steelseries_a_tier_row_decodes_its_documented_layout() {
                 reply[0] = 0x00; reply[1] = 0xB0; reply[2] = 0x03; reply[3] = 2; reply[4] = 0x01;
                 (50, Some(true))
             }
+            steelseries::Variant::Arctis9 => {
+                reply[0] = 0x00; reply[1] = 0xAA; reply[2] = 0x01; reply[3] = 0x00; reply[4] = 0x7F; reply[5] = 0x01;
+                (50, Some(true))
+            }
+            steelseries::Variant::Arctis1 => {
+                reply[0] = 0x06; reply[1] = 0x12; reply[2] = 0x00; reply[3] = 67;
+                (67, None)
+            }
+            steelseries::Variant::Arctis7 => {
+                reply[0] = 0x06; reply[1] = 0x18; reply[2] = 42;
+                (42, None)
+            }
+            steelseries::Variant::ProWireless => {
+                reply[0] = 0x00; reply[1] = 0x02;
+                (50, None)
+            }
+            steelseries::Variant::ApexPro => {
+                reply[0] = 0x00; reply[1] = 0xD2; reply[2] = 0x8B;
+                (50, Some(true))
+            }
+            steelseries::Variant::AeroxGen2 => {
+                reply[0] = 0x00; reply[1] = 0xD2; reply[2] = 0x01; reply[3] = 61;
+                (61, Some(true))
+            }
+            steelseries::Variant::AeroxGen2Wired => {
+                reply[0] = 0x00; reply[1] = 0x92; reply[2] = 0x00; reply[3] = 61;
+                (61, Some(false))
+            }
+            steelseries::Variant::Nova7 | steelseries::Variant::Aerox => {
+                panic!("wildcard variant {row:?} must live in WILDCARD_ROWS")
+            }
         };
         let reading = steelseries::parse(row.variant, &reply)
             .unwrap_or_else(|e| panic!("row {index} {}: {}", row.name, e.text()));
         assert_eq!(reading.battery, expected_level, "{}", row.name);
         assert_eq!(reading.charging, expected_charge, "{}", row.name);
         assert!(!reading.note.is_empty());
+    }
+}
+
+#[test]
+fn every_steelseries_wildcard_row_decodes_its_documented_layout() {
+    let rows = steelseries::WILDCARD_ROWS;
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.vid == 0x1038 && r.pid == 0xFFFF && r.page == 0xFFC0));
+    assert!(rows.iter().all(|r| r.name.starts_with("SteelSeries ") && r.name.chars().count() <= 32));
+    for row in rows {
+        let query = steelseries::request(row.variant, 64);
+        assert_eq!(query.len(), 64);
+        assert!(query.iter().filter(|b| **b != 0).count() <= 2);
+        let mut reply = vec![0u8; 64];
+        let (expected_level, expected_charge) = match row.variant {
+            steelseries::Variant::Nova7 => {
+                reply[0] = 0x00; reply[1] = 0xB0; reply[2] = 0x03; reply[3] = 2; reply[4] = 0x01;
+                (50, Some(true))
+            }
+            steelseries::Variant::Aerox => {
+                reply[0] = 0x00; reply[1] = 0xD2; reply[2] = 0x8B;
+                (50, Some(true))
+            }
+            other => panic!("unexpected wildcard variant {other:?}"),
+        };
+        let reading = steelseries::parse(row.variant, &reply)
+            .unwrap_or_else(|e| panic!("{}: {}", row.name, e.text()));
+        assert_eq!(reading.battery, expected_level, "{}", row.name);
+        assert_eq!(reading.charging, expected_charge, "{}", row.name);
+        assert!(steelseries::reply_shape(row.variant, &reply), "{}", row.name);
     }
 }
