@@ -436,6 +436,7 @@ fn provider_label(protocol: &str) -> String {
         "steelseries" => "SteelSeries · 64-byte output query".to_string(),
         "rapoo" => "Rapoo · 24AE 被动接收（不发送命令）".to_string(),
         "shanwan" => "ShanWan 手柄 · 仅识别（无公开电量协议）".to_string(),
+        "sony-gamepad" => "Sony DualSense / DualShock · 被动输入报告（不发送命令）".to_string(),
         other if other.starts_with("adapter:") => {
             format!("适配规则 · {}", &other["adapter:".len()..])
         }
@@ -1824,5 +1825,14 @@ mod extended_tests {
         assert_eq!(kind_for_collection(0xFF00, 0x0001, ""), "unknown");
         // A product name still wins when it carries a type word.
         assert_eq!(kind_for_collection(0x0001, 0x0002, "Mechanical Keyboard"), "keyboard");
+    }
+
+    #[test]
+    fn sony_controller_provider_label_and_brand_are_explicit() {
+        let label = provider_label("sony-gamepad");
+        assert!(label.contains("Sony"), "{label}");
+        assert!(label.contains("被动") && label.contains("不发送命令"), "{label}");
+        assert_eq!(brand_for("054C:0CE6", "DualSense Wireless Controller"), "sony");
+        assert_eq!(brand_for("054C:05C4", "Wireless Controller"), "sony");
     }
 }

@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use serde::Serialize;
-use vov_core::protocols::{asus_omni, hid_battery, hidpp, xiberia, Reading, Step};
+use vov_core::protocols::{asus_omni, hid_battery, hidpp, sony_gamepad, xiberia, Reading, Step};
 
 use crate::hid;
 
@@ -740,6 +740,27 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         let vid = u16::from_str_radix(parts[0], 16).ok()?;
         let pid = u16::from_str_radix(parts[1], 16).ok()?;
         let page = u16::from_str_radix(parts[2], 16).ok()?;
+        // Sony DualSense / DualShock rows are passive-only: look for the live
+        // 0001:0005 collection. A present collection that yields no usable
+        // report stays connected (Alive) so the row survives with "—", never
+        // as an unreachable/vanished device.
+        let usage = parts.get(3).and_then(|part| part.parse::<u16>().ok()).unwrap_or(0);
+        if vov_core::protocols::sony_gamepad::matches(vid, pid, page, usage) {
+            let live = hid::list().into_iter().find(|info| {
+                info.vid == vid
+                    && info.pid == pid
+                    && info.usage_page == page
+                    && info.usage == usage
+            });
+            return live.map(|info| match crate::sony_gamepad_io::query(&info) {
+                Ok(reading) => QuickReading {
+                    battery: Some(reading.battery as i32),
+                    charge: reading.charging,
+                    connected: true,
+                },
+                Err(_) => QuickReading { battery: None, charge: None, connected: true },
+            });
+        }
         // SteelSeries A-tier rows include wildcard usage and interface limits,
         // so several collections may share this page. Try every registered
         // collection for this receiver and return the first answer.
@@ -1280,6 +1301,61 @@ fn rapoo_choices<'a>(
                 .map(|row| (*info, row))
         })
         .collect()
+}
+
+/// Build the row for one recognised Sony controller. Even when the passive
+/// read failed (minimal Bluetooth report, no report inside the 250 ms window,
+/// or a handle another process holds), the HID collection proves the device
+/// is present: keep the row connected with battery None (—), never drop it.
+fn sony_candidate(info: &hid::DeviceInfo, outcome: Result<Reading, String>) -> Candidate {
+    let link = sony_gamepad::link_from_path(&info.path);
+    let model = sony_gamepad::Model::from_pid(info.pid);
+    let (name_zh, name_en) = model
+        .map(sony_gamepad::Model::names)
+        .unwrap_or(("索尼手柄", "Sony Controller"));
+    let (battery, charge_flag, sampled_at_ms, note) = match outcome {
+        Ok(reading) => (
+            Some(reading.battery as i32),
+            reading.charging,
+            Some(vov_core::rules::now_millis().max(0) as u64),
+            reading.note,
+        ),
+        Err(error) => (
+            None,
+            None,
+            None,
+            format!("Sony controller recognised; passive read failed: {error}"),
+        ),
+    };
+    Candidate {
+        id: format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        ),
+        vidpid: info.vidpid(),
+        product: if info.product.is_empty() {
+            name_en.to_string()
+        } else {
+            info.product.clone()
+        },
+        name_zh: name_zh.to_string(),
+        name_en: name_en.to_string(),
+        instance: info.key.clone(),
+        protocol: sony_gamepad::ID.to_string(),
+        kind: "gamepad".to_string(),
+        model_key: None,
+        conn: match link {
+            sony_gamepad::Link::Bluetooth => "bt",
+            sony_gamepad::Link::Usb => "usb",
+        }
+        .to_string(),
+        battery,
+        charge_flag,
+        trust: "documented".to_string(),
+        connected: true,
+        sampled_at_ms,
+        note,
+    }
 }
 
 pub fn scan() -> Scan {
@@ -2941,6 +3017,46 @@ pub fn scan() -> Scan {
         });
     }
 
+    // 3.75 Sony DualSense / DualSense Edge / DualShock 4 (054C:0CE6 / 0DF2 /
+    //      05C4 / 09CC on 0001:0005): passive input reports only, zero requests.
+    //      USB reads the 64-byte input report 0x01 (status at raw[53] for
+    //      DualSense, raw[30] for DualShock 4). Bluetooth consumes an
+    //      already-active 78-byte report 0x31 / 0x11 with CRC32 (seed 0xA1;
+    //      status at raw[54] / raw[32]). No Feature access, no report-mode
+    //      switch. A recognised controller always gets a row: when the passive
+    //      read fails or only minimal Bluetooth notifications exist, battery
+    //      stays None (shown as —) rather than dropping the device or faking 0%.
+    let mut sony_groups: std::collections::BTreeMap<(String, u16), Vec<&hid::DeviceInfo>> =
+        std::collections::BTreeMap::new();
+    for info in &collections {
+        if sony_gamepad::matches(info.vid, info.pid, info.usage_page, info.usage) {
+            sony_groups
+                .entry((info.key.clone(), info.pid))
+                .or_default()
+                .push(info);
+        }
+    }
+    for members in sony_groups.values() {
+        let info = members[0];
+        for member in members {
+            consumed.insert(member.path.clone());
+        }
+        // Two 0001:0005 collections under one physical key are ambiguous; do
+        // not guess which one carries the battery report, but keep the row.
+        let outcome = if members.len() == 1 {
+            crate::sony_gamepad_io::query(info)
+        } else {
+            Err(format!(
+                "E_SONY: {} matching 0001:0005 collections on one interface; not opened",
+                members.len()
+            ))
+        };
+        if let Err(error) = &outcome {
+            errors.push(format!("sony-gamepad {}: {error}", info.label()));
+        }
+        devices.push(sony_candidate(info, outcome));
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
@@ -3852,4 +3968,69 @@ mod tests {
         // No wildcard: an unknown PID never matches even on FF00:0002.
         assert!(rapoo_choices(&[&nrf], 0xFFFF).is_empty());
         assert!(rapoo_choices(&[&nrf], 0x1849).is_empty());    }
+
+    fn sony_info() -> hid::DeviceInfo {
+        hid::DeviceInfo {
+            path: "hid#vid_054c&pid_0ce6&mi_03#7&abc&0&0000".to_string(),
+            key: "hid#vid_054c&pid_0ce6&mi_03#7&abc&0&0000".to_string(),
+            vid: 0x054C,
+            pid: 0x0CE6,
+            product: "DualSense Wireless Controller".to_string(),
+            usage_page: 0x0001,
+            usage: 0x0005,
+            input_len: 64,
+            output_len: 0,
+            feature_len: 0,
+        }
+    }
+
+    #[test]
+    fn a_recognised_sony_controller_always_gets_a_row_even_when_the_passive_read_fails() {
+        let info = sony_info();
+        let ok = sony_candidate(&info, Ok(Reading::new(55, Some(true), "Sony DualSense USB report")));
+        assert_eq!(ok.id, "hid-054c-0ce6-0001-5");
+        assert_eq!(ok.vidpid, "054C:0CE6");
+        assert_eq!(ok.protocol, "sony-gamepad");
+        assert_eq!(ok.kind, "gamepad");
+        assert_eq!(ok.conn, "usb");
+        assert_eq!(ok.name_zh, "索尼 DualSense 手柄");
+        assert_eq!(ok.name_en, "Sony DualSense");
+        assert_eq!(ok.battery, Some(55));
+        assert_eq!(ok.charge_flag, Some(true));
+        assert!(ok.connected);
+        assert!(ok.sampled_at_ms.is_some());
+        assert_eq!(ok.trust, "documented");
+
+        let failed = sony_candidate(&info, Err("E_SONY: no report".to_string()));
+        assert_eq!(failed.id, ok.id, "the same row id survives a failed read");
+        assert_eq!(failed.protocol, "sony-gamepad");
+        assert_eq!(failed.battery, None, "a failed read must never turn into 0%");
+        assert_eq!(failed.charge_flag, None);
+        assert!(failed.connected, "the HID collection is present, so the row stays visible");
+        assert_eq!(failed.sampled_at_ms, None, "no fresh measurement is stamped on a miss");
+        assert!(failed.note.contains("passive read failed"));
+        assert_eq!(failed.name_zh, "索尼 DualSense 手柄");
+    }
+
+    #[test]
+    fn every_sony_model_gets_its_own_name_and_transport_label() {
+        for (pid, zh, en, conn, path) in [
+            (0x0CE6, "索尼 DualSense 手柄", "Sony DualSense", "usb", "hid#vid_054c&pid_0ce6&mi_03#abc"),
+            (0x0DF2, "索尼 DualSense Edge", "Sony DualSense Edge", "usb", "hid#vid_054c&pid_0df2&mi_03#abc"),
+            (0x05C4, "索尼 DualShock 4", "Sony DualShock 4", "bt", "hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&0002054c_pid&05c4#abc"),
+            (0x09CC, "索尼 DualShock 4", "Sony DualShock 4", "bt", "hid#bthenum_vid&0002054c_pid&09cc#abc"),
+        ] {
+            let mut info = sony_info();
+            info.pid = pid;
+            info.path = path.to_string();
+            let candidate = sony_candidate(&info, Err("E_SONY: minimal report".to_string()));
+            assert_eq!(candidate.name_zh, zh);
+            assert_eq!(candidate.name_en, en);
+            assert_eq!(candidate.conn, conn);
+            assert_eq!(candidate.protocol, "sony-gamepad");
+            assert_eq!(candidate.battery, None);
+            assert_eq!(candidate.charge_flag, None);
+            assert!(candidate.connected);
+        }
+    }
 }

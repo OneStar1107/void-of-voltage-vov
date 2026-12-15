@@ -28,6 +28,7 @@ pub mod rapoo;
 pub mod razer;
 pub mod shanwan;
 pub mod skn;
+pub mod sony_gamepad;
 pub mod sinowealth;
 pub mod vgn_kc2;
 pub mod steelseries;
