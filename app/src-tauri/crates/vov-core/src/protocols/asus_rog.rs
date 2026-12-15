@@ -28,6 +28,15 @@
 //!   for 196B: strips the leading 0x00 of a 65-byte reply, then checks
 //!   `12 01`, level at [5], charging [8] == 1; 0x00 / 0xFF = offline.
 //!
+//! The same table carries the other standalone ROG keyboards already listed by
+//! Octans (`VAR_ROG_KB_1201` rows for 1A85/1A83/1B3F/1CEF/1AAE/1B78/1A07 and
+//! the Falchion family 193E/193C/1B04), myfinder `asus_rog_keyboard.json` (level
+//! @5) / `asus_rog_falchion.json` (level @10) and BatteryHub `rog_azoth.rs`.
+//! The Falchion family moves only the level byte (body [10]); the charge byte
+//! stays [8]. Rows already handled through `asus_omni` (receiver 1ACE, wired
+//! keyboard 1C24, wired mouse 1A70; 1C25 stays out because it is the receiver's
+//! paired keyboard PID) and the unverified 19F8/1DA2 rows are not in this table.
+//!
 //! All offsets below are offsets into the 64-byte body, i.e. after the leading
 //! unnumbered report id 0x00 is removed. [parse] accepts both the 65-byte
 //! Windows reply with the report id and the 64-byte hidapi-style reply without
@@ -75,17 +84,120 @@ pub struct Row {
     pub model_key: &'static str,
 }
 
-/// Rows with an explicit, verifiable source. 0x1ACE, 0x1C24 and 0x1A70 stay
-/// with `asus_omni`; this table must never claim them.
-pub const ROWS: &[Row] = &[Row {
-    pid: 0x196B,
-    kind: "keyboard",
-    name_zh: "ROG 龙骑士 2",
-    name_en: "ROG Claymore II",
-    conn: "rf",
-    level_at: KEYBOARD_LEVEL_AT,
-    model_key: "claymore",
-}];
+/// Rows with an explicit, verifiable source.
+///
+/// The first row (ROG Claymore II, 0x196B) is the one with a real owner capture
+/// (BatteryHub issue #1175). The other standalone ROG keyboards come from the
+/// Octans `VAR_ROG_KB_1201` rows, myfinder's `asus_rog_keyboard.json` /
+/// `asus_rog_falchion.json` and BatteryHub's `rog_azoth.rs` model table.
+/// 0x1ACE, 0x1C24 and 0x1A70 stay with `asus_omni`; this table must never
+/// claim them. The 0xFFFF wildcard rows and the shared 0x1AD0 receiver (a
+/// keyboard answer is needed to tell it apart) are deliberately not claimed.
+pub const ROWS: &[Row] = &[
+    Row {
+        pid: 0x196B,
+        kind: "keyboard",
+        name_zh: "ROG 龙骑士 2",
+        name_en: "ROG Claymore II",
+        conn: "rf",
+        level_at: KEYBOARD_LEVEL_AT,
+        model_key: "claymore",
+    },
+    // Octans: ROG Azoth (2.4G dongle 1A85, wired 1A83). The name matches
+    // bt_localized("azoth") = ("ROG 夜魔", "ROG Azoth") so the Bluetooth copy
+    // folds onto the same row.
+    Row {
+        pid: 0x1A85,
+        kind: "keyboard",
+        name_zh: "ROG 夜魔",
+        name_en: "ROG Azoth",
+        conn: "rf",
+        level_at: KEYBOARD_LEVEL_AT,
+        model_key: "azoth",
+    },
+    Row {
+        pid: 0x1A83,
+        kind: "keyboard",
+        name_zh: "ROG 夜魔",
+        name_en: "ROG Azoth",
+        conn: "usb",
+        level_at: KEYBOARD_LEVEL_AT,
+        model_key: "azoth",
+    },
+    Row {
+        pid: 0x1B3F,
+        kind: "keyboard",
+        name_zh: "ROG Azoth Extreme",
+        name_en: "ROG Azoth Extreme",
+        conn: "rf",
+        level_at: KEYBOARD_LEVEL_AT,
+        model_key: "azoth",
+    },
+    Row {
+        pid: 0x1CEF,
+        kind: "keyboard",
+        name_zh: "ROG Azoth Extreme SE",
+        name_en: "ROG Azoth Extreme SE",
+        conn: "rf",
+        level_at: KEYBOARD_LEVEL_AT,
+        model_key: "azoth",
+    },
+    Row {
+        pid: 0x1AAE,
+        kind: "keyboard",
+        name_zh: "ROG Strix Scope II 96 Wireless",
+        name_en: "ROG Strix Scope II 96 Wireless",
+        conn: "rf",
+        level_at: KEYBOARD_LEVEL_AT,
+        model_key: "scope",
+    },
+    Row {
+        pid: 0x1B78,
+        kind: "keyboard",
+        name_zh: "ROG Strix Scope II 96 RX Wireless",
+        name_en: "ROG Strix Scope II 96 RX Wireless",
+        conn: "rf",
+        level_at: KEYBOARD_LEVEL_AT,
+        model_key: "scope",
+    },
+    Row {
+        pid: 0x1A07,
+        kind: "keyboard",
+        name_zh: "ROG Strix Scope RX TKL Wireless",
+        name_en: "ROG Strix Scope RX TKL Wireless",
+        conn: "rf",
+        level_at: KEYBOARD_LEVEL_AT,
+        model_key: "scope",
+    },
+    // Falchion family: level at body[10] (report byte [11]), charge at [8].
+    Row {
+        pid: 0x193E,
+        kind: "keyboard",
+        name_zh: "ROG Falchion",
+        name_en: "ROG Falchion",
+        conn: "rf",
+        level_at: FALCHION_LEVEL_AT,
+        model_key: "falchion",
+    },
+    Row {
+        pid: 0x193C,
+        kind: "keyboard",
+        name_zh: "ROG Falchion",
+        name_en: "ROG Falchion",
+        conn: "usb",
+        level_at: FALCHION_LEVEL_AT,
+        model_key: "falchion",
+    },
+    Row {
+        pid: 0x1B04,
+        kind: "keyboard",
+        name_zh: "ROG Falchion RX Low Profile",
+        name_en: "ROG Falchion RX Low Profile",
+        conn: "rf",
+        level_at: FALCHION_LEVEL_AT,
+        model_key: "falchion",
+    },
+];
 
 pub fn row_for(pid: u16) -> Option<&'static Row> {
     ROWS.iter().find(|row| row.pid == pid)
@@ -231,7 +343,44 @@ mod tests {
         assert_eq!(row.conn, "rf");
         assert_eq!(row.level_at, KEYBOARD_LEVEL_AT);
         assert_eq!(row.level_at, 5);
-        assert_eq!(ROWS.len(), 1, "first slice: only the Claymore II row");
+        assert_eq!(ROWS.len(), 11, "Claymore II + 10 other standalone ROG keyboards");
+    }
+
+    #[test]
+    fn the_other_standalone_rog_rows_have_unique_exact_pids_and_both_level_layouts() {
+        use std::collections::HashSet;
+        let mut seen = HashSet::new();
+        for row in ROWS {
+            assert!(seen.insert(row.pid), "duplicate PID {:04X}", row.pid);
+            assert_eq!(row.kind, "keyboard");
+            assert!(matches!(row.conn, "rf" | "usb"));
+            assert!(matches!(row.level_at, KEYBOARD_LEVEL_AT | FALCHION_LEVEL_AT));
+            // The collection this driver speaks is FF00:0001 65/65 for every row.
+            assert!(collection_matches(
+                row,
+                0x0B05,
+                row.pid,
+                0xFF00,
+                0x0001,
+                65,
+                65,
+                ""
+            ));
+            // asus_omni's wired/receiver set must never be claimed here.
+            assert!(!matches!(row.pid, 0x1ACE | 0x1C24 | 0x1C25 | 0x1A70));
+        }
+        assert_eq!(row_for(0x1A85).unwrap().name_en, "ROG Azoth");
+        assert_eq!(row_for(0x1A85).unwrap().conn, "rf");
+        assert_eq!(row_for(0x1A83).unwrap().conn, "usb");
+        assert_eq!(row_for(0x1B78).unwrap().name_en, "ROG Strix Scope II 96 RX Wireless");
+        assert_eq!(row_for(0x1A07).unwrap().level_at, KEYBOARD_LEVEL_AT);
+        for pid in [0x193E, 0x193C, 0x1B04] {
+            assert_eq!(row_for(pid).unwrap().level_at, FALCHION_LEVEL_AT, "{pid:04X}");
+        }
+        // The 0xFFFF wildcard rows and the shared 0x1AD0 receiver stay unclaimed.
+        assert!(row_for(0xFFFF).is_none());
+        assert!(row_for(0x1AD0).is_none());
+        assert!(row_for(0x1ACE).is_none());
     }
 
     #[test]
