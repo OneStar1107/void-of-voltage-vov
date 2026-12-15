@@ -1,34 +1,4 @@
 {
   "version": 1,
-  "rules": [
-    {
-      "id": "smoke-test-community-0-11-2",
-      "name": "Community Smoke Test",
-      "brand": "vov",
-      "vid": "FFFF",
-      "pid": "FFFF",
-      "usage_page": 65280,
-      "usage": 1,
-      "query": "01",
-      "io": "output",
-      "kind": "mouse",
-      "conn": "rf",
-      "expect": [
-        {
-          "offset": 0,
-          "mask": "0xFF",
-          "value": "0x01"
-        }
-      ],
-      "battery": {
-        "offset": 1,
-        "mask": "0xFF",
-        "scale": 1,
-        "add": 0,
-        "invert": false
-      },
-      "evidence": "automated pipeline smoke test issue; ignored by real devices",
-      "verified": false
-    }
-  ]
+  "rules": []
 }
