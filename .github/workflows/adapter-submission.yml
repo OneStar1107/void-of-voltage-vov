@@ -1,0 +1,95 @@
+name: adapter-submission-ingest
+
+# User-submitted adapter rules arrive as GitHub Issues (the "提交给 VOV" button
+# in the AI adapt assistant pre-fills one). This workflow validates, tests and
+# merges accepted rules into the community adapter pool with no maintainer
+# action. The app auto-fetches that public file after startup, so no release is
+# needed for each new rule.
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: adapter-submission-ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    if: github.event.issue && startsWith(github.event.issue.title, '[适配提交]')
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: 0
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Validate the submission and stage accepted rules
+        id: ingest
+        shell: bash
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: node tools/adapter-ingest.mjs
+
+      - name: Automated acceptance test
+        id: tests
+        if: steps.ingest.outputs.accepted != '0'
+        working-directory: app/src-tauri
+        shell: bash
+        run: cargo test --workspace
+
+      - name: Commit accepted community rules
+        if: steps.ingest.outputs.accepted != '0' && steps.tests.outcome == 'success'
+        shell: bash
+        run: |
+          git config user.name "vov-adapter-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/data/community-adapters.json
+          git commit -m "feat(community): ingest adapter submission #${ISSUE_NUMBER}"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then
+              echo "pushed on attempt ${attempt}"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "could not push after 3 attempts" >&2
+          exit 1
+
+      - name: Comment and close the accepted issue
+        if: steps.ingest.outputs.accepted != '0' && steps.tests.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue comment "${ISSUE_NUMBER}" --body-file community-ingest-result.md
+          gh issue close "${ISSUE_NUMBER}" --reason completed
+
+      - name: Comment a rejected submission
+        if: steps.ingest.outputs.accepted == '0'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue comment "${ISSUE_NUMBER}" --body-file community-ingest-result.md
+
+      - name: Comment a failed automated test
+        if: steps.ingest.outputs.accepted != '0' && steps.tests.outcome != 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue comment "${ISSUE_NUMBER}" --body "自动验收（cargo test --workspace）没有通过，本次没有合并。请查看 Actions 日志，或修改规则后编辑本 Issue 让它自动重试。"

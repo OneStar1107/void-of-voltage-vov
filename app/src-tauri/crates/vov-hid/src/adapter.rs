@@ -17,6 +17,7 @@ use vov_core::protocols::Reading;
 use crate::hid;
 
 const BUILTIN: &str = include_str!("../../../../data/adapters.json");
+const COMMUNITY_BUNDLED: &str = include_str!("../../../../data/community-adapters.json");
 
 /// Rules that ship with the app. A malformed builtin file is a build-time bug;
 /// returning none keeps the app usable instead of taking the scan down.
@@ -54,18 +55,91 @@ pub fn load_user_rules() -> Vec<AdapterRule> {
     }
 }
 
-/// Builtin rules plus user rules; a user rule with the same id replaces the
-/// builtin one. At most MAX_RULES entries reach the scanner.
-pub fn load_rules() -> Vec<AdapterRule> {
-    let mut rules = builtin_rules();
-    for user in load_user_rules() {
-        if let Some(existing) = rules.iter_mut().find(|rule| rule.id == user.id) {
-            *existing = user;
+fn community_cache_path_from(base: &std::path::Path) -> PathBuf {
+    base.join("VOV").join("community-adapters.json")
+}
+
+/// %APPDATA%\\VOV\\community-adapters.json — the auto-updated community rule cache.
+pub fn community_cache_path() -> Option<PathBuf> {
+    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("LOCALAPPDATA"))?;
+    Some(community_cache_path_from(std::path::Path::new(&base)))
+}
+
+/// Community rules bundled in the installer. Empty at first; the live file is
+/// fetched from the repository by the shell and cached on disk.
+pub fn bundled_community_rules() -> Vec<AdapterRule> {
+    match parse_rules(COMMUNITY_BUNDLED) {
+        Ok(rules) => rules,
+        Err(error) => {
+            eprintln!("E_ADAPTER community bundled: {error}");
+            Vec::new()
+        }
+    }
+}
+
+/// Cached community rules, else the bundled snapshot. A malformed cache is
+/// ignored (bundled rules keep working) and will be replaced by the next fetch.
+pub fn load_community_rules() -> Vec<AdapterRule> {
+    if let Some(path) = community_cache_path() {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            match parse_rules(&text) {
+                Ok(rules) => return rules,
+                Err(error) => eprintln!("E_ADAPTER community cache: {error}"),
+            }
+        }
+    }
+    bundled_community_rules()
+}
+
+/// Validate a fetched community payload with the same parser as every other
+/// rule file, then atomically store it in the cache. Returns the rule count.
+pub fn save_community_rules_text(text: &str) -> Result<usize, String> {
+    let value: serde_json::Value = serde_json::from_str(text)
+        .map_err(|error| format!("E_COMMUNITY json: {error}"))?;
+    if !value.get("rules").map(|rules| rules.is_array()).unwrap_or(false) {
+        return Err("E_COMMUNITY: missing rules array".to_string());
+    }
+    let rules = parse_rules(text)?;
+    let path = community_cache_path().ok_or_else(|| "APPDATA is not set".to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| format!("E_COMMUNITY mkdir: {error}"))?;
+    }
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, text.as_bytes()).map_err(|error| format!("E_COMMUNITY write: {error}"))?;
+    std::fs::rename(&temporary, &path).map_err(|error| format!("E_COMMUNITY replace: {error}"))?;
+    Ok(rules.len())
+}
+
+/// Merge the layers: builtin ids are locked (community cannot shadow them),
+/// community ids are added once, then user rules replace same-id entries or
+/// append up to MAX_RULES. Kept pure so precedence is unit-testable.
+fn merge_rules(
+    mut rules: Vec<AdapterRule>,
+    community: &[AdapterRule],
+    user: &[AdapterRule],
+) -> Vec<AdapterRule> {
+    for item in community {
+        if rules.iter().any(|rule| rule.id == item.id) {
+            continue;
+        }
+        if rules.len() < MAX_RULES {
+            rules.push(item.clone());
+        }
+    }
+    for item in user {
+        if let Some(existing) = rules.iter_mut().find(|rule| rule.id == item.id) {
+            *existing = item.clone();
         } else if rules.len() < MAX_RULES {
-            rules.push(user);
+            rules.push(item.clone());
         }
     }
     rules
+}
+
+/// Builtin + community + user rules. Same-id precedence: builtin > community for
+/// locked builtin ids, user overrides anything. At most MAX_RULES reach the scanner.
+pub fn load_rules() -> Vec<AdapterRule> {
+    merge_rules(builtin_rules(), &load_community_rules(), &load_user_rules())
 }
 
 /// Persist the user's rule list (builtin rules are never written here).
@@ -147,4 +221,33 @@ pub fn query_rule_with_reply(
 /// Execute one rule against one collection, returning only the decoded reading.
 pub fn query_rule(rule: &AdapterRule, info: &hid::DeviceInfo) -> Result<Reading, String> {
     query_rule_with_reply(rule, info).map(|(reading, _)| reading)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn rule(id: &str, name: &str) -> AdapterRule {
+        let text = format!("{{\"id\":\"{id}\",\"name\":\"{name}\",\"vid\":\"1111\",\"pid\":\"2222\",\"usage_page\":\"0xFF00\",\"usage\":\"0x0001\",\"query\":\"01\",\"io\":\"output\",\"kind\":\"mouse\",\"conn\":\"rf\",\"battery\":{{\"offset\":1}}}}");
+        parse_rules(&text).unwrap().remove(0)
+    }
+    #[test]
+    fn community_cannot_shadow_builtin_ids_but_user_can_override() {
+        let builtin = vec![rule("builtin-a", "Builtin")];
+        let community = vec![rule("builtin-a", "Sneaky"), rule("community-b", "Community")];
+        let user = vec![rule("builtin-a", "User override"), rule("community-b", "User B")];
+        let merged = merge_rules(builtin, &community, &user);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].name, "User override");
+        assert_eq!(merged[1].name, "User B");
+        let merged2 = merge_rules(vec![rule("builtin-a", "Builtin")], &community, &[]);
+        assert_eq!(merged2.len(), 2);
+        assert_eq!(merged2[0].name, "Builtin");
+        assert_eq!(merged2[1].id, "community-b");
+    }
+    #[test]
+    fn community_file_format_is_a_rules_array_and_validates() {
+        assert!(parse_rules(COMMUNITY_BUNDLED).is_ok());
+        let bundled = crate::adapter::bundled_community_rules();
+        assert!(bundled.len() <= MAX_RULES);
+    }
 }

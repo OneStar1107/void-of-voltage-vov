@@ -12,6 +12,7 @@ mod instance;
 mod menu;
 mod notify;
 mod adapt;
+mod community;
 mod probe;
 mod metrics;
 mod memtrim;
@@ -849,6 +850,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // machine never saw its second sample, which is why charging never
             // appeared. Started before any surface so the first wait is honest.
             refresh::start(app.handle());
+            // Fetch the public community adapter pool in the background and
+            // apply it without any developer action; no user data is uploaded.
+            community::spawn_refresh(app.handle().clone());
             // One transparent window for chip hover labels; created after the
             // taskbar host has settled so the two WebView2 environments do not
             // race (ERROR_BUSY), then hidden until a chip asks for it.
