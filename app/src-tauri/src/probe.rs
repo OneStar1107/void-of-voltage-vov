@@ -416,6 +416,12 @@ fn provider_label(protocol: &str) -> String {
         vov_core::protocols::asus_rog::ID => {
             "ASUS ROG · 65-byte 00 12 01 output query".to_string()
         }
+        vov_core::protocols::asus_rog_audio::ID => {
+            "ASUS ROG · headset CC 12 07 / Strix Go feature read-only query".to_string()
+        }
+        vov_core::protocols::asus_rog_mouse::ID => {
+            "ASUS ROG · mouse 00/03 12 07 read-only query".to_string()
+        }
         hidpp::ID => "Logitech HID++ 2.0".to_string(),
         "hidpp-unread" => "Logitech HID++ · 已识别，读取失败".to_string(),
         "logitech-centurion" => "Logitech Centurion · FFA0 bridge 0x0104".to_string(),
@@ -1941,6 +1947,25 @@ fn steelseries_provider_label_covers_single_and_two_step_families() {
         assert_ne!(bsv2, mouse);
         assert_ne!(pa, bsv2);
     }
+
+    #[test]
+fn the_asus_rog_headset_and_mouse_provider_labels_are_their_own() {
+        let headset = provider_label(vov_core::protocols::asus_rog_audio::ID);
+        let mouse = provider_label(vov_core::protocols::asus_rog_mouse::ID);
+        assert!(headset.contains("ASUS ROG") && headset.contains("CC 12 07"));
+        assert!(mouse.contains("ASUS ROG") && mouse.contains("12 07"));
+        assert_ne!(headset, mouse);
+        for other in [
+            provider_label("asus-omni"),
+            provider_label("asus-rog"),
+            provider_label("unknown-protocol"),
+        ] {
+            assert_ne!(headset, other);
+            assert_ne!(mouse, other);
+        }
+        assert_eq!(brand_for("0B05:1AFA", "ROG DELTA II"), "rog");
+        assert_eq!(brand_for("0B05:1B84", "ROG Pelta"), "rog");
+        assert_eq!(brand_for("0B05:1B63", "ROG HARPE ACE MINI"), "rog");    }
 
     #[test]
     fn new_protocol_tables_resolve_to_known_brands_and_types() {
