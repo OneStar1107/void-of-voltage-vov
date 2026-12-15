@@ -424,6 +424,7 @@ fn provider_label(protocol: &str) -> String {
         "sinowealth" => "Sinowealth · 65-byte feature".to_string(),
         "evo-keyboard" => "TickType EVO · 33-byte receiver query".to_string(),
         "hyperx" => "HyperX · simple status query".to_string(),
+        "corsair-bragi" => "Corsair Bragi · 65-byte GET 0x02 / 0x0F".to_string(),
         "aula-hfd" => "AULA · HFD AA10 / Sonix 20 01".to_string(),
         "atk-nano" => "ATK / VXE · 0xFF05 V2".to_string(),
         "skn-ultralink" => "SKN Ultra-Link · B3 06".to_string(),

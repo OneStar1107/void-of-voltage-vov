@@ -10,6 +10,7 @@ pub mod atk_v2_io;
 pub mod aula_hfd_io;
 pub mod bt;
 pub mod compx_io;
+pub mod corsair_bragi_io;
 pub mod dareu_jm_io;
 pub mod evision_io;
 pub mod evo_io;
