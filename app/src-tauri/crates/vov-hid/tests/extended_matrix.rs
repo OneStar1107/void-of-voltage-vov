@@ -46,7 +46,11 @@ fn race_report(race_frame: &[u8]) -> Vec<u8> {
 #[test]
 fn every_compx_table_row_builds_a_valid_query_and_decodes_a_reply() {
     let devices = compx::devices();
-    assert_eq!(devices.len(), 39, "Compx exact table row count");
+    assert_eq!(devices.len(), 37, "Compx exact table row count");
+    assert!(
+        !devices.iter().any(|d| d.vid.eq_ignore_ascii_case("260D")),
+        "Dareu 260D rows live in the Dareu Jm module, not Compx"
+    );
     let mut seen = std::collections::BTreeSet::new();
     for (index, device) in devices.iter().enumerate() {
         assert_eq!(device.vid.len(), 4, "{} vid", device.name);
@@ -60,10 +64,14 @@ fn every_compx_table_row_builds_a_valid_query_and_decodes_a_reply() {
         assert!(matches!(device.kind.as_str(), "mouse" | "keyboard" | "headset" | "gamepad"), "{} kind {}", device.name, device.kind);
         assert!(matches!(device.conn.as_str(), "rf" | "usb"), "{} conn {}", device.name, device.conn);
     }
-    // Guard the specific named device requested by the user.
-    let a950: Vec<_> = devices.iter().filter(|d| d.vid == "260D").collect();
-    assert!(a950.iter().any(|d| d.pid == "1175" && d.conn == "rf"), "A950 Air receiver row missing");
-    assert!(a950.iter().any(|d| d.pid == "1174" && d.conn == "usb"), "A950 Air wired row missing");
+    // A950 Air moved to the Dareu Jm protocol: active 08 03 then battery 08 04.
+    for pid in [0x1175u16, 0x1185, 0x1193] {
+        assert_eq!(vov_core::protocols::dareu_jm::name_for_pid(pid), Some("A950 AIR"));
+    }
+    let active = vov_core::protocols::dareu_jm::active_query();
+    let battery = vov_core::protocols::dareu_jm::battery_query();
+    assert_eq!(&active[..2], &[0x08, 0x03]);
+    assert_eq!(&battery[..2], &[0x08, 0x04]);
     for (index, device) in devices.iter().enumerate() {
         let level = (index * 3 % 101) as u8;
         for charge in 0u8..=2 {

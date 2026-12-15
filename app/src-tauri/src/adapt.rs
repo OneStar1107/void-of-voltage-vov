@@ -9,16 +9,17 @@
 //! beyond the single query it declares.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use vov_core::protocols::adapter::{parse_rules, AdapterRule};
 use vov_hid::adapter as rule_runner;
 
 use crate::AppState;
 
-const ADAPT_LABEL: &str = "adapt";
+pub(crate) const ADAPT_LABEL: &str = "adapt";
 const ADAPT_WIDTH: f64 = 980.0;
 const ADAPT_HEIGHT: f64 = 760.0;
 
@@ -606,57 +607,207 @@ pub fn vov_adapt_remove(id: String) -> AdaptSaveOutcome {
     }
 }
 
-pub fn open(app: &AppHandle) -> Result<(), String> {
-    crate::boot::mark("adapt-open-request");
-    crate::uiop::defer_named(app, "adapt-open", 0, move |app| {
-        crate::boot::mark("adapt-job-enter");
-        if let Some(window) = app.get_webview_window(ADAPT_LABEL) {
-            let _ = window.show();
-            let _ = window.set_focus();
+/// True from the moment the user opens the assistant until they close it (or
+/// hide it with Esc / the close button). The window itself is never destroyed
+/// on close: it stays loaded and hidden so the next open is a show, not a new
+/// WebView2 renderer.
+static ADAPT_WANT_SHOW: AtomicBool = AtomicBool::new(false);
+/// Set by the page (vov_adapt_ready) after the first data load has been painted.
+static ADAPT_READY: AtomicBool = AtomicBool::new(false);
+/// The document currently loaded in the (possibly hidden) window.
+static ADAPT_DOC: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
+fn skin_key(value: &str) -> &'static str {
+    match value {
+        "aurora" => "aurora",
+        "porcelain" => "porcelain",
+        _ => "void",
+    }
+}
+
+fn current_skin_key(app: &AppHandle) -> &'static str {
+    let chosen = {
+        let state = app.state::<crate::AppState>();
+        state
+            .store
+            .lock()
+            .ok()
+            .and_then(|store| store.snapshot().ok())
+            .map(|snapshot| snapshot.prefs.skin)
+    };
+    match chosen.as_deref() {
+        Some(value) => skin_key(value),
+        None => "void",
+    }
+}
+
+fn adapt_doc_for(skin: &str) -> &'static str {
+    match skin {
+        "aurora" => "adapt-aurora.html",
+        "porcelain" => "adapt-porcelain.html",
+        _ => "adapt-void.html",
+    }
+}
+
+/// The window ground for this skin, handed to WebView2 before the page loads.
+/// This is what removes the white first frame on its own; combined with the
+/// hidden preload, nothing unpainted is ever shown.
+fn adapt_ground(skin: &str) -> tauri::window::Color {
+    match skin {
+        "aurora" => tauri::window::Color(0xf5, 0xf5, 0xf7, 0xff),
+        "porcelain" => tauri::window::Color(0xfa, 0xfa, 0xf8, 0xff),
+        _ => tauri::window::Color(0x0a, 0x0a, 0x0c, 0xff),
+    }
+}
+
+/// Put the assistant exactly in the centre of the settings window. Both
+/// windows are undecorated, so outer size == client size. Returns false when
+/// there is no settings window (e.g. --adapt at startup); the caller then
+/// centres on the primary monitor once, still while hidden.
+fn place_centered(app: &AppHandle, window: &tauri::WebviewWindow) -> bool {
+    let Some(settings) = app.get_webview_window("settings") else {
+        return false;
+    };
+    let (Ok(sp), Ok(ss), Ok(aw)) = (
+        settings.outer_position(),
+        settings.outer_size(),
+        window.outer_size(),
+    ) else {
+        return false;
+    };
+    let x = sp.x + (ss.width as i32 - aw.width as i32) / 2;
+    let y = sp.y + (ss.height as i32 - aw.height as i32) / 2;
+    window
+        .set_position(tauri::PhysicalPosition::new(x, y))
+        .is_ok()
+}
+
+/// Show an already painted window at its final position: position first, then
+/// show, then focus. Never centre() after show — that was the visible jump.
+fn show_centered(app: &AppHandle, window: &tauri::WebviewWindow, skin: &str) {
+    if !place_centered(app, window) {
+        let _ = window.center();
+    }
+    if window.is_minimized().unwrap_or(false) {
+        let _ = window.unminimize();
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = app.emit("vov://adapt-open", skin);
+}
+
+fn create_hidden_adapt(app: &AppHandle, doc: &'static str, skin: &'static str) {
+    crate::boot::mark("adapt-window-building");
+    let built = tauri::WebviewWindowBuilder::new(
+        app,
+        ADAPT_LABEL,
+        tauri::WebviewUrl::App(std::path::PathBuf::from(doc)),
+    )
+    .title(format!("Void Of Voltage · AI 适配助手 · {skin}"))
+    .inner_size(ADAPT_WIDTH, ADAPT_HEIGHT)
+    .min_inner_size(760.0, 560.0)
+    .decorations(false)
+    .resizable(true)
+    .skip_taskbar(true)
+    .visible(false)
+    .background_color(adapt_ground(skin))
+    .build();
+    match built {
+        Ok(window) => {
+            if let Ok(mut slot) = ADAPT_DOC.lock() {
+                *slot = Some(doc);
+            }
+            ADAPT_READY.store(false, Ordering::SeqCst);
+            if !place_centered(app, &window) {
+                let _ = window.center();
+            }
+            crate::boot::mark("adapt-window-built-hidden");
+        }
+        Err(error) => {
+            crate::boot::mark("adapt-window-failed");
+            eprintln!("E_ADAPT: cannot create window: {error}");
+        }
+    }
+}
+
+/// Swap the document of the hidden window after a skin change. Never touches a
+/// visible frame: the window is hidden first and only shown again when the new
+/// page reports vov_adapt_ready.
+fn navigate_adapt(window: &tauri::WebviewWindow, doc: &'static str, skin: &str) {
+    let _ = window.hide();
+    let target = window.url().ok().and_then(|current| {
+        let origin = current.origin().ascii_serialization();
+        tauri::Url::parse(&format!("{}/{}", origin.trim_end_matches('/'), doc)).ok()
+    });
+    let Some(url) = target else {
+        eprintln!("E_ADAPT: cannot build the address for {doc}");
+        return;
+    };
+    if let Err(error) = window.navigate(url) {
+        eprintln!("E_ADAPT: cannot navigate: {error}");
+        return;
+    }
+    let _ = window.set_title(&format!("Void Of Voltage · AI 适配助手 · {skin}"));
+    if let Ok(mut slot) = ADAPT_DOC.lock() {
+        *slot = Some(doc);
+    }
+    ADAPT_READY.store(false, Ordering::SeqCst);
+}
+
+/// The shared show path: create hidden if needed, otherwise show only when
+/// both the right document is loaded and the page has reported itself painted.
+fn reconcile_adapt(app: &AppHandle) {
+    let skin = current_skin_key(app);
+    let doc = adapt_doc_for(skin);
+    let Some(window) = app.get_webview_window(ADAPT_LABEL) else {
+        create_hidden_adapt(app, doc, skin);
+        return;
+    };
+    let loaded = ADAPT_DOC.lock().ok().and_then(|slot| *slot);
+    if loaded != Some(doc) {
+        navigate_adapt(&window, doc, skin);
+        return;
+    }
+    if ADAPT_READY.load(Ordering::SeqCst) && ADAPT_WANT_SHOW.load(Ordering::SeqCst) {
+        show_centered(app, &window, skin);
+    }
+}
+
+/// Create/refresh the hidden page while the settings window is on screen, so a
+/// later click has nothing to load. The job reads the skin when it runs.
+fn prewarm_job(app: &AppHandle) {
+    let skin = current_skin_key(app);
+    let doc = adapt_doc_for(skin);
+    if let Some(window) = app.get_webview_window(ADAPT_LABEL) {
+        let loaded = ADAPT_DOC.lock().ok().and_then(|slot| *slot);
+        if loaded != Some(doc) {
+            if window.is_visible().unwrap_or(false) {
+                ADAPT_WANT_SHOW.store(true, Ordering::SeqCst);
+            }
+            navigate_adapt(&window, doc, skin);
+        }
+        return;
+    }
+    create_hidden_adapt(app, doc, skin);
+}
+
+/// Called by the settings window once it is built or brought forward. Delayed a
+/// little so it never competes with the settings page's own first frame.
+pub fn prewarm(app: &AppHandle) {
+    crate::uiop::defer_named(app, "adapt-prewarm", 240, move |app| {
+        if app.get_webview_window("settings").is_none() {
             return;
         }
-        // The assistant is skinned like the settings window it was opened from:
-        // VOID (dark instrument panel), AURORA (light capsules) or PORCELAIN
-        // (printed paper). The chosen skin is read from the store when the job
-        // runs, never captured at request time.
-        let skin = {
-            let state = app.state::<crate::AppState>();
-            let chosen = state
-                .store
-                .lock()
-                .ok()
-                .and_then(|store| store.snapshot().ok())
-                .map(|snapshot| snapshot.prefs.skin)
-                .unwrap_or_else(|| "void".to_string());
-            match chosen.as_str() {
-                "aurora" => "aurora",
-                "porcelain" => "porcelain",
-                _ => "void",
-            }
-        };
-        let doc = format!("adapt-{skin}.html");
-        match tauri::WebviewWindowBuilder::new(
-            app,
-            ADAPT_LABEL,
-            tauri::WebviewUrl::App(doc.into()),
-        )
-        .title(format!("Void Of Voltage · AI 适配助手 · {skin}"))
-        .inner_size(ADAPT_WIDTH, ADAPT_HEIGHT)
-        .min_inner_size(760.0, 560.0)
-        .decorations(false)
-        .resizable(true)
-        .build()
-        {
-            Ok(window) => {
-                crate::boot::mark("adapt-window-built");
-                let _ = window.center();
-                let _ = window.set_focus();
-            }
-            Err(error) => {
-                crate::boot::mark("adapt-window-failed");
-                eprintln!("E_ADAPT: cannot create window: {error}");
-            }
-        }
+        prewarm_job(app);
+    });
+}
+
+pub fn open(app: &AppHandle) -> Result<(), String> {
+    crate::boot::mark("adapt-open-request");
+    ADAPT_WANT_SHOW.store(true, Ordering::SeqCst);
+    crate::uiop::defer_named(app, "adapt-open", 0, move |app| {
+        crate::boot::mark("adapt-job-enter");
+        reconcile_adapt(app);
     });
     Ok(())
 }
@@ -666,11 +817,43 @@ pub fn vov_adapt_show(app: AppHandle) -> Result<(), String> {
     open(&app)
 }
 
+/// The page calls this once its first data load is on screen. If the user
+/// already asked for the assistant, the show happens here — or, for a hidden
+/// preload, the flag simply lets the next click show instantly.
+#[tauri::command]
+pub fn vov_adapt_ready(app: AppHandle) {
+    ADAPT_READY.store(true, Ordering::SeqCst);
+    crate::boot::mark("adapt-page-ready");
+    if !ADAPT_WANT_SHOW.load(Ordering::SeqCst) {
+        return;
+    }
+    crate::uiop::defer_named(&app, "adapt-show-ready", 0, move |app| {
+        if let Some(window) = app.get_webview_window(ADAPT_LABEL) {
+            if ADAPT_READY.load(Ordering::SeqCst) && ADAPT_WANT_SHOW.load(Ordering::SeqCst) {
+                let skin = current_skin_key(app);
+                let doc = adapt_doc_for(skin);
+                let loaded = ADAPT_DOC.lock().ok().and_then(|slot| *slot);
+                if loaded == Some(doc) {
+                    show_centered(app, &window, skin);
+                } else {
+                    reconcile_adapt(app);
+                }
+            }
+        }
+    });
+}
+
+/// Called from the window's CloseRequested handler: a close request only hides.
+pub fn note_closed() {
+    ADAPT_WANT_SHOW.store(false, Ordering::SeqCst);
+}
+
 #[tauri::command]
 pub fn vov_adapt_close(app: AppHandle) {
+    ADAPT_WANT_SHOW.store(false, Ordering::SeqCst);
     crate::uiop::defer_named(&app, "adapt-close", 0, move |app| {
         if let Some(window) = app.get_webview_window(ADAPT_LABEL) {
-            let _ = window.close();
+            let _ = window.hide();
         }
     });
 }

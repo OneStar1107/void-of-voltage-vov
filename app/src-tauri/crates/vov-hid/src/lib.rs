@@ -8,7 +8,9 @@
 pub mod adapter;
 pub mod bt;
 pub mod compx_io;
+pub mod dareu_jm_io;
 pub mod evision_io;
+pub mod evo_io;
 pub mod flydigi_v1_io;
 pub mod mchose_audio_io;
 pub mod race_io;

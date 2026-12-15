@@ -1,396 +1,376 @@
 {
- "version": 1,
- "source": "facts extracted from Octans prototable (GPL-3.0 facts only)",
- "devices": [
-  {
-   "vid": "260D",
-   "pid": "1174",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "Dareu A950 Air (Wired)",
-   "brand_name": "Dareu",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "260D",
-   "pid": "1175",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "Dareu A950 Air",
-   "brand_name": "Dareu",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3537",
-   "pid": "2106",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "VXE R1 Wireless",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F502",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "ATK Dragonfly F1 Pro",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "3554",
-   "pid": "F503",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "ATK Dragonfly F1 Wireless",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F505",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "ATK Dragonfly F1 4K Wireless",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F506",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "ATK Dragonfly F1 Pro Max / MOBA",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "3554",
-   "pid": "F50A",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "ATK Dragonfly F1S",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "3554",
-   "pid": "F50B",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "ATK Dragonfly F1 Wireless",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F512",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "Chimera V2",
-   "brand_name": "Kysona",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F515",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "Scyrox Mouse (Wired)",
-   "brand_name": "Scyrox",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "3554",
-   "pid": "F517",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "Scyrox Wireless Mouse",
-   "brand_name": "Scyrox",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F527",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "Compx 2.4G Wireless 8K Receiver",
-   "brand_name": "Compx ODM",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F58A",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "VXE R1 Wireless",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F58C",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "VXE R1 Pro / Pro Max",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "3554",
-   "pid": "F58D",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "VXE R1 4K Wireless",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F58E",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "VXE R1 Wireless",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F58F",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "VXE R1 / SE / SE+",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "3554",
-   "pid": "F5F4",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "Scyrox Wireless Mouse",
-   "brand_name": "Scyrox",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "F5F6",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "Scyrox Mouse (Wired)",
-   "brand_name": "Scyrox",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "3554",
-   "pid": "F5F7",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "Scyrox Wireless Mouse",
-   "brand_name": "Scyrox",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "3554",
-   "pid": "FB12",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "VXE Wireless",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D010",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE G2M PRO (Wired)",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D011",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE G2M PRO",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D012",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE G5M PRO (Wired)",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D013",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE G5M PRO",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D016",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE G5M ULTRA (Wired)",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D017",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE G5M ULTRA",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D018",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE G3M ULTRA (Wired)",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D3FA",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE Wireless Mouse (Wired)",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D3FB",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE G3M PRO / ULTRA",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D3FC",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE G3M PRO (Wired)",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "35BB",
-   "pid": "D3FD",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "HECATE Wireless Mouse (Wired)",
-   "brand_name": "HECATE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "373B",
-   "pid": "1085",
-   "usage_page": "0xFF04",
-   "usage": "0x0002",
-   "name": "VXE R1 Wireless",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "rf"
-  },
-  {
-   "vid": "373B",
-   "pid": "1271",
-   "usage_page": "0xFF04",
-   "usage": "0x0002",
-   "name": "VXE R1",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "373B",
-   "pid": "1272",
-   "usage_page": "0xFF04",
-   "usage": "0x0002",
-   "name": "VXE R1 Pro",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "373B",
-   "pid": "1273",
-   "usage_page": "0xFF04",
-   "usage": "0x0002",
-   "name": "VXE R1 Pro Max",
-   "brand_name": "ATK/VXE",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "391D",
-   "pid": "1038",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "VGN Dragonfly F1 V2 SE+",
-   "brand_name": "VGN",
-   "kind": "mouse",
-   "conn": "usb"
-  },
-  {
-   "vid": "391D",
-   "pid": "1A32",
-   "usage_page": "0xFF02",
-   "usage": "0x0002",
-   "name": "VGN Dragonfly F1 V2 SE+",
-   "brand_name": "VGN",
-   "kind": "mouse",
-   "conn": "rf"
-  }
- ]
+  "version": 1,
+  "source": "facts extracted from Octans prototable (GPL-3.0 facts only)",
+  "devices": [
+    {
+      "vid": "3537",
+      "pid": "2106",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "VXE R1 Wireless",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F502",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK Dragonfly F1 Pro",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "3554",
+      "pid": "F503",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK Dragonfly F1 Wireless",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F505",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK Dragonfly F1 4K Wireless",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F506",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK Dragonfly F1 Pro Max / MOBA",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "3554",
+      "pid": "F50A",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK Dragonfly F1S",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "3554",
+      "pid": "F50B",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK Dragonfly F1 Wireless",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F512",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "Chimera V2",
+      "brand_name": "Kysona",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F515",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "Scyrox Mouse (Wired)",
+      "brand_name": "Scyrox",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "3554",
+      "pid": "F517",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "Scyrox Wireless Mouse",
+      "brand_name": "Scyrox",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F527",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "Compx 2.4G Wireless 8K Receiver",
+      "brand_name": "Compx ODM",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F58A",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "VXE R1 Wireless",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F58C",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "VXE R1 Pro / Pro Max",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "3554",
+      "pid": "F58D",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "VXE R1 4K Wireless",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F58E",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "VXE R1 Wireless",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F58F",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "VXE R1 / SE / SE+",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "3554",
+      "pid": "F5F4",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "Scyrox Wireless Mouse",
+      "brand_name": "Scyrox",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "F5F6",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "Scyrox Mouse (Wired)",
+      "brand_name": "Scyrox",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "3554",
+      "pid": "F5F7",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "Scyrox Wireless Mouse",
+      "brand_name": "Scyrox",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "3554",
+      "pid": "FB12",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "VXE Wireless",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D010",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE G2M PRO (Wired)",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D011",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE G2M PRO",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D012",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE G5M PRO (Wired)",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D013",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE G5M PRO",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D016",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE G5M ULTRA (Wired)",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D017",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE G5M ULTRA",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D018",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE G3M ULTRA (Wired)",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D3FA",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE Wireless Mouse (Wired)",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D3FB",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE G3M PRO / ULTRA",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D3FC",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE G3M PRO (Wired)",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "35BB",
+      "pid": "D3FD",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "HECATE Wireless Mouse (Wired)",
+      "brand_name": "HECATE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "373B",
+      "pid": "1085",
+      "usage_page": "0xFF04",
+      "usage": "0x0002",
+      "name": "VXE R1 Wireless",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "373B",
+      "pid": "1271",
+      "usage_page": "0xFF04",
+      "usage": "0x0002",
+      "name": "VXE R1",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "373B",
+      "pid": "1272",
+      "usage_page": "0xFF04",
+      "usage": "0x0002",
+      "name": "VXE R1 Pro",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "373B",
+      "pid": "1273",
+      "usage_page": "0xFF04",
+      "usage": "0x0002",
+      "name": "VXE R1 Pro Max",
+      "brand_name": "ATK/VXE",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "391D",
+      "pid": "1038",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "VGN Dragonfly F1 V2 SE+",
+      "brand_name": "VGN",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "391D",
+      "pid": "1A32",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "VGN Dragonfly F1 V2 SE+",
+      "brand_name": "VGN",
+      "kind": "mouse",
+      "conn": "rf"
+    }
+  ]
 }

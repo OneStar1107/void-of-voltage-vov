@@ -312,6 +312,15 @@ fn xiberia_names(pid: u16, product: &str) -> (String, String) {
 pub fn bt_localized(vidpid: &str, product: &str) -> Option<(&'static str, &'static str, &'static str)> {
     let vidpid = vidpid.to_ascii_uppercase();
     let lower = product.to_ascii_lowercase();
+    if lower.contains("k02bs") {
+        return Some(("西伯利亚 K02BS", "XIBERIA K02BS", "headset"));
+    }
+    if lower.contains("evo80") {
+        return Some(("塔塔次方 EVO80", "TickType EVO80", "keyboard"));
+    }
+    if lower.contains("evo75") {
+        return Some(("塔塔次方 EVO75", "TickType EVO75", "keyboard"));
+    }
     if vidpid == "37D7:1002" || lower.contains("flydigi") {
         return Some(("飞智 BS2 Pro", "FlyDigi BS2 Pro", "gamepad"));
     }
@@ -600,9 +609,52 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            let evo_model = if info.vid == vov_core::protocols::evo_keyboard::VID
+                && info.pid == vov_core::protocols::evo_keyboard::PID
+                && info.usage_page == vov_core::protocols::evo_keyboard::PAGE
+                && info.usage == vov_core::protocols::evo_keyboard::USAGE
+                && info.input_len >= vov_core::protocols::evo_keyboard::REPORT_LEN
+                && info.output_len >= vov_core::protocols::evo_keyboard::REPORT_LEN
+            {
+                vov_core::protocols::evo_keyboard::model_of(&info.product)
+            } else {
+                None
+            };
+            if evo_model == Some("EVO80") {
+                return Some(match crate::evo_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if evo_model == Some("EVO75") {
+                return None;
+            }
             // CompX 17-byte rows and standard HID Battery Strength fields are
             // answered by the generic path; without this branch the warm poll
             // would treat them as unreachable on the first re-read.
+            let dareu_lower = info.product.to_ascii_lowercase();
+            let is_dareu_jm = info.vid == vov_core::protocols::dareu_jm::VID
+                && info.usage_page == vov_core::protocols::dareu_jm::PAGE
+                && info.usage == vov_core::protocols::dareu_jm::USAGE
+                && info.input_len >= vov_core::protocols::dareu_jm::LEN
+                && info.output_len >= vov_core::protocols::dareu_jm::LEN
+                && (vov_core::protocols::dareu_jm::name_for_pid(info.pid).is_some()
+                    || dareu_lower.contains("a950")
+                    || dareu_lower.contains("dareu"));
+            if is_dareu_jm {
+                return Some(match crate::dareu_jm_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             let is_sinowealth = info.feature_len >= 64
                 && info.feature_len <= 128
                 && vov_core::protocols::sinowealth::ROWS.iter().any(|(vid_hex, pid_hex, page_hex, usage_hex, _)| {
@@ -1437,6 +1489,152 @@ pub fn scan() -> Scan {
         }
     }
 
+    // 3.61 TickType EVO80 / EVO75 2.4G receivers (36B0:3002, FF60:0061, 33B).
+    //      Both models are recognised by the exact receiver product string. The
+    //      EVO80 asks VIA custom value 7 then falls back to a bounded PMO
+    //      session; the EVO75 has no publicly confirmed 2.4G battery reply, so
+    //      it is listed as a keyboard with no invented level (Bluetooth mode
+    //      uses the Windows battery property).
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || info.vid != vov_core::protocols::evo_keyboard::VID
+            || info.pid != vov_core::protocols::evo_keyboard::PID
+            || info.usage_page != vov_core::protocols::evo_keyboard::PAGE
+            || info.usage != vov_core::protocols::evo_keyboard::USAGE
+            || info.input_len < vov_core::protocols::evo_keyboard::REPORT_LEN
+            || info.output_len < vov_core::protocols::evo_keyboard::REPORT_LEN
+        {
+            continue;
+        }
+        let Some(model) = vov_core::protocols::evo_keyboard::model_of(&info.product) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = if model == "EVO80" {
+            match crate::evo_io::query(info) {
+                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+                Err(error) => {
+                    errors.push(format!("evo80 {}: {error}", info.label()));
+                    (
+                        None,
+                        None,
+                        format!("EVO80 recognised; 2.4G battery query did not answer: {error}"),
+                    )
+                }
+            }
+        } else {
+            (
+                None,
+                None,
+                "EVO75 recognised on its 2.4G receiver; no publicly confirmed 2.4G battery channel — Bluetooth mode uses the Windows battery property".to_string(),
+            )
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: info.product.clone(),
+            name_zh: format!("塔塔次方 {model}"),
+            name_en: format!("TickType {model}"),
+            instance: info.key.clone(),
+            protocol: "evo-keyboard".to_string(),
+            kind: "keyboard".to_string(),
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+        break;
+    }
+
+    // 3.62 Dareu Jm 17-byte FF02:0002 protocol. Active status (08 03) is
+    //      confirmed first, then the battery command (08 04; level byte 6,
+    //      charge enum byte 7). Official web-driver evidence covers 260D:1114 /
+    //      1117 / 1175 / 1261; A950 AIR PIDs 1185/1193 (TM275D 电擎版 family)
+    //      and any 0x260D FF02:0002 A950 product are also tried here.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || info.vid != vov_core::protocols::dareu_jm::VID
+            || info.usage_page != vov_core::protocols::dareu_jm::PAGE
+            || info.usage != vov_core::protocols::dareu_jm::USAGE
+            || info.input_len < vov_core::protocols::dareu_jm::LEN
+            || info.output_len < vov_core::protocols::dareu_jm::LEN
+        {
+            continue;
+        }
+        let lower = info.product.to_ascii_lowercase();
+        let known = vov_core::protocols::dareu_jm::name_for_pid(info.pid);
+        let looks_like_a950 = lower.contains("a950") || lower.contains("电擎") || lower.contains("a950air");
+        if known.is_none() && !looks_like_a950 && !lower.contains("dareu") {
+            continue;
+        }
+        let model = known.unwrap_or(if looks_like_a950 { "A950 AIR" } else { "2.4G Mouse" });
+        let outcome = crate::dareu_jm_io::query(info);
+        if let Err(error) = &outcome {
+            if known.is_some() || looks_like_a950 {
+                errors.push(format!("dareu-jm {}: {error}", info.label()));
+                devices.push(Candidate {
+                    id: format!(
+                        "hid-{:04x}-{:04x}-{:04x}-{}",
+                        info.vid, info.pid, info.usage_page, info.usage
+                    ),
+                    vidpid: info.vidpid(),
+                    product: if info.product.is_empty() {
+                        format!("DAREU {model}")
+                    } else {
+                        info.product.clone()
+                    },
+                    name_zh: format!("达尔优 {model}"),
+                    name_en: format!("DAREU {model}"),
+                    instance: info.key.clone(),
+                    protocol: "dareu-jm".to_string(),
+                    kind: "mouse".to_string(),
+                    conn: if info.pid == 0x1117 { "usb" } else { "rf" }.to_string(),
+                    battery: None,
+                    charge_flag: None,
+                    trust: "documented".to_string(),
+                    connected: true,
+                    sampled_at_ms: None,
+                    note: format!("Dareu Jm device recognised; active/battery query did not answer: {error}"),
+                });
+                consumed.insert(info.path.clone());
+            }
+            break;
+        }
+        let reading = outcome.unwrap();
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() {
+                format!("DAREU {model}")
+            } else {
+                info.product.clone()
+            },
+            name_zh: format!("达尔优 {model}"),
+            name_en: format!("DAREU {model}"),
+            instance: info.key.clone(),
+            protocol: "dareu-jm".to_string(),
+            kind: "mouse".to_string(),
+            conn: if info.pid == 0x1117 { "usb" } else { "rf" }.to_string(),
+            battery: Some(reading.battery as i32),
+            charge_flag: reading.charging,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+            note: reading.note,
+        });
+        consumed.insert(info.path.clone());
+        break;
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
@@ -1513,7 +1711,10 @@ pub fn scan() -> Scan {
         let recognized = node
             .vidpid
             .as_deref()
-            .and_then(|vidpid| bt_localized(vidpid, &node.name));
+            .and_then(|vidpid| bt_localized(vidpid, &node.name))
+            // Some BLE nodes carry no VID:PID in Windows; a distinctive product
+            // name (EVO80/EVO75/K02BS) must still give the model and the kind.
+            .or_else(|| bt_localized("", &node.name));
         let kind = match recognized {
             Some((_, _, kind)) => kind,
             None => {

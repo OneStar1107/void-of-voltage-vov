@@ -641,6 +641,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             adapt::vov_adapt_save,
             adapt::vov_adapt_remove,
             adapt::vov_adapt_show,
+            adapt::vov_adapt_ready,
             adapt::vov_adapt_close,
             commands::vov_settings_show,
             commands::vov_settings_hide,
@@ -1082,6 +1083,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                         return;
                     }
                     api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+            if window.label() == crate::adapt::ADAPT_LABEL {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    crate::adapt::note_closed();
                     let _ = window.hide();
                 }
             }

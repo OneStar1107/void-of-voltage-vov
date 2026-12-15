@@ -413,6 +413,7 @@ fn provider_label(protocol: &str) -> String {
         hidpp::ID => "Logitech HID++ 2.0".to_string(),
         xiberia::ID => "XIBERIA T7 · 55 10 01 query".to_string(),
         "compx" => "Compx · 17-byte 08 04 query".to_string(),
+        "dareu-jm" => "Dareu Jm · 17-byte 08 03 → 08 04".to_string(),
         "hid-strength" => "HID · Battery Strength 0x0020".to_string(),
         "evision-kb" => "EVision · power_info 0x1A".to_string(),
         "airoha-race" => "Airoha RACE · GET_BATTERY 0x30CF".to_string(),
@@ -420,6 +421,7 @@ fn provider_label(protocol: &str) -> String {
         "xiberia-k02bs" => "XIBERIA K02BS · 2.4G 无电量通道（蓝牙走系统电池）".to_string(),
         "flydigi-v1" => "Flydigi V1 · 05 EC telemetry".to_string(),
         "sinowealth" => "Sinowealth · 65-byte feature".to_string(),
+        "evo-keyboard" => "TickType EVO · 33-byte receiver query".to_string(),
         other if other.starts_with("adapter:") => {
             format!("适配规则 · {}", &other["adapter:".len()..])
         }

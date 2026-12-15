@@ -203,7 +203,21 @@
         invoke('vov_adapt_close').catch(function () {});
       }
     });
-    loadCandidates();
-    loadList();
+    // The window is preloaded hidden by the Rust shell. Report "painted" only
+    // after both lists have arrived so the first visible frame is the real page.
+    function announceReady() {
+      Promise.all([loadCandidates(), loadList()]).catch(function () {}).then(function () {
+        setTimeout(function () { invoke('vov_adapt_ready').catch(function () {}); }, 0);
+      });
+    }
+    announceReady();
+    if (tauri && tauri.event && tauri.event.listen) {
+      // Reopening a hidden, already loaded window must not re-render it; just
+      // refresh device candidates and the rules list in place.
+      tauri.event.listen('vov://adapt-open', function () {
+        loadCandidates();
+        loadList();
+      }).catch(function () {});
+    }
   });
 })();

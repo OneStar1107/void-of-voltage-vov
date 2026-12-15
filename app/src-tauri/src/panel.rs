@@ -688,6 +688,7 @@ fn reconcile_settings(app: &AppHandle) -> Result<(), String> {
     let _ = window.show();
     let _ = window.set_focus();
     let _ = app.emit("vov://settings-open", skin);
+    crate::adapt::prewarm(app);
     Ok(())
 }
 
@@ -733,6 +734,7 @@ fn navigate_settings(
     let _ = window.set_title(&format!("Void Of Voltage · {skin}"));
     let _ = app.emit("vov://settings-open", skin);
     crate::boot::mark_t("settings-navigate-done");
+    crate::adapt::prewarm(app);
     Ok(())
 }
 
@@ -762,6 +764,7 @@ fn create_settings(app: &AppHandle, skin: &str) -> Result<(), String> {
         .set_focus()
         .map_err(|error| format!("E_SETTINGS: {error}"))?;
     let _ = app.emit("vov://settings-open", skin);
+    crate::adapt::prewarm(app);
     Ok(())
 }
 

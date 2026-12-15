@@ -12,7 +12,9 @@
 pub mod adapter;
 pub mod asus_ble;
 pub mod compx;
+pub mod dareu_jm;
 pub mod evision_kb;
+pub mod evo_keyboard;
 pub mod flydigi_v1;
 pub mod mchose_audio;
 pub mod race;
