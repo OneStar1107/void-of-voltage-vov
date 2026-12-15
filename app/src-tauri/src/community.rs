@@ -16,10 +16,23 @@ use std::os::windows::process::CommandExt;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-const SOURCES: [&str; 2] = [
-    "https://raw.githubusercontent.com/Ysto1oarX/VOV/main/app/data/community-adapters.json",
-    "https://cdn.jsdelivr.net/gh/Ysto1oarX/VOV@main/app/data/community-adapters.json",
-];
+fn sources() -> Vec<String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    vec![
+        // GitHub Contents API carries the file inline, so it stays reachable
+        // when raw.githubusercontent is blocked; the raw media type avoids a
+        // base64 decode. Anonymous quota is 60/hour, ample for one fetch/start.
+        format!("https://api.github.com/repos/Ysto1oarX/VOV/contents/app/data/community-adapters.json?ref=main&t={stamp}"),
+        format!("https://raw.githubusercontent.com/Ysto1oarX/VOV/main/app/data/community-adapters.json?t={stamp}"),
+        // jsDelivr works in mainland China. The t= parameter keeps CDN copies
+        // from hiding a just-merged rule for hours.
+        format!("https://cdn.jsdelivr.net/gh/Ysto1oarX/VOV@main/app/data/community-adapters.json?t={stamp}"),
+        format!("https://fastly.jsdelivr.net/gh/Ysto1oarX/VOV@main/app/data/community-adapters.json?t={stamp}"),
+    ]
+}
 
 /// Start a one-shot background refresh; never blocks startup and never shows a
 /// console window. Network failure is silent for the user and only logged.
@@ -49,6 +62,7 @@ fn fetch(url: &str) -> Result<String, String> {
         "--connect-timeout", "4",
         "--max-time", "12",
         "-H", "User-Agent: Void-Of-Voltage",
+        "-H", "Accept: application/vnd.github.raw+json",
     ]);
     if let Ok(proxy) = std::env::var("HTTPS_PROXY").or_else(|_| std::env::var("HTTP_PROXY")) {
         if !proxy.trim().is_empty() {
@@ -73,8 +87,8 @@ fn refresh(app: &AppHandle) -> Result<Option<usize>, String> {
         .ok_or_else(|| "APPDATA is not set".to_string())?;
     let previous = std::fs::read_to_string(&cache).ok();
     let mut last_error = "no source answered".to_string();
-    for url in SOURCES {
-        match fetch(url) {
+    for url in sources() {
+        match fetch(&url) {
             Ok(text) => {
                 if previous.as_deref() == Some(text.as_str()) {
                     return Ok(None);
