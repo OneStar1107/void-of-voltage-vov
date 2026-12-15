@@ -35,6 +35,8 @@ pub mod asus_omni;
 pub mod hid_battery;
 pub mod hidpp;
 pub mod hyperx;
+pub mod hyperx_alpha_wireless;
+pub mod hyperx_flight2;
 pub mod xiberia;
 
 /// A battery reading that a protocol actually produced.

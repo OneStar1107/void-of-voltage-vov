@@ -424,6 +424,8 @@ fn provider_label(protocol: &str) -> String {
         "sinowealth" => "Sinowealth · 65-byte feature".to_string(),
         "evo-keyboard" => "TickType EVO · 33-byte receiver query".to_string(),
         "hyperx" => "HyperX · simple status query".to_string(),
+        "hyperx-alpha-wireless" => "HyperX Cloud Alpha Wireless · FF43 link-checked status".to_string(),
+        "hyperx-flight2" => "HyperX Cloud Flight 2 · FF90 passive (read-only)".to_string(),
         "corsair-bragi" => "Corsair Bragi · 65-byte GET 0x02 / 0x0F".to_string(),
         "corsair-headset-v2" => "Corsair Headset V2 · Bragi GET 0x0F / 0x10".to_string(),
         "aula-hfd" => "AULA · HFD AA10 / Sonix 20 01 / F99 MAX".to_string(),
@@ -1668,6 +1670,20 @@ mod tests {
         assert_eq!(brand_for("1234:5678", "Microsoft Basic Optical Mouse"), "microsoft");
         assert_eq!(brand_for("045E:0B13", "Xbox Wireless Controller"), "xbox");
         assert_eq!(brand_for("1234:5678", "Nothing Here"), "unknown");
+    }
+
+    #[test]
+    fn hyperx_extended_families_have_truthful_distinct_provider_labels() {
+        let alpha = provider_label("hyperx-alpha-wireless");
+        let flight2 = provider_label("hyperx-flight2");
+        let simple = provider_label("hyperx");
+        assert!(alpha.contains("Cloud Alpha Wireless") && alpha.contains("FF43"));
+        assert!(flight2.contains("Cloud Flight 2") && flight2.contains("passive"));
+        assert!(flight2.contains("read-only"));
+        assert_eq!(provider_label("hyperx-flight2"), flight2);
+        assert_ne!(alpha, simple);
+        assert_ne!(flight2, simple);
+        assert_ne!(alpha, flight2);
     }
 
     /// Architecture gate: sampling orchestration consumes unified Samples and

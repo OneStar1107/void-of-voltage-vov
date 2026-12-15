@@ -18,6 +18,8 @@ pub mod evision_io;
 pub mod evo_io;
 pub mod flydigi_v1_io;
 pub mod hyperx_io;
+pub mod hyperx_alpha_wireless_io;
+pub mod hyperx_flight2_io;
 pub mod mchose_audio_io;
 pub mod mchose_glw_io;
 pub mod race_io;
