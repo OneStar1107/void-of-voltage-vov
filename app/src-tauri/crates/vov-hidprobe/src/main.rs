@@ -33,6 +33,24 @@ fn main() {
                 );
             }
         }
+        Some("xinput") => {
+            println!(
+                "xinput1_4 available={} identity_query={}",
+                vov_hid::xinput::available(),
+                vov_hid::xinput::identity_query_available()
+            );
+            for pad in vov_hid::xinput::enumerate() {
+                println!(
+                    "slot={} identity={:?} battery_type=0x{:02X} level=0x{:02X} query_ok={} => {:?}",
+                    pad.slot,
+                    pad.identity,
+                    pad.battery_type,
+                    pad.battery_level,
+                    pad.battery_query_ok,
+                    vov_hid::xinput::classify(pad.battery_type, pad.battery_level)
+                );
+            }
+        }
         Some("scan") => {
             let scan = vov_hid::scan::scan();
             println!("{}", serde_json::to_string_pretty(&scan).unwrap_or_default());

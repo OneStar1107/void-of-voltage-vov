@@ -416,6 +416,7 @@ fn provider_label(protocol: &str) -> String {
         "compx" => "Compx · 17-byte 08 04 query".to_string(),
         "dareu-jm" => "Dareu Jm · 17-byte 08 03 → 08 04".to_string(),
         "hid-strength" => "HID · Battery Strength 0x0020".to_string(),
+        "xinput" => "XInput 1.4 · 档位估算 5/30/65/100%（非实测百分比）".to_string(),
         "evision-kb" => "EVision / CHERRY · power_info 0x1A".to_string(),
         "airoha-race" => "Airoha RACE · GET_BATTERY 0x30CF".to_string(),
         "mchose-audio" => "Headset · 55 65 / 55 AA status".to_string(),
@@ -538,6 +539,17 @@ fn candidate_sample(
 
 fn transport_of(candidate: &vov_hid::scan::Candidate) -> vov_core::Transport {
     vov_core::Transport::from_conn(&candidate.conn, true)
+}
+
+/// A row the orphan sweep must leave alone: hidden rows, rows without a vidpid,
+/// and rows whose "estimated" level is the wizard's runtime estimate rather than
+/// a reader's sample. A reader estimate (XInput's four battery tiers) carries a
+/// measurement timestamp; the wizard's estimate clears it (battery_at == 0), so
+/// it is still swept offline when the pad disappears.
+fn sweep_exempt(device: &Device) -> bool {
+    device.hidden
+        || device.vidpid.is_empty()
+        || (device.trust == "estimated" && device.battery_at == 0)
 }
 
 fn view(store: &StateStore, scan: vov_hid::scan::Scan) -> ScanView {
@@ -1524,9 +1536,7 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
             .devices()
             .iter()
             .filter(|device| !touched.contains(&device.id))
-            .filter(|device| {
-                !device.hidden && !device.vidpid.is_empty() && device.trust != "estimated"
-            })
+            .filter(|device| !sweep_exempt(device))
             .map(|device| {
                 (
                     device.id.clone(),
@@ -1824,5 +1834,40 @@ mod extended_tests {
         assert_eq!(kind_for_collection(0xFF00, 0x0001, ""), "unknown");
         // A product name still wins when it carries a type word.
         assert_eq!(kind_for_collection(0x0001, 0x0002, "Mechanical Keyboard"), "keyboard");
+    }
+
+    #[test]
+    fn xinput_tier_rows_are_swept_when_gone_but_wizard_estimates_are_left_alone() {
+        let row = |trust: &str, battery_at: u64| -> Device {
+            let mut device: Device = serde_json::from_value(json!({
+                "id": "xinput-045e-0b12-slot0",
+                "name": { "zh": "Xbox 无线手柄", "en": "Xbox Wireless Controller" },
+                "brand": "xbox",
+                "type": "gamepad",
+                "conn": "rf",
+                "bt": "2.4G",
+                "battery": 30,
+                "trust": trust,
+                "provider": "XInput 1.4 · 档位估算 5/30/65/100%（非实测百分比）",
+                "vidpid": "045E:0B12"
+            }))
+            .expect("device row");
+            device.battery_at = battery_at;
+            device
+        };
+        // A reader tier: estimated, but backed by a sample timestamp. When the
+        // pad leaves, the sweep must be allowed to mark it offline.
+        assert!(!sweep_exempt(&row("estimated", 1_000)));
+        // The wizard's runtime estimate has never been measured: leave it alone.
+        assert!(sweep_exempt(&row("estimated", 0)));
+        // Ordinary measured rows are swept; hidden rows never are.
+        assert!(!sweep_exempt(&row("documented", 1_000)));
+        let mut hidden = row("documented", 1_000);
+        hidden.hidden = true;
+        assert!(sweep_exempt(&hidden));
+        // The provider label carries the honesty note the UI shows in settings.
+        let label = provider_label("xinput");
+        assert!(label.starts_with("XInput 1.4"));
+        assert!(label.contains("估算"));
     }
 }

@@ -314,7 +314,12 @@ impl Adapter for StandardBleAdapter {
                         route.trust.clone(),
                         route.provider.clone(),
                     ),
-                    None => Sample::miss_unreachable(
+                    // Connected, but Windows has no battery property for it
+                    // (e.g. a Bluetooth Xbox pad without a published level):
+                    // the channel is alive, the row stays visible with "—"
+                    // instead of being marked unreachable.
+                    None => Sample::alive(
+                        polled,
                         polled,
                         Transport::Bt,
                         route.trust.clone(),
