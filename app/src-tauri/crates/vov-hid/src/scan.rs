@@ -676,6 +676,24 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     });
                 }
             }
+            if vov_core::protocols::aula_by::admit(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                &info.product,
+            ) && info.input_len == vov_core::protocols::aula_by::REPORT_LEN
+                && info.output_len == vov_core::protocols::aula_by::REPORT_LEN
+            {
+                return Some(match crate::aula_by_io::query(&info) {
+                    Ok((reading, _)) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             if info.vid == 0x1532 && (90..=128).contains(&info.feature_len) {
                 if let Ok((reading, _, _)) = crate::razer_io::query(&info) {
                     return Some(QuickReading {
@@ -815,21 +833,24 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
-            let is_evision = matches!(info.vid, 0x320F_u16)
-                && matches!(info.pid, 0x5088 | 0x5055 | 0x22FB | 0x22FC | 0x22FD | 0x22FE)
-                && ((info.usage_page == 0xFF1C && info.usage == 0x0092)
-                    || (info.usage_page == 0xFF60
-                        && info.usage == 0x0061
-                        && info.product.to_ascii_uppercase().contains("IQUNIX")));
-            if is_evision {
-                return Some(match crate::evision_io::query(&info) {
-                    Ok(reading) => QuickReading {
-                        battery: Some(reading.battery as i32),
-                        charge: reading.charging,
-                        connected: true,
-                    },
-                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
-                });
+            if let Some(variant) = vov_core::protocols::evision_kb::variant_for(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                &info.product,
+            ) {
+                let (need_in, need_out) = vov_core::protocols::evision_kb::min_reports(variant);
+                if info.input_len >= need_in && info.output_len >= need_out {
+                    return Some(match crate::evision_io::query(&info) {
+                        Ok(reading) => QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        },
+                        Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    });
+                }
             }
             let is_compx = vov_core::protocols::compx::devices().iter().any(|entry| {
                 entry.vid.eq_ignore_ascii_case(parts[0])
@@ -1384,40 +1405,36 @@ pub fn scan() -> Scan {
         }
     }
 
-    // 3.56 EVision keyboards (320F, ATK/VGN/KZZI) and the IQUNIX MQ80 candidate
-    //      on its 0xFF60:0x0061 collection (product-string guarded).
-    const EVISION_ROWS: &[(&str, &str, &str, &str, &str, &str)] = &[
-        ("5088", "0xFF1C", "0x0092", "EVision 无线键盘", "rf", ""),
-        ("5055", "0xFF1C", "0x0092", "EVision 无线键盘 (Wired)", "usb", ""),
-        ("22FB", "0xFF1C", "0x0092", "KZZI 无线键盘", "rf", ""),
-        ("22FC", "0xFF1C", "0x0092", "KZZI 无线键盘", "rf", ""),
-        ("22FD", "0xFF1C", "0x0092", "KZZI 无线键盘", "rf", ""),
-        ("22FE", "0xFF1C", "0x0092", "KZZI 无线键盘", "rf", ""),
-        ("5088", "0xFF60", "0x0061", "IQUNIX MQ80", "rf", "IQUNIX"),
-        ("5055", "0xFF60", "0x0061", "IQUNIX MQ80 (Wired)", "usb", "IQUNIX"),
-    ];
-    for (pid_hex, page_hex, usage_hex, name, conn, product_needle) in EVISION_ROWS {
-        let (Ok(pid), Ok(page), Ok(usage)) = (
-            u16::from_str_radix(pid_hex, 16),
-            vov_core::protocols::adapter::parse_u16(page_hex),
-            vov_core::protocols::adapter::parse_u16(usage_hex),
-        ) else {
-            continue;
-        };
+    // 3.56 EVision keyboards: 320F ATK/VGN/KZZI/IQUNIX rows plus the CHERRY
+    //      EVision (046A:00EA/00E3/01DB/01DA/FFFF) and MX 2.0S WL Pro
+    //      (046A:01E0/01DE) rows. The single source of truth for rows, product
+    //      guards and report-length minimums is core evision_kb.
+    for row in vov_core::protocols::evision_kb::ROWS {
         for info in &collections {
             if consumed.contains(&info.path)
-                || info.vid != 0x320F
-                || info.pid != pid
-                || info.usage_page != page
-                || info.usage != usage
-                || info.output_len < 32
-                || info.input_len < 9
+                || info.vid != row.vid
+                || info.pid != row.pid
+                || info.usage_page != row.page
+                || info.usage != row.usage
             {
                 continue;
             }
-            if !product_needle.is_empty()
-                && !info.product.to_ascii_uppercase().contains(product_needle)
+            if !row.product_needle.is_empty()
+                && !info.product.to_ascii_uppercase().contains(row.product_needle)
             {
+                continue;
+            }
+            let Some(variant) = vov_core::protocols::evision_kb::variant_for(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                &info.product,
+            ) else {
+                continue;
+            };
+            let (need_in, need_out) = vov_core::protocols::evision_kb::min_reports(variant);
+            if info.input_len < need_in || info.output_len < need_out {
                 continue;
             }
             match crate::evision_io::query(info) {
@@ -1429,16 +1446,16 @@ pub fn scan() -> Scan {
                         ),
                         vidpid: info.vidpid(),
                         product: if info.product.is_empty() {
-                            name.to_string()
+                            row.name.to_string()
                         } else {
                             info.product.clone()
                         },
-                        name_zh: name.to_string(),
-                        name_en: name.to_string(),
+                        name_zh: row.name.to_string(),
+                        name_en: row.name.to_string(),
                         instance: info.key.clone(),
                         protocol: "evision-kb".to_string(),
                         kind: "keyboard".to_string(),
-                        conn: conn.to_string(),
+                        conn: row.conn.to_string(),
                         battery: Some(reading.battery as i32),
                         charge_flag: reading.charging,
                         trust: "documented".to_string(),
@@ -1907,7 +1924,7 @@ pub fn scan() -> Scan {
         }
     }
 
-    // 3.64 AULA HFD AA10 / Sonix 20 01 keyboard protocols (see
+    // 3.64 AULA HFD AA10 / Sonix 20 01 / F99 MAX two-page keyboard protocols (see
     //      vov_core::protocols::aula_hfd for the exact admission rules).
     for info in &collections {
         if consumed.contains(&info.path) || info.input_len < 33 || info.output_len < 33 {
@@ -1925,7 +1942,9 @@ pub fn scan() -> Scan {
                 (None, None, format!("AULA keyboard recognised; battery query did not answer: {error}"))
             }
         };
-        let display = if info.product.is_empty() {
+        let display = if matches!(proto, vov_core::protocols::aula_hfd::Proto::F99Max) {
+            "AULA F99 MAX".to_string()
+        } else if info.product.is_empty() {
             "AULA 键盘".to_string()
         } else {
             info.product.clone()
@@ -1952,6 +1971,52 @@ pub fn scan() -> Scan {
         });
         consumed.insert(info.path.clone());
         break;
+    }
+
+    // 3.64b AULA BY 20-byte Report 0x13 (3554:FA09 shared receiver on
+    //       FF02/FF04:0002). Only an AULA model identity (F75 / F87 PRO) is
+    //       named; the read-only identity + battery frames live in core aula_by.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || !vov_core::protocols::aula_by::admit(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                &info.product,
+            )
+            || info.input_len != vov_core::protocols::aula_by::REPORT_LEN
+            || info.output_len != vov_core::protocols::aula_by::REPORT_LEN
+        {
+            continue;
+        }
+        match crate::aula_by_io::query(info) {
+            Ok((reading, model)) => {
+                devices.push(Candidate {
+                    id: format!(
+                        "hid-{:04x}-{:04x}-{:04x}-{}",
+                        info.vid, info.pid, info.usage_page, info.usage
+                    ),
+                    vidpid: info.vidpid(),
+                    product: info.product.clone(),
+                    name_zh: model.to_string(),
+                    name_en: model.to_string(),
+                    instance: info.key.clone(),
+                    protocol: "aula-by".to_string(),
+                    kind: "keyboard".to_string(),
+                    conn: "rf".to_string(),
+                    battery: Some(reading.battery as i32),
+                    charge_flag: reading.charging,
+                    trust: "documented".to_string(),
+                    connected: true,
+                    sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                    note: reading.note,
+                });
+                consumed.insert(info.path.clone());
+                break;
+            }
+            Err(error) => errors.push(format!("aula-by {}: {error}", info.label())),
+        }
     }
 
     // 3.65 ShanWan (山湾/山弯) controller recognition only. No public battery

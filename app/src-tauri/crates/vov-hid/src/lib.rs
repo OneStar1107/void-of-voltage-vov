@@ -7,6 +7,7 @@
 
 pub mod adapter;
 pub mod atk_v2_io;
+pub mod aula_by_io;
 pub mod aula_hfd_io;
 pub mod bt;
 pub mod compx_io;
