@@ -30,6 +30,7 @@ pub mod hyperx_flight2_io;
 pub mod mchose_audio_io;
 pub mod mchose_glw_io;
 pub mod race_io;
+pub mod rapoo_active_io;
 pub mod rapoo_io;
 pub mod razer_io;
 pub mod sinowealth_io;
