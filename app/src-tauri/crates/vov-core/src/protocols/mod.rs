@@ -10,6 +10,7 @@
 //! instead of guessing.
 
 pub mod adapter;
+pub mod aula_hfd;
 pub mod asus_ble;
 pub mod compx;
 pub mod dareu_jm;
@@ -18,10 +19,12 @@ pub mod evo_keyboard;
 pub mod flydigi_v1;
 pub mod mchose_audio;
 pub mod race;
+pub mod shanwan;
 pub mod sinowealth;
 pub mod asus_omni;
 pub mod hid_battery;
 pub mod hidpp;
+pub mod hyperx;
 pub mod xiberia;
 
 /// A battery reading that a protocol actually produced.

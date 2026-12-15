@@ -491,7 +491,8 @@ pub fn apply_pref_skin(app: &AppHandle, skin: &str) {
         return;
     }
     let was_visible = panel_visible();
-    let settings_open = app.get_webview_window(SETTINGS_LABEL).is_some();
+    let settings_open = app.get_webview_window(SETTINGS_LABEL).is_some()
+        && SETTINGS_WANT_SHOW.load(Ordering::SeqCst);
     let Some(label) = panel_label(skin) else { return };
     let index = PANELS
         .iter()
@@ -578,6 +579,10 @@ static SETTINGS_PAGE: Mutex<Option<String>> = Mutex::new(None);
 /// app from, and it is not the same string on every platform.
 static SETTINGS_ORIGIN: Mutex<Option<String>> = Mutex::new(None);
 static SETTINGS_REQ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// True from an open request until the user hides settings (close/Esc/Alt+F4).
+static SETTINGS_WANT_SHOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// True once the loaded document has painted (reported by RP.settingsReady).
+static SETTINGS_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn settings_doc(skin: &str) -> &'static str {
     match skin {
@@ -652,7 +657,36 @@ pub(crate) fn note_settings_page(label: &str, page: &str, origin: &str) {
 /// Coalesced: a burst of requests produces one job, and that job reads the
 /// current skin when it runs. It is a window-gate job like every other window
 /// operation, so it can never execute inside another window being built.
+fn settings_ground_color(skin: &str) -> tauri::window::Color {
+    match skin {
+        "aurora" => tauri::window::Color(0xf5, 0xf5, 0xf7, 0xff),
+        "porcelain" => tauri::window::Color(0xfa, 0xfa, 0xf8, 0xff),
+        _ => tauri::window::Color(0x0a, 0x0a, 0x0c, 0xff),
+    }
+}
+
+fn show_settings_window(app: &AppHandle, window: &tauri::WebviewWindow, skin: &str) {
+    if window.is_minimized().unwrap_or(false) {
+        let _ = window.unminimize();
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = app.emit("vov://settings-open", skin);
+}
+
+/// Open the settings window, or bring the open one to the current skin.
+///
+/// Coalesced: a burst of requests produces one job, and that job reads the
+/// current skin when it runs. It is a window-gate job like every other window
+/// operation, so it can never execute inside another window being built.
+///
+/// The window is built HIDDEN with the skin's own ground as its WebView2
+/// background, centred while hidden, and only shown once the document has
+/// reported first paint (RP.settingsReady → vov_settings_ready). That removes
+/// the white default frame and the visible jump the old visible-build +
+/// centre-after-build path produced.
 pub fn open_settings(app: &AppHandle) -> Result<(), String> {
+    SETTINGS_WANT_SHOW.store(true, Ordering::SeqCst);
     if SETTINGS_REQ.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
@@ -685,9 +719,10 @@ fn reconcile_settings(app: &AppHandle) -> Result<(), String> {
     if window.is_minimized().unwrap_or(false) {
         let _ = window.unminimize();
     }
-    let _ = window.show();
-    let _ = window.set_focus();
-    let _ = app.emit("vov://settings-open", skin);
+    if SETTINGS_READY.load(Ordering::SeqCst) && SETTINGS_WANT_SHOW.load(Ordering::SeqCst) {
+        show_settings_window(app, &window, skin);
+    }
+    // If the hidden preload is still loading, note_settings_ready() shows it.
     crate::adapt::prewarm(app);
     Ok(())
 }
@@ -705,6 +740,7 @@ fn navigate_settings(
     page: Option<&str>,
 ) -> Result<(), String> {
     crate::boot::mark_t("settings-navigate-begin");
+    let visible_before = window.is_visible().unwrap_or(false);
     let origin = SETTINGS_ORIGIN
         .lock()
         .ok()
@@ -718,27 +754,32 @@ fn navigate_settings(
     let _ = window.eval(&curtain);
     let parsed = tauri::Url::parse(&url)
         .map_err(|error| format!("E_SETTINGS: cannot parse {url}: {error}"))?;
+    SETTINGS_READY.store(false, Ordering::SeqCst);
     window
         .navigate(parsed)
         .map_err(|error| format!("E_SETTINGS: cannot navigate: {error}"))?;
     crate::boot::mark_t("settings-navigate-posted");
-    /* Timing only, under --boot-trace: navigate/show/focus are synchronous COM
-       calls on this thread, and a skin swap must not sit in one of them. */
-    let _ = window.show();
-    crate::boot::mark_t("settings-show-returned");
-    let _ = window.set_focus();
-    crate::boot::mark_t("settings-focus-returned");
     if let Ok(mut slot) = SETTINGS_DOC.lock() {
         *slot = Some(settings_doc(skin));
     }
     let _ = window.set_title(&format!("Void Of Voltage · {skin}"));
-    let _ = app.emit("vov://settings-open", skin);
+    if visible_before {
+        /* A visible skin swap keeps the existing curtain + in-place navigate
+           behaviour: the window stays where it is and never disappears. */
+        let _ = window.show();
+        crate::boot::mark_t("settings-show-returned");
+        let _ = window.set_focus();
+        crate::boot::mark_t("settings-focus-returned");
+        let _ = app.emit("vov://settings-open", skin);
+    }
+    // A hidden preload is shown by note_settings_ready() once the new document
+    // has painted; never show a half-loaded document.
     crate::boot::mark_t("settings-navigate-done");
     crate::adapt::prewarm(app);
     Ok(())
 }
 
-/// Build the window. Must run on the event loop, holding the window gate.
+/// Build the window HIDDEN. Must run on the event loop, holding the window gate.
 fn create_settings(app: &AppHandle, skin: &str) -> Result<(), String> {
     crate::boot::mark_t("settings-create");
     let doc = settings_doc(skin);
@@ -753,37 +794,96 @@ fn create_settings(app: &AppHandle, skin: &str) -> Result<(), String> {
     .inner_size(SETTINGS_WIDTH, SETTINGS_HEIGHT)
     .decorations(false)
     .resizable(false)
+    .visible(false)
+    .background_color(settings_ground_color(skin))
     .build()
     .map_err(|error| format!("E_SETTINGS: {error}"))?;
+    // Centre while hidden: the first visible frame is already at the final box.
     let _ = window.center();
     if let Ok(mut slot) = SETTINGS_DOC.lock() {
         *slot = Some(doc);
     }
+    SETTINGS_READY.store(false, Ordering::SeqCst);
     crate::boot::mark_t("settings-built");
-    window
-        .set_focus()
-        .map_err(|error| format!("E_SETTINGS: {error}"))?;
-    let _ = app.emit("vov://settings-open", skin);
     crate::adapt::prewarm(app);
+    // Safety net: if the page never reports ready (load error), reveal after a
+    // bounded wait rather than leaving the window invisible forever. This only
+    // runs when the owner actually asked for settings.
+    crate::uiop::defer_named(app, "settings-reveal-fallback", 1800, move |app| {
+        if !SETTINGS_WANT_SHOW.load(Ordering::SeqCst) || SETTINGS_READY.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
+            if !window.is_visible().unwrap_or(false) {
+                let skin = current_skin();
+                SETTINGS_READY.store(true, Ordering::SeqCst);
+                show_settings_window(app, &window, skin);
+            }
+        }
+    });
     Ok(())
 }
 
-/// Close the settings window on the event-loop thread. Teardown is posted, never
-/// called from an IPC thread.
+/// Called by the page once its first paint is done (vov_settings_ready). A
+/// hidden preload just flips the flag; an open request is shown now.
+pub fn note_settings_ready(app: &AppHandle) {
+    SETTINGS_READY.store(true, Ordering::SeqCst);
+    if !SETTINGS_WANT_SHOW.load(Ordering::SeqCst) {
+        return;
+    }
+    crate::uiop::defer_named(app, "settings-show-ready", 0, move |app| {
+        if !SETTINGS_WANT_SHOW.load(Ordering::SeqCst) || !SETTINGS_READY.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
+            if !window.is_visible().unwrap_or(false) {
+                let skin = current_skin();
+                show_settings_window(app, &window, skin);
+            }
+        }
+    });
+}
+
+/// Let a CloseRequested (Alt+F4) hide the window instead of destroying it.
+pub fn note_settings_closed() {
+    SETTINGS_WANT_SHOW.store(false, Ordering::SeqCst);
+}
+
+/// Create/refresh the hidden settings page when the tray menu opens, so choosing
+/// “设置” shows an already painted window.
+pub fn prewarm_settings(app: &AppHandle) {
+    crate::uiop::defer_named(app, "settings-prewarm", 180, move |app| {
+        let skin = current_skin();
+        let doc = settings_doc(skin);
+        if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
+            let shown = SETTINGS_DOC.lock().ok().and_then(|slot| *slot);
+            if shown != Some(doc) {
+                let page = settings_open_page();
+                if let Err(error) = navigate_settings(app, &window, skin, page.as_deref()) {
+                    eprintln!("{error}");
+                }
+            }
+            return;
+        }
+        if let Err(error) = create_settings(app, skin) {
+            eprintln!("{error}");
+        }
+    });
+}
+
+/// Close the settings window on the event-loop thread. It is HIDDEN, not
+/// destroyed: reopening shows the already loaded page without a new WebView2.
 pub fn close_settings(app: &AppHandle) {
+    SETTINGS_WANT_SHOW.store(false, Ordering::SeqCst);
     if app.get_webview_window(SETTINGS_LABEL).is_none() {
         return;
     }
     crate::uiop::defer_named(app, "settings-close", 0, move |app| {
         if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
-            let _ = window.close();
+            let _ = window.hide();
         }
-        if let Ok(mut slot) = SETTINGS_DOC.lock() {
-            *slot = None;
-        }
-        if let Ok(mut slot) = SETTINGS_PAGE.lock() {
-            *slot = None;
-        }
+        // Keep SETTINGS_PAGE and the loaded page: the section, scroll position
+        // and reported origin stay valid because the document is not destroyed.
     });
 }
 

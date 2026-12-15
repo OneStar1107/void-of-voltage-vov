@@ -636,6 +636,35 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
             // CompX 17-byte rows and standard HID Battery Strength fields are
             // answered by the generic path; without this branch the warm poll
             // would treat them as unreachable on the first re-read.
+            if info.input_len >= 33 && info.output_len >= 33 {
+                if let Some(proto) = vov_core::protocols::aula_hfd::classify(
+                    info.vid, info.pid, info.usage_page, info.usage, &info.product,
+                ) {
+                    return Some(match crate::aula_hfd_io::query(proto, &info) {
+                        Ok(reading) => QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        },
+                        Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    });
+                }
+            }
+            if let Some(row) = vov_core::protocols::hyperx::ROWS.iter().find(|row| {
+                info.output_len >= 52
+                    && vov_core::protocols::hyperx::row_matches(
+                        row, info.vid, info.pid, info.usage_page, info.usage,
+                    )
+            }) {
+                return Some(match crate::hyperx_io::query(row, &info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             let dareu_lower = info.product.to_ascii_lowercase();
             let is_dareu_jm = info.vid == vov_core::protocols::dareu_jm::VID
                 && info.usage_page == vov_core::protocols::dareu_jm::PAGE
@@ -1051,7 +1080,36 @@ pub fn scan() -> Scan {
                     note: reading.note,
                 });
             }
-            Err(error) => errors.push(format!("{} {}: {error}", info.vidpid(), info.label())),
+            Err(error) => {
+                errors.push(format!("{} {}: {error}", info.vidpid(), info.label()));
+                // A Logitech mouse that fails the HID++ battery walk must still
+                // be visible as a Logitech device (battery —), not vanish silently.
+                let vidpid = info.vidpid();
+                if !devices.iter().any(|device| device.vidpid == vidpid) {
+                    let product = if info.product.is_empty() {
+                        "Logitech 鼠标".to_string()
+                    } else {
+                        info.product.clone()
+                    };
+                    devices.push(Candidate {
+                        id: id.clone(),
+                        vidpid,
+                        product: product.clone(),
+                        name_zh: product.clone(),
+                        name_en: product,
+                        instance: info.key.clone(),
+                        protocol: "hidpp-unread".to_string(),
+                        kind: kind_from_collection(info.usage_page, info.usage, &info.product).to_string(),
+                        conn: "rf".to_string(),
+                        battery: None,
+                        charge_flag: None,
+                        trust: "documented".to_string(),
+                        connected: true,
+                        sampled_at_ms: None,
+                        note: format!("Logitech HID++ device recognised; battery read failed: {error}"),
+                    });
+                }
+            }
         }
         consumed.insert(info.path.clone());
     }
@@ -1064,7 +1122,7 @@ pub fn scan() -> Scan {
         if info.input_len == 0 || consumed.contains(&info.path) {
             continue;
         }
-        if info.vid == asus_omni::VID_ASUS || info.vid == xiberia::VID_XIBERIA || info.vid == 0x046D {
+        if info.vid == asus_omni::VID_ASUS || info.vid == xiberia::VID_XIBERIA {
             continue;
         }
         if let Ok(Some(strength)) = crate::strength::read(info) {
@@ -1633,6 +1691,139 @@ pub fn scan() -> Scan {
         });
         consumed.insert(info.path.clone());
         break;
+    }
+
+    // 3.63 HyperX simple subset (Cloud II / Cloud III / Cloud II Core /
+    //      Cloud Alpha 2 headsets, Pulsefire Haste 2 mice): nine exact rows, one
+    //      fixed read-only output query per variant. A row that answers neither
+    //      protocol nor battery is still listed (battery None) so the model/type
+    //      is recognised.
+    for row in vov_core::protocols::hyperx::ROWS {
+        for info in &collections {
+            if consumed.contains(&info.path)
+                || info.output_len < 52
+                || !vov_core::protocols::hyperx::row_matches(
+                    row, info.vid, info.pid, info.usage_page, info.usage,
+                )
+            {
+                continue;
+            }
+            let (battery, charge_flag, note) = match crate::hyperx_io::query(row, info) {
+                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+                Err(error) => {
+                    errors.push(format!("hyperx {}: {error}", info.label()));
+                    (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+                }
+            };
+            devices.push(Candidate {
+                id: format!(
+                    "hid-{:04x}-{:04x}-{:04x}-{}",
+                    info.vid, info.pid, info.usage_page, info.usage
+                ),
+                vidpid: info.vidpid(),
+                product: if info.product.is_empty() {
+                    row.name.to_string()
+                } else {
+                    info.product.clone()
+                },
+                name_zh: row.name.to_string(),
+                name_en: row.name.to_string(),
+                instance: info.key.clone(),
+                protocol: "hyperx".to_string(),
+                kind: row.kind.to_string(),
+                conn: "rf".to_string(),
+                battery,
+                charge_flag,
+                trust: "documented".to_string(),
+                connected: true,
+                sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+                note,
+            });
+            consumed.insert(info.path.clone());
+            break;
+        }
+    }
+
+    // 3.64 AULA HFD AA10 / Sonix 20 01 keyboard protocols (see
+    //      vov_core::protocols::aula_hfd for the exact admission rules).
+    for info in &collections {
+        if consumed.contains(&info.path) || info.input_len < 33 || info.output_len < 33 {
+            continue;
+        }
+        let Some(proto) = vov_core::protocols::aula_hfd::classify(
+            info.vid, info.pid, info.usage_page, info.usage, &info.product,
+        ) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::aula_hfd_io::query(proto, info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("aula-hfd {}: {error}", info.label()));
+                (None, None, format!("AULA keyboard recognised; battery query did not answer: {error}"))
+            }
+        };
+        let display = if info.product.is_empty() {
+            "AULA 键盘".to_string()
+        } else {
+            info.product.clone()
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: info.product.clone(),
+            name_zh: display.clone(),
+            name_en: display,
+            instance: info.key.clone(),
+            protocol: "aula-hfd".to_string(),
+            kind: "keyboard".to_string(),
+            conn: if info.vid == 0x0C45 && info.pid == 0x800A { "usb" } else { "rf" }.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+        break;
+    }
+
+    // 3.65 ShanWan (山湾/山弯) controller recognition only. No public battery
+    //      protocol exists for these pads (checked in the 2026-12-15 survey), so
+    //      the row is added with battery None and never invents a level.
+    let mut shanwan_seen: Vec<(u16, u16)> = Vec::new();
+    for info in &collections {
+        if consumed.contains(&info.path) || shanwan_seen.contains(&(info.vid, info.pid)) {
+            continue;
+        }
+        let Some(name) = vov_core::protocols::shanwan::classify(info.vid, info.pid, &info.product) else {
+            continue;
+        };
+        shanwan_seen.push((info.vid, info.pid));
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { name.to_string() } else { info.product.clone() },
+            name_zh: name.to_string(),
+            name_en: "ShanWan Controller".to_string(),
+            instance: info.key.clone(),
+            protocol: "shanwan".to_string(),
+            kind: "gamepad".to_string(),
+            conn: "rf".to_string(),
+            battery: None,
+            charge_flag: None,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: None,
+            note: "ShanWan controller recognised; no public battery protocol — level unknown (—)".to_string(),
+        });
+        consumed.insert(info.path.clone());
     }
 
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation

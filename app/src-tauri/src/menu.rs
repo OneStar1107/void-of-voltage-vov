@@ -90,6 +90,9 @@ fn skin_page(skin: &str) -> (&'static str, f64, f64) {
 /// the event-loop thread: the work is posted so the click that asked for the menu
 /// is never blocked by the WebView being built.
 pub fn popup(app: &AppHandle) {
+    // Right-click → 设置 should open an already painted window; build the hidden
+    // settings page while the menu is showing.
+    crate::panel::prewarm_settings(app);
     schedule(app.clone(), 0);
 }
 

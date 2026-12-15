@@ -411,6 +411,7 @@ fn provider_label(protocol: &str) -> String {
     match protocol {
         asus_omni::ID => ASUS_PROVIDER.to_string(),
         hidpp::ID => "Logitech HID++ 2.0".to_string(),
+        "hidpp-unread" => "Logitech HID++ · 已识别，读取失败".to_string(),
         xiberia::ID => "XIBERIA T7 · 55 10 01 query".to_string(),
         "compx" => "Compx · 17-byte 08 04 query".to_string(),
         "dareu-jm" => "Dareu Jm · 17-byte 08 03 → 08 04".to_string(),
@@ -422,6 +423,9 @@ fn provider_label(protocol: &str) -> String {
         "flydigi-v1" => "Flydigi V1 · 05 EC telemetry".to_string(),
         "sinowealth" => "Sinowealth · 65-byte feature".to_string(),
         "evo-keyboard" => "TickType EVO · 33-byte receiver query".to_string(),
+        "hyperx" => "HyperX · simple status query".to_string(),
+        "aula-hfd" => "AULA · HFD AA10 / Sonix 20 01".to_string(),
+        "shanwan" => "ShanWan 手柄 · 仅识别（无公开电量协议）".to_string(),
         other if other.starts_with("adapter:") => {
             format!("适配规则 · {}", &other["adapter:".len()..])
         }

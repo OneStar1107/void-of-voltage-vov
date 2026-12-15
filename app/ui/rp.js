@@ -647,9 +647,14 @@
      of a skin swap: navigate posted -> this line. */
   if (invoke) {
     window.addEventListener('load', function () {
+      var sent = false;
+      function announce() { if (sent) { return; } sent = true; RP.settingsReady(); }
       window.requestAnimationFrame(function () {
-        window.requestAnimationFrame(function () { RP.settingsReady(); });
+        window.requestAnimationFrame(announce);
       });
+      // A hidden preload (settings window built with visible(false)) can suspend
+      // requestAnimationFrame; after load the DOM is painted, so report it anyway.
+      window.setTimeout(announce, 150);
     });
   }
 

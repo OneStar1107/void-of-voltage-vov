@@ -440,7 +440,9 @@ impl Driver {
         // guessed. It proves the device is on power, which is what the note
         // already says: this reading is estimated from voltage, not from a
         // fuel gauge.
-        let charging = flags & 0x80 != 0;
+        // Only external power + charge-state 0/1 proves charging; an
+        // undefined state such as flags=0x83 must never be read as charging.
+        let charging = (flags & 0x80) != 0 && matches!(flags & 0x07, 0 | 1);
         let critical = flags & 0x20 != 0;
         self.phase = Phase::Finished;
         Step::Done(Reading::new(

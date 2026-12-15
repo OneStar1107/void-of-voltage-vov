@@ -627,6 +627,7 @@ pub fn vov_ui_audit(data: String) {
 /// how a skin switch is measured end to end.
 #[tauri::command]
 pub fn vov_settings_ready(window: tauri::WebviewWindow, at: Option<u64>, state: Option<String>) {
+    crate::panel::note_settings_ready(window.app_handle());
     crate::boot::mark_t(&format!(
         "settings-ready:{} page={}ms state={}",
         window.label(),

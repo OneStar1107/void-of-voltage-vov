@@ -1086,6 +1086,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = window.hide();
                 }
             }
+            if window.label() == "settings" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    crate::panel::note_settings_closed();
+                    let _ = window.hide();
+                }
+            }
             if window.label() == crate::adapt::ADAPT_LABEL {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
