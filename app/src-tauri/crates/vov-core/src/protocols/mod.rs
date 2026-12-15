@@ -33,6 +33,7 @@ pub mod mchose_glw;
 pub mod race;
 pub mod rapoo;
 pub mod razer;
+pub mod razer_audio;
 pub mod shanwan;
 pub mod skn;
 pub mod sony_gamepad;

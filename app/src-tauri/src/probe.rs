@@ -449,6 +449,8 @@ fn provider_label(protocol: &str) -> String {
         "vgn-kc2" => "VGN kc2 · B3 06".to_string(),
         "mchose-glw" => "MCHOSE · G87 V2 GLW config".to_string(),
         "razer-90b" => "Razer · 90-byte feature report".to_string(),
+        "razer-pa" => "Razer 耳机 · PA 64-byte output query".to_string(),
+        "razer-bsv2" => "Razer BlackShark V2 Pro (2020) · 0xFF feature report".to_string(),
         "steelseries" => "SteelSeries · 64-byte output query".to_string(),
         "rapoo" => "Rapoo · 24AE 被动接收（不发送命令）".to_string(),
         "sony-inzone" => "Sony INZONE · HCI 64-byte Report 0x02".to_string(),
@@ -1856,6 +1858,18 @@ mod extended_tests {
         );
         assert_ne!(provider_label("asus-rog"), provider_label("asus-omni"));
         assert_eq!(brand_for("0B05:196B", "ROG CLAYMORE II"), "rog");
+    }
+
+    #[test]
+    fn razer_headset_protocol_labels_are_distinct_from_the_90b_mouse_label() {
+        let pa = provider_label("razer-pa");
+        let bsv2 = provider_label("razer-bsv2");
+        let mouse = provider_label("razer-90b");
+        assert!(pa.contains("PA"), "{pa}");
+        assert!(bsv2.contains("2020") && bsv2.contains("0xFF"), "{bsv2}");
+        assert_ne!(pa, mouse);
+        assert_ne!(bsv2, mouse);
+        assert_ne!(pa, bsv2);
     }
 
     #[test]

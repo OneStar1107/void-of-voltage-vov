@@ -809,6 +809,41 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         // report stays connected (Alive) so the row survives with "—", never
         // as an unreachable/vanished device.
         let usage = parts.get(3).and_then(|part| part.parse::<u16>().ok()).unwrap_or(0);
+        // Razer wireless headsets: PA output queries and the BSV2 2020 feature
+        // query. Exact VID/PID/page/usage rows; a recognised row whose query
+        // fails stays unreachable with no level (never 0%).
+        if vid == vov_core::protocols::razer_audio::VID {
+            if let Some(row) = vov_core::protocols::razer_audio::row_for(pid, page, usage) {
+                for candidate in hid::list() {
+                    if candidate.vid != vid
+                        || candidate.pid != pid
+                        || candidate.usage_page != page
+                        || candidate.usage != usage
+                    {
+                        continue;
+                    }
+                    if crate::razer_audio_io::admit(row, &candidate).is_err() {
+                        continue;
+                    }
+                    if let Ok(reading) = crate::razer_audio_io::query(row, &candidate) {
+                        return Some(QuickReading {
+                            battery: if reading.on_power {
+                                None
+                            } else {
+                                Some(reading.battery as i32)
+                            },
+                            charge: reading.charging,
+                            connected: true,
+                        });
+                    }
+                }
+                return Some(QuickReading {
+                    battery: None,
+                    charge: None,
+                    connected: false,
+                });
+            }
+        }
         if vov_core::protocols::sony_gamepad::matches(vid, pid, page, usage) {
             let live = hid::list().into_iter().find(|info| {
                 info.vid == vid
@@ -939,6 +974,13 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     && (info.pid == asus_omni::PID_WIRED_KEYBOARD
                         || info.pid == asus_omni::PID_WIRED_MOUSE));
             if info.vid != vid || !same_pid || info.usage_page != page {
+                continue;
+            }
+            // Razer wireless headset receivers have their own slice above;
+            // keep the 90-byte mouse probe away from their sibling collections.
+            if vid == vov_core::protocols::razer_audio::VID
+                && vov_core::protocols::razer_audio::is_headset_pid(info.pid)
+            {
                 continue;
             }
             // Razer 90-byte feature reports also exist on battery-only primary
@@ -3420,7 +3462,11 @@ pub fn scan() -> Scan {
     //      Several feature collections can belong to one device, so try them
     //      all and collapse the answer to one row per VID:PID.
     for info in &collections {
-        if consumed.contains(&info.path) || crate::razer_io::report_length(info).is_none() {
+        if consumed.contains(&info.path)
+            || (info.vid == vov_core::protocols::razer_audio::VID
+                && vov_core::protocols::razer_audio::is_headset_pid(info.pid))
+            || crate::razer_io::report_length(info).is_none()
+        {
             continue;
         }
         let vidpid = info.vidpid();
@@ -4525,6 +4571,112 @@ pub fn scan() -> Scan {
             kind: "headset".to_string(),
             model_key: None,
             conn: row.conn.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected,
+            sampled_at_ms,
+            note,
+        });
+        for info in matching {
+            consumed.insert(info.path.clone());
+        }
+    }
+
+    // 3.85 Razer wireless headset family: PA and BSV2 2020 (VID 1532).
+    //      PA rows use 64-byte output/input reports on FF00:0000 (or FF14),
+    //      report id 0x02 (Barracuda Pro also has a rid-1 hardware capture),
+    //      the reversible remote handshake and read-only battery 0x21 /
+    //      charger 0x2A queries. BSV2 2020 uses the 64-byte 0xFF feature
+    //      report on FF00:0001. Exact PID/page/usage and descriptor guards;
+    //      a recognised row stays with no level when the headset does not
+    //      answer or no collection matches. BlackShark V3 057A is
+    //      intentionally absent: MyFinder diagnostics show it runs a
+    //      different 60 00 protocol on FF14:0001, never this PA transport.
+    for row in vov_core::protocols::razer_audio::ROWS {
+        let matching: Vec<&hid::DeviceInfo> = collections
+            .iter()
+            .filter(|info| {
+                info.vid == vov_core::protocols::razer_audio::VID
+                    && info.pid == row.pid
+                    && info.usage_page == row.page
+                    && info.usage == row.usage
+            })
+            .collect();
+        if matching.is_empty() {
+            continue;
+        }
+        let mut reading = None;
+        let mut last_error: Option<String> = None;
+        for info in &matching {
+            if let Err(error) = crate::razer_audio_io::admit(row, info) {
+                last_error = Some(error);
+                continue;
+            }
+            match crate::razer_audio_io::query(row, info) {
+                Ok(found) => {
+                    reading = Some(found);
+                    break;
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        let (battery, charge_flag, connected, sampled_at_ms, note) = match reading {
+            Some(reading) => {
+                let battery = if reading.on_power {
+                    None
+                } else {
+                    Some(reading.battery as i32)
+                };
+                (
+                    battery,
+                    reading.charging,
+                    true,
+                    (battery.is_some() || reading.charging.is_some())
+                        .then(|| vov_core::rules::now_millis().max(0) as u64),
+                    reading.note,
+                )
+            }
+            None => {
+                let error = last_error.unwrap_or_else(|| {
+                    "no collection declares the documented report id and size".to_string()
+                });
+                errors.push(format!(
+                    "{} {}: {error}",
+                    vov_core::protocols::razer_audio::protocol_id(row),
+                    matching[0].label()
+                ));
+                (
+                    None,
+                    None,
+                    false,
+                    None,
+                    format!(
+                        "{} recognised; battery query did not answer: {error}",
+                        row.name
+                    ),
+                )
+            }
+        };
+        let collection = matching[0];
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                collection.vid, collection.pid, collection.usage_page, collection.usage
+            ),
+            vidpid: collection.vidpid(),
+            product: if collection.product.is_empty() {
+                row.name.to_string()
+            } else {
+                collection.product.clone()
+            },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: collection.key.clone(),
+            protocol: vov_core::protocols::razer_audio::protocol_id(row).to_string(),
+            kind: "headset".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
             battery,
             charge_flag,
             trust: "documented".to_string(),

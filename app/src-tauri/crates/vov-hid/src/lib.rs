@@ -32,6 +32,7 @@ pub mod mchose_glw_io;
 pub mod race_io;
 pub mod rapoo_io;
 pub mod razer_io;
+pub mod razer_audio_io;
 pub mod sinowealth_io;
 pub mod skn_io;
 pub mod sony_inzone_io;
