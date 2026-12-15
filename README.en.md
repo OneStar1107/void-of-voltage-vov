@@ -27,7 +27,7 @@ It sends read-only queries only. It never writes lighting, DPI, polling rate or 
 
 | Surface | What you see |
 | --- | --- |
-| **Taskbar band** | Up to 4 real battery readings in four forms; left by default, right optional, and able to follow the selected display; display only, never steals focus |
+| **Taskbar band** | Up to 4 real battery readings in four forms, all supporting wired power ∞; left by default, right optional, and able to follow the selected display; display only, never steals focus |
 | **Notification area** | Exactly one VOV entry in Windows' "Other system tray icons"; per-device tray icons can be switched on in Settings with tooltips such as "name · 82% · status" or "name · wired power" |
 | **Panel** | Search, pin, drag to reorder; rename, hide, remove and per-surface switches live in Settings 01 |
 | **Desktop widget** | Six forms, three sizes, four anchors, built-in characters and a custom image option |
@@ -37,14 +37,14 @@ Four rules run through every surface: **no reading shows —, never 0%**; **wire
 
 ## Demo
 
-<img src="assets/readme/demo.gif" width="100%" alt="Three skins: My devices, Appearance, Widgets">
+<img src="assets/readme/demo.gif" width="100%" alt="Three skins: My devices, Appearance, Widgets, plus wired power schematics">
 
 ## Capabilities
 
 | Capability | What it does |
 | --- | --- |
 | **Four taskbar forms** | Icon + figure, capsule, ring, dial; each skin has its own geometry and typography, dropping devices as width runs out instead of clipping |
-| **Wired power** | A USB-powered-only keyboard, mouse or controller with no battery channel shows ∞ in the figure slot, a small plug badge on the mark and a full cold-teal power rail — never 100% or —; dark and light taskbars each get their own ink |
+| **Wired power** | A USB-powered-only keyboard, mouse or controller with no battery channel gets ∞, a plug badge and a full cold-teal gauge across all four taskbar forms, three panels, Settings, six widget forms, tray icons and hover labels; dark and light taskbars each get their own ink, and Stats shows no fake curve |
 | **Real display picker** | Reads connected monitors, relative positions, resolution, scaling, primary flag and numbers; each skin draws a clickable arrangement map; the taskbar band and widget follow the selection |
 | **Avoidance & fullscreen yield** | Positions against the real taskbar button group; fullscreen, auto-hide and third-party docks each have defined behaviour |
 | **Three tray icon styles** | Brand mark as a level gauge, three level colours and a charging bolt; off by default, enabled per device in Settings 01 |
@@ -55,7 +55,7 @@ Four rules run through every surface: **no reading shows —, never 0%**; **wire
 | **Eight Settings pages** | My devices / Appearance / Widgets / Alerts / Reading / General / Stats / About; changes save immediately, there is no Save button |
 | **Bilingual & accessible** | One i18n source; Esc closes, focus wraps, reduced-motion follows both system and app, aria / title hydration; taskbar band, tray icons and hover label follow Windows light / dark |
 
-<img src="assets/readme/wired.png" width="100%" alt="Wired power: the ∞ chip across three skins on dark and light taskbars">
+<img src="assets/readme/wired-en.png" width="100%" alt="Wired power: three skins × four taskbar forms × dark and light taskbars">
 
 ## Highlights
 
@@ -76,6 +76,17 @@ VOV reads the connected displays and draws them at their real relative positions
 ## Details
 
 <details>
+<summary><b>Wired power: global linkage</b></summary>
+
+<img src="assets/readme/wired-panels.png" width="100%" alt="Wired power: VOID, AURORA and PORCELAIN panels">
+
+<img src="assets/readme/wired-widgets.png" width="100%" alt="Wired power: three skins × six widget forms">
+
+ ∞ means USB-powered, not a battery percentage: icon + figure, capsule, ring and dial all show ∞ (no %), a plug badge, and a full cold-teal rail / arc / ticks / needle; the three panels, Settings, six widget forms, tray device icons and hover labels use the same language. A wired-only device has no battery to measure, so Stats says there is no level history and shows no waiting progress. **No invented numbers**: without a trusted reading the chip shows —, never 0%.
+
+</details>
+
+<details>
 <summary><b>Taskbar band: three skins × four forms</b></summary>
 
 <img src="assets/readme/band-forms.png" width="100%" alt="Three skins × four taskbar forms: icon + figure, capsule, ring, dial">
@@ -89,12 +100,12 @@ Chips display only: they do not take clicks or open the panel. Hovering shows a 
 <details>
 <summary><b>Icon + figure: type watermark, states and wired power</b></summary>
 
-<img src="assets/readme/chips.png" width="100%" alt="Taskbar chips in three skins: type outline watermark, reading, asleep, charging and full">
+<img src="assets/readme/chips-en.png" width="100%" alt="Taskbar chips in three skins: type outline watermark, reading, asleep, charging, full and wired power">
 
 The brand mark sits on the left, the figure in the middle, and a 17% type outline watermark (mouse, keyboard, headset, gamepad) sits at the right end. The watermark exists only in icon + figure form and never changes the slot width.
 
 - **States**: asleep keeps the last real reading and dims; charging gets a bolt; full gets a check; unavailable uses neutral ink and a question mark; connecting shows three dots.
-- **Wired power**: a USB-powered-only device shows **∞ + a plug badge + a solid cold-teal power rail**, never 100% or —. Dark and light taskbars have separate cold-teal ink values.
+- **Wired power**: every form supports it — the figure slot shows **∞ (no %)**, a plug badge sits at the top-right of the mark or instrument, and the rail, arc, ticks and needle fill in cold teal. Dark and light taskbars have separate cold-teal ink values.
 - **No invented numbers**: without a trusted reading the chip shows —, never 0%. Wired-only devices stay out of battery history and low-battery alerts.
 
 </details>
@@ -128,6 +139,7 @@ The brand mark sits on the left, the figure in the middle, and a 17% type outlin
 - All three panels support Ctrl+K search, click to pin/unpin, drag to reorder and Alt+↑/↓ keyboard reordering. Pinning has no cap; the newest pin is first; click again to unpin and return to the table order.
 - The panel lists every visible device; it is not filtered by surface switches and never shows hidden devices. Rename, hide / restore, remove and per-device tray / taskbar / widget switches live in Settings 01.
 - Click outside, press Esc or use the panel's own close button. PORCELAIN's ⋯ menu offers "Refresh snapshot / Close panel".
+- Wired devices show ∞ with a plug mark; when every visible device is wired, the panel header summary also reads ∞.
 
 </details>
 
@@ -144,7 +156,7 @@ Six forms: multi-device, ring gauge, squircle, horizontal capsule, classic batte
 - Free dragging snaps to an 8px grid and clamps to the work area; positions persist across restarts.
 - Four built-in characters (slime / ghost / battery cat / robot) plus your own PNG / GIF / WebP / JPEG (≤4 MiB).
 - Switches: lock position, click-through (the top-right handle still drags), charge motion. Transparent, borderless, never steals focus, no Alt+Tab; zero frames at rest.
-- Wired-only devices appear in the widget as ∞ with "Wired power".
+- Wired-only devices appear in all six widget forms as ∞ with a plug mark, a full cold-teal fill and the state word "Wired power".
 
 </details>
 
@@ -159,7 +171,7 @@ Six forms: multi-device, ring gauge, squircle, horizontal capsule, classic batte
 | **04 Alerts** | Low-battery alert and threshold 15 / 20 / 30, full alert, charging alert, quiet hours, defer during fullscreen games or presentations |
 | **05 Reading** | Refresh interval 1 / 5 / 15 / 30 min, faster while charging, slower when asleep, read now, reader list and errors |
 | **06 General** | 中文 / English, start with Windows, start minimized to tray, single instance, check for updates at launch, Ctrl+K quick search, reduced motion, reset defaults |
-| **07 Stats** | 7 / 14 days per device; battery curve, threshold line, active drain, standby drain, recorded days |
+| **07 Stats** | 7 / 14 days per device; battery curve, threshold line, active drain, standby drain, recorded days; wired-only devices say there is no battery to measure and no level curve |
 | **08 About** | Version, size, memory, idle CPU, check-for-updates and download status |
 | **Adapt wizard** | Pick device → pick method (estimate / capture / AI) → verify; estimates are marked as estimates and replaced by real readings |
 | **AI adapt assistant** | Pick device → generate read-only diagnostics and a prompt → hand to any agent → paste the returned JSON rule → validate and test → save; three skinned windows |
@@ -196,9 +208,9 @@ Protocol and sampling details live in [ARCHITECTURE.md](ARCHITECTURE.md) and [VE
 <details>
 <summary><b>Startup & footprint</b></summary>
 
-<img src="assets/readme/startup.png" width="100%" alt="0.11.7 startup timeline: process 16ms, tray 44ms, band window 56ms, band first frame 75ms, settings page 553ms, first full scan 650ms">
+<img src="assets/readme/startup.png" width="100%" alt="0.11.8 startup timeline: process 24ms, tray 69ms, band window 85ms, band first frame 112ms, settings page 630ms, first full scan 1033ms">
 
-Tray and taskbar band come first: the native band window is created at about 56ms and draws its first frame at 75ms; the settings page is ready at about 553ms and the first full scan finishes at 650ms (6 devices, 150%, `--boot-trace`). Working set is trimmed at 7s. After an Explorer restart, DPI change or side switch the band rebuilds and prefers the cached last frame.
+Tray and taskbar band come first: process at 24ms, tray at 69ms; the native band window is created at about 85ms and draws its first frame at 112ms; the settings page is ready at about 630ms and the first full scan finishes at 1033ms (6 devices, 150%, `--boot-trace`). Working set is trimmed at 7s. After an Explorer restart, DPI change or side switch the band rebuilds and prefers the cached last frame.
 
 <img src="assets/readme/about.png" width="80%" alt="VOV Settings 08 About">
 
