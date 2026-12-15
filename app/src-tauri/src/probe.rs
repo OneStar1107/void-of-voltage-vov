@@ -447,6 +447,8 @@ fn provider_label(protocol: &str) -> String {
         "rapoo" => "Rapoo · 24AE 被动接收（不发送命令）".to_string(),
         "sony-inzone" => "Sony INZONE · HCI 64-byte Report 0x02".to_string(),
         "shanwan" => "ShanWan 手柄 · 仅识别（无公开电量协议）".to_string(),
+        "sony-gamepad" => "Sony DualSense / DualShock · 被动输入报告（不发送命令）".to_string(),
+        "eightbitdo" => "8BitDo Ultimate · D-Input 被动 / 310B 只读查询".to_string(),
         other if other.starts_with("adapter:") => {
             format!("适配规则 · {}", &other["adapter:".len()..])
         }
@@ -1978,5 +1980,22 @@ fn xinput_tier_rows_are_swept_when_gone_but_wizard_estimates_are_left_alone() {
         // The provider label carries the honesty note the UI shows in settings.
         let label = provider_label("xinput");
         assert!(label.starts_with("XInput 1.4"));
-        assert!(label.contains("估算"));    }
-}
+        assert!(label.contains("估算"));
+    }
+
+    #[test]
+fn sony_controller_provider_label_and_brand_are_explicit() {
+        let label = provider_label("sony-gamepad");
+        assert!(label.contains("Sony"), "{label}");
+        assert!(label.contains("被动") && label.contains("不发送命令"), "{label}");
+        assert_eq!(brand_for("054C:0CE6", "DualSense Wireless Controller"), "sony");
+        assert_eq!(brand_for("054C:05C4", "Wireless Controller"), "sony");
+    }
+
+    #[test]
+    fn eightbitdo_provider_label_and_brand_are_explicit() {
+        let label = provider_label("eightbitdo");
+        assert!(label.contains("8BitDo") && label.contains("被动") && label.contains("只读查询"), "{label}");
+        assert_eq!(brand_for("2DC8:6012", "8BitDo Ultimate 2 Wireless"), "8bitdo");
+        assert_eq!(brand_for("2DC8:310B", "8BitDo Ultimate 2 (2.4G)"), "8bitdo");
+    }}

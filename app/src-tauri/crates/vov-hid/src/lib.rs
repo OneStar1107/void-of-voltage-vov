@@ -19,6 +19,7 @@ pub mod compx_io;
 pub mod corsair_bragi_io;
 pub mod corsair_headset_io;
 pub mod dareu_jm_io;
+pub mod eightbitdo_io;
 pub mod evision_io;
 pub mod evo_io;
 pub mod flydigi_v1_io;
@@ -33,6 +34,7 @@ pub mod razer_io;
 pub mod sinowealth_io;
 pub mod skn_io;
 pub mod sony_inzone_io;
+pub mod sony_gamepad_io;
 pub mod vgn_kc2_io;
 pub mod steelseries_io;
 /// 蓝牙链路的充电状态（华硕私有 GATT 服务 `FFF0` / `FFF2`）。
