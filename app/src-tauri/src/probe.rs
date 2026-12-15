@@ -418,6 +418,8 @@ fn provider_label(protocol: &str) -> String {
         }
         hidpp::ID => "Logitech HID++ 2.0".to_string(),
         "hidpp-unread" => "Logitech HID++ · 已识别，读取失败".to_string(),
+        "logitech-centurion" => "Logitech Centurion · FFA0 bridge 0x0104".to_string(),
+        "logitech-centurion-unread" => "Logitech Centurion · 已识别，读取失败".to_string(),
         xiberia::ID => "XIBERIA T7 · 55 10 01 query".to_string(),
         "compx" => "Compx · 17-byte 08 04 query".to_string(),
         "dareu-jm" => "Dareu Jm · 17-byte 08 03 → 08 04".to_string(),

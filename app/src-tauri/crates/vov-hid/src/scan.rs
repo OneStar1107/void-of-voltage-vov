@@ -1112,6 +1112,18 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                 });
             }
             if vid == 0x046D {
+                // Logitech Centurion bridge headsets answer on FFA0:0001, not
+                // on the FF00 HID++ collections endpoints() pairs.
+                if crate::logitech_centurion_io::accepts(&info, info.pid) {
+                    return Some(match crate::logitech_centurion_io::query(&info) {
+                        Ok(reading) => QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        },
+                        Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    });
+                }
                 // HID++ needs the paired long/short collections, not whichever
                 // collection the id happened to match first: the long one carries
                 // the 2.0 requests and the short one the 1.0 register reads.
@@ -1124,7 +1136,7 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     let long = &collections[endpoint.long];
                     let short = endpoint.short.map(|index| &collections[index]);
                     let mut driver =
-                        crate::hidpp_io::driver_for(long, endpoint.mode, endpoint.short.is_some());
+                        crate::hidpp_io::driver_for(long, endpoint.mode, endpoint.has_legacy());
                     return Some(match crate::hidpp_io::converse(&mut driver, long, short, 300) {
                         Ok(reading) => QuickReading {
                             battery: Some(reading.battery as i32),
@@ -2322,6 +2334,74 @@ pub fn scan() -> Scan {
         consumed.insert(info.path.clone());
     }
 
+    // 2.95 Logitech Centurion bridge headsets: G PRO X 2 LIGHTSPEED (046D:0AF7),
+    //      G522 LIGHTSPEED (046D:0B18), PRO X 3 LIGHTSPEED (046D:0B45) on
+    //      FFA0:0001 with 64-byte reports. Only feature discovery and the 0x0104
+    //      battery function are sent, through the receiver's 0x0003 bridge.
+    for info in &collections {
+        if info.vid != crate::logitech_centurion_io::VID
+            || info.usage_page != crate::logitech_centurion_io::PAGE
+            || info.usage != crate::logitech_centurion_io::USAGE
+        {
+            continue;
+        }
+        let Some(model) = crate::logitech_centurion_io::model(info.pid) else {
+            continue;
+        };
+        if !crate::logitech_centurion_io::accepts(info, info.pid) {
+            continue;
+        }
+        let id = format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        );
+        let vidpid = info.vidpid();
+        match crate::logitech_centurion_io::query(info) {
+            Ok(reading) => devices.push(Candidate {
+                id,
+                vidpid,
+                product: model.to_string(),
+                name_zh: model.to_string(),
+                name_en: model.to_string(),
+                instance: info.key.clone(),
+                protocol: crate::logitech_centurion_io::ID.to_string(),
+                kind: "headset".to_string(),
+                model_key: None,
+                conn: "rf".to_string(),
+                battery: Some(reading.battery as i32),
+                charge_flag: reading.charging,
+                trust: "documented".to_string(),
+                connected: true,
+                sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                note: reading.note,
+            }),
+            Err(error) => {
+                errors.push(format!("{vidpid} {}: {error}", info.label()));
+                if !devices.iter().any(|device| device.vidpid == vidpid) {
+                    devices.push(Candidate {
+                        id,
+                        vidpid,
+                        product: model.to_string(),
+                        name_zh: model.to_string(),
+                        name_en: model.to_string(),
+                        instance: info.key.clone(),
+                        protocol: crate::logitech_centurion_io::UNREAD_ID.to_string(),
+                        kind: "headset".to_string(),
+                        model_key: None,
+                        conn: "rf".to_string(),
+                        battery: None,
+                        charge_flag: None,
+                        trust: "documented".to_string(),
+                        connected: true,
+                        sampled_at_ms: None,
+                        note: format!("Logitech Centurion headset recognised; battery read failed: {error}"),
+                    });
+                }
+            }
+        }
+        consumed.insert(info.path.clone());
+    }
+
     // 3. Logitech HID++ endpoints. Each physical receiver/cable/headset device is
     //    one endpoint: the long collection (0xFF00:0002, 20-byte reports) carries
     //    the 2.0 requests and the short collection of the same interface
@@ -2330,13 +2410,14 @@ pub fn scan() -> Scan {
     //    collection from becoming a second, duplicate row. HID++ 2.0-only
     //    families (PRO X3 SUPERSTRIKE FF43:0301/0302, Bluetooth FF43:0202,
     //    known headsets) are recognised by hidpp_io::endpoints.
-    for endpoint in crate::hidpp_io::endpoints(&collections) {
+    let logitech_endpoints = crate::hidpp_io::endpoints(&collections);
+    for endpoint in &logitech_endpoints {
         let long = &collections[endpoint.long];
         let short = endpoint.short.map(|index| &collections[index]);
         if !hidpp::matches(long.vid, long.pid, &long.product, long.usage_page) {
             continue;
         }
-        let mut driver = crate::hidpp_io::driver_for(long, endpoint.mode, endpoint.short.is_some());
+        let mut driver = crate::hidpp_io::driver_for(long, endpoint.mode, endpoint.has_legacy());
         let id = format!(
             "hid-{:04x}-{:04x}-{:04x}-{}",
             long.vid, long.pid, long.usage_page, long.usage
@@ -2404,6 +2485,44 @@ pub fn scan() -> Scan {
         if let Some(short) = short {
             consumed.insert(short.path.clone());
         }
+    }
+    // A vendor-only Logitech HID++ interface whose collections could not be
+    // admitted (ambiguous duplicates or too-short reports) still gets a
+    // visible row carrying the reason, instead of disappearing from the scan.
+    for (index, reason) in crate::hidpp_io::skipped(&collections, &logitech_endpoints) {
+        let info = &collections[index];
+        let vidpid = info.vidpid();
+        let id = format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        );
+        errors.push(format!("{vidpid} {}: {reason}", info.label()));
+        if devices.iter().any(|device| device.id == id || device.vidpid == vidpid) {
+            continue;
+        }
+        let product = if info.product.is_empty() {
+            "Logitech 鼠标".to_string()
+        } else {
+            info.product.clone()
+        };
+        devices.push(Candidate {
+            id,
+            vidpid,
+            product: product.clone(),
+            name_zh: product.clone(),
+            name_en: product,
+            instance: info.key.clone(),
+            protocol: "hidpp-unread".to_string(),
+            kind: kind_from_collection(info.usage_page, info.usage, &info.product).to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery: None,
+            charge_flag: None,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: None,
+            note: format!("Logitech HID++ collection present but not admitted: {reason}"),
+        });
     }
 
     // 3.5 Standard HID Battery Strength (Generic Device Controls 0x0006/0x0020).

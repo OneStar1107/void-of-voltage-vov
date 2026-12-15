@@ -29,6 +29,23 @@ const LOGITECH_VID: u16 = 0x046D;
 pub const PASSTHROUGH_RECEIVER_PID: u16 = 0xC54F;
 pub const PASSTHROUGH_WIRED_PID: u16 = 0xC0A9;
 
+/// G Pro Wireless (GPW1) wired USB product id. libratbag's
+/// `logitech-g-pro-wireless.device` file assigns this wired device
+/// `DeviceIndex=1` (not 0xFF), so it is tried first for this PID.
+pub const GPW1_WIRED_PID: u16 = 0xC088;
+
+/// Receiver product ids documented by Solaar's `base_usb.py`, myfinder's
+/// Logitech reader and Octans' `octans_hidpp_is_receiver_pid`. Their paired
+/// devices live in slots 1..=6; the receiver's own index 0xFF is not a
+/// battery device and must not be walked as one.
+const RECEIVER_PIDS: [u16; 27] = [
+    0xC518, 0xC51A, 0xC51B, 0xC521, 0xC525, 0xC526, 0xC52B, 0xC52E, 0xC52F, 0xC531,
+    0xC532, 0xC534, 0xC535, 0xC537, 0xC539, 0xC53A, 0xC53D, 0xC53F, 0xC541, 0xC543,
+    0xC545, 0xC547, 0xC548, 0xC54B, 0xC54D, 0xC54E, 0xC550,
+];
+const RECEIVER_INDICES: [u8; 6] = [1, 2, 3, 4, 5, 6];
+const WIRED_INDEX_ONE_INDICES: [u8; 2] = [1, 0xFF];
+
 /// Logitech headset product ids whose battery features live on FF43:0202.
 /// From myfinder's HEADSETS table and Octans `is_headset_pid`; any other PID on
 /// that collection (and G535 0x0AC4 on 000C:0001) never receives a request.
@@ -45,9 +62,15 @@ const ERROR_MARKERS: [u8; 2] = [0xFF, 0x8F];
 /// How a physical endpoint walks its device indices and legacy registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Unifying/Lightspeed receiver (slots 1..=6) or a cable/Bluetooth-shaped
-    /// endpoint with the standard long+short FF00 collections.
+    /// Generic FF00 endpoint without a receiver classification (known headset
+    /// dongles on FF43:0202 keep this mode): 0xFF first, then 1..=6.
     Standard,
+    /// Known Unifying/Lightspeed/Bolt/Nano receiver: paired devices live in
+    /// slots 1..=6, only there, as Solaar / myfinder / Octans walk them.
+    Receiver,
+    /// Wired/cable Logitech HID++ endpoint: 0xFF first, then 1..=6 (the
+    /// GPW1 wired exception tries 1 first).
+    Direct,
     /// Bluetooth HID++ 2.0 on FF43:0202: index 0x00 first, then 0xFF, no 1.0.
     Bluetooth,
     /// PRO X3 SUPERSTRIKE LIGHTSPEED receiver: FF43:0301/0302, slot 1 only.
@@ -59,17 +82,36 @@ pub enum Mode {
 /// One physical Logitech HID++ endpoint within a collection list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Endpoint {
-    /// Index of the long collection (FF00:0002 or FF43:0302 / FF43:0202).
+    /// Index of the long collection (FF00:0002 or FF43:0302 / FF43:0202), or
+    /// of the single FF00:0001 collection for a short-only fallback.
     pub long: usize,
     /// Index of the paired short collection (FF00:0001 or FF43:0301), if any.
     pub short: Option<usize>,
     pub mode: Mode,
+    /// True when the endpoint has only one FF00:0001 (7-byte) collection.
+    /// HID++ 2.0 requests then stay short reports (0x10) on that collection,
+    /// and HID++ 1.0 registers use the same collection.
+    pub short_only: bool,
+}
+
+impl Endpoint {
+    /// HID++ 1.0 register reads need the short (7-byte) channel: either the
+    /// paired FF00:0001 collection, or the primary itself in short-only mode.
+    pub fn has_legacy(&self) -> bool {
+        self.short.is_some() || self.short_only
+    }
 }
 
 #[derive(Default)]
 struct Group {
     key: String,
     pid: u16,
+    product: String,
+    /// True when this physical interface also exposes a non-vendor HID
+    /// collection (Generic Desktop mouse/keyboard, Consumer, ...). A lone
+    /// vendor collection on such a composite interface is not the dedicated
+    /// HID++ channel and must not become a short-only endpoint by itself.
+    non_vendor: bool,
     ff_long: Vec<usize>,
     ff_short: Vec<usize>,
     passthrough_long: Vec<usize>,
@@ -85,10 +127,31 @@ fn group_key(key: &str) -> &str {
     key.split("&0&").next().unwrap_or(key)
 }
 
+/// Known receiver PID or a receiver-like product string. Octans and myfinder
+/// both use the PID table plus these product keywords to pick the receiver
+/// slot walk instead of treating the dongle as a directly attached device.
+fn is_receiver(pid: u16, product: &str) -> bool {
+    if RECEIVER_PIDS.contains(&pid) {
+        return true;
+    }
+    let lower = product.to_ascii_lowercase();
+    ["receiver", "lightspeed", "unifying", "bolt"]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
 /// Pair Logitech HID collections into endpoints.
 ///
 /// The rules are the ones the reference readers prove in the field:
 /// * FF00:0002 long + FF00:0001 short of one interface win over everything;
+///   the length gate is on the output report only (the read buffer is 64
+///   bytes regardless of InputReportByteLength; Octans, BatteryHub and
+///   X-Battery all admit by output length and Solaar probes report ids).
+/// * a group with no FF00:0002 but exactly one FF00:0001 becomes a short-only
+///   endpoint: HID++ 2.0 requests that fit (all battery feature queries do)
+///   travel as 7-byte 0x10 reports and the legacy registers share the same
+///   collection. Solaar itself accepts HID++ devices with only a short
+///   interface and sends short reports whenever the data fits;
 /// * PRO X3 SUPERSTRIKE (C54F receiver / C0A9 wired) needs exactly one
 ///   FF43:0302 20-byte collection (and at most one proven FF43:0301 7-byte
 ///   collection), because its report ids 0x11/0x10 are shared with HID++ 1.0
@@ -109,6 +172,7 @@ pub fn endpoints(collections: &[hid::DeviceInfo]) -> Vec<Endpoint> {
                 groups.push(Group {
                     key: key.to_string(),
                     pid: info.pid,
+                    product: info.product.clone(),
                     ..Group::default()
                 });
                 groups.len() - 1
@@ -116,10 +180,10 @@ pub fn endpoints(collections: &[hid::DeviceInfo]) -> Vec<Endpoint> {
         };
         let group = &mut groups[position];
         match (info.usage_page, info.usage) {
-            (0xFF00, 0x0002) if info.output_len >= 20 && info.input_len >= 20 => {
+            (0xFF00, 0x0002) if info.output_len >= 20 => {
                 group.ff_long.push(index)
             }
-            (0xFF00, 0x0001) if info.output_len >= 7 && info.input_len >= 7 => {
+            (0xFF00, 0x0001) if info.output_len >= 7 => {
                 group.ff_short.push(index)
             }
             (0xFF43, 0x0302) if info.output_len == 20 && info.input_len == 20 => {
@@ -131,24 +195,50 @@ pub fn endpoints(collections: &[hid::DeviceInfo]) -> Vec<Endpoint> {
             (0xFF43, 0x0202) if info.output_len == 20 && info.input_len == 20 => {
                 group.long_0202.push(index)
             }
-            _ => {}
+            (page, _) => {
+                if page != 0xFF00 {
+                    group.non_vendor = true;
+                }
+            }
         }
     }
     let mut result = Vec::new();
     for group in &groups {
-        if !group.ff_long.is_empty() {
-            if group.ff_long.len() == 1 {
-                let short = if group.ff_short.len() == 1 {
-                    Some(group.ff_short[0])
-                } else {
-                    None
-                };
-                result.push(Endpoint {
-                    long: group.ff_long[0],
-                    short,
-                    mode: Mode::Standard,
-                });
-            }
+        if group.ff_long.len() == 1 {
+            let short = if group.ff_short.len() == 1 {
+                Some(group.ff_short[0])
+            } else {
+                None
+            };
+            let mode = if is_receiver(group.pid, &group.product) {
+                Mode::Receiver
+            } else {
+                Mode::Direct
+            };
+            result.push(Endpoint {
+                long: group.ff_long[0],
+                short,
+                mode,
+                short_only: false,
+            });
+            continue;
+        }
+        if group.ff_long.len() > 1 {
+            continue;
+        }
+        if group.ff_short.len() == 1 && !group.non_vendor {
+            // Short-only fallback: no FF00:0002 exists for this interface.
+            let mode = if is_receiver(group.pid, &group.product) {
+                Mode::Receiver
+            } else {
+                Mode::Direct
+            };
+            result.push(Endpoint {
+                long: group.ff_short[0],
+                short: None,
+                mode,
+                short_only: true,
+            });
             continue;
         }
         if group.pid == PASSTHROUGH_RECEIVER_PID || group.pid == PASSTHROUGH_WIRED_PID {
@@ -163,6 +253,7 @@ pub fn endpoints(collections: &[hid::DeviceInfo]) -> Vec<Endpoint> {
                 } else {
                     Mode::PassthroughWired
                 },
+                short_only: false,
             });
             continue;
         }
@@ -171,6 +262,7 @@ pub fn endpoints(collections: &[hid::DeviceInfo]) -> Vec<Endpoint> {
                 long: group.long_0202[0],
                 short: None,
                 mode: Mode::Bluetooth,
+                short_only: false,
             });
             continue;
         }
@@ -179,20 +271,111 @@ pub fn endpoints(collections: &[hid::DeviceInfo]) -> Vec<Endpoint> {
                 long: group.long_0202[0],
                 short: None,
                 mode: Mode::Standard,
+                short_only: false,
             });
         }
     }
     result
 }
 
-/// The HID++ driver for one endpoint. Legacy register reads are only possible
-/// when a short collection exists; Bluetooth and the PRO X3 passthrough are
-/// HID++ 2.0-only and never probe them.
-pub fn driver_for(info: &hid::DeviceInfo, mode: Mode, has_short: bool) -> hidpp::Driver {
+/// Vendor-only Logitech interfaces that expose a HID++ usage (FF00:0001/0002)
+/// but did not satisfy the endpoint admission rules (for example two long
+/// collections claiming one interface, or a too-short report). Returned once
+/// per physical interface as `(representative collection index, reason)` so
+/// scan can keep a visible `hidpp-unread` row with the error instead of
+/// silently dropping the hardware. Composite interfaces that also carry a
+/// normal mouse/keyboard collection are ignored here; their vendor collection
+/// is not a dedicated HID++ channel.
+pub fn skipped(collections: &[hid::DeviceInfo], endpoints: &[Endpoint]) -> Vec<(usize, String)> {
+    let mut accepted_keys: Vec<&str> = Vec::new();
+    for endpoint in endpoints {
+        if let Some(info) = collections.get(endpoint.long) {
+            accepted_keys.push(group_key(&info.key));
+        }
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    let mut result = Vec::new();
+    for (index, info) in collections.iter().enumerate() {
+        if info.vid != LOGITECH_VID || info.usage_page != 0xFF00 {
+            continue;
+        }
+        if info.usage != 0x0001 && info.usage != 0x0002 {
+            continue;
+        }
+        let key = group_key(&info.key);
+        if accepted_keys.contains(&key) || seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        let mut members = Vec::new();
+        let mut non_vendor = false;
+        for (other_index, other) in collections.iter().enumerate() {
+            if other.vid != LOGITECH_VID || group_key(&other.key) != key {
+                continue;
+            }
+            members.push(other_index);
+            if other.usage_page != 0xFF00 {
+                non_vendor = true;
+            }
+        }
+        if non_vendor {
+            continue;
+        }
+        let representative = members
+            .iter()
+            .copied()
+            .min_by_key(|&member| {
+                let row = &collections[member];
+                (
+                    if row.usage == 0x0002 { 0 } else { 1 },
+                    if row.usage == 0x0002 && row.output_len >= 20 { 0 } else { 1 },
+                    member,
+                )
+            })
+            .unwrap_or(index);
+        let row = &collections[representative];
+        result.push((
+            representative,
+            format!(
+                "FF00:{:04X} in={} out={} was not admitted as a HID++ endpoint (ambiguous or too short)",
+                row.usage, row.input_len, row.output_len
+            ),
+        ));
+    }
+    result
+}
+
+/// The HID++ driver for one endpoint. `has_legacy` is true when a short
+/// FF00:0001 collection exists, either paired with a long one or as the
+/// short-only primary; Bluetooth and the PRO X3 passthrough are HID++
+/// 2.0-only and never probe legacy registers.
+pub fn driver_for(info: &hid::DeviceInfo, mode: Mode, has_legacy: bool) -> hidpp::Driver {
     let driver = hidpp::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
     match mode {
         Mode::Standard => {
-            if has_short {
+            if has_legacy {
+                driver
+            } else {
+                driver.without_legacy()
+            }
+        }
+        Mode::Receiver => {
+            let driver = driver.use_indices(&RECEIVER_INDICES);
+            if has_legacy {
+                driver
+            } else {
+                driver.without_legacy()
+            }
+        }
+        Mode::Direct => {
+            // libratbag's logitech-g-pro-wireless.device gives wired GPW1
+            // (C088) DeviceIndex=1; every other direct device is 0xFF first.
+            let driver = if info.pid == GPW1_WIRED_PID {
+                driver.use_indices(&WIRED_INDEX_ONE_INDICES)
+            } else {
+                driver
+            };
+            if has_legacy {
                 driver
             } else {
                 driver.without_legacy()
@@ -214,7 +397,7 @@ pub fn driver_for(info: &hid::DeviceInfo, mode: Mode, has_short: bool) -> hidpp:
 pub fn connection(mode: Mode) -> &'static str {
     match mode {
         Mode::Bluetooth => "bt",
-        Mode::PassthroughWired => "usb",
+        Mode::PassthroughWired | Mode::Direct => "usb",
         _ => "rf",
     }
 }
@@ -230,6 +413,7 @@ fn wire_frame(report: &[u8], output_len: u16, long_channel: bool) -> Vec<u8> {
     if long_channel
         && frame.first() == Some(&REPORT_SHORT)
         && frame.get(2).copied() != Some(HIDPP10_READ_REGISTER)
+        && output_len >= 20
     {
         frame[0] = REPORT_LONG;
     }
@@ -425,7 +609,7 @@ mod tests {
         let found = endpoints(&collections);
         assert_eq!(
             found,
-            vec![Endpoint { long: 1, short: Some(0), mode: Mode::Standard }]
+            vec![Endpoint { long: 1, short: Some(0), mode: Mode::Receiver, short_only: false }]
         );
     }
 
@@ -435,12 +619,12 @@ mod tests {
         collections.extend(receiver_pair(0xC52B, "7&bbb222"));
         let found = endpoints(&collections);
         assert_eq!(found.len(), 2);
-        assert_eq!(found[0], Endpoint { long: 1, short: Some(0), mode: Mode::Standard });
-        assert_eq!(found[1], Endpoint { long: 3, short: Some(2), mode: Mode::Standard });
+        assert_eq!(found[0], Endpoint { long: 1, short: Some(0), mode: Mode::Receiver, short_only: false });
+        assert_eq!(found[1], Endpoint { long: 3, short: Some(2), mode: Mode::Receiver, short_only: false });
     }
 
     #[test]
-    fn short_only_group_is_not_an_endpoint() {
+    fn short_only_receiver_collection_is_an_endpoint() {
         let collections = vec![collection(
             "\\\\?\\hid#vid_046d&pid_c52b&mi_02#7&aaa111&0&0000#{guid}",
             0xC52B,
@@ -449,7 +633,12 @@ mod tests {
             7,
             7,
         )];
-        assert!(endpoints(&collections).is_empty());
+        let found = endpoints(&collections);
+        assert_eq!(
+            found,
+            vec![Endpoint { long: 0, short: None, mode: Mode::Receiver, short_only: true }]
+        );
+        assert!(found[0].has_legacy());
     }
 
     fn passthrough(pid: u16, instance: &str, long_page: u16, long_usage: u16, short_page: u16, short_usage: u16) -> Vec<hid::DeviceInfo> {
@@ -478,7 +667,7 @@ mod tests {
         let collections = passthrough(0xC54F, "7&ccc333", 0xFF43, 0x0302, 0xFF43, 0x0301);
         assert_eq!(
             endpoints(&collections),
-            vec![Endpoint { long: 1, short: Some(0), mode: Mode::PassthroughReceiver }]
+            vec![Endpoint { long: 1, short: Some(0), mode: Mode::PassthroughReceiver, short_only: false }]
         );
     }
 
@@ -487,7 +676,7 @@ mod tests {
         let collections = passthrough(0xC0A9, "7&ddd444", 0xFF43, 0x0302, 0xFF43, 0x0301);
         assert_eq!(
             endpoints(&collections),
-            vec![Endpoint { long: 1, short: Some(0), mode: Mode::PassthroughWired }]
+            vec![Endpoint { long: 1, short: Some(0), mode: Mode::PassthroughWired, short_only: false }]
         );
     }
 
@@ -530,7 +719,7 @@ mod tests {
         )];
         assert_eq!(
             endpoints(&collections),
-            vec![Endpoint { long: 0, short: None, mode: Mode::Bluetooth }]
+            vec![Endpoint { long: 0, short: None, mode: Mode::Bluetooth, short_only: false }]
         );
     }
 
@@ -546,7 +735,7 @@ mod tests {
         )];
         assert_eq!(
             endpoints(&collections),
-            vec![Endpoint { long: 0, short: None, mode: Mode::Standard }]
+            vec![Endpoint { long: 0, short: None, mode: Mode::Standard, short_only: false }]
         );
     }
 
@@ -579,6 +768,11 @@ mod tests {
         let wide = wire_frame(&query, 64, true);
         assert_eq!(wide.len(), 64);
         assert_eq!(wide[0], 0x11);
+
+        // A short-only endpoint has a 7-byte output report: requests stay
+        // short (0x10) even though they are HID++ 2.0 feature queries.
+        let short_only = wire_frame(&query, 7, true);
+        assert_eq!(short_only, query);
     }
 
     #[test]
@@ -605,19 +799,160 @@ mod tests {
     fn driver_for_selects_indices_and_legacy_per_mode() {
         let bt = collection("bt", 0xB015, 0xFF43, 0x0202, 20, 20);
         let mut driver = driver_for(&bt, Mode::Bluetooth, false);
-        assert_eq!(driver.start(), Step::Send(vec![0x10, 0x00, 0x00, 0x10, 0, 0, 0x5A]));
+        assert_eq!(driver.start(), Step::Send(vec![0x10, 0x00, 0x00, 0x1C, 0, 0, 0x5A]));
 
         let long = collection("long", 0xC54F, 0xFF43, 0x0302, 20, 20);
         let mut driver = driver_for(&long, Mode::PassthroughReceiver, true);
-        assert_eq!(driver.start(), Step::Send(vec![0x10, 0x01, 0x00, 0x10, 0, 0, 0x5A]));
+        assert_eq!(driver.start(), Step::Send(vec![0x10, 0x01, 0x00, 0x1C, 0, 0, 0x5A]));
 
         let wired = collection("wired", 0xC0A9, 0xFF43, 0x0302, 20, 20);
         let mut driver = driver_for(&wired, Mode::PassthroughWired, true);
-        assert_eq!(driver.start(), Step::Send(vec![0x10, 0xFF, 0x00, 0x10, 0, 0, 0x5A]));
+        assert_eq!(driver.start(), Step::Send(vec![0x10, 0xFF, 0x00, 0x1C, 0, 0, 0x5A]));
 
         assert_eq!(connection(Mode::Bluetooth), "bt");
         assert_eq!(connection(Mode::PassthroughWired), "usb");
         assert_eq!(connection(Mode::PassthroughReceiver), "rf");
         assert_eq!(connection(Mode::Standard), "rf");
+        assert_eq!(connection(Mode::Receiver), "rf");
+        assert_eq!(connection(Mode::Direct), "usb");
+    }
+
+    /// Real C539 Windows paths: two collections of the receiver's MI_02
+    /// interface share the instance hash and differ only in the trailing
+    /// &0&000N collection number, while their path also carries Col01/Col02.
+    fn windows_col_path(pid: u16, col: u8, tail: u8) -> String {
+        format!(
+            "\\\\?\\hid#vid_046d&pid_{pid:04x}&mi_02&col{col:02}#8&3675f30&0&{tail:04}#{{4d1e55b2-f16f-11cf-88cb-001111000030}}"
+        )
+    }
+
+    #[test]
+    fn gpw1_receiver_pairs_windows_collections_and_walks_slots_only() {
+        let collections = vec![
+            collection(&windows_col_path(0xC539, 1, 0), 0xC539, 0xFF00, 0x0001, 7, 7),
+            collection(&windows_col_path(0xC539, 2, 1), 0xC539, 0xFF00, 0x0002, 20, 20),
+            collection(&windows_col_path(0xC539, 3, 2), 0xC539, 0xFF00, 0x0004, 20, 20),
+        ];
+        assert_eq!(
+            endpoints(&collections),
+            vec![Endpoint { long: 1, short: Some(0), mode: Mode::Receiver, short_only: false }]
+        );
+        let long = &collections[1];
+        let mut driver = driver_for(long, Mode::Receiver, true);
+        let Step::Send(ping) = driver.start() else { panic!("expected a ping") };
+        assert_eq!(ping[1], 1, "a receiver's paired device is slot 1, not 0xFF");
+        assert_eq!(ping[3], 0x1C, "non-zero HID++ software id");
+    }
+
+    #[test]
+    fn gpw1_wired_c088_uses_device_index_one_first() {
+        let collections = vec![
+            collection(&windows_col_path(0xC088, 1, 0), 0xC088, 0xFF00, 0x0001, 7, 7),
+            collection(&windows_col_path(0xC088, 2, 1), 0xC088, 0xFF00, 0x0002, 20, 20),
+        ];
+        let found = endpoints(&collections);
+        assert_eq!(
+            found,
+            vec![Endpoint { long: 1, short: Some(0), mode: Mode::Direct, short_only: false }]
+        );
+        assert_eq!(connection(Mode::Direct), "usb");
+        let long = &collections[1];
+        let mut driver = driver_for(long, Mode::Direct, true);
+        let Step::Send(ping) = driver.start() else { panic!("expected a ping") };
+        assert_eq!(ping[1], 1, "libratbag documents DeviceIndex=1 for wired GPW1");
+    }
+
+    #[test]
+    fn ff00_length_gate_uses_output_report_only() {
+        let mut collections = receiver_pair(0xC539, "7&aaa111");
+        // InputReportByteLength is not part of the admission rule: the
+        // transport always reads into a 64-byte buffer. Only the writable
+        // report length decides whether long/short HID++ is possible.
+        collections[0].input_len = 1;
+        collections[1].input_len = 1;
+        assert_eq!(
+            endpoints(&collections),
+            vec![Endpoint { long: 1, short: Some(0), mode: Mode::Receiver, short_only: false }]
+        );
+        collections[1].output_len = 19;
+        assert_eq!(
+            endpoints(&collections),
+            vec![Endpoint { long: 0, short: None, mode: Mode::Receiver, short_only: true }]
+        );
+    }
+
+    #[test]
+    fn short_only_wired_endpoint_keeps_legacy_registers_available() {
+        let collections = vec![collection(
+            &windows_col_path(0xC088, 1, 0),
+            0xC088,
+            0xFF00,
+            0x0001,
+            7,
+            7,
+        )];
+        let found = endpoints(&collections);
+        assert_eq!(
+            found,
+            vec![Endpoint { long: 0, short: None, mode: Mode::Direct, short_only: true }]
+        );
+        assert!(found[0].has_legacy());
+    }
+
+    #[test]
+    fn skipped_reports_ambiguous_vendor_collections_once_with_a_reason() {
+        let mut collections = receiver_pair(0xC539, "7&aaa111");
+        let duplicate = collections[1].clone();
+        collections.push(duplicate);
+        let found = endpoints(&collections);
+        assert!(found.is_empty(), "two long collections are ambiguous");
+        let skipped = skipped(&collections, &found);
+        assert_eq!(skipped.len(), 1);
+        assert!(skipped[0].1.contains("FF00:0002"), "{}", skipped[0].1);
+        assert!(skipped[0].1.contains("ambiguous"), "{}", skipped[0].1);
+    }
+
+    #[test]
+    fn a_companion_mouse_collection_blocks_the_short_only_fallback() {
+        // A composite gaming-mouse interface carries its own vendor collection
+        // next to the Generic Desktop mouse one. That vendor collection is not
+        // a dedicated HID++ channel and must neither be probed nor reported as
+        // a skipped HID++ interface.
+        let mut collections = receiver_pair(0xC539, "7&aaa111");
+        collections[1].output_len = 7; // no admissible long collection
+        collections.push(collection(
+            &windows_col_path(0xC539, 3, 2),
+            0xC539,
+            0x0001,
+            0x0002,
+            12,
+            12,
+        ));
+        // Simulate a distinct interface that also holds the standard mouse
+        // collection: only the vendor half is listed here, the non-vendor
+        // collection has no HID++ usage and is ignored by endpoints().
+        collections.push(collection(
+            "\\\\?\\hid#vid_046d&pid_c539&mi_01&col04#8&25f104f9&0&0003#{guid}",
+            0xC539,
+            0xFF00,
+            0x0001,
+            7,
+            7,
+        ));
+        collections.push(collection(
+            "\\\\?\\hid#vid_046d&pid_c539&mi_01&col01#8&25f104f9&0&0000#{guid}",
+            0xC539,
+            0x0001,
+            0x0002,
+            12,
+            12,
+        ));
+        let found = endpoints(&collections);
+        // MI_02 still has a short collection: it is admitted (short-only).
+        assert!(found.iter().any(|e| e.short_only && e.mode == Mode::Receiver));
+        // The MI_01 vendor collection is not admitted.
+        assert!(found.iter().all(|e| collections[e.long].path.contains("mi_02")));
+        // And skipped() does not turn MI_01's composite interface into noise.
+        assert!(skipped(&collections, &found).is_empty());
     }
 }
