@@ -7,7 +7,7 @@
 //! silently. Hardware behaviour is tracked separately.
 
 use vov_core::protocols::adapter::AdapterRule;
-use vov_core::protocols::{compx, evision_kb, race, Error};
+use vov_core::protocols::{compx, evision_kb, race, steelseries, Error};
 
 fn builtin_rules() -> Vec<AdapterRule> {
     vov_hid::adapter::builtin_rules()
@@ -221,4 +221,52 @@ fn the_new_protocol_modules_expose_no_write_commands() {
     assert_eq!(q[0], 0x08);
     assert_eq!(q[1], 0x04);
     assert!(q[2..16].iter().all(|b| *b == 0));
+}
+
+#[test]
+fn every_steelseries_a_tier_row_decodes_its_documented_layout() {
+    let rows = steelseries::ROWS;
+    assert_eq!(rows.len(), 15, "exact-PID A-tier rows (the two 1038:FFFF wildcard rows stay out)");
+    assert!(rows.iter().all(|r| r.vid == 0x1038 && r.pid != 0xFFFF));
+    for (index, row) in rows.iter().enumerate() {
+        assert!(row.name.starts_with("SteelSeries "), "{}", row.name);
+        assert!(row.name.chars().count() <= 32, "{}", row.name);
+        assert!(matches!(row.kind, "mouse" | "headset"), "{}", row.name);
+        let query = steelseries::request(row.variant, 64);
+        assert_eq!(query.len(), 64);
+        assert!(matches!(query[0], 0x00 | 0x01 | 0x06));
+        assert!(query.iter().filter(|b| **b != 0).count() <= 3, "{} must stay a fixed battery-status query", row.name);
+        let mut reply = vec![0u8; 64];
+        let (expected_level, expected_charge) = match row.variant {
+            steelseries::Variant::Rival3 => {
+                reply[0] = 0x00; reply[1] = 0xAA; reply[2] = 64; reply[4] = 0x01;
+                (64, Some(true))
+            }
+            steelseries::Variant::NovaPro => {
+                reply[0] = 0x06; reply[1] = 0xB0; reply[6] = 4; reply[15] = 0x02;
+                (50, Some(true))
+            }
+            steelseries::Variant::NovaElite => {
+                reply[0] = 0x01; reply[1] = 0xB0; reply[6] = 77; reply[14] = 0x02; reply[15] = 0x02;
+                (77, Some(true))
+            }
+            steelseries::Variant::GameBuds => {
+                reply[0] = 0x00; reply[1] = 0xB0; reply[4] = 0x03; reply[5] = 0x03; reply[6] = 80; reply[7] = 60;
+                (60, None)
+            }
+            steelseries::Variant::Nova5 => {
+                reply[0] = 0x00; reply[1] = 0xB0; reply[2] = 0x03; reply[4] = 71; reply[5] = 0x01;
+                (71, Some(true))
+            }
+            steelseries::Variant::Arctis7Plus => {
+                reply[0] = 0x00; reply[1] = 0xB0; reply[2] = 0x03; reply[3] = 2; reply[4] = 0x01;
+                (50, Some(true))
+            }
+        };
+        let reading = steelseries::parse(row.variant, &reply)
+            .unwrap_or_else(|e| panic!("row {index} {}: {}", row.name, e.text()));
+        assert_eq!(reading.battery, expected_level, "{}", row.name);
+        assert_eq!(reading.charging, expected_charge, "{}", row.name);
+        assert!(!reading.note.is_empty());
+    }
 }

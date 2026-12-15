@@ -136,6 +136,15 @@ fn parse_vid_pid(path: &str) -> (u16, u16) {
     (vid, pid)
 }
 
+/// Interface number from a composite HID path (`...&mi_03&...`), when present.
+/// SteelSeries rows with Octans `mi=3` use this so a vendor collection on
+/// another interface is never queried by mistake.
+pub fn interface_number(path: &str) -> Option<u8> {
+    path.to_ascii_lowercase()
+        .split('&')
+        .find_map(|part| part.strip_prefix("mi_").and_then(|hex| u8::from_str_radix(hex, 16).ok()))
+}
+
 /// Every HID collection currently present.
 pub fn list() -> Vec<DeviceInfo> {
     let mut devices = Vec::new();
@@ -477,5 +486,20 @@ impl Device {
             return Err(format!("E_HID: no feature report (os {code})"));
         }
         Ok(buffer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interface_number_comes_from_the_mi_segment() {
+        assert_eq!(interface_number("hid#vid_1038&pid_2244&mi_03&1234&0&0000"), Some(3));
+        assert_eq!(interface_number("\\\\?\\hid#vid_0b05&pid_1ace&mi_02&38e7c7c5&0&0001"), Some(2));
+        assert_eq!(interface_number("hid#vid_1038&pid_12e0&mi_0A&0000"), Some(10));
+        assert_eq!(interface_number("hid#vid_1038&pid_12e0&col01#7&0000"), None);
+        assert_eq!(interface_number("hid#vid_1038&pid_2244&mi_ff&x"), Some(0xFF));
+        assert_eq!(interface_number(""), None);
     }
 }

@@ -551,6 +551,32 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         let vid = u16::from_str_radix(parts[0], 16).ok()?;
         let pid = u16::from_str_radix(parts[1], 16).ok()?;
         let page = u16::from_str_radix(parts[2], 16).ok()?;
+        // SteelSeries A-tier rows include wildcard usage and interface limits,
+        // so several collections may share this page. Try every registered
+        // collection for this receiver and return the first answer.
+        if vid == 0x1038 {
+            let mut matched = false;
+            for info in hid::list() {
+                if info.vid != vid || info.pid != pid || info.usage_page != page {
+                    continue;
+                }
+                let Some(row) = crate::steelseries_io::row_for(&info) else {
+                    continue;
+                };
+                matched = true;
+                if let Ok(reading) = crate::steelseries_io::query(row, &info) {
+                    return Some(QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    });
+                }
+            }
+            if matched {
+                return Some(QuickReading { battery: None, charge: None, connected: false });
+            }
+            return None;
+        }
         // 同一台 ASUS 键盘可能挂在接收器上，也可能插着线（0B05:1C24）。
         // 表里那行保留的是接收器的 id，所以这里必须允许用有线端点回答，
         // 否则插线时快读只会问一个不应答的接收器通道，把在线设备标成休眠。
@@ -2173,6 +2199,93 @@ pub fn scan() -> Scan {
             note,
         });
         consumed.insert(info.path.clone());
+    }
+
+    // 3.71 SteelSeries 2.4G receivers/mice (VID 1038): A-tier exact-PID rows,
+    //      one fixed 64-byte output status query per variant. The two 1038:FFFF
+    //      wildcard rows (NOVA7, AEROX) are deliberately not registered: they
+    //      share the same HID keys and need reply-based separation first.
+    for row in vov_core::protocols::steelseries::ROWS {
+        let mut failure: Option<(&hid::DeviceInfo, String)> = None;
+        for info in &collections {
+            if consumed.contains(&info.path)
+                || info.output_len < 64
+                || !vov_core::protocols::steelseries::row_matches(
+                    row,
+                    info.vid,
+                    info.pid,
+                    info.usage_page,
+                    info.usage,
+                    crate::hid::interface_number(&info.path),
+                )
+            {
+                continue;
+            }
+            let (battery, charge_flag, note) = match crate::steelseries_io::query(row, info) {
+                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+                Err(error) => {
+                    if failure.is_none() {
+                        failure = Some((info, error));
+                    }
+                    continue;
+                }
+            };
+            devices.push(Candidate {
+                id: format!(
+                    "hid-{:04x}-{:04x}-{:04x}-{}",
+                    info.vid, info.pid, info.usage_page, info.usage
+                ),
+                vidpid: info.vidpid(),
+                product: if info.product.is_empty() {
+                    row.name.to_string()
+                } else {
+                    info.product.clone()
+                },
+                name_zh: row.name.to_string(),
+                name_en: row.name.to_string(),
+                instance: info.key.clone(),
+                protocol: vov_core::protocols::steelseries::ID.to_string(),
+                kind: row.kind.to_string(),
+                conn: "rf".to_string(),
+                battery,
+                charge_flag,
+                trust: "documented".to_string(),
+                connected: true,
+                sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+                note,
+            });
+            consumed.insert(info.path.clone());
+            failure = None;
+            break;
+        }
+        if let Some((info, error)) = failure {
+            errors.push(format!("steelseries {}: {error}", info.label()));
+            devices.push(Candidate {
+                id: format!(
+                    "hid-{:04x}-{:04x}-{:04x}-{}",
+                    info.vid, info.pid, info.usage_page, info.usage
+                ),
+                vidpid: info.vidpid(),
+                product: if info.product.is_empty() {
+                    row.name.to_string()
+                } else {
+                    info.product.clone()
+                },
+                name_zh: row.name.to_string(),
+                name_en: row.name.to_string(),
+                instance: info.key.clone(),
+                protocol: vov_core::protocols::steelseries::ID.to_string(),
+                kind: row.kind.to_string(),
+                conn: "rf".to_string(),
+                battery: None,
+                charge_flag: None,
+                trust: "documented".to_string(),
+                connected: true,
+                sampled_at_ms: None,
+                note: format!("{} recognised; battery query did not answer: {error}", row.name),
+            });
+            consumed.insert(info.path.clone());
+        }
     }
 
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation

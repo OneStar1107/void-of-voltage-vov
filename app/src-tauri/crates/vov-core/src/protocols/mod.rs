@@ -26,6 +26,7 @@ pub mod shanwan;
 pub mod skn;
 pub mod sinowealth;
 pub mod vgn_kc2;
+pub mod steelseries;
 pub mod asus_omni;
 pub mod hid_battery;
 pub mod hidpp;
