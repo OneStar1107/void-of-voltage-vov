@@ -4325,6 +4325,99 @@ pub fn scan() -> Scan {
         }
     }
 
+    // 3.84 HECATE wireless/wired headset family (35BB:A00B/A211 ... A235/A234)
+    //      and GX03/GX05 TWS: FF02:0002, 64-byte reports, report id 0xD0 on
+    //      dongles and 0xE0 on cables. The G5 MAX receiver also exposes a 0x02
+    //      collection with the same usage and sizes, so a row is only opened on
+    //      the collection whose report descriptor proves the expected report id
+    //      in both directions. Only the read-only status query (35 BB 01 00) is
+    //      ever sent; the ED 01 LED wake is deliberately never emitted here.
+    //      A recognized row stays in the table with no level when the headset
+    //      does not answer (asleep/off/docked) or no collection proves the id.
+    for row in vov_core::protocols::hecate_audio::ROWS {
+        let matching: Vec<&hid::DeviceInfo> = collections
+            .iter()
+            .filter(|info| {
+                info.vid == vov_core::protocols::hecate_audio::VID
+                    && info.pid == row.pid
+                    && info.usage_page == vov_core::protocols::hecate_audio::PAGE
+                    && info.usage == vov_core::protocols::hecate_audio::USAGE
+            })
+            .collect();
+        if matching.is_empty() {
+            continue;
+        }
+        let chosen = matching.iter().copied().find(|info| {
+            info.input_len >= vov_core::protocols::hecate_audio::REPORT_LEN as u16
+                && info.output_len >= vov_core::protocols::hecate_audio::REPORT_LEN as u16
+                && vov_core::protocols::hecate_audio::report_ids_match(
+                    row,
+                    &info.input_report_ids,
+                    &info.output_report_ids,
+                )
+        });
+        let collection = chosen.unwrap_or(matching[0]);
+        let (battery, charge_flag, connected, sampled_at_ms, note) = match chosen {
+            Some(info) => match crate::hecate_audio_io::query(row, info) {
+                Ok(reading) => (
+                    Some(reading.battery as i32),
+                    reading.charging,
+                    true,
+                    Some(vov_core::rules::now_millis().max(0) as u64),
+                    reading.note,
+                ),
+                Err(error) => {
+                    errors.push(format!("hecate {}: {error}", info.label()));
+                    (
+                        None,
+                        None,
+                        false,
+                        None,
+                        format!("{} recognised; battery query did not answer: {error}", row.name),
+                    )
+                }
+            },
+            None => (
+                None,
+                None,
+                false,
+                None,
+                format!(
+                    "{} recognised; no FF02:0002 collection declares report id 0x{:02X} in both directions (nothing sent)",
+                    row.name, row.report_id
+                ),
+            ),
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                collection.vid, collection.pid, collection.usage_page, collection.usage
+            ),
+            vidpid: collection.vidpid(),
+            product: if collection.product.is_empty() {
+                row.name.to_string()
+            } else {
+                collection.product.clone()
+            },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: collection.key.clone(),
+            protocol: vov_core::protocols::hecate_audio::ID.to_string(),
+            kind: "headset".to_string(),
+            model_key: None,
+            conn: row.conn.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected,
+            sampled_at_ms,
+            note,
+        });
+        for info in matching {
+            consumed.insert(info.path.clone());
+        }
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
@@ -4839,6 +4932,8 @@ mod tests {
             input_len,
             output_len,
             feature_len: 0,
+            input_report_ids: Vec::new(),
+            output_report_ids: Vec::new(),
         }
     }
 
@@ -5228,6 +5323,8 @@ mod tests {
             input_len: 64,
             output_len: 64,
             feature_len: 0,
+            input_report_ids: Vec::new(),
+            output_report_ids: Vec::new(),
         }
     }
 
@@ -5540,6 +5637,8 @@ mod tests {
             input_len: 64,
             output_len: 0,
             feature_len: 0,
+            input_report_ids: Vec::new(),
+            output_report_ids: Vec::new(),
         }
     }
 
@@ -5605,6 +5704,8 @@ mod tests {
             input_len: 64,
             output_len: 64,
             feature_len: 0,
+            input_report_ids: Vec::new(),
+            output_report_ids: Vec::new(),
         }
     }
 
@@ -5679,6 +5780,55 @@ mod tests {
             Err(crate::eightbitdo_io::DongleError::Unconfirmed("timeout".to_string())),
         )
         .is_none(), "an unproven identity must not get an Ultimate 2 row");
+    }
+
+    #[test]
+    fn hecate_wired_and_wireless_rows_are_one_logical_device() {
+        let mut wireless = candidate("HECATE G5 MAX", "HECATE G5 MAX", "headset", "rf", true);
+        wireless.vidpid = "35BB:A00B".to_string();
+        wireless.instance = "hecate-rf".to_string();
+        wireless.id = "id-rf".to_string();
+        wireless.protocol = vov_core::protocols::hecate_audio::ID.to_string();
+        wireless.battery = Some(81);
+        wireless.charge_flag = Some(false);
+        wireless.sampled_at_ms = Some(100);
+        let mut wired = candidate("HECATE G5 MAX", "HECATE G5 MAX", "headset", "usb", true);
+        wired.vidpid = "35BB:A211".to_string();
+        wired.instance = "hecate-usb".to_string();
+        wired.id = "id-usb".to_string();
+        wired.protocol = vov_core::protocols::hecate_audio::ID.to_string();
+        wired.battery = Some(84);
+        wired.charge_flag = Some(true);
+        wired.sampled_at_ms = Some(200);
+        for order in [vec![wireless.clone(), wired.clone()], vec![wired.clone(), wireless.clone()]] {
+            let kept = merge_transports(order);
+            assert_eq!(kept.len(), 1, "wired + wireless is one device");
+            assert_eq!(kept[0].id, "id-rf", "the receiver row is the long-lived anchor");
+            assert_eq!(kept[0].conn, "usb", "the fresher wired answer decides the link");
+            assert_eq!(kept[0].battery, Some(84));
+            assert_eq!(kept[0].charge_flag, Some(true));
+        }
+    }
+
+    #[test]
+    fn hecate_admission_needs_the_declared_report_id_in_both_directions() {
+        use vov_core::protocols::hecate_audio;
+        let row = hecate_audio::row_for_pid(0xA00B).unwrap();
+        let mut wrong_collection = hid_info(
+            0x35BB, 0xA00B, 0xFF02, 0x0002, 64, 64, "HECATE G5 Max",
+            r"\\?\hid#vid_35bb&pid_a00b&mi_03&col02#a", "group-a",
+        );
+        wrong_collection.input_report_ids = vec![0x02];
+        wrong_collection.output_report_ids = vec![0x02];
+        assert!(!hecate_audio::report_ids_match(row, &wrong_collection.input_report_ids, &wrong_collection.output_report_ids));
+        assert!(crate::hecate_audio_io::admit(row, &wrong_collection).is_err());
+        let mut right_collection = wrong_collection.clone();
+        right_collection.input_report_ids = vec![0xD0];
+        right_collection.output_report_ids = vec![0xD0];
+        assert!(crate::hecate_audio_io::admit(row, &right_collection).is_ok());
+        // Wired rows demand 0xE0, never 0xD0.
+        let wired = hecate_audio::row_for_pid(0xA211).unwrap();
+        assert!(!hecate_audio::report_ids_match(wired, &right_collection.input_report_ids, &right_collection.output_report_ids));
     }
 }
 

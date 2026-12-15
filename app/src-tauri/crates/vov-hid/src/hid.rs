@@ -17,8 +17,9 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
 use windows_sys::Win32::Devices::HumanInterfaceDevice::{
     HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetFeature, HidD_GetHidGuid,
     HidD_GetInputReport, HidD_GetPreparsedData, HidD_GetProductString, HidD_SetFeature,
-    HidD_SetOutputReport, HidP_GetCaps,
-    HIDD_ATTRIBUTES, HIDP_CAPS,
+    HidD_SetOutputReport, HidP_GetButtonCaps, HidP_GetCaps, HidP_GetValueCaps,
+    HidP_Input, HidP_Output, HIDD_ATTRIBUTES, HIDP_BUTTON_CAPS, HIDP_CAPS,
+    HIDP_REPORT_TYPE, HIDP_STATUS_SUCCESS, HIDP_VALUE_CAPS,
 };
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
@@ -51,6 +52,14 @@ pub struct DeviceInfo {
     pub input_len: u16,
     pub output_len: u16,
     pub feature_len: u16,
+    /// Report ids declared in this collection's input descriptor (value and
+    /// button caps). Empty when the OS could not provide caps for it.
+    pub input_report_ids: Vec<u8>,
+    /// Report ids declared in this collection's output descriptor. Protocol
+    /// rows that share one usage page (e.g. HECATE's 0x02 and 0xD0/0xE0
+    /// collections) use this to open only the collection that declares the
+    /// documented report id.
+    pub output_report_ids: Vec<u8>,
 }
 
 impl DeviceInfo {
@@ -216,6 +225,43 @@ pub fn list() -> Vec<DeviceInfo> {
 }
 
 /// Open a path just long enough to read its attributes, product string and caps.
+unsafe fn report_ids(preparsed: isize, report_type: HIDP_REPORT_TYPE) -> Vec<u8> {
+    let mut ids: Vec<u8> = Vec::new();
+    let mut push = |id: u8| {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    };
+    let mut value_count: u16 = 0;
+    HidP_GetValueCaps(report_type, std::ptr::null_mut(), &mut value_count, preparsed);
+    if value_count > 0 {
+        let mut caps = vec![HIDP_VALUE_CAPS::default(); value_count as usize];
+        let mut count = value_count;
+        if HidP_GetValueCaps(report_type, caps.as_mut_ptr(), &mut count, preparsed)
+            == HIDP_STATUS_SUCCESS
+        {
+            for cap in caps.iter().take(count as usize) {
+                push(cap.ReportID);
+            }
+        }
+    }
+    let mut button_count: u16 = 0;
+    HidP_GetButtonCaps(report_type, std::ptr::null_mut(), &mut button_count, preparsed);
+    if button_count > 0 {
+        let mut caps = vec![HIDP_BUTTON_CAPS::default(); button_count as usize];
+        let mut count = button_count;
+        if HidP_GetButtonCaps(report_type, caps.as_mut_ptr(), &mut count, preparsed)
+            == HIDP_STATUS_SUCCESS
+        {
+            for cap in caps.iter().take(count as usize) {
+                push(cap.ReportID);
+            }
+        }
+    }
+    ids.sort_unstable();
+    ids
+}
+
 unsafe fn probe_path(path: &str) -> Option<DeviceInfo> {
     let target = wide(path);
     let handle = CreateFileW(
@@ -243,8 +289,12 @@ unsafe fn probe_path(path: &str) -> Option<DeviceInfo> {
     let mut caps: HIDP_CAPS = std::mem::zeroed();
     // PHIDP_PREPARSED_DATA is an opaque isize the HID stack owns.
     let mut preparsed: isize = 0;
+    let mut input_report_ids: Vec<u8> = Vec::new();
+    let mut output_report_ids: Vec<u8> = Vec::new();
     if HidD_GetPreparsedData(handle, &mut preparsed) {
         HidP_GetCaps(preparsed, &mut caps);
+        input_report_ids = report_ids(preparsed, HidP_Input);
+        output_report_ids = report_ids(preparsed, HidP_Output);
         HidD_FreePreparsedData(preparsed);
     }
 
@@ -270,6 +320,8 @@ unsafe fn probe_path(path: &str) -> Option<DeviceInfo> {
         input_len: caps.InputReportByteLength,
         output_len: caps.OutputReportByteLength,
         feature_len: caps.FeatureReportByteLength,
+        input_report_ids,
+        output_report_ids,
     })
 }
 

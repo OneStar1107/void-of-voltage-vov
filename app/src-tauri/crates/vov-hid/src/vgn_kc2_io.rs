@@ -66,6 +66,8 @@ mod tests {
             input_len: input,
             output_len: output,
             feature_len: 0,
+            input_report_ids: Vec::new(),
+            output_report_ids: Vec::new(),
         }
     }
 

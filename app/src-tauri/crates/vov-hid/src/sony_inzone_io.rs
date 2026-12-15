@@ -223,6 +223,8 @@ mod tests {
             input_len: 64,
             output_len: 64,
             feature_len: 0,
+            input_report_ids: Vec::new(),
+            output_report_ids: Vec::new(),
         };
         let error = query(sony::Model::H5, &info).expect_err("not a Sony collection");
         assert!(error.starts_with("E_SONY_INZONE:"));
