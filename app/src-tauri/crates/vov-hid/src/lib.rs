@@ -42,3 +42,4 @@ pub mod hidpp_io;
 pub mod sampler;
 pub mod scan;
 pub mod strength;
+pub mod xinput;

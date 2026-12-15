@@ -280,6 +280,21 @@ fn service_of(instance: &str) -> Option<u16> {
     u16::from_str_radix(short, 16).ok()
 }
 
+/// Whether a present Bluetooth LE node belongs in the candidate list: it has
+/// a battery property, it exposes HID over GATT (0x1812), or it is a known
+/// Xbox controller by pid/name. Pure, so the rule is testable without radio.
+pub fn keep_node(
+    level: Option<i64>,
+    services: &[u16],
+    vidpid: Option<&str>,
+    name: &str,
+) -> bool {
+    level.is_some()
+        || services.contains(&0x1812)
+        || vidpid.map(crate::xinput::is_xbox_vidpid).unwrap_or(false)
+        || name.to_ascii_lowercase().contains("xbox")
+}
+
 /// Every present Bluetooth LE device, with the GATT services Windows has seen for
 /// it. Read-only: no radio is opened and no property is written.
 pub fn read_all() -> Vec<BluetoothBattery> {
@@ -337,9 +352,6 @@ pub fn read_all() -> Vec<BluetoothBattery> {
             }
             let name = string_property(set, &info, FRIENDLY_NAME);
             let level = number_property(set, &info, BATTERY_LEVEL);
-            if level.is_none() {
-                continue;
-            }
             parents.push(BluetoothBattery {
                 key: crate::hid::device_key(&instance),
                 instance,
@@ -367,5 +379,43 @@ pub fn read_all() -> Vec<BluetoothBattery> {
             .find(|(address, _)| *address == parent.address)
             .map(|(_, vidpid)| vidpid.clone());
     }
+    // A paired HID peripheral can be present without Windows publishing a
+    // battery property (an Xbox pad that is connected but has no level, for
+    // example). It must still appear as a recognised device with "—": keep
+    // nodes that expose HID over GATT, are known Xbox controllers, or carry
+    // an Xbox name. Everything else still needs a battery property so phones
+    // and other non-peripherals never become rows.
+    parents.retain(|node| {
+        keep_node(
+            node.level,
+            &node.services,
+            node.vidpid.as_deref(),
+            &node.name,
+        )
+    });
     parents
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep_node;
+
+    #[test]
+    fn nodes_without_a_battery_property_stay_only_when_they_are_hid_or_xbox() {
+        // A node with a level still qualifies for every kind of device.
+        assert!(keep_node(Some(100), &[], None, "Phone"));
+        // No level, no HID service, not Xbox: phones / generic BLE nodes stay out.
+        assert!(!keep_node(None, &[0x1800, 0x180A], None, "Phone"));
+        assert!(!keep_node(None, &[0x180F], None, "Some BLE thing"));
+        assert!(!keep_node(None, &[], Some("045E:0772"), "Designer Bluetooth Mouse"));
+        // A HID over GATT peripheral without a Windows battery property is still
+        // a device the owner connected: show it with no percentage, not nothing.
+        assert!(keep_node(None, &[0x1812], None, "Bluetooth LE Keyboard"));
+        assert!(keep_node(None, &[0x1812], None, ""));
+        // Known Xbox controllers (and any node the vendor named Xbox) qualify
+        // even when the service list has not been assembled yet.
+        assert!(keep_node(None, &[], Some("045E:0B13"), ""));
+        assert!(keep_node(None, &[], Some("045E:0B22"), ""));
+        assert!(keep_node(None, &[], None, "Xbox Wireless Controller"));
+    }
 }

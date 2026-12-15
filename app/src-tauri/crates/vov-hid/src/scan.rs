@@ -336,7 +336,9 @@ pub fn bt_localized(vidpid: &str, product: &str) -> Option<(&'static str, &'stat
     if vidpid == "37D7:1002" || lower.contains("flydigi") {
         return Some(("飞智 BS2 Pro", "FlyDigi BS2 Pro", "gamepad"));
     }
-    if vidpid == "045E:0B13" || lower.contains("xbox") {
+    // Known Xbox controller pids (USB and Bluetooth variants) must resolve even
+    // when an advertised name is missing; any product named "Xbox" still does.
+    if crate::xinput::is_xbox_vidpid(&vidpid) || lower.contains("xbox") {
         return Some((
             "Xbox 无线手柄",
             "Xbox Wireless Controller",
@@ -1383,6 +1385,21 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         // The paired node is gone from the device tree.
         return Some(QuickReading { battery: None, charge: None, connected: false });
     }
+    // XInput rows: ask the slot again without enumerating HID. XInput ids are
+    // `xinput-<vid>-<pid>-slot<n>`; a missing slot is a real absence, not a miss.
+    if let Some(rest) = id.strip_prefix("xinput-") {
+        let slot = rest
+            .rsplit_once("slot")
+            .and_then(|(_, slot)| slot.parse::<u8>().ok())?;
+        let pad = crate::xinput::enumerate().into_iter().find(|pad| pad.slot == slot)?;
+        let battery = match crate::xinput::classify(pad.battery_type, pad.battery_level) {
+            crate::xinput::Battery::Tier { percent, .. } if pad.battery_query_ok => {
+                Some(percent as i32)
+            }
+            _ => None,
+        };
+        return Some(QuickReading { battery, charge: None, connected: true });
+    }
     fallback
 }
 
@@ -1464,6 +1481,7 @@ fn rapoo_choices<'a>(
         })
         .collect()
 }
+
 
 /// Exactly one strictly admitted Cloud Alpha Wireless collection per physical
 /// receiver. Multiple matching slices are ambiguous and nothing is queried.
@@ -1722,6 +1740,126 @@ fn asus_rog_candidate(
         note,
     };
     (candidate, error_line)
+}
+
+
+/// Candidates for Xbox pads exposed through XInput 1.4 (USB cable or the Xbox
+/// Wireless Adapter). XInput publishes no percentage: wireless pads only have
+/// four coarse tiers, so those rows carry `trust = "estimated"`. A wired pad
+/// or one whose battery query does not answer is still returned (battery None,
+/// `connected = true`) so it shows as a recognised gamepad with an em dash.
+///
+/// XInput has no Bluetooth identity and its slots are not persisted hardware
+/// ids, so the Bluetooth preference is a count heuristic (the same one the
+/// reference reader uses): each connected Bluetooth Xbox gamepad with a real
+/// Windows percentage absorbs one wireless-tier XInput row (lowest slot
+/// first). Wired/unknown XInput rows are never absorbed, and a Bluetooth row
+/// with no battery does not count.
+fn xinput_candidates(pads: &[crate::xinput::Pad], existing: &[Candidate]) -> Vec<Candidate> {
+    let mut bluetooth_with_level = existing
+        .iter()
+        .filter(|device| {
+            device.conn == "bt"
+                && device.kind == "gamepad"
+                && device.connected
+                && device.battery.is_some()
+                && (crate::xinput::is_xbox_vidpid(&device.vidpid)
+                    || device.name_en.to_ascii_lowercase().contains("xbox")
+                    || device.product.to_ascii_lowercase().contains("xbox"))
+        })
+        .count();
+    let now = vov_core::rules::now_millis().max(0) as u64;
+    let mut out = Vec::new();
+    for pad in pads {
+        // XInput also carries third-party pads. Only Microsoft's Xbox pads are
+        // handled here; a known non-Microsoft vendor still belongs to its own
+        // vendor reader. Without the optional identity query the pad is
+        // assumed to be the Xbox family this path exists for.
+        if let Some((vid, _)) = pad.identity {
+            if vid != crate::xinput::XBOX_VID {
+                continue;
+            }
+        }
+        let (vid, pid) = pad.identity.unwrap_or((crate::xinput::XBOX_VID, 0));
+        let vidpid = format!("{vid:04X}:{pid:04X}");
+        if pad.identity.is_some()
+            && existing.iter().any(|device| {
+                device.kind == "gamepad"
+                    && device.connected
+                    && device.battery.is_some()
+                    && device.vidpid.eq_ignore_ascii_case(&vidpid)
+            })
+        {
+            // A precise HID reader already covers this pad; an XInput tier must
+            // not add a second row for it.
+            continue;
+        }
+        let (battery, trust, conn, note) = match crate::xinput::classify(
+            pad.battery_type,
+            pad.battery_level,
+        ) {
+            crate::xinput::Battery::Tier { level, percent } => {
+                if bluetooth_with_level > 0 {
+                    // Windows Bluetooth already publishes an exact Xbox
+                    // percentage for this pad family: prefer it over the tier.
+                    bluetooth_with_level -= 1;
+                    continue;
+                }
+                (
+                    Some(percent as i32),
+                    "estimated",
+                    "rf",
+                    format!(
+                        "XInput 1.4 wireless battery tier {level} -> {percent}% estimate; XInput has no percentage"
+                    ),
+                )
+            }
+            crate::xinput::Battery::Wired => (
+                None,
+                "documented",
+                "usb",
+                "XInput 1.4 wired gamepad: connected, no battery percentage".to_string(),
+            ),
+            crate::xinput::Battery::UnknownLevel => (
+                None,
+                "documented",
+                "rf",
+                format!(
+                    "XInput 1.4 battery type 0x{:02X} with unknown level 0x{:02X}: no percentage",
+                    pad.battery_type, pad.battery_level
+                ),
+            ),
+            crate::xinput::Battery::Unknown => (
+                None,
+                "documented",
+                "rf",
+                format!(
+                    "XInput 1.4 battery type 0x{:02X}: no battery percentage{}",
+                    pad.battery_type,
+                    if pad.battery_query_ok { "" } else { "; battery query failed" }
+                ),
+            ),
+        };
+        out.push(Candidate {
+            id: format!("xinput-{vid:04x}-{pid:04x}-slot{}", pad.slot),
+            vidpid,
+            product: "Xbox Controller".to_string(),
+            name_zh: "Xbox 无线手柄".to_string(),
+            name_en: "Xbox Wireless Controller".to_string(),
+            instance: format!("xinput-slot-{}", pad.slot),
+            protocol: "xinput".to_string(),
+            kind: "gamepad".to_string(),
+            model_key: None,
+            conn: conn.to_string(),
+            battery,
+            charge_flag: None,
+            trust: trust.to_string(),
+            connected: true,
+            sampled_at_ms: Some(now),
+            note,
+        });
+    }
+    out
 }
 
 pub fn scan() -> Scan {
@@ -4088,6 +4226,17 @@ pub fn scan() -> Scan {
         });
     }
 
+    // 4b. XInput 1.4 fallback for Xbox pads on USB or the Xbox Wireless
+    //     Adapter. Wireless pads carry only four coarse tiers (marked
+    //     trust=estimated); wired/unknown pads stay visible with no percentage.
+    //     Bluetooth percentages win over the tier by the count heuristic in
+    //     xinput_candidates.
+    let pads = crate::xinput::enumerate();
+    if !pads.is_empty() {
+        let xinput = xinput_candidates(&pads, &devices);
+        devices.extend(xinput);
+    }
+
     // 5. One physical device must not be listed twice. A Bluetooth copy that is
     //    currently disconnected is the stale duplicate of the receiver row.
     let devices = merge_transports(devices);
@@ -5050,3 +5199,196 @@ mod tests {
         assert!(error_line.is_none());
     }
 }
+
+#[cfg(test)]
+mod xinput_tests {
+    use super::*;
+    use crate::xinput::{
+        Pad, BATTERY_TYPE_ALKALINE, BATTERY_TYPE_NIMH, BATTERY_TYPE_UNKNOWN, BATTERY_TYPE_WIRED,
+    };
+
+    fn candidate(name_zh: &str, name_en: &str, kind: &str, conn: &str, connected: bool) -> Candidate {
+        Candidate {
+            id: format!("id-{name_en}"),
+            vidpid: "0B05:1ACE".to_string(),
+            product: name_en.to_string(),
+            name_zh: name_zh.to_string(),
+            name_en: name_en.to_string(),
+            instance: "instance".to_string(),
+            protocol: "test".to_string(),
+            kind: kind.to_string(),
+            model_key: None,
+            conn: conn.to_string(),
+            battery: None,
+            charge_flag: None,
+            trust: "documented".to_string(),
+            connected,
+            sampled_at_ms: None,
+            note: String::new(),
+        }
+    }
+
+    fn pad(slot: u8, vid: u16, pid: u16, battery_type: u8, battery_level: u8) -> Pad {
+        Pad {
+            slot,
+            identity: Some((vid, pid)),
+            battery_type,
+            battery_level,
+            battery_query_ok: true,
+        }
+    }
+
+    fn bluetooth_xbox(battery: Option<i32>, connected: bool) -> Candidate {
+        let mut device = candidate(
+            "Xbox 无线手柄",
+            "Xbox Wireless Controller",
+            "gamepad",
+            "bt",
+            connected,
+        );
+        device.id = "bt-bthle-xbox".to_string();
+        device.vidpid = "045E:0B13".to_string();
+        device.battery = battery;
+        device.protocol = "hid-battery".to_string();
+        device
+    }
+
+    #[test]
+    fn wireless_xinput_pad_is_an_estimated_gamepad_not_a_precise_percentage() {
+        let pads = vec![pad(0, 0x045E, 0x0B12, BATTERY_TYPE_ALKALINE, 1)];
+        let found = xinput_candidates(&pads, &[]);
+        assert_eq!(found.len(), 1);
+        let device = &found[0];
+        assert_eq!(device.kind, "gamepad");
+        assert_eq!(device.conn, "rf");
+        assert_eq!(device.battery, Some(30));
+        assert_eq!(device.trust, "estimated", "tiers are estimates");
+        assert_eq!(device.charge_flag, None);
+        assert!(device.connected);
+        assert_eq!(device.name_zh, "Xbox 无线手柄");
+        assert_eq!(device.name_en, "Xbox Wireless Controller");
+        assert_eq!(device.vidpid, "045E:0B12");
+        assert_eq!(device.id, "xinput-045e-0b12-slot0");
+        assert!(device.note.contains("estimate"));
+        // The whole tier table; the empty tier stays 5%, never a forbidden 0%.
+        for (level, percent) in [(0u8, 5), (1, 30), (2, 65), (3, 100)] {
+            let out = xinput_candidates(
+                &[pad(1, 0x045E, 0x0B20, BATTERY_TYPE_NIMH, level)],
+                &[],
+            );
+            assert_eq!(out[0].battery, Some(percent));
+            assert_eq!(out[0].trust, "estimated");
+            assert_ne!(out[0].battery, Some(0));
+        }
+    }
+
+    #[test]
+    fn wired_and_unknown_xinput_pads_stay_visible_without_a_percentage() {
+        let pads = vec![
+            pad(0, 0x045E, 0x0B00, BATTERY_TYPE_WIRED, 0),
+            pad(2, 0x045E, 0x0BEA, BATTERY_TYPE_UNKNOWN, 0),
+            pad(3, 0x045E, 0x0B22, BATTERY_TYPE_ALKALINE, 9),
+        ];
+        let found = xinput_candidates(&pads, &[]);
+        assert_eq!(found.len(), 3, "a pad without a level must not disappear");
+        for device in &found {
+            assert_eq!(device.battery, None);
+            assert_eq!(device.trust, "documented");
+            assert!(device.connected, "connected with an unknown level, not asleep");
+            assert_eq!(device.kind, "gamepad");
+        }
+        assert_eq!(found[0].conn, "usb");
+        assert_eq!(found[0].id, "xinput-045e-0b00-slot0");
+        assert_eq!(found[1].conn, "rf");
+        assert_eq!(found[2].conn, "rf");
+    }
+
+    #[test]
+    fn a_bluetooth_xbox_percentage_wins_over_one_xinput_wireless_tier() {
+        let existing = vec![bluetooth_xbox(Some(88), true)];
+        let pads = vec![
+            pad(0, 0x045E, 0x0B12, BATTERY_TYPE_ALKALINE, 1),
+            pad(1, 0x045E, 0x0B12, BATTERY_TYPE_ALKALINE, 3),
+        ];
+        let found = xinput_candidates(&pads, &existing);
+        assert_eq!(found.len(), 1, "the first tier is absorbed by the Bluetooth row");
+        assert_eq!(found[0].id, "xinput-045e-0b12-slot1", "lowest slot absorbs first");
+        assert_eq!(found[0].battery, Some(100));
+    }
+
+    #[test]
+    fn bluetooth_without_a_percentage_or_a_non_xbox_pad_does_not_absorb_xinput() {
+        let pads = vec![pad(0, 0x045E, 0x0B12, BATTERY_TYPE_ALKALINE, 2)];
+        // Paired/connected over Bluetooth, but Windows has no percentage: the tier stays.
+        let no_level = vec![bluetooth_xbox(None, true)];
+        let found = xinput_candidates(&pads, &no_level);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].battery, Some(65));
+        // A Bluetooth non-Xbox gamepad with a level does not absorb an Xbox tier.
+        let mut other = bluetooth_xbox(Some(80), true);
+        other.vidpid = "37D7:1002".to_string();
+        other.name_en = "FlyDigi BS2 Pro".to_string();
+        other.name_zh = "飞智 BS2 Pro".to_string();
+        other.product = "FlyDigi BS2 Pro".to_string();
+        assert_eq!(xinput_candidates(&pads, &[other]).len(), 1);
+        // A disconnected Bluetooth row with a stale percentage does not count.
+        let offline = vec![bluetooth_xbox(Some(88), false)];
+        assert_eq!(xinput_candidates(&pads, &offline).len(), 1);
+    }
+
+    #[test]
+    fn wired_xinput_stays_when_a_bluetooth_xbox_percentage_exists() {
+        let existing = vec![bluetooth_xbox(Some(88), true)];
+        let pads = vec![pad(1, 0x045E, 0x0B00, BATTERY_TYPE_WIRED, 0)];
+        let found = xinput_candidates(&pads, &existing);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].conn, "usb");
+        assert_eq!(found[0].battery, None);
+    }
+
+    #[test]
+    fn third_party_xinput_pads_and_duplicates_of_precise_hid_readers_are_skipped() {
+        let third = vec![pad(0, 0x2DC8, 0x310B, BATTERY_TYPE_ALKALINE, 2)];
+        assert!(xinput_candidates(&third, &[]).is_empty());
+        let pads = vec![pad(0, 0x045E, 0x0B12, BATTERY_TYPE_ALKALINE, 2)];
+        let mut precise = candidate(
+            "Xbox 无线手柄",
+            "Xbox Wireless Controller",
+            "gamepad",
+            "usb",
+            true,
+        );
+        precise.battery = Some(72);
+        precise.vidpid = "045E:0B12".to_string();
+        assert!(xinput_candidates(&pads, &[precise.clone()]).is_empty());
+        precise.battery = None;
+        assert_eq!(xinput_candidates(&pads, &[precise]).len(), 1);
+    }
+
+    #[test]
+    fn a_bluetooth_xbox_without_a_level_and_an_xinput_tier_resolve_to_one_row() {
+        let existing = vec![bluetooth_xbox(None, true)];
+        let pads = vec![pad(0, 0x045E, 0x0B13, BATTERY_TYPE_ALKALINE, 2)];
+        let mut all = existing.clone();
+        all.extend(xinput_candidates(&pads, &existing));
+        assert_eq!(all.len(), 2);
+        let merged = merge_transports(all);
+        assert_eq!(merged.len(), 1, "one physical pad is one row");
+        assert_eq!(merged[0].battery, Some(65));
+        assert_eq!(merged[0].trust, "estimated");
+        assert_eq!(merged[0].conn, "rf");
+    }
+
+    #[test]
+    fn xbox_pids_are_localized_without_a_product_name() {
+        for pid in ["0B12", "0B13", "0B20", "0B22", "0BEA"] {
+            let vidpid = format!("045E:{pid}");
+            assert_eq!(
+                bt_localized(&vidpid, ""),
+                Some(("Xbox 无线手柄", "Xbox Wireless Controller", "gamepad")),
+                "{vidpid}"
+            );
+        }
+    }
+}
+
