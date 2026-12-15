@@ -846,6 +846,55 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     }
                 }
             }
+            if let Some(row) = vov_core::protocols::atk_holtek::admit(
+                info.vid, info.pid, info.usage_page, info.usage,
+                info.input_len, info.output_len, info.feature_len,
+            ) {
+                return Some(match crate::atk_holtek_io::query(row, &info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if let Some(row) = vov_core::protocols::atk_nearlink::admit(
+                info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+            ) {
+                return Some(match crate::atk_nearlink_io::query(row, &info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if let Some(row) = vov_core::protocols::atk_hfd::admit(
+                info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+            ) {
+                return Some(match crate::atk_hfd_io::query(row, &info) {
+                    Ok(reading) => QuickReading {
+                        battery: if reading.on_power { None } else { Some(reading.battery as i32) },
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if let Some(row) = vov_core::protocols::atk_hechi::admit(
+                info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+            ) {
+                return Some(match crate::atk_hechi_io::query(row, &info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             if info.output_len == 0 {
                 continue;
             }
@@ -2939,6 +2988,182 @@ pub fn scan() -> Scan {
             sampled_at_ms: connected.then(|| vov_core::rules::now_millis().max(0) as u64),
             note,
         });
+    }
+
+    // 3.75 ATK Holtek FF10:0001 Feature 0 GET_CONFIG (0x82) mouse receivers.
+    //      Exact 373B PIDs (10D8 wired X1, 10F0/10F1 receivers, 1178 8K Nano),
+    //      Feature report 0/9 bytes and Input 0/10+ bytes only. No output write.
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = vov_core::protocols::atk_holtek::admit(
+            info.vid, info.pid, info.usage_page, info.usage,
+            info.input_len, info.output_len, info.feature_len,
+        ) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::atk_holtek_io::query(row, info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("atk-holtek {}: {error}", info.label()));
+                (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { row.name.to_string() } else { info.product.clone() },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::atk_holtek::ID.to_string(),
+            kind: "mouse".to_string(),
+            model_key: None,
+            conn: row.conn.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: (battery.is_some() || charge_flag.is_some()).then(|| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
+    // 3.76 ATK NearLink EVISION FFB2:0001 power_info 0x1A (64-byte report
+    //      0x05 wireless / 0x04 wired). Exact PIDs, collection and 64/64 sizes.
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = vov_core::protocols::atk_nearlink::admit(
+            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+        ) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::atk_nearlink_io::query(row, info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("atk-nearlink {}: {error}", info.label()));
+                (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { row.name.to_string() } else { info.product.clone() },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::atk_nearlink::ID.to_string(),
+            kind: "mouse".to_string(),
+            model_key: None,
+            conn: row.conn.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: (battery.is_some() || charge_flag.is_some()).then(|| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
+    // 3.77 ATK HFD FF60:0061 keyboard battery (373B:111F A87 PRO, 373B:114E A98).
+    //      Unnumbered report 0, 33-byte on Windows. Charging hides the level:
+    //      keep battery None (never 0%) and publish only the charging flag.
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = vov_core::protocols::atk_hfd::admit(
+            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+        ) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::atk_hfd_io::query(row, info) {
+            Ok(reading) => (
+                if reading.on_power { None } else { Some(reading.battery as i32) },
+                reading.charging,
+                reading.note,
+            ),
+            Err(error) => {
+                errors.push(format!("atk-hfd {}: {error}", info.label()));
+                (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { row.name.to_string() } else { info.product.clone() },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::atk_hfd::ID.to_string(),
+            kind: "keyboard".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: (battery.is_some() || charge_flag.is_some()).then(|| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
+    // 3.78 ATK HECI/HECHI FFA0:0002 report 0x0B getMouseInfo 0x13 (64 bytes).
+    //      Exact 373B PIDs 1196 (A9 PRO MAX 8K) and 1148 (HECHI 1K). A frame
+    //      with wireless_connected != 1 is offline, never a 0% reading.
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = vov_core::protocols::atk_hechi::admit(
+            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+        ) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::atk_hechi_io::query(row, info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("atk-hechi {}: {error}", info.label()));
+                (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { row.name.to_string() } else { info.product.clone() },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::atk_hechi::ID.to_string(),
+            kind: "mouse".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: (battery.is_some() || charge_flag.is_some()).then(|| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
     }
 
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation

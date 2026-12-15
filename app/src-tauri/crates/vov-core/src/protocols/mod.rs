@@ -10,6 +10,10 @@
 //! instead of guessing.
 
 pub mod adapter;
+pub mod atk_hechi;
+pub mod atk_hfd;
+pub mod atk_holtek;
+pub mod atk_nearlink;
 pub mod atk_v2;
 pub mod aula_by;
 pub mod aula_hfd;
