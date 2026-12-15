@@ -18,6 +18,7 @@ pub mod atk_v2;
 pub mod aula_by;
 pub mod aula_hfd;
 pub mod asus_ble;
+pub mod asus_rog;
 pub mod compx;
 pub mod corsair_bragi;
 pub mod corsair_headset;
