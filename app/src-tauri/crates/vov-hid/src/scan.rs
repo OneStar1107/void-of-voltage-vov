@@ -1274,6 +1274,91 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            // HyperX Cloud Flight: 20-byte FF53/FF90:0303 status query, voltage-estimated
+            // percentage. A missing/ambiguous strictly admitted collection is never queried.
+            if vov_core::protocols::hyperx_flight::ROWS.iter().any(|row| row.vid == vid && row.pid == pid) {
+                let all = hid::list();
+                let related: Vec<&hid::DeviceInfo> = all
+                    .iter()
+                    .filter(|info| {
+                        info.vid == vid
+                            && info.pid == pid
+                            && vov_core::protocols::hyperx_flight::ROWS.iter().any(|row| {
+                                vov_core::protocols::hyperx_flight::row_matches(
+                                    row, info.vid, info.pid, info.usage_page, info.usage,
+                                )
+                            })
+                    })
+                    .collect();
+                return Some(match hyperx_flight_unique(&related) {
+                    Ok(info) => match crate::hyperx_flight_io::query(info) {
+                        Ok(reading) => QuickReading {
+                            battery: if reading.on_power { None } else { Some(reading.battery as i32) },
+                            charge: reading.charging,
+                            connected: true,
+                        },
+                        Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            // HyperX Cloud III S: one 01C0:0001 64-byte primary collection; all collections
+            // of the same physical dongle are handed to the IO layer for read/write.
+            if vid == vov_core::protocols::hyperx_cloud3s::VID
+                && vov_core::protocols::hyperx_cloud3s::pid_supported(pid)
+            {
+                let all = hid::list();
+                let mut groups: std::collections::BTreeMap<String, Vec<&hid::DeviceInfo>> =
+                    std::collections::BTreeMap::new();
+                for info in all.iter().filter(|info| info.vid == vid && info.pid == pid) {
+                    groups.entry(hyperx_physical_key(&info.key)).or_default().push(info);
+                }
+                let mut matching = groups.values().filter(|group| {
+                    group.iter().any(|info| {
+                        vov_core::protocols::hyperx_cloud3s::eligible(
+                            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+                        )
+                    })
+                });
+                let Some(group) = matching.next() else {
+                    return Some(QuickReading { battery: None, charge: None, connected: false });
+                };
+                if matching.next().is_some() {
+                    return Some(QuickReading { battery: None, charge: None, connected: false });
+                }
+                return Some(match hyperx_cloud3s_unique(group) {
+                    Ok(_) => match crate::hyperx_cloud3s_io::query(group) {
+                        Ok(reading) => QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        },
+                        Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            // HyperX Pulsefire Haste Wireless: 65-byte FF00:0001 unnumbered report 0x00.
+            if vid == vov_core::protocols::hyperx_haste::VID
+                && vov_core::protocols::hyperx_haste::pid_supported(pid)
+            {
+                let all = hid::list();
+                let related: Vec<&hid::DeviceInfo> = all
+                    .iter()
+                    .filter(|info| info.vid == vid && info.pid == pid)
+                    .collect();
+                return Some(match hyperx_haste_unique(&related) {
+                    Ok(info) => match crate::hyperx_haste_io::query(info) {
+                        Ok(reading) => QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        },
+                        Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             if let Some(row) = vov_core::protocols::corsair_bragi::ROWS.iter().find(|row| {
                 info.output_len >= vov_core::protocols::corsair_bragi::OUTPUT_LEN
                     && vov_core::protocols::corsair_bragi::row_matches(
@@ -1636,6 +1721,61 @@ fn hyperx_flight2_unique<'a>(
     };
     if found.next().is_some() {
         return Err("multiple eligible FF90:FF00 64-byte collections (need exactly one); listener not opened".to_string());
+    }
+    Ok(first)
+}
+
+/// Exactly one strictly admitted Cloud Flight collection per physical receiver.
+fn hyperx_flight_unique<'a>(
+    group: &[&'a hid::DeviceInfo],
+) -> Result<&'a hid::DeviceInfo, String> {
+    let mut found = group.iter().copied().filter(|info| {
+        vov_core::protocols::hyperx_flight::eligible(
+            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+        )
+    });
+    let Some(first) = found.next() else {
+        return Err("no 20/20-byte FF53/FF90:0303 status collection (need exactly one); not queried".to_string());
+    };
+    if found.next().is_some() {
+        return Err("multiple eligible FF53/FF90:0303 20-byte collections (need exactly one); not queried".to_string());
+    }
+    Ok(first)
+}
+
+/// Exactly one strictly admitted Cloud III S primary collection per physical
+/// dongle. The IO layer receives the whole dongle group only after this check.
+fn hyperx_cloud3s_unique<'a>(
+    group: &[&'a hid::DeviceInfo],
+) -> Result<&'a hid::DeviceInfo, String> {
+    let mut found = group.iter().copied().filter(|info| {
+        vov_core::protocols::hyperx_cloud3s::eligible(
+            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+        )
+    });
+    let Some(first) = found.next() else {
+        return Err("no 01C0:0001 64/64-byte primary collection (need exactly one); not queried".to_string());
+    };
+    if found.next().is_some() {
+        return Err("multiple eligible 01C0:0001 64-byte collections (need exactly one); not queried".to_string());
+    }
+    Ok(first)
+}
+
+/// Exactly one strictly admitted Pulsefire Haste Wireless collection per PID.
+fn hyperx_haste_unique<'a>(
+    group: &[&'a hid::DeviceInfo],
+) -> Result<&'a hid::DeviceInfo, String> {
+    let mut found = group.iter().copied().filter(|info| {
+        vov_core::protocols::hyperx_haste::eligible(
+            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+        )
+    });
+    let Some(first) = found.next() else {
+        return Err("no 65/65-byte FF00:0001 collection (need exactly one); not queried".to_string());
+    };
+    if found.next().is_some() {
+        return Err("multiple eligible FF00:0001 65-byte collections (need exactly one); not queried".to_string());
     }
     Ok(first)
 }
@@ -4267,6 +4407,237 @@ pub fn scan() -> Scan {
             });
             for info in related { consumed.insert(info.path.clone()); }
         }
+
+        // 3.79b HyperX Cloud Flight (0951:16C4 / 1723 / 1749, 03F0:0E90): 20-byte
+        //      FF53/FF90:0303 status collection, one 21 FF 05 query; percentage is
+        //      a voltage estimate, voltage above 0x100B is on power with no level.
+        //      Every known PID produces a row; no/multiple admitted collections
+        //      leave the row with `—` and send nothing.
+        {
+            #[allow(clippy::too_many_arguments)]
+            fn emit(
+                devices: &mut Vec<Candidate>,
+                info: &hid::DeviceInfo,
+                vidpid: String,
+                name: &str,
+                protocol: &str,
+                kind: &str,
+                conn: &str,
+                trust: &str,
+                battery: Option<i32>,
+                charge_flag: Option<bool>,
+                connected: bool,
+                sampled_at_ms: Option<u64>,
+                note: String,
+            ) {
+                devices.push(Candidate {
+                    id: format!(
+                        "hid-{:04x}-{:04x}-{:04x}-{}",
+                        info.vid, info.pid, info.usage_page, info.usage
+                    ),
+                    vidpid,
+                    product: if info.product.is_empty() {
+                        name.to_string()
+                    } else {
+                        info.product.clone()
+                    },
+                    name_zh: name.to_string(),
+                    name_en: name.to_string(),
+                    instance: info.key.clone(),
+                    protocol: protocol.to_string(),
+                    kind: kind.to_string(),
+                    model_key: None,
+                    conn: conn.to_string(),
+                    battery,
+                    charge_flag,
+                    trust: trust.to_string(),
+                    connected,
+                    sampled_at_ms,
+                    note,
+                });
+            }
+
+            use vov_core::protocols::{hyperx_cloud3s as c3s, hyperx_flight as fl, hyperx_haste as h1};
+
+            let mut flight_groups: std::collections::BTreeMap<String, Vec<&hid::DeviceInfo>> =
+                std::collections::BTreeMap::new();
+            for info in &collections {
+                if consumed.contains(&info.path) {
+                    continue;
+                }
+                if fl::ROWS.iter().any(|row| {
+                    fl::row_matches(row, info.vid, info.pid, info.usage_page, info.usage)
+                }) {
+                    flight_groups
+                        .entry(hyperx_physical_key(&info.key))
+                        .or_default()
+                        .push(info);
+                }
+            }
+            for related in flight_groups.values() {
+                let Some(first) = related.first().copied() else { continue };
+                let vidpid = first.vidpid();
+                if devices.iter().any(|device| {
+                    device.connected
+                        && device.vidpid.eq_ignore_ascii_case(&vidpid)
+                        && device.kind == "headset"
+                        && hyperx_physical_key(&device.instance) == hyperx_physical_key(&first.key)
+                }) {
+                    for info in related { consumed.insert(info.path.clone()); }
+                    continue;
+                }
+                let representative = related
+                    .iter()
+                    .copied()
+                    .find(|info| {
+                        fl::eligible(info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len)
+                    })
+                    .unwrap_or(first);
+                let (battery, charge_flag, sampled, note) = match hyperx_flight_unique(related) {
+                    Ok(info) => match crate::hyperx_flight_io::query(info) {
+                        Ok(reading) => {
+                            let battery = if reading.on_power { None } else { Some(reading.battery as i32) };
+                            (battery, reading.charging, Some(vov_core::rules::now_millis().max(0) as u64), reading.note)
+                        }
+                        Err(error) => {
+                            errors.push(format!("hyperx-flight {}: {error}", info.label()));
+                            (None, None, None, format!("{} recognised; battery query did not answer: {error}", fl::NAME))
+                        }
+                    },
+                    Err(reason) => {
+                        errors.push(format!("hyperx-flight {}: {reason}", representative.label()));
+                        (None, None, None, format!("{} recognised; {reason}", fl::NAME))
+                    }
+                };
+                emit(&mut devices, representative, vidpid, fl::NAME, "hyperx-flight", "headset", "rf", "estimated", battery, charge_flag, true, sampled, note);
+                for info in related { consumed.insert(info.path.clone()); }
+            }
+
+            // Cloud III S: group every collection of the same physical dongle;
+            // exactly one 01C0:0001 64/64-byte primary must exist before IO runs.
+            let mut c3s_groups: std::collections::BTreeMap<String, Vec<&hid::DeviceInfo>> =
+                std::collections::BTreeMap::new();
+            for info in &collections {
+                if consumed.contains(&info.path) {
+                    continue;
+                }
+                if info.vid == c3s::VID && c3s::pid_supported(info.pid) {
+                    c3s_groups
+                        .entry(hyperx_physical_key(&info.key))
+                        .or_default()
+                        .push(info);
+                }
+            }
+            for related in c3s_groups.values() {
+                let Some(first) = related.first().copied() else { continue };
+                let vidpid = first.vidpid();
+                if devices.iter().any(|device| {
+                    device.connected
+                        && device.vidpid.eq_ignore_ascii_case(&vidpid)
+                        && device.kind == "headset"
+                        && hyperx_physical_key(&device.instance) == hyperx_physical_key(&first.key)
+                }) {
+                    for info in related { consumed.insert(info.path.clone()); }
+                    continue;
+                }
+                let representative = related
+                    .iter()
+                    .copied()
+                    .find(|info| {
+                        c3s::eligible(info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len)
+                    })
+                    .unwrap_or(first);
+                let (battery, charge_flag, sampled, note) = match hyperx_cloud3s_unique(related) {
+                    Ok(_) => match crate::hyperx_cloud3s_io::query(related) {
+                        Ok(reading) => (
+                            Some(reading.battery as i32),
+                            reading.charging,
+                            Some(vov_core::rules::now_millis().max(0) as u64),
+                            reading.note,
+                        ),
+                        Err(error) => {
+                            errors.push(format!("hyperx-cloud3s {}: {error}", representative.label()));
+                            (None, None, None, format!("{} recognised; battery query did not answer: {error}", c3s::NAME))
+                        }
+                    },
+                    Err(reason) => {
+                        errors.push(format!("hyperx-cloud3s {}: {reason}", representative.label()));
+                        (None, None, None, format!("{} recognised; {reason}", c3s::NAME))
+                    }
+                };
+                emit(&mut devices, representative, vidpid, c3s::NAME, "hyperx-cloud3s", "headset", "rf", "documented", battery, charge_flag, true, sampled, note);
+                for info in related { consumed.insert(info.path.clone()); }
+            }
+
+            // Pulsefire Haste Wireless: 65-byte FF00:0001 unnumbered report 0x00.
+            let mut haste_groups: std::collections::BTreeMap<String, Vec<&hid::DeviceInfo>> =
+                std::collections::BTreeMap::new();
+            for info in &collections {
+                if consumed.contains(&info.path) {
+                    continue;
+                }
+                if info.vid == h1::VID && h1::pid_supported(info.pid) {
+                    haste_groups
+                        .entry(hyperx_physical_key(&info.key))
+                        .or_default()
+                        .push(info);
+                }
+            }
+            for related in haste_groups.values() {
+                let Some(first) = related.first().copied() else { continue };
+                let vidpid = first.vidpid();
+                if devices.iter().any(|device| {
+                    device.connected
+                        && device.vidpid.eq_ignore_ascii_case(&vidpid)
+                        && device.kind == "mouse"
+                        && hyperx_physical_key(&device.instance) == hyperx_physical_key(&first.key)
+                }) {
+                    for info in related { consumed.insert(info.path.clone()); }
+                    continue;
+                }
+                let representative = related
+                    .iter()
+                    .copied()
+                    .find(|info| {
+                        h1::eligible(info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len)
+                    })
+                    .unwrap_or(first);
+                let (battery, charge_flag, sampled, note) = match hyperx_haste_unique(related) {
+                    Ok(info) => match crate::hyperx_haste_io::query(info) {
+                        Ok(reading) => (
+                            Some(reading.battery as i32),
+                            reading.charging,
+                            Some(vov_core::rules::now_millis().max(0) as u64),
+                            reading.note,
+                        ),
+                        Err(error) => {
+                            errors.push(format!("hyperx-haste1 {}: {error}", info.label()));
+                            (None, None, None, format!("{} recognised; battery query did not answer: {error}", h1::NAME))
+                        }
+                    },
+                    Err(reason) => {
+                        errors.push(format!("hyperx-haste1 {}: {reason}", representative.label()));
+                        (None, None, None, format!("{} recognised; {reason}", h1::NAME))
+                    }
+                };
+                emit(
+                    &mut devices,
+                    representative,
+                    vidpid,
+                    h1::NAME,
+                    "hyperx-haste1",
+                    "mouse",
+                    h1::connection(representative.pid),
+                    "documented",
+                    battery,
+                    charge_flag,
+                    true,
+                    sampled,
+                    note,
+                );
+                for info in related { consumed.insert(info.path.clone()); }
+            }
+        }
     }
 
     // 3.80 Sony INZONE H5 (054C:0EBF), H9 II (054C:0FA8) and Buds (054C:0EC2):
@@ -5796,6 +6167,58 @@ mod tests {
         assert!(hyperx_flight2_unique(&[&wrong_page]).is_err());
         let twin = flight2.clone();
         assert!(hyperx_flight2_unique(&[&flight2, &twin]).is_err());
+    }
+
+    #[test]
+    fn hyperx_flight_cloud3s_and_haste_require_one_strict_collection_with_exact_lengths() {
+        let flight = hid_info(0x0951, 0x1723, 0xFF90, 0x0303, 20, 20, "HyperX Cloud Flight", r"\\?\hid#vid_0951&pid_1723&mi_03&col01#a", "f");
+        assert!(hyperx_flight_unique(&[&flight]).is_ok());
+        let mut wrong_page = flight.clone();
+        wrong_page.usage_page = 0xFF53;
+        assert!(hyperx_flight_unique(&[&wrong_page]).is_err(), "1723 is recorded on FF90 only");
+        let mut wrong_len = flight.clone();
+        wrong_len.output_len = 15;
+        assert!(hyperx_flight_unique(&[&wrong_len]).is_err());
+        let twin = flight.clone();
+        assert!(hyperx_flight_unique(&[&flight, &twin]).is_err(), "ambiguity must not send");
+        // The unknown-page rows accept either documented vendor page.
+        let mut unknown = flight.clone();
+        unknown.pid = 0x0E90;
+        unknown.vid = 0x03F0;
+        assert!(hyperx_flight_unique(&[&unknown]).is_ok());
+        unknown.usage_page = 0xFF53;
+        assert!(hyperx_flight_unique(&[&unknown]).is_ok());
+
+        let mut primary = hid_info(0x03F0, 0x02CC, 0x01C0, 0x0001, 64, 64, "HyperX Cloud III S Wireless", r"\\?\hid#vid_03f0&pid_02cc&mi_03&col01#a", "c3");
+        primary.output_report_ids = vec![0x0C];
+        let mut sibling = hid_info(0x03F0, 0x02CC, 0xFF00, 0x0001, 64, 64, "HyperX Cloud III S Wireless", r"\\?\hid#vid_03f0&pid_02cc&mi_03&col02#a", "c3");
+        sibling.output_report_ids = vec![0x02];
+        assert!(hyperx_cloud3s_unique(&[&primary]).is_ok());
+        assert!(hyperx_cloud3s_unique(&[&primary, &sibling]).is_ok(), "siblings are not primary collections");
+        let twin = primary.clone();
+        assert!(hyperx_cloud3s_unique(&[&primary, &twin]).is_err());
+        let mut wrong = primary.clone();
+        wrong.usage_page = 0x0000;
+        assert!(hyperx_cloud3s_unique(&[&wrong]).is_err(), "the Octans wildcard page is not admitted");
+        wrong = primary.clone();
+        wrong.input_len = 63;
+        assert!(hyperx_cloud3s_unique(&[&wrong]).is_err());
+        wrong = primary.clone();
+        wrong.pid = 0x0AC1;
+        assert!(hyperx_cloud3s_unique(&[&wrong]).is_err());
+
+        let haste = hid_info(0x03F0, 0x028E, 0xFF00, 0x0001, 65, 65, "HyperX Pulsefire Haste Wireless", r"\\?\hid#vid_03f0&pid_028e&mi_02&col01#a", "h");
+        assert!(hyperx_haste_unique(&[&haste]).is_ok());
+        let mut cable = haste.clone();
+        cable.pid = 0x048E;
+        assert!(hyperx_haste_unique(&[&cable]).is_ok());
+        let mut short = haste.clone();
+        short.input_len = 64;
+        assert!(hyperx_haste_unique(&[&short]).is_err());
+        let mut wrong_usage = haste.clone();
+        wrong_usage.usage = 0x0002;
+        assert!(hyperx_haste_unique(&[&wrong_usage]).is_err());
+        assert!(hyperx_haste_unique(&[&haste, &haste.clone()]).is_err());
     }
 
     #[test]
