@@ -847,16 +847,28 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                 });
             }
             if vid == 0x046D {
-                let mut driver =
-                    hidpp::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
-                return Some(match converse(&mut driver, &info, 300) {
-                    Ok(reading) => QuickReading {
-                        battery: Some(reading.battery as i32),
-                        charge: reading.charging,
-                        connected: true,
-                    },
-                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
-                });
+                // HID++ needs the paired long/short collections, not whichever
+                // collection the id happened to match first: the long one carries
+                // the 2.0 requests and the short one the 1.0 register reads.
+                let collections = hid::list();
+                let endpoints = crate::hidpp_io::endpoints(&collections);
+                if let Some(endpoint) = endpoints.iter().find(|endpoint| {
+                    let long = &collections[endpoint.long];
+                    long.pid == pid && long.usage_page == page
+                }) {
+                    let long = &collections[endpoint.long];
+                    let short = endpoint.short.map(|index| &collections[index]);
+                    let mut driver =
+                        crate::hidpp_io::driver_for(long, endpoint.mode, endpoint.short.is_some());
+                    return Some(match crate::hidpp_io::converse(&mut driver, long, short, 300) {
+                        Ok(reading) => QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        },
+                        Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    });
+                }
             }
             let evo_model = if info.vid == vov_core::protocols::evo_keyboard::VID
                 && info.pid == vov_core::protocols::evo_keyboard::PID
@@ -1452,42 +1464,44 @@ pub fn scan() -> Scan {
         consumed.insert(info.path.clone());
     }
 
-    // 3. Logitech HID++ endpoints.
-    for info in &collections {
-        if info.vid != 0x046D || info.output_len == 0 {
+    // 3. Logitech HID++ endpoints. Each physical receiver/cable/headset device is
+    //    one endpoint: the long collection (0xFF00:0002, 20-byte reports) carries
+    //    the 2.0 requests and the short collection of the same interface
+    //    (0xFF00:0001, 7-byte reports) carries HID++ 1.0 register reads and the
+    //    receiver's short error frames. Pairing them also stops the short
+    //    collection from becoming a second, duplicate row. HID++ 2.0-only
+    //    families (PRO X3 SUPERSTRIKE FF43:0301/0302, Bluetooth FF43:0202,
+    //    known headsets) are recognised by hidpp_io::endpoints.
+    for endpoint in crate::hidpp_io::endpoints(&collections) {
+        let long = &collections[endpoint.long];
+        let short = endpoint.short.map(|index| &collections[index]);
+        if !hidpp::matches(long.vid, long.pid, &long.product, long.usage_page) {
             continue;
         }
-        if !hidpp::matches(info.vid, info.pid, &info.product, info.usage_page) {
-            continue;
-        }
-        // HID++ lives on the vendor collection; running it on a boot-protocol
-        // collection would only produce a Fail and hide nothing.
-        if info.usage_page != 0xFF00 && info.usage_page != 0x0001 {
-            continue;
-        }
-        let mut driver = hidpp::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
+        let mut driver = crate::hidpp_io::driver_for(long, endpoint.mode, endpoint.short.is_some());
         let id = format!(
             "hid-{:04x}-{:04x}-{:04x}-{}",
-            info.vid, info.pid, info.usage_page, info.usage
+            long.vid, long.pid, long.usage_page, long.usage
         );
-        match converse(&mut driver, info, 700) {
+        let conn = crate::hidpp_io::connection(endpoint.mode);
+        match crate::hidpp_io::converse(&mut driver, long, short, 700) {
             Ok(reading) => {
-                let product = if info.product.is_empty() {
+                let product = if long.product.is_empty() {
                     "Logitech".to_string()
                 } else {
-                    info.product.clone()
+                    long.product.clone()
                 };
                 devices.push(Candidate {
                     id,
-                    vidpid: info.vidpid(),
+                    vidpid: long.vidpid(),
                     product: product.clone(),
                     name_zh: product.clone(),
                     name_en: product,
-                    instance: info.key.clone(),
+                    instance: long.key.clone(),
                     protocol: hidpp::ID.to_string(),
-                    kind: kind_from_collection(info.usage_page, info.usage, &info.product).to_string(),
+                    kind: kind_from_collection(long.usage_page, long.usage, &long.product).to_string(),
                     model_key: None,
-                    conn: "rf".to_string(),
+                    conn: conn.to_string(),
                     battery: Some(reading.battery as i32),
                     charge_flag: reading.charging,
                     trust: "documented".to_string(),
@@ -1497,15 +1511,15 @@ pub fn scan() -> Scan {
                 });
             }
             Err(error) => {
-                errors.push(format!("{} {}: {error}", info.vidpid(), info.label()));
+                errors.push(format!("{} {}: {error}", long.vidpid(), long.label()));
                 // A Logitech mouse that fails the HID++ battery walk must still
                 // be visible as a Logitech device (battery —), not vanish silently.
-                let vidpid = info.vidpid();
+                let vidpid = long.vidpid();
                 if !devices.iter().any(|device| device.vidpid == vidpid) {
-                    let product = if info.product.is_empty() {
+                    let product = if long.product.is_empty() {
                         "Logitech 鼠标".to_string()
                     } else {
-                        info.product.clone()
+                        long.product.clone()
                     };
                     devices.push(Candidate {
                         id: id.clone(),
@@ -1513,11 +1527,11 @@ pub fn scan() -> Scan {
                         product: product.clone(),
                         name_zh: product.clone(),
                         name_en: product,
-                        instance: info.key.clone(),
+                        instance: long.key.clone(),
                         protocol: "hidpp-unread".to_string(),
-                        kind: kind_from_collection(info.usage_page, info.usage, &info.product).to_string(),
+                        kind: kind_from_collection(long.usage_page, long.usage, &long.product).to_string(),
                         model_key: None,
-                        conn: "rf".to_string(),
+                        conn: conn.to_string(),
                         battery: None,
                         charge_flag: None,
                         trust: "documented".to_string(),
@@ -1528,7 +1542,10 @@ pub fn scan() -> Scan {
                 }
             }
         }
-        consumed.insert(info.path.clone());
+        consumed.insert(long.path.clone());
+        if let Some(short) = short {
+            consumed.insert(short.path.clone());
+        }
     }
 
     // 3.5 Standard HID Battery Strength (Generic Device Controls 0x0006/0x0020).
