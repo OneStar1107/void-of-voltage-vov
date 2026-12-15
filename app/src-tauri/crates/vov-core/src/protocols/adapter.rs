@@ -466,33 +466,101 @@ fn default_version() -> u32 {
     1
 }
 
+fn raw_rules_from_json(text: &str) -> Result<Vec<AdapterRule>, String> {
+    match serde_json::from_str::<AdapterFile>(text) {
+        Ok(file) => Ok(file.rules),
+        Err(file_error) => match serde_json::from_str::<Vec<AdapterRule>>(text) {
+            Ok(rules) => Ok(rules),
+            Err(_) => match serde_json::from_str::<AdapterRule>(text) {
+                Ok(rule) => Ok(vec![rule]),
+                Err(_) => Err(format!("not an adapter rule file: {file_error}")),
+            },
+        },
+    }
+}
+
+/// Chat agents often wrap the JSON block in prose; strip markdown fences and
+/// stray trailing commas before retrying. Never invents data — only syntax.
+fn clean_json_candidate(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut in_string = false;
+    let mut escape = false;
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            if escape { escape = false; } else if c == '\\' { escape = true; } else if c == '"' { in_string = false; }
+            continue;
+        }
+        if c == '"' { in_string = true; out.push(c); continue; }
+        if c == ',' {
+            let mut look = chars.clone();
+            while matches!(look.peek(), Some(ch) if ch.is_whitespace()) { look.next(); }
+            if matches!(look.peek(), Some('}') | Some(']')) { continue; }
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn fenced_json_blocks(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("```") {
+        let after = &rest[start + 3..];
+        let Some(body_start) = after.find('\n') else { break };
+        let body = &after[body_start + 1..];
+        let Some(stop) = body.find("```") else { break };
+        out.push(body[..stop].trim().to_string());
+        rest = &body[stop + 3..];
+    }
+    out
+}
+
+fn outer_json_slice(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let start = chars.iter().position(|c| *c == '{' || *c == '[')?;
+    let end = chars.iter().rposition(|c| *c == '}' || *c == ']')?;
+    if end <= start { return None; }
+    Some(chars[start..=end].iter().collect())
+}
+
 pub fn parse_rules(text: &str) -> Result<Vec<AdapterRule>, String> {
-    let trimmed = text.trim();
+    let base = text.trim_start_matches('\u{feff}').replace('\u{200b}', "");
+    let trimmed = base.trim();
     if trimmed.is_empty() {
         return Err("empty adapter rule text".to_string());
     }
-    let raw: Vec<AdapterRule> = match serde_json::from_str::<AdapterFile>(trimmed) {
-        Ok(file) => file.rules,
-        Err(file_error) => match serde_json::from_str::<Vec<AdapterRule>>(trimmed) {
-            Ok(rules) => rules,
-            Err(_) => match serde_json::from_str::<AdapterRule>(trimmed) {
-                Ok(rule) => vec![rule],
-                Err(_) => return Err(format!("not an adapter rule file: {file_error}")),
-            },
-        },
-    };
-    let mut rules: Vec<AdapterRule> = Vec::new();
-    for rule in raw {
-        let rule = rule.normalized()?;
-        if rules.iter().any(|other| other.id == rule.id) {
-            return Err(format!("duplicate rule id '{}'", rule.id));
+    let mut candidates: Vec<String> = vec![trimmed.to_string()];
+    candidates.extend(fenced_json_blocks(trimmed));
+    if let Some(outer) = outer_json_slice(trimmed) { candidates.push(outer); }
+    let mut last_error = String::new();
+    let mut tried: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for candidate in candidates {
+        let first = candidate.trim().to_string();
+        if first.is_empty() { continue; }
+        for variant in [first.clone(), clean_json_candidate(&first)] {
+            if !tried.insert(variant.clone()) { continue; }
+            match raw_rules_from_json(&variant) {
+                Ok(raw) => {
+                    let mut rules: Vec<AdapterRule> = Vec::new();
+                    for rule in raw {
+                        let rule = rule.normalized()?;
+                        if rules.iter().any(|other| other.id == rule.id) {
+                            return Err(format!("duplicate rule id '{}'", rule.id));
+                        }
+                        rules.push(rule);
+                    }
+                    if rules.len() > MAX_RULES {
+                        return Err("at most MAX_RULES adapter rules are allowed".to_string());
+                    }
+                    return Ok(rules);
+                }
+                Err(error) => last_error = error,
+            }
         }
-        rules.push(rule);
     }
-    if rules.len() > MAX_RULES {
-        return Err(format!("at most {MAX_RULES} adapter rules are allowed"));
-    }
-    Ok(rules)
+    Err(format!("{last_error}（提示：可直接粘贴 Agent 的 ```json 代码块；代码围栏、前后说明文字和尾随逗号会自动忽略）"))
 }
 
 #[cfg(test)]
@@ -590,4 +658,24 @@ mod tests {
         rule.pid = "*".into();
         assert!(rule.matches_collection(0x1234, 0x0001, 0xFF00, 0x0001));
     }
+    #[test]
+    fn fenced_json_blocks_are_accepted() {
+        let rule = sample();
+        let json = serde_json::to_string_pretty(&rule).unwrap();
+        let reply = format!("这是适配规则：\n\n```json\n{json}\n```\n\n请实测。");
+        let got = parse_rules(&reply).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].id, "demo-mouse");
+        let fenced_rules = format!("```json\n{{\"version\":1,\"rules\":[{json}]}}\n```");
+        assert_eq!(parse_rules(&fenced_rules).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn trailing_commas_and_surrounding_prose_are_tolerated() {
+        let text = "Agent 的回答：\n{\"version\":1,\"rules\":[{ \"id\":\"demo-mouse\", \"name\":\"Demo Mouse\", \"vid\":\"1234\", \"pid\":\"5678\", \"query\":\"01\", \"io\":\"output\", \"kind\":\"mouse\", \"conn\":\"rf\", \"battery\":{\"offset\":1,}, },],}";
+        let rules = parse_rules(text).unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].battery.offset, 1);
+    }
+
 }

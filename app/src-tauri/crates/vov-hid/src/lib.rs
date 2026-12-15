@@ -17,6 +17,7 @@ pub mod flydigi_v1_io;
 pub mod hyperx_io;
 pub mod mchose_audio_io;
 pub mod race_io;
+pub mod razer_io;
 pub mod sinowealth_io;
 pub mod skn_io;
 /// 蓝牙链路的充电状态（华硕私有 GATT 服务 `FFF0` / `FFF2`）。

@@ -10,18 +10,26 @@ use super::{Error, Reading};
 
 pub const ID: &str = "skn-ultralink";
 
-pub struct Row { pub vid: u16, pub pid: u16, pub page: u16, pub usage: u16, pub name: &'static str }
+pub struct Row { pub vid: u16, pub pid: u16, pub page: u16, pub usage: u16, pub name: &'static str, pub kind: &'static str, pub readable: bool }
 
 pub const ROWS: &[Row] = &[
-    Row { vid: 0x362D, pid: 0xD028, page: 0xFFC1, usage: 0x0001, name: "SKN Ultra-Link 8K" },
-    Row { vid: 0x362D, pid: 0xD107, page: 0xFFC1, usage: 0x0001, name: "京造 JZ M5" },
-    Row { vid: 0x391D, pid: 0x1023, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo" },
-    Row { vid: 0x391D, pid: 0x1024, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo+" },
-    Row { vid: 0x391D, pid: 0x1025, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Turbo" },
-    Row { vid: 0x391D, pid: 0x1026, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Turbo+" },
-    Row { vid: 0x391D, pid: 0x103C, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 MINI Turbo" },
-    Row { vid: 0x391D, pid: 0x103D, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 MINI Turbo+" },
-    Row { vid: 0x391D, pid: 0x1042, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Air Turbo" },
+    Row { vid: 0x362D, pid: 0xD028, page: 0xFFC1, usage: 0x0001, name: "SKN 青龙 4.0 Ultra", kind: "keyboard", readable: true },
+    Row { vid: 0x362D, pid: 0xD107, page: 0xFFC1, usage: 0x0001, name: "京造 JZ M5", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1023, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1024, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo+", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1025, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Turbo", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1026, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Turbo+", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x103C, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 MINI Turbo", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x103D, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 MINI Turbo+", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1042, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Air Turbo", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1043, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Air Turbo+", kind: "mouse", readable: true },
+    Row { vid: 0x391D, pid: 0x1045, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 RT+", kind: "mouse", readable: true },
+    // Known SKN keyboard identities whose 2.4G battery channel is not verified yet:
+    // recognise them as keyboards (—) instead of calling them absent.
+    Row { vid: 0x362D, pid: 0xD101, page: 0xFF60, usage: 0x0061, name: "SKN 青龙 4.0（Wireless Link）", kind: "keyboard", readable: false },
+    Row { vid: 0x362D, pid: 0x1313, page: 0xFF60, usage: 0x0061, name: "SKN 青龙 4.0", kind: "keyboard", readable: false },
+    Row { vid: 0x362D, pid: 0x1329, page: 0xFF60, usage: 0x0061, name: "SKN 青龙 JT Ultra 8K", kind: "keyboard", readable: false },
+    Row { vid: 0x362D, pid: 0x132B, page: 0xFF60, usage: 0x0061, name: "SKN 青龙（有线）", kind: "keyboard", readable: false },
 ];
 
 pub fn row_for(vid: u16, pid: u16, page: u16, usage: u16) -> Option<&'static Row> {
@@ -93,8 +101,10 @@ mod tests {
 
     #[test]
     fn rows_are_exact_to_the_receiver_family() {
-        assert_eq!(ROWS.len(), 9);
-        assert_eq!(row_for(0x362D, 0xD028, 0xFFC1, 0x0001).unwrap().name, "SKN Ultra-Link 8K");
+        assert_eq!(ROWS.len(), 15);
+        assert_eq!(row_for(0x362D, 0xD028, 0xFFC1, 0x0001).unwrap().name, "SKN 青龙 4.0 Ultra");
+        assert_eq!(row_for(0x362D, 0xD028, 0xFFC1, 0x0001).unwrap().kind, "keyboard");
+        assert!(!row_for(0x362D, 0xD101, 0xFF60, 0x0061).unwrap().readable);
         assert!(row_for(0x362D, 0xD028, 0xFF60, 0x0061).is_none());
         assert!(row_for(0x362D, 0xD107, 0xFFC1, 0x0001).is_some());
     }

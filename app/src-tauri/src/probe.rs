@@ -427,6 +427,7 @@ fn provider_label(protocol: &str) -> String {
         "aula-hfd" => "AULA · HFD AA10 / Sonix 20 01".to_string(),
         "atk-nano" => "ATK / VXE · 0xFF05 V2".to_string(),
         "skn-ultralink" => "SKN Ultra-Link · B3 06".to_string(),
+        "razer-90b" => "Razer · 90-byte feature report".to_string(),
         "shanwan" => "ShanWan 手柄 · 仅识别（无公开电量协议）".to_string(),
         other if other.starts_with("adapter:") => {
             format!("适配规则 · {}", &other["adapter:".len()..])
@@ -1725,7 +1726,7 @@ mod extended_tests {
             assert!(data.brands.contains_key(&rule.brand), "rule {} brand {}", rule.id, rule.brand);
             let vidpid = format!("{}:{}", rule.vid, rule.pid);
             assert_eq!(brand_for(&vidpid, &rule.name), rule.brand, "rule {}", rule.id);
-            assert!(matches!(rule.kind.as_str(), "mouse" | "keyboard"), "rule {} kind {}", rule.id, rule.kind);
+            assert!(matches!(rule.kind.as_str(), "mouse" | "keyboard" | "headset" | "gamepad" | "receiver" | "unknown"), "rule {} kind {}", rule.id, rule.kind);
         }
         // HID usage type inference (used for collections without a usable name).
         use vov_hid::scan::kind_for_collection;

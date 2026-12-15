@@ -144,6 +144,7 @@
       if (!(outcome.rows || []).length && !outcome.error) html += '<div class="res">没有结果。</div>';
       $('testResult').innerHTML = html;
       $('shareRule').disabled = !outcome.ok;
+      $('copyRulePackage').disabled = !outcome.ok;
       if (outcome.ok) {
         status('实测成功：至少一条规则读到了真实电量。可以「保存规则」，也可以「提交给 VOV」分享给开发者。', 'ok');
       } else {
@@ -165,6 +166,32 @@
       }
     }).catch(function (error) { status('保存调用失败：' + error, 'bad'); });
   }
+  function copyPackage(onOk) {
+    var text = $('ruleText').value.trim();
+    if (!text) { status('没有可复制的规则。', 'bad'); return; }
+    var c = selected();
+    invoke('vov_adapt_share', {
+      text: text,
+      vidpid: c ? c.vidpid : '',
+      brand: ($('brand').value || '').trim(),
+      model: ($('model').value || '').trim(),
+      connection: $('connection').value || 'rf',
+      open: false
+    }).then(function (out) {
+      if (!out || !out.ok) { status((out && out.error) || '生成提交包失败', 'bad'); return; }
+      var text = out.json || '';
+      var done = function () { status('提交包已复制。没有 GitHub 账号也可以把它发到 hyx110702@163.com。', 'ok'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(function () { fallback(text); });
+      } else { fallback(text); }
+      function fallback(value) {
+        var box = $('prompt');
+        var old = box.value; box.value = value; box.focus(); box.select();
+        try { document.execCommand('copy'); done(); } catch (e) { status('复制失败：请手动复制 prompt 等文本框里的内容，或重试。', 'bad'); }
+        box.value = old;
+      }
+    }).catch(function (error) { status('生成提交包失败：' + error, 'bad'); });
+  }
   function shareRule() {
     var text = $('ruleText').value.trim();
     if (!text) { status('没有可提交的规则。', 'bad'); return; }
@@ -183,8 +210,8 @@
       }
       if (out && out.ok) {
         status(out.needsPaste
-          ? '提交包已复制，GitHub 新建 Issue 页面已打开：粘贴提交包后点 Submit。'
-          : 'GitHub 新建 Issue 页面已打开（提交包已预填）：检查后点 Submit 即可。', 'ok');
+          ? '提交包已复制，GitHub 新建 Issue 页面已打开：粘贴提交包后点 Submit。没有 GitHub 账号可以改发 hyx110702@163.com。'
+          : 'GitHub 新建 Issue 页面已打开（提交包已预填）：检查后点 Submit 即可。没有 GitHub 账号可以点「复制提交包」发到 hyx110702@163.com。', 'ok');
       } else {
         status((out && out.error) || '提交失败：请重试或复制规则文本。', 'bad');
       }
@@ -208,7 +235,8 @@
     $('testRule').addEventListener('click', runTest);
     $('saveRule').addEventListener('click', saveRule);
     $('shareRule').addEventListener('click', shareRule);
-    $('ruleText').addEventListener('input', function () { $('shareRule').disabled = true; });
+    $('copyRulePackage').addEventListener('click', copyPackage);
+    $('ruleText').addEventListener('input', function () { $('shareRule').disabled = true; $('copyRulePackage').disabled = true; });
     var ruleList = $('ruleList');
     if (ruleList) ruleList.addEventListener('click', function (event) {
       var button = event.target.closest('[data-remove]');

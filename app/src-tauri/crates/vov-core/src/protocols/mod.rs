@@ -20,6 +20,7 @@ pub mod evo_keyboard;
 pub mod flydigi_v1;
 pub mod mchose_audio;
 pub mod race;
+pub mod razer;
 pub mod shanwan;
 pub mod skn;
 pub mod sinowealth;

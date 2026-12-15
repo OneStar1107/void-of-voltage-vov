@@ -650,6 +650,15 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     });
                 }
             }
+            if info.vid == 0x1532 && (90..=128).contains(&info.feature_len) {
+                if let Ok((reading, _, _)) = crate::razer_io::query(&info) {
+                    return Some(QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    });
+                }
+            }
             if let Some(row) = vov_core::protocols::hyperx::ROWS.iter().find(|row| {
                 info.output_len >= 52
                     && vov_core::protocols::hyperx::row_matches(
@@ -1877,11 +1886,15 @@ pub fn scan() -> Scan {
         let Some(row) = vov_core::protocols::skn::row_for(info.vid, info.pid, info.usage_page, info.usage) else {
             continue;
         };
-        let (battery, charge_flag, note) = match crate::skn_io::query(row, info) {
-            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
-            Err(error) => {
-                errors.push(format!("skn-ultralink {}: {error}", info.label()));
-                (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+        let (battery, charge_flag, note) = if !row.readable {
+            (None, None, format!("{} recognised; this 2.4G battery protocol is not verified yet — level unknown (—)", row.name))
+        } else {
+            match crate::skn_io::query(row, info) {
+                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+                Err(error) => {
+                    errors.push(format!("skn-ultralink {}: {error}", info.label()));
+                    (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+                }
             }
         };
         devices.push(Candidate {
@@ -1895,7 +1908,7 @@ pub fn scan() -> Scan {
             name_en: row.name.to_string(),
             instance: info.key.clone(),
             protocol: "skn-ultralink".to_string(),
-            kind: "mouse".to_string(),
+            kind: row.kind.to_string(),
             conn: "rf".to_string(),
             battery,
             charge_flag,
@@ -1906,6 +1919,65 @@ pub fn scan() -> Scan {
         });
         consumed.insert(info.path.clone());
         break;
+    }
+
+    // 3.68 Razer 90-byte feature-report mice/keyboards (VID 1532).
+    //      Battery class 0x07 command 0x80, charging 0x07/0x84; tx ids 0x1F,
+    //      0x3F, 0xFF, 0x08, 0x9F for mice, a per-PID single id for keyboards.
+    //      Several feature collections can belong to one device, so try them
+    //      all and collapse the answer to one row per VID:PID.
+    for info in &collections {
+        if consumed.contains(&info.path) || info.vid != 0x1532 || !(90..=128).contains(&info.feature_len) {
+            continue;
+        }
+        let vidpid = info.vidpid();
+        let existing = devices.iter().position(|d| d.vidpid == vidpid && d.protocol == "razer-90b");
+        if existing.is_some_and(|i| devices[i].battery.is_some()) {
+            consumed.insert(info.path.clone());
+            continue;
+        }
+        let attempt = crate::razer_io::query(info);
+        let id = format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        );
+        let product = info.product.clone();
+        let conn = if product.to_ascii_lowercase().contains("dongle")
+            || product.to_ascii_lowercase().contains("receiver")
+            || product.to_ascii_lowercase().contains("wireless")
+            || product.to_ascii_lowercase().contains("hyperspeed")
+        { "rf" } else { "usb" }.to_string();
+        match attempt {
+            Ok((reading, name, kind)) => {
+                let candidate = Candidate {
+                    id, vidpid, product: if product.is_empty() { name.clone() } else { product },
+                    name_zh: name.clone(), name_en: name, instance: info.key.clone(),
+                    protocol: "razer-90b".to_string(), kind: kind.to_string(), conn,
+                    battery: Some(reading.battery as i32), charge_flag: reading.charging,
+                    trust: "documented".to_string(), connected: true,
+                    sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                    note: reading.note,
+                };
+                if let Some(index) = existing { devices[index] = candidate; } else { devices.push(candidate); }
+                consumed.insert(info.path.clone());
+                break;
+            }
+            Err(error) => {
+                if existing.is_none() {
+                    let name = if product.is_empty() { "Razer 设备".to_string() } else { product };
+                    devices.push(Candidate {
+                        id, vidpid, product: info.product.clone(), name_zh: name.clone(), name_en: name,
+                        instance: info.key.clone(), protocol: "razer-90b".to_string(),
+                        kind: if info.usage == 0x0006 { "keyboard" } else { "mouse" }.to_string(),
+                        conn, battery: None, charge_flag: None, trust: "documented".to_string(),
+                        connected: true, sampled_at_ms: None,
+                        note: format!("Razer device recognised; battery query did not answer: {error}"),
+                    });
+                    errors.push(format!("razer-90b {}: {error}", info.label()));
+                }
+                consumed.insert(info.path.clone());
+            }
+        }
     }
 
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation

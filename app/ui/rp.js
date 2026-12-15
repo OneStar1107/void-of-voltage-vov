@@ -658,5 +658,29 @@
     });
   }
 
+  /* Tauri's data-tauri-drag-region only starts a window drag when the exact
+     element under the pointer carries the attribute. Headers have it, but their
+     title/logo child spans did not, so dragging the window by its header text or
+     logo did nothing. Mark every non-interactive descendant (now and later). */
+  function markDragDescendants(root) {
+    var headers = (root || document).querySelectorAll('[data-tauri-drag-region]');
+    for (var h = 0; h < headers.length; h++) {
+      var nodes = headers[h].querySelectorAll('*');
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        if (el.hasAttribute('data-tauri-drag-region')) continue;
+        if (el.closest('button, a, input, select, textarea, label, [role="button"], [data-no-drag]')) continue;
+        el.setAttribute('data-tauri-drag-region', '');
+      }
+    }
+  }
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { markDragDescendants(); });
+    else markDragDescendants();
+    if (global.MutationObserver) {
+      new MutationObserver(function () { markDragDescendants(); }).observe(document.documentElement, { childList: true, subtree: true });
+    }
+  }
+
   global.RP = RP;
 })(window);

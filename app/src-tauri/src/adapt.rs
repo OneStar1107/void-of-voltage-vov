@@ -339,14 +339,10 @@ brand="{brand}" model="{model}" link="{connection}" vidpid="{vidpid}"
 - 只读：只发查询报文；绝不发送改 DPI、回报率、灯效、宏、固件、配对、复位的命令。不确定副作用就不发。
 - 不猜：证据不足就如实说明缺什么证据；宁可给不出规则，也不编造偏移、掩码或魔数。
 - 不要修改 VOV 源码，不要执行任何上传、推送、安装或发布操作，不要覆盖我的 VOV 安装。
-- 所有 offset 都是「整条 HID report 从 0 开始」的偏移（第 0 字节是 report id），与 vov-hidprobe raw 打印的字节一致。
+- 所有 offset 都是「整条 HID report 从 0 开始」的偏移（第 0 字节是 report id）。
 
 【工作流程】
-1. 先看下方本机诊断。本机已有只读工具 vov-hidprobe.exe（通常在 VOV 安装目录）：
-   vov-hidprobe.exe list  列出所有 HID collection（含 usage page/usage/report 长度）
-   vov-hidprobe.exe scan  跑一轮 VOV 当前全部读取器
-   vov-hidprobe.exe raw <usage> [query]  对指定 collection 发一条十六进制查询并打印回包
-   只允许单条、只读查询；先确认目标 collection 和报告长度。
+1. 先看下方本机诊断。VOV 已把当前离线采集到的设备表、HID collection（UsagePage/Usage/报告长度）和读取结果附在下面。不要要求我运行 vov-hidprobe.exe，它不是 VOV 免安装版的一部分；也不要让我安装驱动、SDK 或其他开发者工具。若下方信息不足，请在回答里明确说明缺哪一项证据，不要编造偏移、掩码或魔数。
 2. 找证据：优先查官方 Windows 桌面驱动的设备表/协议实现、官方 WebHID 配置、公开抓包、开源实现（GitHub）或厂商文档。核对：VID:PID（2.4G 接收器 / 有线 / 蓝牙各是什么）、UsagePage/Usage、报告长度、请求帧、回包签名（expect）、电量字节与换算、充电位/满电位、休眠/离线标志。不要把键盘按键、媒体键、全零填充或上一帧当成电量。
 3. 依据证据写 adapter rule JSON（只能使用下面这些字段，多余字段会被拒绝）：
 {schema}
@@ -588,12 +584,17 @@ pub fn vov_adapt_share(
     brand: String,
     model: String,
     connection: String,
+    open: Option<bool>,
 ) -> AdaptShareOutcome {
+    let open_browser = open.unwrap_or(true);
     match build_submission(&text, &vidpid, &brand, &model, &connection) {
         Err(error) => AdaptShareOutcome {
             ok: false, error: Some(error), json: String::new(), issue_url: String::new(), needs_paste: false,
         },
         Ok((json, issue_url, _title, needs_paste)) => {
+            if !open_browser {
+                return AdaptShareOutcome { ok: true, error: None, json, issue_url, needs_paste };
+            }
             match std::process::Command::new("rundll32.exe")
                 .args(["url.dll,FileProtocolHandler", &issue_url])
                 .spawn()
