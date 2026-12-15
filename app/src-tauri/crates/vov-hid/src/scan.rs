@@ -849,6 +849,44 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
             if info.output_len == 0 {
                 continue;
             }
+            // ASUS ROG standalone 65-byte keyboards (Octans VAR_ROG_KB_1201,
+            // ROG Claymore II 0B05:196B on FF00:0001). Must come before the
+            // generic ASUS Omni branch below: the Omni driver would send a
+            // numbered report id (0x02) to this unnumbered 65-byte channel.
+            // Several qualifying collections may exist; try them all and
+            // return the first real reading.
+            if vid == vov_core::protocols::asus_rog::VID
+                && page == vov_core::protocols::asus_rog::PAGE
+            {
+                if let Some(row) = vov_core::protocols::asus_rog::row_for(pid) {
+                    let mut matched = false;
+                    for candidate in hid::list() {
+                        if !vov_core::protocols::asus_rog::collection_matches(
+                            row,
+                            candidate.vid,
+                            candidate.pid,
+                            candidate.usage_page,
+                            candidate.usage,
+                            candidate.input_len,
+                            candidate.output_len,
+                            &candidate.product,
+                        ) {
+                            continue;
+                        }
+                        matched = true;
+                        if let Ok(reading) = crate::asus_rog_io::query(row, &candidate) {
+                            return Some(QuickReading {
+                                battery: Some(reading.battery as i32),
+                                charge: reading.charging,
+                                connected: true,
+                            });
+                        }
+                    }
+                    if matched {
+                        return Some(QuickReading { battery: None, charge: None, connected: false });
+                    }
+                }
+            }
             if vid == asus_omni::VID_ASUS {
                 let mut driver =
                     asus_omni::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
@@ -1280,6 +1318,110 @@ fn rapoo_choices<'a>(
                 .map(|row| (*info, row))
         })
         .collect()
+}
+
+/// Collections of one ASUS ROG standalone 65-byte keyboard that qualify for the
+/// single read-only `00 12 01` query. Several HID collections of one dongle can
+/// share the vendor page; only the exact FF00:0001 65/65-byte ones are kept and
+/// the scan collapses them to one row. Exact VID:PID + product guard, never a
+/// wildcard.
+fn asus_rog_choices<'a>(
+    row: &vov_core::protocols::asus_rog::Row,
+    collections: &'a [hid::DeviceInfo],
+) -> Vec<&'a hid::DeviceInfo> {
+    collections
+        .iter()
+        .filter(|info| {
+            vov_core::protocols::asus_rog::collection_matches(
+                row,
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                info.input_len,
+                info.output_len,
+                &info.product,
+            )
+        })
+        .collect()
+}
+
+/// One battery-bearing endpoint per registered row (exact PID): every
+/// qualifying HID collection of the keyboard is tried, but they collapse into
+/// one device row because a keyboard's several collections are not several
+/// keyboards. Pure so the collapse is testable without hardware.
+fn asus_rog_groups<'a>(
+    collections: &'a [hid::DeviceInfo],
+) -> Vec<(
+    &'static vov_core::protocols::asus_rog::Row,
+    Vec<&'a hid::DeviceInfo>,
+)> {
+    vov_core::protocols::asus_rog::ROWS
+        .iter()
+        .filter_map(|row| {
+            let choices = asus_rog_choices(row, collections);
+            (!choices.is_empty()).then_some((row, choices))
+        })
+        .collect()
+}
+
+/// Build the one candidate row for an ASUS ROG 65-byte keyboard from the query
+/// outcome. A failed/silent query still yields a recognised row with
+/// `battery: None` (asleep), never drops the keyboard and never shows 0 %.
+fn asus_rog_candidate(
+    row: &vov_core::protocols::asus_rog::Row,
+    info: &hid::DeviceInfo,
+    answer: Result<vov_core::protocols::Reading, String>,
+) -> (Candidate, Option<String>) {
+    let error_line = answer
+        .as_ref()
+        .err()
+        .map(|error| format!("asus-rog {}: {error}", info.label()));
+    let (battery, charge_flag, connected, sampled_at_ms, note) = match answer {
+        Ok(reading) => (
+            Some(reading.battery as i32),
+            reading.charging,
+            true,
+            Some(vov_core::rules::now_millis().max(0) as u64),
+            reading.note,
+        ),
+        Err(error) => (
+            None,
+            None,
+            false,
+            None,
+            format!(
+                "{} recognised; battery query did not answer: {error}",
+                row.name_en
+            ),
+        ),
+    };
+    let candidate = Candidate {
+        id: format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        ),
+        vidpid: info.vidpid(),
+        product: if info.product.is_empty() {
+            row.name_en.to_string()
+        } else {
+            info.product.clone()
+        },
+        name_zh: row.name_zh.to_string(),
+        name_en: row.name_en.to_string(),
+        instance: info.key.clone(),
+        protocol: vov_core::protocols::asus_rog::ID.to_string(),
+        kind: row.kind.to_string(),
+        model_key: None,
+        conn: row.conn.to_string(),
+        battery,
+        charge_flag,
+        trust: "documented".to_string(),
+        connected,
+        sampled_at_ms,
+        note,
+    };
+    (candidate, error_line)
 }
 
 pub fn scan() -> Scan {
@@ -2941,6 +3083,50 @@ pub fn scan() -> Scan {
         });
     }
 
+    // 3.75 ASUS ROG standalone 65-byte keyboards (Octans VAR_ROG_KB_1201):
+    //      ROG Claymore II 0B05:196B on FF00:0001, unnumbered 65/65-byte
+    //      reports. Read-only output `00 12 01`; reply `00 12 01 ...` with
+    //      level [6] and charge [9] == 1. Exact PID + product guard; never
+    //      touches the Omni receiver (1ACE) or its wired keyboards (1C24/1A70).
+    //      A dongle exposes several HID collections; every qualifying
+    //      collection is tried and one row is emitted, then every collection
+    //      of that VID:PID is consumed so the generic readers cannot add a
+    //      second row for the same keyboard. On a failed/silent query the row
+    //      is still emitted with battery None (asleep), never dropped.
+    for (row, choices) in asus_rog_groups(&collections) {
+        let choices = choices
+            .into_iter()
+            .filter(|info| !consumed.contains(&info.path))
+            .collect::<Vec<_>>();
+        if choices.is_empty() {
+            continue;
+        }
+        let mut picked: Option<(&hid::DeviceInfo, Result<vov_core::protocols::Reading, String>)> =
+            None;
+        for info in &choices {
+            let attempt = crate::asus_rog_io::query(row, info);
+            let ok = attempt.is_ok();
+            if picked.is_none() || ok {
+                picked = Some((*info, attempt));
+            }
+            if ok {
+                break;
+            }
+        }
+        let Some((info, answer)) = picked else { continue };
+        let (candidate, error_line) = asus_rog_candidate(row, info, answer);
+        if let Some(error_line) = error_line {
+            errors.push(error_line);
+        }
+        devices.push(candidate);
+        // All HID collections of this physical dongle belong to the one row.
+        for other in &collections {
+            if other.vid == info.vid && other.pid == info.pid {
+                consumed.insert(other.path.clone());
+            }
+        }
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
@@ -3851,5 +4037,75 @@ mod tests {
         assert_eq!(vt9_choices.len(), 1, "1221 passive fallback is FF00:000E only");
         // No wildcard: an unknown PID never matches even on FF00:0002.
         assert!(rapoo_choices(&[&nrf], 0xFFFF).is_empty());
-        assert!(rapoo_choices(&[&nrf], 0x1849).is_empty());    }
+        assert!(rapoo_choices(&[&nrf], 0x1849).is_empty());
+    }
+
+    #[test]
+    fn asus_rog_groups_collapse_the_collections_of_one_claymore_into_one_row() {
+        // The enumeration from BatteryHub issue #1175, as DeviceInfo records:
+        // MI_00 / MI_03 keyboard (8-byte input), MI_01 FF00:0001 65/65 vendor
+        // collection, MI_02 mouse-ish collections, a 0xFFC0 21-byte collection.
+        let kb0 = hid_info(0x0B05, 0x196B, 0x0001, 0x0006, 8, 1, "ROG CLAYMORE II", r"\\?\hid#vid_0b05&pid_196b&mi_00#a", "k0");
+        let vendor = hid_info(0x0B05, 0x196B, 0xFF00, 0x0001, 65, 65, "ROG CLAYMORE II", r"\\?\hid#vid_0b05&pid_196b&mi_01&col01#a", "k1");
+        let vendor_col2 = hid_info(0x0B05, 0x196B, 0xFF00, 0x0001, 65, 65, "ROG CLAYMORE II", r"\\?\hid#vid_0b05&pid_196b&mi_01&col02#a", "k1");
+        let mouse_like = hid_info(0x0B05, 0x196B, 0x0001, 0x0002, 12, 0, "ROG CLAYMORE II", r"\\?\hid#vid_0b05&pid_196b&mi_02&col01#a", "k2");
+        let ffc0 = hid_info(0x0B05, 0x196B, 0xFFC0, 0x0001, 21, 0, "ROG CLAYMORE II", r"\\?\hid#vid_0b05&pid_196b&mi_04#a", "k4");
+        // A 64-byte Omni receiver channel with the same page/usage lengths-like
+        // shape must stay with asus-omni.
+        let omni = hid_info(0x0B05, 0x1ACE, 0xFF00, 0x0001, 65, 65, "ROG OMNI RECEIVER", r"\\?\hid#vid_0b05&pid_1ace&mi_02&col02#a", "omni");
+        let collections = vec![kb0, vendor, vendor_col2, mouse_like, ffc0, omni.clone()];
+        let groups = asus_rog_groups(&collections);
+        assert_eq!(groups.len(), 1, "one row for the Claymore II, not per collection");
+        assert_eq!(groups[0].0.pid, 0x196B);
+        assert_eq!(groups[0].0.name_zh, "ROG 龙骑士 2");
+        assert_eq!(groups[0].1.len(), 2, "both 65/65 FF00:0001 collections are tried on that one row");
+        for info in &groups[0].1 {
+            assert_eq!(info.pid, 0x196B);
+            assert_eq!(info.usage_page, 0xFF00);
+            assert_eq!(info.usage, 0x0001);
+            assert_eq!(info.input_len, 65);
+            assert_eq!(info.output_len, 65);
+            assert!(info.product.contains("ROG"));
+        }
+        // Only the vendor collection is in the choices; a 64-byte receiver
+        // channel is excluded even though its page is FF00.
+        let row = groups[0].0;
+        assert!(asus_rog_choices(row, &[omni]).is_empty());
+        // No unknown PID is ever claimed.
+        let anonymous = hid_info(0x0B05, 0x1999, 0xFF00, 0x0001, 65, 65, "ROG CLAYMORE II", r"\\?\hid#unknown&a", "u");
+        assert!(asus_rog_groups(&[anonymous]).is_empty());
+    }
+
+    #[test]
+    fn asus_rog_failed_query_still_emits_a_recognized_row_with_no_battery() {
+        let row = vov_core::protocols::asus_rog::row_for(0x196B).expect("Claymore II row");
+        let info = hid_info(0x0B05, 0x196B, 0xFF00, 0x0001, 65, 65, "ROG CLAYMORE II", r"\\?\hid#vid_0b05&pid_196b&mi_01&col01#a", "k1");
+        let (failed, error_line) = asus_rog_candidate(
+            row,
+            &info,
+            Err("E_ASUS_ROG: no reply to 00 12 01".to_string()),
+        );
+        assert_eq!(failed.protocol, "asus-rog");
+        assert_eq!(failed.kind, "keyboard");
+        assert_eq!(failed.name_zh, "ROG 龙骑士 2");
+        assert_eq!(failed.name_en, "ROG Claymore II");
+        assert_eq!(failed.vidpid, "0B05:196B");
+        assert_eq!(failed.battery, None, "a silent keyboard is never 0%");
+        assert_eq!(failed.charge_flag, None, "no answer means charge is unknown");
+        assert!(!failed.connected);
+        assert_eq!(failed.sampled_at_ms, None);
+        assert!(failed.note.contains("recognised"));
+        assert!(failed.note.contains("ROG Claymore II"));
+        assert!(error_line.is_some(), "the failure is also reported in scan errors");
+
+        let mut reading = vov_core::protocols::Reading::new(45, Some(false), "ROG Claymore II: 45%");
+        reading.battery = 45;
+        let (ok, error_line) = asus_rog_candidate(row, &info, Ok(reading));
+        assert_eq!(ok.battery, Some(45));
+        assert_eq!(ok.charge_flag, Some(false));
+        assert!(ok.connected);
+        assert!(ok.sampled_at_ms.is_some());
+        assert_eq!(ok.id, "hid-0b05-196b-ff00-1");
+        assert!(error_line.is_none());
+    }
 }

@@ -410,6 +410,9 @@ const ASUS_PROVIDER: &str = "ASUS Omni · report 0x02 / 0x03";
 fn provider_label(protocol: &str) -> String {
     match protocol {
         asus_omni::ID => ASUS_PROVIDER.to_string(),
+        vov_core::protocols::asus_rog::ID => {
+            "ASUS ROG · 65-byte 00 12 01 output query".to_string()
+        }
         hidpp::ID => "Logitech HID++ 2.0".to_string(),
         "hidpp-unread" => "Logitech HID++ · 已识别，读取失败".to_string(),
         xiberia::ID => "XIBERIA T7 · 55 10 01 query".to_string(),
@@ -1783,6 +1786,16 @@ mod extended_tests {
     /// The 39 Compx names and the builtin adapter rules must resolve through the
     /// real brand_for() path to a key that exists in brands.json, and the new
     /// collection-usage type inference must answer every common top-level usage.
+    #[test]
+    fn the_asus_rog_direct_keyboard_provider_label_is_its_own() {
+        assert_eq!(
+            provider_label("asus-rog"),
+            "ASUS ROG · 65-byte 00 12 01 output query"
+        );
+        assert_ne!(provider_label("asus-rog"), provider_label("asus-omni"));
+        assert_eq!(brand_for("0B05:196B", "ROG CLAYMORE II"), "rog");
+    }
+
     #[test]
     fn new_protocol_tables_resolve_to_known_brands_and_types() {
         let data = vov_core::DataBundle::embedded().expect("embedded data");

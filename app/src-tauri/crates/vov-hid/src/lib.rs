@@ -6,6 +6,7 @@
 //! `vov-core::protocols`, not here.
 
 pub mod adapter;
+pub mod asus_rog_io;
 pub mod atk_v2_io;
 pub mod aula_by_io;
 pub mod aula_hfd_io;
