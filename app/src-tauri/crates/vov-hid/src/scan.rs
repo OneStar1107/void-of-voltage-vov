@@ -2418,8 +2418,6 @@ pub fn scan() -> Scan {
         }
     }
 
-        }
-    }
 
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
