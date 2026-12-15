@@ -32,7 +32,7 @@ const SONIX_DONGLES: &[(u16, u16)] = &[
     (0x342D, 0xE4C2), (0x342D, 0xE407), (0x388D, 0x0003), (0x0DB0, 0x0CA0),
     (0x36B0, 0x30BD), (0x342D, 0xE51A), (0x342D, 0xE487), (0x342D, 0xE537),
     (0x19F5, 0x3245), (0x362D, 0xD030),
-    (0x342D, 0xE49F), (0x0DB0, 0x8A8F), (0x373B, 0x111F), (0x55D4, 0x0664),
+    (0x342D, 0xE49F), (0x0DB0, 0x8A8F), (0x55D4, 0x0664),
     (0xFFFE, 0x003D), (0xFFFE, 0x0047), (0x373B, 0x1053), (0x6D66, 0x8888),
     (0x373B, 0x1151), (0x373B, 0x1193), (0x373B, 0x11FF), (0x6D66, 0x8572),
     (0x36B0, 0x3122), (0x342D, 0xE4C5), (0x342D, 0xE471), (0x19F5, 0x32F5),
@@ -62,6 +62,8 @@ pub fn classify(vid: u16, pid: u16, page: u16, usage: u16, product: &str) -> Opt
     }
     if page == 0xFF60 && usage == 0x0061 {
         // F99 MAX uses a different two-page HFD protocol; never send 20 01 to it.
+        // 373B:111F is an ATK A87 PRO HFD keyboard (its own 02 96 24 protocol);
+        // the generic Sonix list must not redirect it to 20 01.
         if !lower.contains("f99 max") && SONIX_DONGLES.contains(&(vid, pid)) {
             return Some(Proto::Sonix);
         }
@@ -276,7 +278,9 @@ mod tests {
         assert_eq!(classify(0x362D, 0xD028, 0xFF60, 0x61, "SKN Qinglong"), None, "SKN D028 uses the FFC1 Ultra-Link family, not Sonix");
         assert_eq!(classify(0x362D, 0xD030, 0xFF60, 0x61, "Keychron Link"), Some(Proto::Sonix));
         assert_eq!(classify(0x362D, 0xD101, 0xFF60, 0x61, "Wireless Link"), None, "D101 has no verified Sonix reply");
-        assert_eq!(classify(0x373B, 0x111F, 0xFF60, 0x61, "ATK A87 Pro"), Some(Proto::Sonix));
+        // 373B:111F/114E are ATK HFD keyboards (read by atk_hfd, not Sonix 20 01).
+        assert_eq!(classify(0x373B, 0x111F, 0xFF60, 0x61, "ATK A87 Pro"), None);
+        assert_eq!(classify(0x373B, 0x114E, 0xFF60, 0x61, "ATK A98"), None);
         assert_eq!(classify(0x373B, 0x111F, 0xFF00, 0x0001, "ATK A87 Pro"), None);
     }
 

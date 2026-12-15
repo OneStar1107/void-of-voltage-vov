@@ -429,6 +429,10 @@ fn provider_label(protocol: &str) -> String {
         "aula-hfd" => "AULA · HFD AA10 / Sonix 20 01 / F99 MAX".to_string(),
         "aula-by" => "AULA BY · Report 0x13 20-byte".to_string(),
         "atk-nano" => "ATK / VXE · 0xFF05 V2".to_string(),
+        "atk-holtek" => "ATK Holtek · FF10 GET_CONFIG 0x82".to_string(),
+        "atk-nearlink" => "ATK NearLink · FFB2 power_info 0x1A".to_string(),
+        "atk-hfd" => "ATK HFD · FF60 02 96 24".to_string(),
+        "atk-hechi" => "ATK HECHI · FFA0 report 0x0B".to_string(),
         "skn-ultralink" => "SKN Ultra-Link · B3 06".to_string(),
         "vgn-kc2" => "VGN kc2 · B3 06".to_string(),
         "mchose-glw" => "MCHOSE · G87 V2 GLW config".to_string(),
@@ -1779,6 +1783,20 @@ mod tests {
 #[cfg(test)]
 mod extended_tests {
     use super::*;
+
+    #[test]
+    fn atk_protocol_labels_are_distinct_and_visible() {
+        for (protocol, needle) in [
+            ("atk-holtek", "ATK Holtek"),
+            ("atk-nearlink", "ATK NearLink"),
+            ("atk-hfd", "ATK HFD"),
+            ("atk-hechi", "ATK HECHI"),
+        ] {
+            let label = provider_label(protocol);
+            assert!(label.contains("ATK") && label.contains(needle), "{protocol}: {label}");
+            assert_ne!(label, provider_label("unknown-protocol"));
+        }
+    }
 
     /// The 39 Compx names and the builtin adapter rules must resolve through the
     /// real brand_for() path to a key that exists in brands.json, and the new
