@@ -28,7 +28,11 @@
 
 不在仓库里放构建产物：可下载的东西只通过 Release 附件提供。
 
-## 未发布 — 2026-12-15
+## 0.11.0 — 2026-12-15
+
+- **AI 适配助手按三套皮肤重新设计**：VOID 是深色仪表盘（左侧编号索引 + 分节面板 + 红色刻度），AURORA 是浅色胶囊步骤条加柔和玻璃卡片，PORCELAIN 是纸面编辑版式（左侧目录 + 衬线章节标题 + 细线分隔）；从设置 01 页打开时自动跟随当前皮肤，三步流程、实测结果与规则库保持不变。
+- **更多耳机与手柄能读电量**：MCHOSE V9 PRO（291D:385D）、MCHOSE V9 Pro 2 / R9、MCHOSE X9 / V9 Turbo+、西伯利亚 K03S；飞智黑武士 4 Pro（04B4:2412）读取 V1 0xEC 遥测；Glorious Model O Wireless 与 ThundeRobot X7s Pro / Ultra 读取 Sinowealth 65 字节特征协议。
+- **西伯利亚 K02BS 能被认出**：2.4G 模式下显示品牌、型号与「耳机」类型；2.4G 没有可信的电量报文，蓝牙模式使用 Windows 蓝牙电池属性显示电量。
 
 - **更多外设能读到真实电量**：新增标准 HID Battery Strength、Compx 17 字节（39 款精确型号，含达尔优 A950 Air）、EVision 键盘 power_info（含 IQUNIX MQ80 候选通道）、Airoha RACE（怒喵 Infinity .100R2）；内置适配规则覆盖 MCHOSE K87 与 MCHOSE M7 Ultra（2.4G / 有线）。
 - **AI 适配助手**：设置 → 01 我的设备 打开；选设备 → 生成并复制只读诊断与提示词交给任意 Agent → 粘贴返回的 JSON 规则 → 实测 → 保存；规则只保存在本机，下次扫描生效，随时可删。

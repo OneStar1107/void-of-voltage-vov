@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>html{background:#FAFAF8}</style>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOV · AI 适配助手 · PORCELAIN</title>
+<link rel="stylesheet" href="adapt-porcelain.css">
+<script src="adapt.js" defer></script>
+</head>
+<body data-skin="porcelain">
+<header class="mast" data-tauri-drag-region>
+  <div class="mast-in">
+    <div class="brand" data-tauri-drag-region>
+      <i class="vovlogo" aria-hidden="true"></i>
+      <b>Void Of Voltage</b>
+      <i class="rule" aria-hidden="true"></i>
+      <span>PORCELAIN</span>
+      <span class="co">AI 适配助手</span>
+    </div>
+    <div class="mast-r">
+      <button class="prclose" id="close" type="button" aria-label="关闭" title="关闭">
+        <span class="prx" aria-hidden="true"></span>
+        <span class="prlabel">关闭</span>
+      </button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <aside class="margin" aria-label="目录">
+    <div class="mt">CONTENTS</div>
+    <nav>
+      <a href="#step1" class="on"><b>01</b><span>选择设备</span></a>
+      <a href="#step2"><b>02</b><span>生成提示词</span></a>
+      <a href="#step3"><b>03</b><span>实测与保存</span></a>
+      <a href="#rules"><b>04</b><span>已保存规则</span></a>
+    </nav>
+    <div class="mt-foot">只读诊断<br>只保存在本机<br>不上传</div>
+  </aside>
+  <div class="docscroll">
+    <article class="doc">
+      <p class="lead">给未识别、型号不对或读不到电量的外设，生成只读诊断与提示词，交给任意 Agent 写出适配规则；把返回的规则粘贴进来，实测后保存。</p>
+
+      <section class="ch" id="step1">
+        <header class="chh"><span class="chnum">01</span><h2>选择设备</h2></header>
+        <div class="grid2">
+          <div class="field wide">
+            <label for="candidate">已发现的设备 / HID 端点</label>
+            <select id="candidate"><option value="">正在读取…</option></select>
+          </div>
+          <div class="field">
+            <label for="connection">连接方式</label>
+            <select id="connection">
+              <option value="rf">2.4G / 无线接收器</option>
+              <option value="usb">USB 有线</option>
+              <option value="bt">蓝牙</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="brand">厂商 / 品牌</label>
+            <input id="brand" type="text" placeholder="例如 MCHOSE、达尔优、IQUNIX" maxlength="80">
+          </div>
+          <div class="field wide">
+            <label for="model">型号</label>
+            <input id="model" type="text" placeholder="例如 K87、A950 Air、MQ80" maxlength="80">
+          </div>
+        </div>
+        <div class="row end">
+          <span class="hint" id="step1Hint"></span>
+          <button type="button" class="btn solid" id="generate">生成诊断与提示词</button>
+        </div>
+        <p class="info" id="candidateInfo"></p>
+      </section>
+
+      <section class="ch" id="step2">
+        <header class="chh"><span class="chnum">02</span><h2>把提示词交给任意 Agent</h2></header>
+        <textarea id="prompt" class="mono" rows="8" readonly placeholder="点上面的「生成诊断与提示词」后，这里会出现可复制的提示词。"></textarea>
+        <div class="row end">
+          <span class="hint" id="promptHint">诊断只包含 VID/PID、UsagePage、报告长度与 VOV 的读数结果，不含文件名或密钥。</span>
+          <button type="button" class="btn" id="copyPrompt" disabled>复制提示词</button>
+        </div>
+      </section>
+
+      <section class="ch" id="step3">
+        <header class="chh"><span class="chnum">03</span><h2>粘贴 Agent 返回的适配规则并实测</h2></header>
+        <textarea id="ruleText" class="mono" rows="7" spellcheck="false" placeholder='粘贴 Agent 回答里的 JSON 代码块，例如 {"version":1,"rules":[{...}]}，或单条规则对象。'></textarea>
+        <div class="row end">
+          <span class="hint" id="testHint"></span>
+          <button type="button" class="btn" id="testRule">校验并实测</button>
+          <button type="button" class="btn solid" id="saveRule">保存规则</button>
+        </div>
+        <div id="testResult" class="result" role="status" aria-live="polite"></div>
+      </section>
+
+      <section class="ch" id="rules">
+        <header class="chh"><span class="chnum">04</span><h2>已保存的适配规则</h2></header>
+        <div id="rules" class="rules"><span class="muted">正在读取…</span></div>
+        <p class="note">内置规则随版本更新；用户规则保存在 %APPDATA%\VOV\adapters.json，保存后下一次扫描立即生效。实测通过前，导入的规则不会被标为已验证。</p>
+      </section>
+
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </article>
+  </div>
+</main>
+</body>
+</html>

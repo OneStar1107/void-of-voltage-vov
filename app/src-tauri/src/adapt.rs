@@ -615,12 +615,32 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
             let _ = window.set_focus();
             return;
         }
+        // The assistant is skinned like the settings window it was opened from:
+        // VOID (dark instrument panel), AURORA (light capsules) or PORCELAIN
+        // (printed paper). The chosen skin is read from the store when the job
+        // runs, never captured at request time.
+        let skin = {
+            let state = app.state::<crate::AppState>();
+            let chosen = state
+                .store
+                .lock()
+                .ok()
+                .and_then(|store| store.snapshot().ok())
+                .map(|snapshot| snapshot.prefs.skin)
+                .unwrap_or_else(|| "void".to_string());
+            match chosen.as_str() {
+                "aurora" => "aurora",
+                "porcelain" => "porcelain",
+                _ => "void",
+            }
+        };
+        let doc = format!("adapt-{skin}.html");
         match tauri::WebviewWindowBuilder::new(
             app,
             ADAPT_LABEL,
-            tauri::WebviewUrl::App("adapt.html".into()),
+            tauri::WebviewUrl::App(doc.into()),
         )
-        .title("Void Of Voltage · AI 适配助手")
+        .title(format!("Void Of Voltage · AI 适配助手 · {skin}"))
         .inner_size(ADAPT_WIDTH, ADAPT_HEIGHT)
         .min_inner_size(760.0, 560.0)
         .decorations(false)

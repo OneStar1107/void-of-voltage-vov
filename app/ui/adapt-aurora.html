@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>html{background:#f5f5f7}</style>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOV · AI 适配助手 · AURORA</title>
+<link rel="stylesheet" href="adapt-aurora.css">
+<script src="adapt.js" defer></script>
+</head>
+<body data-skin="aurora">
+<div class="app">
+  <header class="apphead" data-tauri-drag-region>
+    <i class="vovlogo" aria-hidden="true"></i>
+    <div class="hero-tx" data-tauri-drag-region>
+      <b>AI 适配助手</b>
+      <span>读不到的外设，交给一条只读规则</span>
+    </div>
+    <div class="sp"></div>
+    <button class="iconbtn" id="close" type="button" aria-label="关闭" title="关闭">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </header>
+
+  <nav class="steps" aria-label="步骤">
+    <a href="#step1" class="on"><b>1</b><span>选择设备</span></a>
+    <a href="#step2"><b>2</b><span>生成提示词</span></a>
+    <a href="#step3"><b>3</b><span>实测与保存</span></a>
+    <a href="#rules"><b>·</b><span>已保存规则</span></a>
+  </nav>
+
+  <main class="pane">
+    <p class="lead">给未识别、型号不对或读不到电量的外设，生成只读诊断与提示词，交给任意 Agent 写出适配规则；把返回的规则粘贴进来，实测后保存。</p>
+
+    <section class="card" id="step1">
+      <div class="cardhead"><h2>选择设备</h2><span class="kicker">STEP 1</span></div>
+      <div class="field">
+        <label for="candidate">已发现的设备 / HID 端点</label>
+        <select id="candidate"><option value="">正在读取…</option></select>
+      </div>
+      <div class="grid3">
+        <div class="field">
+          <label for="connection">连接方式</label>
+          <select id="connection">
+            <option value="rf">2.4G / 无线接收器</option>
+            <option value="usb">USB 有线</option>
+            <option value="bt">蓝牙</option>
+          </select>
+        </div>
+        <div class="field"><label for="brand">厂商 / 品牌</label><input id="brand" type="text" placeholder="例如 MCHOSE、达尔优、IQUNIX" maxlength="80"></div>
+        <div class="field"><label for="model">型号</label><input id="model" type="text" placeholder="例如 K87、A950 Air、MQ80" maxlength="80"></div>
+      </div>
+      <div class="row end">
+        <span class="hint" id="step1Hint"></span>
+        <button type="button" class="pill solid" id="generate">生成诊断与提示词</button>
+      </div>
+      <p class="info" id="candidateInfo"></p>
+    </section>
+
+    <section class="card" id="step2">
+      <div class="cardhead"><h2>把提示词交给任意 Agent</h2><span class="kicker">STEP 2</span></div>
+      <textarea id="prompt" class="mono" rows="8" readonly placeholder="点上面的「生成诊断与提示词」后，这里会出现可复制的提示词。"></textarea>
+      <div class="row end">
+        <span class="hint" id="promptHint">诊断只包含 VID/PID、UsagePage、报告长度与 VOV 的读数结果，不含文件名或密钥。</span>
+        <button type="button" class="pill" id="copyPrompt" disabled>复制提示词</button>
+      </div>
+    </section>
+
+    <section class="card" id="step3">
+      <div class="cardhead"><h2>粘贴 Agent 返回的适配规则并实测</h2><span class="kicker">STEP 3</span></div>
+      <textarea id="ruleText" class="mono" rows="7" spellcheck="false" placeholder='粘贴 Agent 回答里的 JSON 代码块，例如 {"version":1,"rules":[{...}]}，或单条规则对象。'></textarea>
+      <div class="row end">
+        <span class="hint" id="testHint"></span>
+        <button type="button" class="pill" id="testRule">校验并实测</button>
+        <button type="button" class="pill solid" id="saveRule">保存规则</button>
+      </div>
+      <div id="testResult" class="result" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card" id="rules">
+      <div class="cardhead"><h2>已保存的适配规则</h2><span class="kicker">LIBRARY</span></div>
+      <div id="rules" class="rules"><span class="muted">正在读取…</span></div>
+      <p class="note">内置规则随版本更新；用户规则保存在 %APPDATA%\VOV\adapters.json，保存后下一次扫描立即生效。实测通过前，导入的规则不会被标为已验证。</p>
+    </section>
+
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+  </main>
+</div>
+</body>
+</html>

@@ -9,7 +9,10 @@ pub mod adapter;
 pub mod bt;
 pub mod compx_io;
 pub mod evision_io;
+pub mod flydigi_v1_io;
+pub mod mchose_audio_io;
 pub mod race_io;
+pub mod sinowealth_io;
 /// 蓝牙链路的充电状态（华硕私有 GATT 服务 `FFF0` / `FFF2`）。
 pub mod bt_gatt;
 pub mod hid;

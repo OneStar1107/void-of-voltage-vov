@@ -416,6 +416,10 @@ fn provider_label(protocol: &str) -> String {
         "hid-strength" => "HID · Battery Strength 0x0020".to_string(),
         "evision-kb" => "EVision · power_info 0x1A".to_string(),
         "airoha-race" => "Airoha RACE · GET_BATTERY 0x30CF".to_string(),
+        "mchose-audio" => "Headset · 55 65 / 55 AA status".to_string(),
+        "xiberia-k02bs" => "XIBERIA K02BS · 2.4G 无电量通道（蓝牙走系统电池）".to_string(),
+        "flydigi-v1" => "Flydigi V1 · 05 EC telemetry".to_string(),
+        "sinowealth" => "Sinowealth · 65-byte feature".to_string(),
         other if other.starts_with("adapter:") => {
             format!("适配规则 · {}", &other["adapter:".len()..])
         }

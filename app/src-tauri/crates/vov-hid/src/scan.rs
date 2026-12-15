@@ -603,6 +603,58 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
             // CompX 17-byte rows and standard HID Battery Strength fields are
             // answered by the generic path; without this branch the warm poll
             // would treat them as unreachable on the first re-read.
+            let is_sinowealth = info.feature_len >= 64
+                && info.feature_len <= 128
+                && vov_core::protocols::sinowealth::ROWS.iter().any(|(vid_hex, pid_hex, page_hex, usage_hex, _)| {
+                    let page = vov_core::protocols::adapter::parse_u16(page_hex).unwrap_or(0);
+                    let usage = vov_core::protocols::adapter::parse_u16(usage_hex).unwrap_or(0);
+                    vid_hex.eq_ignore_ascii_case(parts[0])
+                        && pid_hex.eq_ignore_ascii_case(parts[1])
+                        && (page == 0 || page == info.usage_page)
+                        && (usage == 0 || usage == info.usage)
+                });
+            if is_sinowealth {
+                return Some(match crate::sinowealth_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            let is_flydigi_v1 = (info.vid == 0x04B4 || info.vid == 0x04B5)
+                && (0x2410..=0x2415).contains(&info.pid)
+                && info.usage_page >= 0xFF00
+                && info.output_len >= 12
+                && info.output_len <= 64
+                && info.input_len >= 16
+                && !(info.pid != 0x2412 && info.path.to_ascii_lowercase().contains("&col02"));
+            if is_flydigi_v1 {
+                return Some(match crate::flydigi_v1_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if let Some(row) = vov_core::protocols::mchose_audio::ROWS.iter().find(|row| {
+                row.vid.eq_ignore_ascii_case(parts[0])
+                    && row.pid.eq_ignore_ascii_case(parts[1])
+                    && row.page.map(|page| page == info.usage_page).unwrap_or(true)
+                    && row.usage.map(|usage| usage == info.usage).unwrap_or(true)
+            }) {
+                return Some(match crate::mchose_audio_io::query(row.kind, &info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             let is_race = info.vid == 0x0E8D
                 && matches!(info.pid, 0x0704 | 0x0881)
                 && info.usage_page == 0xFF13
@@ -1185,6 +1237,202 @@ pub fn scan() -> Scan {
                     break;
                 }
                 Err(error) => errors.push(format!("race {}: {error}", info.label())),
+            }
+        }
+    }
+
+    // 3.58 55-65 / 55-AA headset family (MCHOSE V9 / S9 Pro / R9 / X9 and
+    //      XIBERIA K03S): exact VID:PID rows from the Octans protocol facts.
+    for row in vov_core::protocols::mchose_audio::ROWS {
+        let (Ok(vid), Ok(pid)) = (u16::from_str_radix(row.vid, 16), u16::from_str_radix(row.pid, 16)) else {
+            continue;
+        };
+        for info in &collections {
+            if consumed.contains(&info.path)
+                || info.vid != vid
+                || info.pid != pid
+                || info.output_len < 64
+                || info.input_len < 9
+            {
+                continue;
+            }
+            if let Some(page) = row.page {
+                if info.usage_page != page {
+                    continue;
+                }
+            }
+            if let Some(usage) = row.usage {
+                if info.usage != usage {
+                    continue;
+                }
+            }
+            // XIBERIA K02BS (10D6:4801) shares this PID with the K03S family but has
+            // no trusted 2.4G battery reply in any public implementation. Keep the
+            // row recognisable (name/type/brand) with no invented level; its
+            // Bluetooth mode uses the Windows PnP battery path instead.
+            if row.pid == "4801" && info.product.to_ascii_uppercase().contains("K02BS") {
+                devices.push(Candidate {
+                    id: format!(
+                        "hid-{:04x}-{:04x}-{:04x}-{}",
+                        info.vid, info.pid, info.usage_page, info.usage
+                    ),
+                    vidpid: info.vidpid(),
+                    product: if info.product.is_empty() {
+                        "K02BS".to_string()
+                    } else {
+                        info.product.clone()
+                    },
+                    name_zh: "西伯利亚 K02BS".to_string(),
+                    name_en: "XIBERIA K02BS".to_string(),
+                    instance: info.key.clone(),
+                    protocol: "xiberia-k02bs".to_string(),
+                    kind: "headset".to_string(),
+                    conn: "rf".to_string(),
+                    battery: None,
+                    charge_flag: None,
+                    trust: "documented".to_string(),
+                    connected: true,
+                    sampled_at_ms: None,
+                    note: "XIBERIA K02BS: no trusted 2.4G battery channel (public readers silent; vendor hub does not show it); Bluetooth mode uses Windows Bluetooth battery".to_string(),
+                });
+                consumed.insert(info.path.clone());
+                break;
+            }
+            match crate::mchose_audio_io::query(row.kind, info) {
+                Ok(reading) => {
+                    devices.push(Candidate {
+                        id: format!(
+                            "hid-{:04x}-{:04x}-{:04x}-{}",
+                            info.vid, info.pid, info.usage_page, info.usage
+                        ),
+                        vidpid: info.vidpid(),
+                        product: if info.product.is_empty() {
+                            row.name.to_string()
+                        } else {
+                            info.product.clone()
+                        },
+                        name_zh: row.name.to_string(),
+                        name_en: row.name.to_string(),
+                        instance: info.key.clone(),
+                        protocol: "mchose-audio".to_string(),
+                        kind: "headset".to_string(),
+                        conn: "rf".to_string(),
+                        battery: Some(reading.battery as i32),
+                        charge_flag: reading.charging,
+                        trust: "documented".to_string(),
+                        connected: true,
+                        sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                        note: reading.note,
+                    });
+                    consumed.insert(info.path.clone());
+                    break;
+                }
+                Err(error) => errors.push(format!("audio {}: {error}", info.label())),
+            }
+        }
+    }
+
+    // 3.59 Flydigi V1 controllers (Vader 3/4 Pro, Apex 3/4, Direwolf 2):
+    //      VID 04B4/04B5, PID 2410..2415, vendor usage page >= 0xFF00, not col02.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || (info.vid != 0x04B4 && info.vid != 0x04B5)
+            || !(0x2410..=0x2415).contains(&info.pid)
+            || info.usage_page < 0xFF00
+            || info.output_len < 12
+            || info.output_len > 64
+            || info.input_len < 16
+            || (info.pid != 0x2412 && info.path.to_ascii_lowercase().contains("&col02"))
+        {
+            continue;
+        }
+        match crate::flydigi_v1_io::query(info) {
+            Ok(reading) => {
+                let name = if info.product.is_empty() {
+                    "飞智手柄".to_string()
+                } else {
+                    info.product.clone()
+                };
+                devices.push(Candidate {
+                    id: format!(
+                        "hid-{:04x}-{:04x}-{:04x}-{}",
+                        info.vid, info.pid, info.usage_page, info.usage
+                    ),
+                    vidpid: info.vidpid(),
+                    product: name.clone(),
+                    name_zh: name.clone(),
+                    name_en: name.clone(),
+                    instance: info.key.clone(),
+                    protocol: "flydigi-v1".to_string(),
+                    kind: "gamepad".to_string(),
+                    conn: "rf".to_string(),
+                    battery: Some(reading.battery as i32),
+                    charge_flag: reading.charging,
+                    trust: "documented".to_string(),
+                    connected: true,
+                    sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                    note: reading.note,
+                });
+                consumed.insert(info.path.clone());
+            }
+            Err(error) => errors.push(format!("flydigi-v1 {}: {error}", info.label())),
+        }
+    }
+
+    // 3.60 Sinowealth 65-byte feature protocol: exact-PID rows only (Glorious
+    //      Model O Wireless, ThundeRobot X7s Pro/Ultra). Wildcard-PID and
+    //      usage_page=0xFFFF rows from the protocol table are not matched here.
+    for (vid_hex, pid_hex, page_hex, usage_hex, name) in vov_core::protocols::sinowealth::ROWS {
+        let (Ok(vid), Ok(pid)) = (u16::from_str_radix(vid_hex, 16), u16::from_str_radix(pid_hex, 16)) else {
+            continue;
+        };
+        let Ok(page) = vov_core::protocols::adapter::parse_u16(page_hex) else { continue; };
+        let Ok(usage) = vov_core::protocols::adapter::parse_u16(usage_hex) else { continue; };
+        for info in &collections {
+            if consumed.contains(&info.path)
+                || info.vid != vid
+                || info.pid != pid
+                || info.feature_len < 64
+                || info.feature_len > 128
+            {
+                continue;
+            }
+            if page != 0 && info.usage_page != page {
+                continue;
+            }
+            if usage != 0 && info.usage != usage {
+                continue;
+            }
+            match crate::sinowealth_io::query(info) {
+                Ok(reading) => {
+                    devices.push(Candidate {
+                        id: format!(
+                            "hid-{:04x}-{:04x}-{:04x}-{}",
+                            info.vid, info.pid, info.usage_page, info.usage
+                        ),
+                        vidpid: info.vidpid(),
+                        product: if info.product.is_empty() {
+                            name.to_string()
+                        } else {
+                            info.product.clone()
+                        },
+                        name_zh: name.to_string(),
+                        name_en: name.to_string(),
+                        instance: info.key.clone(),
+                        protocol: "sinowealth".to_string(),
+                        kind: "mouse".to_string(),
+                        conn: "rf".to_string(),
+                        battery: Some(reading.battery as i32),
+                        charge_flag: reading.charging,
+                        trust: "documented".to_string(),
+                        connected: true,
+                        sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                        note: reading.note,
+                    });
+                    consumed.insert(info.path.clone());
+                    break;
+                }
+                Err(error) => errors.push(format!("sinowealth {}: {error}", info.label())),
             }
         }
     }
