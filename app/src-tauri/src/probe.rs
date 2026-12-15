@@ -438,6 +438,8 @@ fn provider_label(protocol: &str) -> String {
         "hyperx-flight2" => "HyperX Cloud Flight 2 · FF90 passive (read-only)".to_string(),
         "corsair-bragi" => "Corsair Bragi · 65-byte GET 0x02 / 0x0F".to_string(),
         "corsair-headset-v2" => "Corsair Headset V2 · Bragi GET 0x0F / 0x10".to_string(),
+        "corsair-void-elite" => "Corsair Void family · FFC5 C9 64 status".to_string(),
+        "corsair-legacy-nxp" => "Corsair Legacy NXP · 64-byte 0E 50 read".to_string(),
         "aula-hfd" => "AULA · HFD AA10 / Sonix 20 01 / F99 MAX".to_string(),
         "aula-by" => "AULA BY · Report 0x13 20-byte".to_string(),
         "atk-nano" => "ATK / VXE · 0xFF05 V2".to_string(),
@@ -1843,6 +1845,18 @@ mod extended_tests {
             assert!(label.contains("ATK") && label.contains(needle), "{protocol}: {label}");
             assert_ne!(label, provider_label("unknown-protocol"));
         }
+    }
+
+    #[test]
+    fn new_corsair_family_provider_labels_are_distinct_and_visible() {
+        let elite = provider_label("corsair-void-elite");
+        let legacy = provider_label("corsair-legacy-nxp");
+        assert!(elite.contains("Corsair") && elite.contains("Void") && elite.contains("C9 64"));
+        assert!(legacy.contains("Corsair") && legacy.contains("Legacy NXP") && legacy.contains("0E 50"));
+        assert_ne!(elite, provider_label("corsair-headset-v2"));
+        assert_ne!(legacy, provider_label("unknown-protocol"));
+        assert_eq!(brand_for("1B1C:FFFF", "Corsair Legacy NXP Wireless"), "corsair");
+        assert_eq!(brand_for("1B1C:0A55", "Corsair Void Elite Wireless"), "corsair");
     }
 
     /// The 39 Compx names and the builtin adapter rules must resolve through the

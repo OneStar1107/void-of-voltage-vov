@@ -22,6 +22,8 @@ pub mod asus_rog;
 pub mod compx;
 pub mod corsair_bragi;
 pub mod corsair_headset;
+pub mod corsair_legacy_nxp;
+pub mod corsair_void_elite;
 pub mod dareu_jm;
 pub mod eightbitdo;
 pub mod evision_kb;

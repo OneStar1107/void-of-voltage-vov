@@ -1270,6 +1270,37 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            if let Some(row) = vov_core::protocols::corsair_void_elite::ROWS.iter().find(|row| {
+                info.output_len >= vov_core::protocols::corsair_void_elite::MIN_OUTPUT_LEN
+                    && info.input_len >= vov_core::protocols::corsair_void_elite::MIN_INPUT_LEN
+                    && vov_core::protocols::corsair_void_elite::row_matches(
+                        row, info.vid, info.pid, info.usage_page, info.usage, &info.product,
+                    )
+            }) {
+                return Some(match crate::corsair_void_elite_io::query(row, &info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if info.output_len >= vov_core::protocols::corsair_legacy_nxp::OUTPUT_LEN
+                && info.input_len >= vov_core::protocols::corsair_legacy_nxp::MIN_INPUT_LEN
+                && vov_core::protocols::corsair_legacy_nxp::row_matches(
+                    info.vid, info.pid, info.usage_page, info.usage, &info.product,
+                )
+            {
+                return Some(match crate::corsair_legacy_nxp_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             let dareu_lower = info.product.to_ascii_lowercase();
             let is_dareu_jm = info.vid == vov_core::protocols::dareu_jm::VID
                 && info.usage_page == vov_core::protocols::dareu_jm::PAGE
@@ -4535,6 +4566,113 @@ pub fn scan() -> Scan {
         for info in matching {
             consumed.insert(info.path.clone());
         }
+    }
+
+    // 3.85 Corsair Void family (Void / Void Pro / Void Elite / HS70): exact
+    //      receiver PIDs from BatteryHub / HaloBattery / X-Battery plus the
+    //      FFC5:0001 collection and product guard. Octans' 0xFFFF wildcard row
+    //      is deliberately not probed. Only the read-only padded `C9 64` status
+    //      ask (and Octans' `00 C9 64` fallback) is sent. A recognized row
+    //      stays in the table with battery None when no usable level answers.
+    for row in vov_core::protocols::corsair_void_elite::ROWS {
+        for info in &collections {
+            if consumed.contains(&info.path)
+                || info.output_len < vov_core::protocols::corsair_void_elite::MIN_OUTPUT_LEN
+                || info.input_len < vov_core::protocols::corsair_void_elite::MIN_INPUT_LEN
+                || !vov_core::protocols::corsair_void_elite::row_matches(
+                    row, info.vid, info.pid, info.usage_page, info.usage, &info.product,
+                )
+            {
+                continue;
+            }
+            let (battery, charge_flag, note) = match crate::corsair_void_elite_io::query(row, info) {
+                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+                Err(error) => {
+                    errors.push(format!("corsair-void-elite {}: {error}", info.label()));
+                    (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+                }
+            };
+            devices.push(Candidate {
+                id: format!(
+                    "hid-{:04x}-{:04x}-{:04x}-{}",
+                    info.vid, info.pid, info.usage_page, info.usage
+                ),
+                vidpid: info.vidpid(),
+                product: if info.product.is_empty() {
+                    row.name.to_string()
+                } else {
+                    info.product.clone()
+                },
+                name_zh: row.name.to_string(),
+                name_en: row.name.to_string(),
+                instance: info.key.clone(),
+                protocol: vov_core::protocols::corsair_void_elite::ID.to_string(),
+                kind: row.kind.to_string(),
+                model_key: None,
+                conn: row.conn.to_string(),
+                battery,
+                charge_flag,
+                trust: "documented".to_string(),
+                connected: true,
+                sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+                note,
+            });
+            consumed.insert(info.path.clone());
+            break;
+        }
+    }
+
+    // 3.86 Corsair Legacy NXP wireless mouse: Octans VAR_CORSAIR_LEGACY_NXP
+    //      row is actual PID 0xFFFF on FFC0:0000 (64-byte output, report id
+    //      0x0E). It is admitted only with a non-empty Corsair mouse product
+    //      keyword guard, never as an undiscriminating VID wildcard. One
+    //      read-only 64-byte `0E 50 ...` ask, bounded three attempts; coarse
+    //      status enum only (5/10/30/60/90/100). Failed rows keep battery None.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || info.output_len < vov_core::protocols::corsair_legacy_nxp::OUTPUT_LEN
+            || info.input_len < vov_core::protocols::corsair_legacy_nxp::MIN_INPUT_LEN
+            || !vov_core::protocols::corsair_legacy_nxp::row_matches(
+                info.vid, info.pid, info.usage_page, info.usage, &info.product,
+            )
+        {
+            continue;
+        }
+        let row_name = "Corsair Legacy NXP Wireless";
+        let (battery, charge_flag, note) = match crate::corsair_legacy_nxp_io::query(info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("corsair-legacy-nxp {}: {error}", info.label()));
+                (None, None, format!("{row_name} recognised; battery query did not answer: {error}"))
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() {
+                row_name.to_string()
+            } else {
+                info.product.clone()
+            },
+            name_zh: row_name.to_string(),
+            name_en: row_name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::corsair_legacy_nxp::ID.to_string(),
+            kind: "mouse".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "estimated".to_string(),
+            connected: true,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+        break;
     }
 
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
