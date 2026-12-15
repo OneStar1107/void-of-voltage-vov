@@ -41,7 +41,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .margin nav a.on { color: var(--ink); border-bottom-color: var(--line2); }
 .margin nav a.on b { color: var(--red); }
 .mt-foot { margin-top: auto; font: 400 10.5px/1.9 var(--sans); color: var(--mut2); border-top: 1px solid var(--line); padding-top: 12px; }
-.docscroll { overflow: auto; scrollbar-color: #d5d5cf transparent; }
+.docscroll { overflow: auto; }
 .doc { max-width: 650px; margin: 0 auto; padding: 20px 30px 48px; }
 .lead { font: italic 400 14.5px/1.8 var(--serif); color: #3a3a38; margin: 6px 0 10px; }
 .ch { border-top: 1px solid var(--line2); padding: 18px 0 22px; }

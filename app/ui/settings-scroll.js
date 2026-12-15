@@ -1,7 +1,8 @@
 /* VOV · settings scrollbar
  *
- * A skinnable scroll indicator for the two settings skins: AURORA paints a glass
- * capsule, PORCELAIN a block of ink on a hairline rule. The native bar is hidden
+ * A skinnable scroll indicator for the two settings skins and the AI adapter
+ * assistant: AURORA paints a glass capsule, PORCELAIN a block of ink on a
+ * hairline rule. The native bar is hidden
  * because its arrow buttons have no place in either skin and its lane cost a
  * column of width; this replaces it without changing how scrolling feels.
  *
@@ -39,7 +40,25 @@
   /* Reduced motion: a wheel notch lands where it was asked to land. The glide
      is decoration, and decoration is exactly what the preference opts out of. */
   function still() {
-    return !!(window.RP && RP.reduceMotion && RP.reduceMotion());
+    if (window.RP && RP.reduceMotion) return !!RP.reduceMotion();
+    /* The AI adapter pages do not load rp.js: follow the system preference. */
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (err) { return false; }
+  }
+
+  /* A wheel over a scrollable child (a long prompt textarea, the rule list)
+     belongs to that child until it reaches its end; only then does the page
+     take over. Without this the adapter page's prompt boxes would refuse to
+     scroll while the outer page moved. */
+  function nestedScroll(host, target, dy) {
+    for (var el = target; el && el !== host; el = el.parentElement) {
+      if (el.nodeType !== 1) continue;
+      if (el.scrollHeight <= el.clientHeight + 1) continue;
+      var oy = '';
+      try { oy = getComputedStyle(el).overflowY; } catch (err) { oy = ''; }
+      if (oy !== 'auto' && oy !== 'scroll' && oy !== 'overlay') continue;
+      if (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) return true;
+    }
+    return false;
   }
 
   function smoothWheel(host) {
@@ -65,6 +84,7 @@
       if (!e.deltaY || e.ctrlKey) return;
       var span = max();
       if (span <= 1) return;
+      if (nestedScroll(host, e.target, e.deltaY)) return;
       var unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? host.clientHeight : 1);
       /* Touchpads send many small deltas: easing those would feel laggy, so let
          the browser scroll them natively and only ease real wheel notches. */

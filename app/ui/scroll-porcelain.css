@@ -1,0 +1,14 @@
+/* ---------- scrollbar: a printed margin rule, no arrows ----------
+   The native bar is off and settings-scroll.js paints the two parts: a hairline
+   rule inset from both ends, and a block of ink that rides on it. The block is
+   proportional to the content, like a native thumb. No arrows, no rounding, and
+   the lane takes no layout width: the document keeps its margin. Shared by the
+   settings window and the AI adapter assistant.
+   ---------- */
+.sbx{scrollbar-width:none}
+.sbx::-webkit-scrollbar{width:0;height:0}
+.sb-rail{position:fixed;width:8px;z-index:60;pointer-events:none}
+.sb-rail:before{content:"";position:absolute;left:3.5px;top:0;bottom:0;width:1px;background:var(--line)}
+.sb-rail.on:before{background:var(--line2)}
+.sb-thumb{position:absolute;left:2px;top:0;width:4px;background:rgba(20,20,20,.5);pointer-events:auto;cursor:grab;transition:background var(--t)}
+.sb-thumb:hover,.sb-thumb.drag{background:var(--ink);cursor:grabbing}

@@ -1,0 +1,8 @@
+/* VOV · scrollbar · VOID
+   Shared by the settings window and the AI adapter assistant: the native
+   Windows bar stays 8px wide with a transparent track, a square grey thumb
+   and a brighter thumb on hover. */
+.doc::-webkit-scrollbar { width: 8px; }
+.doc::-webkit-scrollbar-track { background: transparent; }
+.doc::-webkit-scrollbar-thumb { background: var(--mut2); border-radius: 0; }
+.doc::-webkit-scrollbar-thumb:hover { background: var(--mut); }

@@ -227,7 +227,19 @@
     }).catch(function (error) { status('删除调用失败：' + error, 'bad'); });
   }
 
+  /* The scrollbar is the current skin's settings scrollbar: VOID keeps the
+     native 8px square bar through CSS alone; AURORA and PORCELAIN attach the
+     shared settings-scroll.js overlay (same rail, thumb and geometry). */
+  function wireScrollbar() {
+    var skin = document.body && document.body.getAttribute('data-skin');
+    if (!window.VOVScroll || !skin) return;
+    var host = skin === 'aurora' ? document.querySelector('.pane')
+      : skin === 'porcelain' ? document.querySelector('.docscroll') : null;
+    if (host) VOVScroll.attach(host, skin);
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
+    wireScrollbar();
     if (!invoke) { status('当前页面不在 Tauri 外壳里，无法调用后端。', 'bad'); return; }
     $('candidate').addEventListener('change', pickCandidate);
     $('generate').addEventListener('click', generate);

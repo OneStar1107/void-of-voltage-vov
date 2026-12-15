@@ -385,6 +385,45 @@ const wiredRules = [
 ];
 check('wired-power-flows-everywhere', wiredRules.every(([, ok]) => ok), wiredRules.filter(([, ok]) => !ok).map(([name]) => name));
 
+/* 9. scrollbars are the settings scrollbar on every adapter skin ------------- */
+/* The AI adapter assistant used to paint a native bar with its own dim colours.
+   The owner asked for the current skin's settings bar: VOID's 8px square native
+   bar, AURORA's glass capsule and PORCELAIN's printed margin rule. Each skin now
+   has one shared scroll-*.css read by both windows, and AURORA / PORCELAIN attach
+   the same settings-scroll.js overlay. This gate turns a one-window restyle into
+   a red build. */
+const SCROLL_PARITY = [
+  ['void', '.doc', 'scroll-void.css', /\.doc::-webkit-scrollbar\s*\{\s*width:\s*8px;?\s*\}/, ['--mut2', 'border-radius: 0', '--mut']],
+  ['aurora', '.pane', 'scroll-aurora.css', /\.sb-rail\s*\{[^}]*width:\s*9px/, ['width: 7px;', 'border-radius: 999px', 'rgba(29, 29, 31, .2)', '.sb-thumb.drag']],
+  ['porcelain', '.docscroll', 'scroll-porcelain.css', /\.sb-rail\{[^}]*width:8px/, ['width:4px', 'var(--line2)', 'var(--ink)']]
+];
+const scrollProblems = [];
+const adaptJs = code(readUI('adapt.js'));
+for (const [skin, host, cssName, railRx, tokens] of SCROLL_PARITY) {
+  const settingsHtmlText = readUI('settings-' + skin + '.html');
+  const adaptHtmlText = readUI('adapt-' + skin + '.html');
+  for (const [who, text] of [['settings-' + skin + '.html', settingsHtmlText], ['adapt-' + skin + '.html', adaptHtmlText]]) {
+    if (!text.includes('href="' + cssName + '"')) scrollProblems.push(who + ' does not load ' + cssName);
+  }
+  if (!uiFiles.includes(cssName)) { scrollProblems.push('missing ' + cssName); continue; }
+  const cssText = readUI(cssName);
+  if (!railRx.test(cssText)) scrollProblems.push(cssName + ' lost the ' + skin + ' rail style');
+  for (const token of tokens) if (!cssText.includes(token)) scrollProblems.push(cssName + ' missing ' + token);
+  const skinCss = readUI('settings-' + skin + '.css') + readUI('adapt-' + skin + '.css');
+  if (/scrollbar-color\s*:/.test(skinCss)) scrollProblems.push(skin + ' CSS sets scrollbar-color, which overrides the shared bar');
+  const privateRule = /\.sb-(rail|thumb)/.test(skinCss) || (skin === 'void' ? /\.doc::-webkit-scrollbar/.test(skinCss) : false);
+  if (privateRule) scrollProblems.push(skin + ' CSS keeps a private scrollbar rule instead of the shared file');
+  if (skin !== 'void') {
+    if (!adaptHtmlText.includes('src="settings-scroll.js"')) scrollProblems.push('adapt-' + skin + '.html does not load settings-scroll.js');
+    if (!/VOVScroll\.attach\(host,\s*skin\)/.test(adaptJs) || !adaptJs.includes("querySelector('" + host + "')")) {
+      scrollProblems.push('adapt.js does not attach VOVScroll to ' + host + ' for ' + skin);
+    }
+  }
+}
+if (!adaptJs.includes('wireScrollbar()')) scrollProblems.push('adapt.js never calls wireScrollbar()');
+if (!readUI('settings-scroll.js').includes('nestedScroll(host, e.target, e.deltaY)')) scrollProblems.push('settings-scroll.js lost the nested scroller guard');
+check('adapt-scrollbars-are-settings-scrollbars', scrollProblems.length === 0, scrollProblems);
+
 /* report ----------------------------------------------------------------- */
 let failed = 0;
 for (const r of results) {
