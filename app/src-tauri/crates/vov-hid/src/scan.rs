@@ -866,8 +866,9 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                 Err(_) => None,
             });
         }
-        // SteelSeries A-tier rows include wildcard usage and interface limits,
-        // so several collections may share this page. Try every registered
+        // SteelSeries rows (VID 1038) include wildcard usage, interface limits,
+        // 8/31/64-byte variants, link-gated two-step variants and two
+        // reply-identified 1038:FFFF wildcard rows. Try every matching
         // collection for this receiver and return the first answer.
         if vid == 0x1038 {
             let mut matched = false;
@@ -875,16 +876,15 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                 if info.vid != vid || info.pid != pid || info.usage_page != page {
                     continue;
                 }
-                let Some(row) = crate::steelseries_io::row_for(&info) else {
-                    continue;
-                };
-                matched = true;
-                if let Ok(reading) = crate::steelseries_io::query(row, &info) {
-                    return Some(QuickReading {
-                        battery: Some(reading.battery as i32),
-                        charge: reading.charging,
-                        connected: true,
-                    });
+                if let Some(result) = crate::steelseries_io::query_any(&info) {
+                    matched = true;
+                    if let Ok(reading) = result {
+                        return Some(QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        });
+                    }
                 }
             }
             if matched {
@@ -2088,6 +2088,85 @@ fn eightbitdo_dongle_candidate(
         sampled_at_ms,
         note,
     })
+}
+
+/// One SteelSeries candidate from an answered row; `battery: None` keeps a
+/// recognised collection visible with "—" when its query did not answer.
+fn steelseries_candidate(
+    info: &hid::DeviceInfo,
+    row: &vov_core::protocols::steelseries::Row,
+    battery: Option<i32>,
+    charge_flag: Option<bool>,
+    note: String,
+) -> Candidate {
+    Candidate {
+        id: format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        ),
+        vidpid: info.vidpid(),
+        product: if info.product.is_empty() {
+            row.name.to_string()
+        } else {
+            info.product.clone()
+        },
+        name_zh: row.name.to_string(),
+        name_en: row.name.to_string(),
+        instance: info.key.clone(),
+        protocol: vov_core::protocols::steelseries::ID.to_string(),
+        kind: row.kind.to_string(),
+        model_key: None,
+        conn: "rf".to_string(),
+        battery,
+        charge_flag,
+        trust: "documented".to_string(),
+        connected: true,
+        sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+        note,
+    }
+}
+
+/// Turn one SteelSeries query outcome into a candidate plus the optional error
+/// line. A recognised row whose query failed keeps its row with no level ("—").
+fn steelseries_candidate_from(
+    info: &hid::DeviceInfo,
+    row: &vov_core::protocols::steelseries::Row,
+    result: Result<Reading, String>,
+    wildcard: bool,
+) -> (Candidate, Option<String>) {
+    match result {
+        Ok(reading) => (
+            steelseries_candidate(
+                info,
+                row,
+                Some(reading.battery as i32),
+                reading.charging,
+                reading.note,
+            ),
+            None,
+        ),
+        Err(error) => {
+            let origin = if wildcard {
+                "recognised from its reply"
+            } else {
+                "recognised"
+            };
+            (
+                steelseries_candidate(
+                    info,
+                    row,
+                    None,
+                    None,
+                    format!("{} {origin}; battery query did not answer: {error}", row.name),
+                ),
+                Some(format!(
+                    "steelseries{} {}: {error}",
+                    if wildcard { " wildcard" } else { "" },
+                    info.label()
+                )),
+            )
+        }
+    }
 }
 
 pub fn scan() -> Scan {
@@ -3573,15 +3652,18 @@ pub fn scan() -> Scan {
         consumed.insert(info.path.clone());
     }
 
-    // 3.71 SteelSeries 2.4G receivers/mice (VID 1038): A-tier exact-PID rows,
-    //      one fixed 64-byte output status query per variant. The two 1038:FFFF
-    //      wildcard rows (NOVA7, AEROX) are deliberately not registered: they
-    //      share the same HID keys and need reply-based separation first.
+    // 3.71 SteelSeries 2.4G receivers/mice/keyboards/headsets (VID 1038):
+    //      exact-PID rows across tier A (one 64-byte query), tier B (special
+    //      single-step branches with 8/31-byte minimums) and tier C (link-gated
+    //      two-step branches). The same output-length gate Octans applies is
+    //      kept here; a recognised collection whose query fails still becomes a
+    //      candidate with no level ("—").
     for row in vov_core::protocols::steelseries::ROWS {
-        let mut failure: Option<(&hid::DeviceInfo, String)> = None;
+        let mut failure: Option<(&hid::DeviceInfo, Result<Reading, String>)> = None;
         for info in &collections {
             if consumed.contains(&info.path)
-                || info.output_len < 64
+                || (info.output_len as usize)
+                    < vov_core::protocols::steelseries::min_output_len(row.variant)
                 || !vov_core::protocols::steelseries::row_matches(
                     row,
                     info.vid,
@@ -3593,73 +3675,61 @@ pub fn scan() -> Scan {
             {
                 continue;
             }
-            let (battery, charge_flag, note) = match crate::steelseries_io::query(row, info) {
-                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
-                Err(error) => {
-                    if failure.is_none() {
-                        failure = Some((info, error));
-                    }
-                    continue;
+            let result = crate::steelseries_io::query(row, info);
+            if result.is_err() {
+                if failure.is_none() {
+                    failure = Some((info, result));
                 }
-            };
-            devices.push(Candidate {
-                id: format!(
-                    "hid-{:04x}-{:04x}-{:04x}-{}",
-                    info.vid, info.pid, info.usage_page, info.usage
-                ),
-                vidpid: info.vidpid(),
-                product: if info.product.is_empty() {
-                    row.name.to_string()
-                } else {
-                    info.product.clone()
-                },
-                name_zh: row.name.to_string(),
-                name_en: row.name.to_string(),
-                instance: info.key.clone(),
-                protocol: vov_core::protocols::steelseries::ID.to_string(),
-                kind: row.kind.to_string(),
-                model_key: None,
-                conn: "rf".to_string(),
-                battery,
-                charge_flag,
-                trust: "documented".to_string(),
-                connected: true,
-                sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
-                note,
-            });
+                continue;
+            }
+            let (candidate, _) = steelseries_candidate_from(info, row, result, false);
+            devices.push(candidate);
             consumed.insert(info.path.clone());
             failure = None;
             break;
         }
-        if let Some((info, error)) = failure {
-            errors.push(format!("steelseries {}: {error}", info.label()));
-            devices.push(Candidate {
-                id: format!(
-                    "hid-{:04x}-{:04x}-{:04x}-{}",
-                    info.vid, info.pid, info.usage_page, info.usage
-                ),
-                vidpid: info.vidpid(),
-                product: if info.product.is_empty() {
-                    row.name.to_string()
-                } else {
-                    info.product.clone()
-                },
-                name_zh: row.name.to_string(),
-                name_en: row.name.to_string(),
-                instance: info.key.clone(),
-                protocol: vov_core::protocols::steelseries::ID.to_string(),
-                kind: row.kind.to_string(),
-                model_key: None,
-                conn: "rf".to_string(),
-                battery: None,
-                charge_flag: None,
-                trust: "documented".to_string(),
-                connected: true,
-                sampled_at_ms: None,
-                note: format!("{} recognised; battery query did not answer: {error}", row.name),
-            });
+        if let Some((info, result)) = failure {
+            let (candidate, error_line) = steelseries_candidate_from(info, row, result, false);
+            if let Some(line) = error_line {
+                errors.push(line);
+            }
+            devices.push(candidate);
             consumed.insert(info.path.clone());
         }
+    }
+
+    // 3.71b SteelSeries 1038:FFFF wildcard collections: Octans VAR_SS_NOVA7 and
+    //       VAR_SS_AEROX have the exact same HID key, so the model is proven by
+    //       the reply: NOVA7's 00 B0 is asked first when interface 3 matches,
+    //       then AEROX's 00 D2. A header-carrying reply (valid or offline) claims
+    //       the row; without proof no model is invented. Once a receiver is
+    //       claimed its other collections are not probed again, so one device
+    //       never produces two rows.
+    let mut wildcard_receivers: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || wildcard_receivers.contains(&info.key)
+            || info.vid != 0x1038
+            || info.pid != 0xFFFF
+            || info.usage_page != 0xFFC0
+        {
+            continue;
+        }
+        let Some(hit) = crate::steelseries_io::query_wildcard(info) else {
+            continue;
+        };
+        wildcard_receivers.insert(info.key.clone());
+        for other in &collections {
+            if other.key == info.key {
+                consumed.insert(other.path.clone());
+            }
+        }
+        let (candidate, error_line) =
+            steelseries_candidate_from(info, hit.row, hit.reading, true);
+        if let Some(line) = error_line {
+            errors.push(line);
+        }
+        devices.push(candidate);
     }
 
     // 3.72 Corsair Bragi / Slipstream 65-byte GET (K65 PLUS Wireless,
@@ -6141,5 +6211,78 @@ mod xinput_tests {
             );
         }
     }
-}
+    fn steelseries_info(pid: u16, page: u16, usage: u16, path: &str) -> hid::DeviceInfo {
+        hid::DeviceInfo {
+            path: path.to_string(),
+            key: path.to_string(),
+            vid: 0x1038,
+            pid,
+            product: String::new(),
+            usage_page: page,
+            usage,
+            input_len: 64,
+            output_len: 64,
+            feature_len: 0,
+            ..Default::default()
+        }
+    }
 
+    #[test]
+    fn steelseries_failed_query_keeps_the_recognised_row_with_no_level() {
+        let info = steelseries_info(0x1644, 0xFFC0, 0x0001, "hid#vid_1038&pid_1644&mi_03&col01#a");
+        let row = vov_core::protocols::steelseries::row_for(0x1038, 0x1644, 0xFFC0, 0x0001, Some(3))
+            .expect("apex row");
+        let (ok, error_line) = steelseries_candidate_from(
+            &info,
+            row,
+            Ok(Reading::new(75, Some(false), "level 75")),
+            false,
+        );
+        assert!(error_line.is_none());
+        assert_eq!(ok.id, "hid-1038-1644-ffc0-1");
+        assert_eq!(ok.vidpid, "1038:1644");
+        assert_eq!(ok.protocol, "steelseries");
+        assert_eq!(ok.kind, "keyboard");
+        assert_eq!(ok.conn, "rf");
+        assert_eq!(ok.name_en, "SteelSeries Apex Pro TKL 2.4G");
+        assert_eq!(ok.battery, Some(75));
+        assert_eq!(ok.charge_flag, Some(false));
+        assert!(ok.connected);
+        assert!(ok.sampled_at_ms.is_some());
+
+        let (failed, error_line) = steelseries_candidate_from(
+            &info,
+            row,
+            Err("E_STEELSERIES: device reports not linked".to_string()),
+            false,
+        );
+        assert_eq!(failed.id, ok.id, "the same row survives a failed query");
+        assert_eq!(failed.battery, None, "a failed query is never 0%");
+        assert_eq!(failed.charge_flag, None);
+        assert!(failed.connected, "the HID collection is present, so the row stays visible");
+        assert_eq!(failed.sampled_at_ms, None);
+        assert!(failed.note.contains("recognised") && failed.note.contains("did not answer"));
+        let line = error_line.expect("failure is reported in scan errors");
+        assert!(line.starts_with("steelseries ") && line.contains("1644"));
+
+        // A wildcard row proven only by its header keeps the model name and "—".
+        let info = steelseries_info(0xFFFF, 0xFFC0, 0x0001, "hid#vid_1038&pid_ffff&mi_03&col01#b");
+        let row =
+            vov_core::protocols::steelseries::wildcard_rows_for(0x1038, 0xFFFF, 0xFFC0, 0x0001, Some(3))
+                .into_iter()
+                .next()
+                .expect("nova7 wildcard row");
+        let (failed, error_line) = steelseries_candidate_from(
+            &info,
+            row,
+            Err("E_STEELSERIES: no battery level: SteelSeries NOVA7 link byte 0x02 is not 0x03".to_string()),
+            true,
+        );
+        assert_eq!(failed.name_en, "SteelSeries Arctis Nova 7");
+        assert_eq!(failed.kind, "headset");
+        assert_eq!(failed.battery, None);
+        assert!(failed.connected);
+        assert!(failed.note.contains("recognised from its reply"));
+        assert!(error_line.expect("error line").starts_with("steelseries wildcard "));
+    }
+}

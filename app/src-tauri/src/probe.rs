@@ -449,7 +449,7 @@ fn provider_label(protocol: &str) -> String {
         "vgn-kc2" => "VGN kc2 · B3 06".to_string(),
         "mchose-glw" => "MCHOSE · G87 V2 GLW config".to_string(),
         "razer-90b" => "Razer · 90-byte feature report".to_string(),
-        "steelseries" => "SteelSeries · 64-byte output query".to_string(),
+        "steelseries" => "SteelSeries · 2.4G output status (single / two-step)".to_string(),
         "rapoo" => "Rapoo · 24AE 被动接收（不发送命令）".to_string(),
         "sony-inzone" => "Sony INZONE · HCI 64-byte Report 0x02".to_string(),
         "shanwan" => "ShanWan 手柄 · 仅识别（无公开电量协议）".to_string(),
@@ -1843,6 +1843,15 @@ mod extended_tests {
             assert!(label.contains("ATK") && label.contains(needle), "{protocol}: {label}");
             assert_ne!(label, provider_label("unknown-protocol"));
         }
+    }
+
+    #[test]
+    fn steelseries_provider_label_covers_single_and_two_step_families() {
+        let label = provider_label("steelseries");
+        assert!(label.contains("SteelSeries"), "{label}");
+        assert!(label.contains("2.4G"), "{label}");
+        assert!(label.contains("two-step"), "{label}");
+        assert_ne!(label, provider_label("unknown-protocol"));
     }
 
     /// The 39 Compx names and the builtin adapter rules must resolve through the
