@@ -895,6 +895,21 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            if vov_core::protocols::hyperx_flight2::eligible(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                info.input_len,
+            ) {
+                return Some(match crate::hyperx_flight2_io::observe(&info) {
+                    Ok(Some(observation)) => QuickReading {
+                        battery: Some(observation.reading.battery as i32),
+                        charge: observation.reading.charging,
+                        connected: true,
+                    },
+                    _ => QuickReading { battery: None, charge: None, connected: false },                });
+            }
             if info.output_len == 0 {
                 continue;
             }
@@ -1008,6 +1023,25 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
             {
                 return Some(match crate::aula_by_io::query(&info) {
                     Ok((reading, _)) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if vov_core::protocols::hyperx_alpha_wireless::eligible(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                info.input_len,
+                info.output_len,
+                info.feature_len,
+                &info.path,
+            ) {
+                return Some(match crate::hyperx_alpha_wireless_io::query(&info) {
+                    Ok(reading) => QuickReading {
                         battery: Some(reading.battery as i32),
                         charge: reading.charging,
                         connected: true,
@@ -1331,6 +1365,66 @@ fn rapoo_choices<'a>(
         .collect()
 }
 
+/// Exactly one strictly admitted Cloud Alpha Wireless collection per physical
+/// receiver. Multiple matching slices are ambiguous and nothing is queried.
+fn hyperx_alpha_unique<'a>(
+    group: &[&'a hid::DeviceInfo],
+) -> Result<&'a hid::DeviceInfo, String> {
+    let mut found = group.iter().copied().filter(|info| {
+        vov_core::protocols::hyperx_alpha_wireless::eligible(
+            info.vid,
+            info.pid,
+            info.usage_page,
+            info.usage,
+            info.input_len,
+            info.output_len,
+            info.feature_len,
+            &info.path,
+        )
+    });
+    let Some(first) = found.next() else {
+        return Err("no FF43:0202 mi_03 col01 31-byte collection with feature_len 0 (need exactly one); not queried".to_string());
+    };
+    if found.next().is_some() {
+        return Err("multiple eligible FF43:0202 31-byte collections (need exactly one); not queried".to_string());
+    }
+    Ok(first)
+}
+
+/// Exactly one strictly admitted Cloud Flight 2 passive collection per physical
+/// receiver. Other nodes are never opened, and an ambiguous receiver is silent.
+fn hyperx_flight2_unique<'a>(
+    group: &[&'a hid::DeviceInfo],
+) -> Result<&'a hid::DeviceInfo, String> {
+    let mut found = group.iter().copied().filter(|info| {
+        vov_core::protocols::hyperx_flight2::eligible(
+            info.vid,
+            info.pid,
+            info.usage_page,
+            info.usage,
+            info.input_len,
+        )
+    });
+    let Some(first) = found.next() else {
+        return Err("no FF90:FF00 64-byte input collection (need exactly one); listener not opened".to_string());
+    };
+    if found.next().is_some() {
+        return Err("multiple eligible FF90:FF00 64-byte collections (need exactly one); listener not opened".to_string());
+    }
+    Ok(first)
+}
+
+/// Physical identity for the new HyperX rows: drop the composite interface
+/// segment as well as collections, so an audio interface and the vendor
+/// interface of one dongle produce one row, while two dongles stay apart.
+fn hyperx_physical_key(key: &str) -> String {
+    let cut = receiver_key(key);
+    cut.split('&')
+        .filter(|part| !part.starts_with("mi_"))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
 pub fn scan() -> Scan {
     let started = Instant::now();
     let mut devices = Vec::new();
@@ -1340,6 +1434,10 @@ pub fn scan() -> Scan {
     // reports queued by Windows are not lost; close handles whose collection
     // is no longer enumerated.
     crate::rapoo_io::reap(collections.iter().map(|info| info.path.as_str()));
+    // The HyperX Cloud Flight 2 dongle pushes a ~70 Hz heartbeat and drops state
+    // frames when nobody drains its input ring, so its read-only listener is
+    // also persistent across scans and reaped when the collection disappears.
+    crate::hyperx_flight2_io::reap(collections.iter().map(|info| info.path.as_str()));
     // Collections already answered by a vendor driver; the standard battery
     // strength field and adapter rules never create a second row for them.
     let mut consumed: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -3167,6 +3265,190 @@ pub fn scan() -> Scan {
     }
 
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
+
+    // 3.75 HyperX remaining families with independent protocol modules:
+    //      Cloud Alpha Wireless (03F0:098D, FF43:0202, 31-byte gated query with
+    //      a mandatory final link re-check) and Cloud Flight 2 (03F0:0AC1,
+    //      FF90:FF00, 64-byte passive push with a persistent read-only drain).
+    //      Known PIDs always produce a row, even when the guarded collection is
+    //      absent or no reading is available: battery stays None so the UI shows
+    //      a dash rather than inventing 0%.
+    {
+        use vov_core::protocols::{hyperx_alpha_wireless as alpha, hyperx_flight2 as f2};
+        let mut alpha_groups: std::collections::BTreeMap<String, Vec<&hid::DeviceInfo>> =
+            std::collections::BTreeMap::new();
+        for info in &collections {
+            if info.vid == alpha::VID
+                && info.pid == alpha::PID
+                && info.usage_page >= 0xFF00
+                && !consumed.contains(&info.path)
+            {
+                alpha_groups
+                    .entry(hyperx_physical_key(&info.key))
+                    .or_default()
+                    .push(info);
+            }
+        }
+        for related in alpha_groups.values() {
+            let Some(first) = related.first().copied() else { continue };
+            let vidpid = first.vidpid();
+            if devices.iter().any(|device| {
+                device.connected
+                    && device.vidpid.eq_ignore_ascii_case(&vidpid)
+                    && device.kind == "headset"
+                    && hyperx_physical_key(&device.instance) == hyperx_physical_key(&first.key)
+            }) {
+                for info in related { consumed.insert(info.path.clone()); }
+                continue;
+            }
+            let representative = related
+                .iter()
+                .copied()
+                .find(|info| info.usage_page == alpha::PAGE && info.usage == alpha::USAGE)
+                .unwrap_or(first);
+            let (battery, charge_flag, note) = match hyperx_alpha_unique(related) {
+                Ok(info) => match crate::hyperx_alpha_wireless_io::query(info) {
+                    Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+                    Err(error) => {
+                        errors.push(format!("hyperx-alpha-wireless {}: {error}", info.label()));
+                        (
+                            None,
+                            None,
+                            format!("{} recognised; battery query did not publish: {error}", alpha::NAME),
+                        )
+                    }
+                },
+                Err(reason) => {
+                    errors.push(format!(
+                        "hyperx-alpha-wireless {}: {reason}",
+                        representative.label()
+                    ));
+                    (None, None, format!("{} recognised; {reason}", alpha::NAME))
+                }
+            };
+            devices.push(Candidate {
+                id: format!(
+                    "hid-{:04x}-{:04x}-{:04x}-{}",
+                    representative.vid, representative.pid, representative.usage_page, representative.usage
+                ),
+                vidpid,
+                product: if representative.product.is_empty() {
+                    alpha::NAME.to_string()
+                } else {
+                    representative.product.clone()
+                },
+                name_zh: alpha::NAME.to_string(),
+                name_en: alpha::NAME.to_string(),
+                instance: representative.key.clone(),
+                protocol: "hyperx-alpha-wireless".to_string(),
+                kind: "headset".to_string(),
+                model_key: None,
+                conn: "rf".to_string(),
+                battery,
+                charge_flag,
+                trust: "documented".to_string(),
+                connected: true,
+                sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+                note,
+            });
+            for info in related { consumed.insert(info.path.clone()); }
+        }
+
+        let mut flight2_groups: std::collections::BTreeMap<String, Vec<&hid::DeviceInfo>> =
+            std::collections::BTreeMap::new();
+        for info in &collections {
+            if info.vid == f2::VID
+                && info.pid == f2::PID
+                && info.usage_page >= 0xFF00
+                && !consumed.contains(&info.path)
+            {
+                flight2_groups
+                    .entry(hyperx_physical_key(&info.key))
+                    .or_default()
+                    .push(info);
+            }
+        }
+        for related in flight2_groups.values() {
+            let Some(first) = related.first().copied() else { continue };
+            let vidpid = first.vidpid();
+            if devices.iter().any(|device| {
+                device.connected
+                    && device.vidpid.eq_ignore_ascii_case(&vidpid)
+                    && device.kind == "headset"
+                    && hyperx_physical_key(&device.instance) == hyperx_physical_key(&first.key)
+            }) {
+                for info in related { consumed.insert(info.path.clone()); }
+                continue;
+            }
+            let representative = related
+                .iter()
+                .copied()
+                .find(|info| {
+                    f2::eligible(info.vid, info.pid, info.usage_page, info.usage, info.input_len)
+                })
+                .unwrap_or(first);
+            let outcome = match hyperx_flight2_unique(related) {
+                Ok(info) => crate::hyperx_flight2_io::observe(info),
+                Err(reason) => Err(reason),
+            };
+            let (battery, charge_flag, connected, sampled_at_ms, note) = match outcome {
+                Ok(Some(observation)) => (
+                    Some(observation.reading.battery as i32),
+                    observation.reading.charging,
+                    true,
+                    observation.measured_at_ms,
+                    observation.reading.note,
+                ),
+                Ok(None) => (
+                    None,
+                    None,
+                    false,
+                    None,
+                    format!(
+                        "{} recognised; read-only listener active, waiting for a level frame (heartbeat ignored)",
+                        f2::NAME
+                    ),
+                ),
+                Err(error) => {
+                    errors.push(format!("hyperx-flight2 {}: {error}", representative.label()));
+                    (
+                        None,
+                        None,
+                        false,
+                        None,
+                        format!("{} recognised; passive listener unavailable: {error}", f2::NAME),
+                    )
+                }
+            };
+            devices.push(Candidate {
+                id: format!(
+                    "hid-{:04x}-{:04x}-{:04x}-{}",
+                    representative.vid, representative.pid, representative.usage_page, representative.usage
+                ),
+                vidpid,
+                product: if representative.product.is_empty() {
+                    f2::NAME.to_string()
+                } else {
+                    representative.product.clone()
+                },
+                name_zh: f2::NAME.to_string(),
+                name_en: f2::NAME.to_string(),
+                instance: representative.key.clone(),
+                protocol: "hyperx-flight2".to_string(),
+                kind: "headset".to_string(),
+                model_key: None,
+                conn: "rf".to_string(),
+                battery,
+                charge_flag,
+                trust: "documented".to_string(),
+                connected,
+                sampled_at_ms,
+                note,
+            });
+            for info in related { consumed.insert(info.path.clone()); }
+        }
+    }
+
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
     for rule in &rules {
@@ -4077,4 +4359,67 @@ mod tests {
         // No wildcard: an unknown PID never matches even on FF00:0002.
         assert!(rapoo_choices(&[&nrf], 0xFFFF).is_empty());
         assert!(rapoo_choices(&[&nrf], 0x1849).is_empty());    }
+
+    #[test]
+    fn hyperx_physical_key_collapses_interfaces_but_keeps_receivers_apart() {
+        let vendor = "hid#vid_03f0&pid_098d&mi_03&7abc&0&0000";
+        let audio = "hid#vid_03f0&pid_098d&mi_00&7abc&0&0000";
+        let other = "hid#vid_03f0&pid_098d&mi_03&8def&0&0000";
+        assert_eq!(hyperx_physical_key(vendor), hyperx_physical_key(audio));
+        assert_ne!(hyperx_physical_key(vendor), hyperx_physical_key(other));
+    }
+
+    #[test]
+    fn hyperx_extended_families_require_a_unique_gated_collection() {
+        let alpha = hid_info(
+            0x03F0,
+            0x098D,
+            0xFF43,
+            0x0202,
+            31,
+            31,
+            "HyperX Cloud Alpha Wireless",
+            r"\\?\hid#vid_03f0&pid_098d&mi_03&col01#a",
+            "alpha-a",
+        );
+        assert!(hyperx_alpha_unique(&[&alpha]).is_ok());
+        let mut wrong_interface = alpha.clone();
+        wrong_interface.path = r"\\?\hid#vid_03f0&pid_098d&mi_02&col01#a".to_string();
+        assert!(hyperx_alpha_unique(&[&wrong_interface]).is_err());
+        let mut wrong_collection = alpha.clone();
+        wrong_collection.path = r"\\?\hid#vid_03f0&pid_098d&mi_03&col02#a".to_string();
+        assert!(hyperx_alpha_unique(&[&wrong_collection]).is_err());
+        let mut wrong_feature = alpha.clone();
+        wrong_feature.feature_len = 2;
+        assert!(hyperx_alpha_unique(&[&wrong_feature]).is_err());
+        let mut wrong_length = alpha.clone();
+        wrong_length.output_len = 32;
+        assert!(hyperx_alpha_unique(&[&wrong_length]).is_err());
+        let twin = alpha.clone();
+        assert!(hyperx_alpha_unique(&[&alpha, &twin]).is_err(), "ambiguity must not send");
+
+        let flight2 = hid_info(
+            0x03F0,
+            0x0AC1,
+            0xFF90,
+            0xFF00,
+            64,
+            0,
+            "HyperX Cloud Flight 2",
+            r"\\?\hid#vid_03f0&pid_0ac1&mi_02&col01#a",
+            "flight2-a",
+        );
+        assert!(hyperx_flight2_unique(&[&flight2]).is_ok());
+        let mut short = flight2.clone();
+        short.input_len = 63;
+        assert!(hyperx_flight2_unique(&[&short]).is_err());
+        let mut sibling = flight2.clone();
+        sibling.usage = 0x0001;
+        assert!(hyperx_flight2_unique(&[&sibling]).is_err());
+        let mut wrong_page = flight2.clone();
+        wrong_page.usage_page = 0xFF43;
+        assert!(hyperx_flight2_unique(&[&wrong_page]).is_err());
+        let twin = flight2.clone();
+        assert!(hyperx_flight2_unique(&[&flight2, &twin]).is_err());
+    }
 }
