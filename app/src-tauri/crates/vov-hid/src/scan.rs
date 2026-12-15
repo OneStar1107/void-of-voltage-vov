@@ -160,6 +160,28 @@ fn kind_from_name(name: &str) -> &'static str {
     "unknown"
 }
 
+/// Device kind from the HID top-level collection usage, the OS's own signal of
+/// what a collection is. Used when the product string has no useful word
+/// (e.g. "USB Receiver" or a short vendor code).
+fn kind_from_collection(usage_page: u16, usage: u16, name: &str) -> &'static str {
+    let by_name = kind_from_name(name);
+    if by_name != "unknown" {
+        return by_name;
+    }
+    match (usage_page, usage) {
+        (0x0001, 0x0001) | (0x0001, 0x0002) => "mouse",
+        (0x0001, 0x0006) | (0x0001, 0x0007) => "keyboard",
+        (0x0001, 0x0004) | (0x0001, 0x0005) | (0x0001, 0x0008) => "gamepad",
+        (0x000C, _) => "headset",
+        _ => "unknown",
+    }
+}
+
+/// Public alias used by the AI adaptation assistant candidate list.
+pub fn kind_for_collection(usage_page: u16, usage: u16, name: &str) -> &'static str {
+    kind_from_collection(usage_page, usage, name)
+}
+
 /// Bluetooth SIG profile ids that make a paired device a peripheral VOV cares
 /// about: HID over GATT, and the audio profiles a headset publishes.
 fn peripheral_profile(services: &[u16]) -> bool {
@@ -474,6 +496,41 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
             };
         }
     }
+    // Adapter-rule rows: republish the rule's single query on wake/watch polls.
+    if id.starts_with("adp-") {
+        let parts: Vec<&str> = id.rsplitn(5, '-').collect();
+        if parts.len() == 5 {
+            let rule_id = parts[4].strip_prefix("adp-").unwrap_or(parts[4]);
+            let rules = crate::adapter::load_rules();
+            if let Some(rule) = rules.iter().find(|rule| rule.id == rule_id) {
+                let (Ok(usage), Ok(page), Ok(pid), Ok(vid)) = (
+                    u16::from_str_radix(parts[0], 16),
+                    u16::from_str_radix(parts[1], 16),
+                    u16::from_str_radix(parts[2], 16),
+                    u16::from_str_radix(parts[3], 16),
+                ) else {
+                    return None;
+                };
+                for info in hid::list() {
+                    if info.vid == vid
+                        && info.pid == pid
+                        && info.usage_page == page
+                        && info.usage == usage
+                    {
+                        return Some(match crate::adapter::query_rule(rule, &info) {
+                            Ok(reading) => QuickReading {
+                                battery: Some(reading.battery as i32),
+                                charge: reading.charging,
+                                connected: true,
+                            },
+                            Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                        });
+                    }
+                }
+            }
+        }
+        return None;
+    }
     // 循环里若先试的端点不应答、后试的端点应答，这里记住失败的那次；
     // 全部走完仍没人应答才用它（例如有线模式下的接收器通道）。
     let mut fallback: Option<QuickReading> = None;
@@ -543,6 +600,63 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            // CompX 17-byte rows and standard HID Battery Strength fields are
+            // answered by the generic path; without this branch the warm poll
+            // would treat them as unreachable on the first re-read.
+            let is_race = info.vid == 0x0E8D
+                && matches!(info.pid, 0x0704 | 0x0881)
+                && info.usage_page == 0xFF13
+                && info.usage == 0x0001;
+            if is_race {
+                return Some(match crate::race_io::query(&info, info.pid == 0x0704) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            let is_evision = matches!(info.vid, 0x320F_u16)
+                && matches!(info.pid, 0x5088 | 0x5055 | 0x22FB | 0x22FC | 0x22FD | 0x22FE)
+                && ((info.usage_page == 0xFF1C && info.usage == 0x0092)
+                    || (info.usage_page == 0xFF60
+                        && info.usage == 0x0061
+                        && info.product.to_ascii_uppercase().contains("IQUNIX")));
+            if is_evision {
+                return Some(match crate::evision_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            let is_compx = vov_core::protocols::compx::devices().iter().any(|entry| {
+                entry.vid.eq_ignore_ascii_case(parts[0])
+                    && entry.pid.eq_ignore_ascii_case(parts[1])
+                    && vov_core::protocols::adapter::parse_u16(&entry.usage_page).ok()
+                        == Some(info.usage_page)
+                    && vov_core::protocols::adapter::parse_u16(&entry.usage).ok() == Some(info.usage)
+            });
+            if is_compx {
+                return Some(match crate::compx_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if let Ok(Some(strength)) = crate::strength::read(&info) {
+                return Some(QuickReading {
+                    battery: Some(strength.battery as i32),
+                    charge: None,
+                    connected: true,
+                });
+            }
             return None;
         }
         return None;
@@ -577,6 +691,9 @@ pub fn scan() -> Scan {
     let mut devices = Vec::new();
     let mut errors = Vec::new();
     let collections = hid::list();
+    // Collections already answered by a vendor driver; the standard battery
+    // strength field and adapter rules never create a second row for them.
+    let mut consumed: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     // 1. ASUS ROG Omni receiver. The pairing table of every receiver is read
     //    first, because it is what proves which device classes are attached: a
@@ -700,6 +817,7 @@ pub fn scan() -> Scan {
                 )),
             },
         }
+        consumed.insert(info.path.clone());
     }
 
     // 2. XIBERIA T7 headset: 36F9:F009 on 0xFF90 answers `55 10 01 00` and
@@ -783,6 +901,7 @@ pub fn scan() -> Scan {
                 });
             }
         }
+        consumed.insert(info.path.clone());
     }
 
     // 3. Logitech HID++ endpoints.
@@ -818,7 +937,7 @@ pub fn scan() -> Scan {
                     name_en: product,
                     instance: info.key.clone(),
                     protocol: hidpp::ID.to_string(),
-                    kind: "unknown".to_string(),
+                    kind: kind_from_collection(info.usage_page, info.usage, &info.product).to_string(),
                     conn: "rf".to_string(),
                     battery: Some(reading.battery as i32),
                     charge_flag: reading.charging,
@@ -829,6 +948,300 @@ pub fn scan() -> Scan {
                 });
             }
             Err(error) => errors.push(format!("{} {}: {error}", info.vidpid(), info.label())),
+        }
+        consumed.insert(info.path.clone());
+    }
+
+    // 3.5 Standard HID Battery Strength (Generic Device Controls 0x0006/0x0020).
+    //    Any collection that declares the field can be read without a vendor
+    //    table, so keyboards and mice from brands with no protocol support still
+    //    report a real level. Collections already handled above are skipped.
+    for info in &collections {
+        if info.input_len == 0 || consumed.contains(&info.path) {
+            continue;
+        }
+        if info.vid == asus_omni::VID_ASUS || info.vid == xiberia::VID_XIBERIA || info.vid == 0x046D {
+            continue;
+        }
+        if let Ok(Some(strength)) = crate::strength::read(info) {
+            let (name_zh, name_en) = if info.product.is_empty() {
+                ("标准 HID 外设".to_string(), "HID peripheral".to_string())
+            } else {
+                (info.product.clone(), info.product.clone())
+            };
+            let kind = kind_from_collection(info.usage_page, info.usage, &info.product);
+            devices.push(Candidate {
+                id: format!(
+                    "hid-{:04x}-{:04x}-{:04x}-{}",
+                    info.vid, info.pid, info.usage_page, info.usage
+                ),
+                vidpid: info.vidpid(),
+                product: info.product.clone(),
+                name_zh,
+                name_en,
+                instance: info.key.clone(),
+                protocol: "hid-strength".to_string(),
+                kind: kind.to_string(),
+                conn: "rf".to_string(),
+                battery: Some(strength.battery as i32),
+                charge_flag: None,
+                trust: "documented".to_string(),
+                connected: true,
+                sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                note: strength.note,
+            });
+            consumed.insert(info.path.clone());
+        }
+    }
+
+    // 3.55 CompX 17-byte protocol (exact VID:PID table in app/data/compx.json).
+    //     Read-only query 08 04, answer 08/09 04 + level at byte 6 + charge flag.
+    for entry in vov_core::protocols::compx::devices() {
+        let (Ok(vid), Ok(pid)) = (
+            u16::from_str_radix(&entry.vid, 16),
+            u16::from_str_radix(&entry.pid, 16),
+        ) else {
+            continue;
+        };
+        let (Ok(usage_page), Ok(usage)) = (
+            vov_core::protocols::adapter::parse_u16(&entry.usage_page),
+            vov_core::protocols::adapter::parse_u16(&entry.usage),
+        ) else {
+            continue;
+        };
+        let vidpid = format!("{vid:04X}:{pid:04X}");
+        if devices.iter().any(|device| device.vidpid == vidpid && device.connected) {
+            continue;
+        }
+        for info in &collections {
+            if consumed.contains(&info.path)
+                || info.vid != vid
+                || info.pid != pid
+                || info.usage_page != usage_page
+                || info.usage != usage
+                || info.input_len < 17
+                || info.output_len < 17
+                || info.output_len == 20
+            {
+                continue;
+            }
+            match crate::compx_io::query(info) {
+                Ok(reading) => {
+                    devices.push(Candidate {
+                        id: format!(
+                            "hid-{:04x}-{:04x}-{:04x}-{}",
+                            info.vid, info.pid, info.usage_page, info.usage
+                        ),
+                        vidpid: info.vidpid(),
+                        product: if info.product.is_empty() {
+                            entry.name.clone()
+                        } else {
+                            info.product.clone()
+                        },
+                        name_zh: entry.name.clone(),
+                        name_en: entry.name.clone(),
+                        instance: info.key.clone(),
+                        protocol: "compx".to_string(),
+                        kind: entry.kind.clone(),
+                        conn: entry.conn.clone(),
+                        battery: Some(reading.battery as i32),
+                        charge_flag: reading.charging,
+                        trust: "documented".to_string(),
+                        connected: true,
+                        sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                        note: reading.note,
+                    });
+                    consumed.insert(info.path.clone());
+                    break;
+                }
+                Err(error) => errors.push(format!("compx {}: {error}", info.label())),
+            }
+        }
+    }
+
+    // 3.56 EVision keyboards (320F, ATK/VGN/KZZI) and the IQUNIX MQ80 candidate
+    //      on its 0xFF60:0x0061 collection (product-string guarded).
+    const EVISION_ROWS: &[(&str, &str, &str, &str, &str, &str)] = &[
+        ("5088", "0xFF1C", "0x0092", "EVision 无线键盘", "rf", ""),
+        ("5055", "0xFF1C", "0x0092", "EVision 无线键盘 (Wired)", "usb", ""),
+        ("22FB", "0xFF1C", "0x0092", "KZZI 无线键盘", "rf", ""),
+        ("22FC", "0xFF1C", "0x0092", "KZZI 无线键盘", "rf", ""),
+        ("22FD", "0xFF1C", "0x0092", "KZZI 无线键盘", "rf", ""),
+        ("22FE", "0xFF1C", "0x0092", "KZZI 无线键盘", "rf", ""),
+        ("5088", "0xFF60", "0x0061", "IQUNIX MQ80", "rf", "IQUNIX"),
+        ("5055", "0xFF60", "0x0061", "IQUNIX MQ80 (Wired)", "usb", "IQUNIX"),
+    ];
+    for (pid_hex, page_hex, usage_hex, name, conn, product_needle) in EVISION_ROWS {
+        let (Ok(pid), Ok(page), Ok(usage)) = (
+            u16::from_str_radix(pid_hex, 16),
+            vov_core::protocols::adapter::parse_u16(page_hex),
+            vov_core::protocols::adapter::parse_u16(usage_hex),
+        ) else {
+            continue;
+        };
+        for info in &collections {
+            if consumed.contains(&info.path)
+                || info.vid != 0x320F
+                || info.pid != pid
+                || info.usage_page != page
+                || info.usage != usage
+                || info.output_len < 32
+                || info.input_len < 9
+            {
+                continue;
+            }
+            if !product_needle.is_empty()
+                && !info.product.to_ascii_uppercase().contains(product_needle)
+            {
+                continue;
+            }
+            match crate::evision_io::query(info) {
+                Ok(reading) => {
+                    devices.push(Candidate {
+                        id: format!(
+                            "hid-{:04x}-{:04x}-{:04x}-{}",
+                            info.vid, info.pid, info.usage_page, info.usage
+                        ),
+                        vidpid: info.vidpid(),
+                        product: if info.product.is_empty() {
+                            name.to_string()
+                        } else {
+                            info.product.clone()
+                        },
+                        name_zh: name.to_string(),
+                        name_en: name.to_string(),
+                        instance: info.key.clone(),
+                        protocol: "evision-kb".to_string(),
+                        kind: "keyboard".to_string(),
+                        conn: conn.to_string(),
+                        battery: Some(reading.battery as i32),
+                        charge_flag: reading.charging,
+                        trust: "documented".to_string(),
+                        connected: true,
+                        sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                        note: reading.note,
+                    });
+                    consumed.insert(info.path.clone());
+                    break;
+                }
+                Err(error) => errors.push(format!("evision {}: {error}", info.label())),
+            }
+        }
+    }
+
+    // 3.57 Airoha RACE GET_BATTERY (Angry Miao Infinity .100R2, vendor-bundle
+    //      derived; not hardware-verified, so trust stays documented).
+    const RACE_ROWS: &[(&str, &str, &str, &str, &str, &str, &str, bool)] = &[
+        ("0E8D", "0704", "0xFF13", "0x0001", "Angry Miao Infinity .100R2", "mouse", "rf", true),
+        ("0E8D", "0881", "0xFF13", "0x0001", "Angry Miao Infinity .100R2 (Wired)", "mouse", "usb", false),
+    ];
+    for (vid_hex, pid_hex, page_hex, usage_hex, name, kind, conn, behind_receiver) in RACE_ROWS {
+        let (Ok(vid), Ok(pid), Ok(page), Ok(usage)) = (
+            u16::from_str_radix(vid_hex, 16),
+            u16::from_str_radix(pid_hex, 16),
+            vov_core::protocols::adapter::parse_u16(page_hex),
+            vov_core::protocols::adapter::parse_u16(usage_hex),
+        ) else {
+            continue;
+        };
+        for info in &collections {
+            if consumed.contains(&info.path)
+                || info.vid != vid
+                || info.pid != pid
+                || info.usage_page != page
+                || info.usage != usage
+                || info.output_len < 62
+                || info.input_len < 13
+            {
+                continue;
+            }
+            match crate::race_io::query(info, *behind_receiver) {
+                Ok(reading) => {
+                    devices.push(Candidate {
+                        id: format!(
+                            "hid-{:04x}-{:04x}-{:04x}-{}",
+                            info.vid, info.pid, info.usage_page, info.usage
+                        ),
+                        vidpid: info.vidpid(),
+                        product: if info.product.is_empty() {
+                            name.to_string()
+                        } else {
+                            info.product.clone()
+                        },
+                        name_zh: name.to_string(),
+                        name_en: name.to_string(),
+                        instance: info.key.clone(),
+                        protocol: "airoha-race".to_string(),
+                        kind: kind.to_string(),
+                        conn: conn.to_string(),
+                        battery: Some(reading.battery as i32),
+                        charge_flag: reading.charging,
+                        trust: "documented".to_string(),
+                        connected: true,
+                        sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                        note: reading.note,
+                    });
+                    consumed.insert(info.path.clone());
+                    break;
+                }
+                Err(error) => errors.push(format!("race {}: {error}", info.label())),
+            }
+        }
+    }
+
+    // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
+    //     assistant). A rule sends one fixed query to a matching collection.
+    let rules = crate::adapter::load_rules();
+    for rule in &rules {
+        let protocol = format!("adapter:{}", rule.id);
+        if devices.iter().any(|device| device.protocol == protocol) {
+            continue;
+        }
+        let candidates: Vec<&hid::DeviceInfo> = collections
+            .iter()
+            .filter(|info| !consumed.contains(&info.path))
+            .filter(|info| rule.matches_collection(info.vid, info.pid, info.usage_page, info.usage))
+            .take(4)
+            .collect();
+        for info in candidates {
+            match crate::adapter::query_rule(rule, info) {
+                Ok(reading) => {
+                    let kind = if rule.kind.is_empty() || rule.kind == "unknown" {
+                        kind_from_collection(info.usage_page, info.usage, &info.product)
+                    } else {
+                        rule.kind.as_str()
+                    };
+                    devices.push(Candidate {
+                        id: format!(
+                            "adp-{}-{:04x}-{:04x}-{:04x}-{}",
+                            rule.id, info.vid, info.pid, info.usage_page, info.usage
+                        ),
+                        vidpid: info.vidpid(),
+                        product: if info.product.is_empty() {
+                            rule.name.clone()
+                        } else {
+                            info.product.clone()
+                        },
+                        name_zh: rule.name.clone(),
+                        name_en: rule.name.clone(),
+                        instance: info.key.clone(),
+                        protocol: protocol.clone(),
+                        kind: kind.to_string(),
+                        conn: rule.conn.clone(),
+                        battery: Some(reading.battery as i32),
+                        charge_flag: reading.charging,
+                        trust: "documented".to_string(),
+                        connected: true,
+                        sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                        note: reading.note,
+                    });
+                    consumed.insert(info.path.clone());
+                    break;
+                }
+                Err(error) => {
+                    errors.push(format!("adapter {} {}: {}", rule.id, info.label(), error));
+                }
+            }
         }
     }
 

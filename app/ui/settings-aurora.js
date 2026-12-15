@@ -666,7 +666,7 @@
     h += card(t('devDetected'),
       row('rescan', t('addDevice'), btn('rescan', t('rescan')), ''), '');
     h += card(t('noBatteryCta'),
-      '<div class="cta">' + btn('wizard', t('adaptNow'), 'solid') + '</div>' +
+      '<div class="cta">' + btn('wizard', t('adaptNow'), 'solid') + btn('adapt-ai', L('AI 适配助手', 'AI adapter'), '') + '</div>' +
       noteFor('wizard', ''));
     return h;
   }
@@ -2009,6 +2009,9 @@
         return;
       case 'wizard':
         openWizard();
+        return;
+      case 'adapt-ai':
+        RP.showAdapt();
         return;
       case 'wizClose':
         closeWizard();

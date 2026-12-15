@@ -51,7 +51,7 @@ Four rules run through every surface: **a missing level is —, never 0%**; **qu
 | **Three tray device-icon frames** | Brand mark as a level bar, three level colours, charging bolt; device icons are off by default and enabled per device in Settings 01 |
 | **Three panel structures** | Instrument list / card grid / paper receipt; the same search, pin, drag and keyboard reorder on all three |
 | **Six widget forms** | Multi-device, ring dial, squircle, wide capsule, classic battery, light digits; S / M / L sizes and four placements |
-| **Real read-only readers** | ASUS Omni, ASUS Bluetooth vendor GATT, XIBERIA T7 / T7 GT, Logitech HID++ 2.0 and the Windows Bluetooth battery property |
+| **Real read-only readers** | ASUS Omni, ASUS Bluetooth vendor GATT, XIBERIA T7 / T7 GT, Logitech HID++ 2.0, the Windows Bluetooth battery property, standard HID Battery Strength, Compx 17-byte, EVision power_info, Airoha RACE, and read-only adapter rules imported through the AI adapter assistant |
 | **State and power kept apart** | Normal / low / charging / full / asleep / connecting / unavailable, plus Not connected when the channel is unreachable; PowerState is six separate labels |
 | **Unified sampling and consistency** | Each poll is a verdict, heartbeat, miss or skip; vendor level and Windows cache must agree within 1 percentage point, otherwise the last measured level is kept |
 | **Eight Settings pages** | Devices / Appearance / Widgets / Alerts / Reading / General / History / About; every change saves immediately, there is no Save button |
@@ -170,6 +170,7 @@ Six forms: multi-device, ring dial, squircle, wide capsule, classic battery and 
 | **07 History** | 7 / 14 days per device; level curve with threshold; in-use drain, standby drain, estimate remaining, days recorded; empty days are not backfilled |
 | **08 About** | Version, executable size, main / full-tree memory, idle CPU; read-only promise; update check and install state |
 | **Setup wizard** | Choose a device → choose a method (estimate / capture / AI) → verify; estimates are marked estimated and replaced by real readings |
+| **AI adapter assistant** | Open from Settings 01: pick a device → generate read-only diagnostics and a prompt → hand it to any Agent → paste the returned JSON rule → test against the live device → save; effective after Read now |
 | **Notifications** | Low and full are remembered for 6 hours across restarts; the charge alert fires once per charge session. Each kind has its own switch. Quiet hours still record alerts; fullscreen alerts queue and merge after leaving fullscreen |
 | **Hover label** | Native GDI popup, no resident browser; text "name · level · state", re-checks every 500 ms whether the pointer is still on the same chip, shows for at most 30 seconds at a time |
 | **Windows** | Settings is one 1120×780 window with a layout per skin; changing skin swaps the document and keeps the section. Panels, Settings, widgets and menu use WebView2; the band and hover label are native windows |
@@ -189,6 +190,11 @@ Every reader lives in Rust, and protocol parsing is unit-testable without hardwa
 | **XIBERIA T7 GT** | 36F9:F009, `0xFF90` | `55 10 01 00`, 900 ms timeout, `byte[7]` level; a link-down empty reply means on power; the charging projection follows the measured dock curve and never exceeds ≈99% |
 | **Logitech HID++ 2.0** | `0x1000` / `0x1001` / `0x1004`, plus HID++ 1.0 `0x07` fallback | Byte-level parsing and unit tests; `0x1001` voltage is converted through a 13-point curve and marked estimated |
 | **Windows Bluetooth battery** | Standard battery property `{104EA319-6EE2-4701-BD47-8DDBF425BBE5}` | Accepts only devices with HID / audio profiles, an active HID collection or a peripheral-looking name; phones are left out |
+| **Standard HID Battery Strength** | Any HID collection declaring a Generic Device Controls `0x0006` / `0x0020` input field | Value caps are queried, the most recent input report is read and scaled by the descriptor logical maximum; zero writes |
+| **Compx 17-byte** | Exact VID:PID table (`app/data/compx.json`), including Dareu A950 Air `260D:1175` / `1174` and VXE/ATK mice (39 rows) | 17-byte output query `08 04`, answer `08/09 04`, level byte 6, charge byte 7 (0/1/2), checksum verified |
+| **EVision keyboards** | `320F:5088` / `5055` (ATK/VGN/KZZI), plus the IQUNIX MQ80 candidate channel `0xFF60:0x0061` guarded by the product name | 32-byte output `04 seq 00 1A 06`, read-only power_info; level payload byte 7, charge byte 8 |
+| **Airoha RACE** | Angry Miao Infinity .100R2: `0E8D:0704` receiver / `0E8D:0881` wired, `0xFF13:0x0001` | 62-byte output `06 06 80 05 5A 02 00 CF 30`; finds the `5D` answer frame for command `0x30CF` in the input report; rejects `present=0` |
+| **Adapter rules (AI adapter assistant)** | User rules in `%APPDATA%\VOV\adapters.json` + built-in rules in `app/data/adapters.json` (MCHOSE K87, MCHOSE M7 Ultra) | One read-only HID query per rule (output / feature / get_feature / get_input / input), response signatures, masked level, optional charge/full flags and invert; result must be 0..=100 |
 
 **Reading rhythm.** The normal interval is 1 / 5 / 15 / 30 minutes, default 5. With charge boost on and a charging device, it is capped at 1 minute; when every device is asleep or unavailable it doubles, capped at 1 hour; periodic polling pauses during fullscreen games and presentations. The unified watcher runs only while charging, sleeping, transition or T7 rows exist: 250 ms with a charging row, 500 ms with keyboard/mouse activity, 2 s idle. Sleeping rows are not polled; they are re-read only on activity from that device, a device notification or a system resume. When all rows sleep it waits on a condition variable without device I/O.
 

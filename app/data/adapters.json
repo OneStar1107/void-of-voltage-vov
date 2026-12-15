@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "mchose-k87-24g",
+      "name": "MCHOSE K87",
+      "brand": "mchose",
+      "vid": "41E4",
+      "pid": "2001",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "query": "13 4A 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5E",
+      "io": "output",
+      "kind": "keyboard",
+      "conn": "rf",
+      "expect": [
+        {
+          "offset": 0,
+          "mask": "0xFF",
+          "value": "0x13"
+        },
+        {
+          "offset": 1,
+          "mask": "0xFF",
+          "value": "0x4A"
+        },
+        {
+          "offset": 2,
+          "mask": "0xFF",
+          "value": "0x01"
+        },
+        {
+          "offset": 3,
+          "mask": "0xFF",
+          "value": "0x00"
+        }
+      ],
+      "battery": {
+        "offset": 5,
+        "mask": "0xFF",
+        "scale": 1,
+        "add": 0
+      },
+      "charging": {
+        "offset": 6,
+        "mask": "0xF0",
+        "value": "0x10"
+      },
+      "timeout_ms": 500,
+      "evidence": "research/named-devices.md: MCHOSE K87 41E4:2001 FF02:0002 report 0x13, reply 13 4A 01 00 02 64 01 (battery byte5, flags byte6 high nibble = charging)",
+      "verified": false
+    },
+    {
+      "id": "mchose-m7-ultra-rf",
+      "name": "MCHOSE M7 Ultra",
+      "brand": "mchose",
+      "vid": "5253",
+      "pid": "1020",
+      "usage_page": "0xFF01",
+      "usage": "0x0001",
+      "query": "11 F9 FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF",
+      "io": "feature",
+      "kind": "mouse",
+      "conn": "rf",
+      "expect": [
+        {
+          "offset": 0,
+          "mask": "0xFF",
+          "value": "0x11"
+        },
+        {
+          "offset": 1,
+          "mask": "0xFF",
+          "value": "0xF9"
+        }
+      ],
+      "battery": {
+        "offset": 11,
+        "mask": "0xFF",
+        "scale": 1,
+        "add": 0,
+        "invert": true
+      },
+      "charging": {
+        "offset": 12,
+        "mask": "0xFF",
+        "value": "0x01",
+        "invert": true
+      },
+      "full": {
+        "offset": 12,
+        "mask": "0xFF",
+        "value": "0x02",
+        "invert": true
+      },
+      "timeout_ms": 500,
+      "evidence": "research/named-devices.md: MCHOSE M7 Ultra 5253:1020 FF01:0001 feature report 0x11, XOR-FF reply (level raw[11], charge raw[12])",
+      "verified": false
+    },
+    {
+      "id": "mchose-m7-ultra-usb",
+      "name": "MCHOSE M7 Ultra (USB)",
+      "brand": "mchose",
+      "vid": "5253",
+      "pid": "0031",
+      "usage_page": "0xFF01",
+      "usage": "0x0001",
+      "query": "11 F9 FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF",
+      "io": "feature",
+      "kind": "mouse",
+      "conn": "usb",
+      "expect": [
+        {
+          "offset": 0,
+          "mask": "0xFF",
+          "value": "0x11"
+        },
+        {
+          "offset": 1,
+          "mask": "0xFF",
+          "value": "0xF9"
+        }
+      ],
+      "battery": {
+        "offset": 11,
+        "mask": "0xFF",
+        "scale": 1,
+        "add": 0,
+        "invert": true
+      },
+      "charging": {
+        "offset": 12,
+        "mask": "0xFF",
+        "value": "0x01",
+        "invert": true
+      },
+      "full": {
+        "offset": 12,
+        "mask": "0xFF",
+        "value": "0x02",
+        "invert": true
+      },
+      "timeout_ms": 500,
+      "evidence": "research/named-devices.md: MCHOSE M7 Ultra wired 5253:0031, same RealTek MC feature protocol",
+      "verified": false
+    }
+  ]
+}

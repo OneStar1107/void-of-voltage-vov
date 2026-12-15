@@ -11,6 +11,7 @@ mod fullscreen;
 mod instance;
 mod menu;
 mod notify;
+mod adapt;
 mod probe;
 mod metrics;
 mod memtrim;
@@ -296,6 +297,8 @@ fn apply_cli() {
             std::env::set_var("VOV_SETTINGS_PAGE", value);
         } else if argument == "--settings" {
             std::env::set_var("VOV_SHOW_SETTINGS", "1");
+        } else if argument == "--adapt" {
+            std::env::set_var("VOV_SHOW_ADAPT", "1");
         } else if let Some(value) = argument.strip_prefix("--unlinked-after=") {
             // 验证钩子：把「未连接 · N 分钟前读数」那一档的门槛临时缩到一个
             // 能等的时间（毫秒），否则要看文案得真等半小时。
@@ -630,6 +633,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_panel_skin,
             commands::vov_taskbar_metrics,
             commands::vov_set_device_surface,
+            adapt::vov_adapt_candidates,
+            adapt::vov_adapt_diagnostics,
+            adapt::vov_adapt_prompt,
+            adapt::vov_adapt_test,
+            adapt::vov_adapt_list,
+            adapt::vov_adapt_save,
+            adapt::vov_adapt_remove,
+            adapt::vov_adapt_show,
+            adapt::vov_adapt_close,
             commands::vov_settings_show,
             commands::vov_settings_hide,
             commands::vov_settings_page,
@@ -921,6 +933,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             // click, so a build can be checked from the command line.
             if std::env::var_os("VOV_SHOW_SETTINGS").is_some() {
                 if let Err(error) = panel::open_settings(app.handle()) {
+                    eprintln!("{error}");
+                }
+            }
+
+            // Verification hook: open the AI adaptation assistant window directly
+            // (same path as the settings button). --adapt sets this variable.
+            if std::env::var_os("VOV_SHOW_ADAPT").is_some() {
+                if let Err(error) = adapt::open(app.handle()) {
                     eprintln!("{error}");
                 }
             }

@@ -537,6 +537,7 @@
     /* ---------- settings window (M4) ---------- */
     showSettings: function () { return call('vov_settings_show'); },
     hideSettings: function () { return call('vov_settings_hide'); },
+    showAdapt: function () { return call('vov_adapt_show'); },
     minimizeSettings: function () {
       if (!invoke) return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
       return invoke('vov_settings_minimize');

@@ -9,7 +9,8 @@
     "panel-porcelain",
     "settings",
     "widget",
-    "vov-menu"
+    "vov-menu",
+    "adapt"
   ],
   "permissions": [
     "core:default",

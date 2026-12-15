@@ -764,7 +764,7 @@
     h += '<span class="msg" data-msg="rename" role="status"></span>' +
       '<span class="msg" data-msg="surface" role="status"></span>';
     h += '<div class="cta"><div class="ct"><b>' + esc(T('noBatteryCta')) + '</b></div>' +
-      button('wizard', null, T('ctxWizard'), 'solid') + '</div>';
+      button('wizard', null, T('ctxWizard'), 'solid') + button('adapt-ai', null, 'AI 适配助手', '') + '</div>';
     h += cl(lab('devDetected'),
       button('rescan', null, T('rescan')) + mini(T('devicesN', { n: RP.visible().length })),
       { msg: 'rescan' });
@@ -2153,6 +2153,7 @@
         else if (value === 'readNow') doRefresh();
         break;
       case 'wizard': doWizard(); break;
+      case 'adapt-ai': RP.showAdapt(); break;
       case 'wizClose': closeWizard(); break;
       case 'wizNext': wizMove(1); break;
       case 'wizBack': wizMove(-1); break;

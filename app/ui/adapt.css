@@ -1,0 +1,48 @@
+:root{color-scheme:dark;--bg:#0b0d12;--panel:#12161f;--line:#232b3a;--ink:#e9edf5;--dim:#93a0b4;--accent:#66d9ff;--ok:#49d681;--warn:#ffb454;--bad:#ff6b7a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.55 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif}
+body{overflow:auto}
+.bar{display:flex;align-items:center;justify-content:space-between;padding:14px 22px;border-bottom:1px solid var(--line);-webkit-user-select:none;user-select:none;position:sticky;top:0;background:rgba(11,13,18,.94);z-index:2}
+.brand{display:flex;align-items:center;gap:9px}
+.brand .mark{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 14px rgba(102,217,255,.7)}
+.brand b{font-size:14px;letter-spacing:.02em}
+.brand .sub{color:var(--dim);font-size:11px;letter-spacing:.16em;text-transform:uppercase}
+button{font:inherit;color:var(--ink);background:#1a2130;border:1px solid #2c3850;border-radius:7px;padding:7px 14px;cursor:pointer}
+button:hover:not(:disabled){background:#232d40;border-color:#3b4d6d}
+button:disabled{opacity:.4;cursor:default}
+button.solid{background:var(--accent);color:#06212c;border-color:var(--accent);font-weight:600}
+button.solid:hover:not(:disabled){background:#8ce5ff;border-color:#8ce5ff}
+button.x{background:none;border:none;font-size:14px;color:var(--dim);padding:4px 8px}
+button.x:hover{color:var(--ink);background:#1a2130}
+main{max-width:960px;margin:0 auto;padding:16px 22px 40px;display:flex;flex-direction:column;gap:12px}
+.lead{margin:2px 0 0;color:var(--dim);font-size:12.5px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px 16px}
+h2{display:flex;align-items:center;gap:9px;font-size:13px;margin:0 0 10px;font-weight:600}
+h2 i{display:inline-flex;width:19px;height:19px;border-radius:50%;align-items:center;justify-content:center;font-style:normal;font-size:11px;background:#1c2636;color:var(--accent);border:1px solid #2b3d56}
+.row{display:flex;gap:12px;align-items:flex-end;margin-bottom:10px;flex-wrap:wrap}
+.row.end{justify-content:flex-end;align-items:center;margin-bottom:0;margin-top:10px}
+label{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--dim)}
+label.grow{flex:1 1 180px;min-width:160px}
+input,select,textarea{font:inherit;color:var(--ink);background:#0d1119;border:1px solid #283246;border-radius:7px;padding:8px 10px;outline:none;width:100%}
+input:focus,select:focus,textarea:focus{border-color:#4a7da3}
+textarea{resize:vertical;line-height:1.5}
+.mono{font-family:"Cascadia Mono","Consolas","SFMono-Regular",monospace;font-size:12px}
+.hint{color:var(--dim);font-size:11.5px;margin-right:auto}
+.note{color:var(--dim);font-size:11.5px;margin:10px 0 0}
+.result{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.result:empty{display:none}
+.res{border:1px solid var(--line);border-radius:7px;padding:8px 10px;background:#0d1119;font-size:12px}
+.res.ok{border-color:#1f5c3b}.res.bad{border-color:#5c2a33}
+.res .tag{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:20px;margin-right:7px;border:1px solid currentColor}
+.ok .tag{color:var(--ok)} .bad .tag{color:var(--bad)} .warn{color:var(--warn)}
+.res .raw{display:block;color:var(--dim);font-family:"Cascadia Mono","Consolas",monospace;font-size:11px;margin-top:4px;word-break:break-all}
+.rules{display:flex;flex-direction:column;gap:6px}
+.rule{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:7px;padding:7px 10px;background:#0d1119}
+.rule .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rule code{color:var(--dim);font-family:"Cascadia Mono","Consolas",monospace;font-size:11px}
+.rule .pill{font-size:10.5px;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:0 7px}
+.rule button{padding:3px 9px;font-size:11.5px}
+.muted{color:var(--dim)}
+.status{min-height:18px;margin:0;color:var(--dim);font-size:12px}
+.status.bad{color:var(--bad)} .status.ok{color:var(--ok)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

@@ -1,0 +1,593 @@
+//! Data-driven adapter rules: a user (or an AI agent) describes one read-only
+//! HID query and where the answer carries the level. The executor lives in
+//! `vov-hid::adapter`. This module is pure: parse, validate and decode bytes.
+//!
+//! Contract: a rule sends exactly one fixed query (or none for
+//! get_feature / get_input / input) and reads one answer. Nothing here can loop
+//! over commands. The rule schema is published to the AI adaptation assistant
+//! (app/ui/adapt.js), so keep the field names stable and document every offset
+//! as "0-based, counting the report id at byte 0 of the HID report".
+
+use serde::{Deserialize, Serialize};
+use serde::de::Error as DeError;
+
+use super::{Error, Reading};
+
+pub const MAX_RULES: usize = 64;
+pub const MAX_QUERY_BYTES: usize = 128;
+pub const MAX_REPLY_BYTES: usize = 256;
+pub const MAX_TIMEOUT_MS: u32 = 3000;
+pub const ALLOWED_IO: &[&str] = &["output", "feature", "get_feature", "get_input", "input"];
+
+fn default_io() -> String {
+    "output".to_string()
+}
+
+fn de_opt_u16<'de, D>(deserializer: D) -> Result<Option<u16>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match value {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::Number(number)) => number
+            .as_u64()
+            .and_then(|value| u16::try_from(value).ok())
+            .map(Some)
+            .ok_or_else(|| D::Error::custom("expected a 16-bit number")),
+        Some(serde_json::Value::String(text)) => parse_u16(&text)
+            .map(Some)
+            .map_err(D::Error::custom),
+        Some(_) => Err(D::Error::custom("expected a number or a hex string")),
+    }
+}
+
+fn de_opt_u32<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match value {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::Number(number)) => number
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok())
+            .map(Some)
+            .ok_or_else(|| D::Error::custom("expected a number")),
+        Some(serde_json::Value::String(text)) => {
+            let trimmed = text.trim();
+            let parsed = if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+                u32::from_str_radix(hex, 16).ok()
+            } else {
+                trimmed.parse::<u32>().ok()
+            };
+            parsed.map(Some).ok_or_else(|| D::Error::custom("expected an offset number"))
+        }
+        Some(_) => Err(D::Error::custom("expected a number")),
+    }
+}
+
+/// Parse a 16-bit value written either in decimal or with a 0x prefix.
+pub fn parse_u16(text: &str) -> Result<u16, String> {
+    let trimmed = text.trim();
+    let (digits, radix) = match trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+        Some(rest) => (rest, 16),
+        None => (trimmed, 16),
+    };
+    u16::from_str_radix(digits, radix).map_err(|_| format!("not a 16-bit hex value: '{text}'"))
+}
+
+fn normalize_u16(text: &str) -> Result<u16, String> {
+    parse_u16(text)
+}
+
+fn parse_hex_bytes(text: &str) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    for token in text.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | ':' | '|')) {
+        if token.is_empty() {
+            continue;
+        }
+        let digits = token
+            .strip_prefix("0x")
+            .or_else(|| token.strip_prefix("0X"))
+            .unwrap_or(token);
+        if digits.is_empty() || digits.len() % 2 != 0 {
+            return Err(format!("hex token '{token}' must have an even number of digits"));
+        }
+        let mut index = 0;
+        while index < digits.len() {
+            let pair = &digits[index..index + 2];
+            let byte = u8::from_str_radix(pair, 16)
+                .map_err(|_| format!("'{token}' is not hexadecimal"))?;
+            bytes.push(byte);
+            index += 2;
+        }
+    }
+    if bytes.is_empty() {
+        return Err("no hex bytes".to_string());
+    }
+    Ok(bytes)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ByteMatch {
+    pub offset: u32,
+    pub mask: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BatteryField {
+    pub offset: u32,
+    /// One byte mask, default FF.
+    #[serde(default)]
+    pub mask: Option<String>,
+    /// Multiply the masked raw byte by this, then add `add`. Defaults 1 and 0.
+    #[serde(default)]
+    pub scale: Option<f64>,
+    #[serde(default)]
+    pub add: Option<f64>,
+    /// XOR the raw byte with 0xFF before masking (some vendors invert replies).
+    #[serde(default)]
+    pub invert: bool,
+}
+
+impl BatteryField {
+    fn mask_byte(&self) -> Result<u8, String> {
+        match &self.mask {
+            None => Ok(0xFF),
+            Some(text) => {
+                let bytes = parse_hex_bytes(text)?;
+                if bytes.len() != 1 {
+                    return Err("battery.mask must be exactly one byte, e.g. \"7F\"".to_string());
+                }
+                Ok(bytes[0])
+            }
+        }
+    }
+
+    pub fn decode(&self, reply: &[u8]) -> Result<u8, Error> {
+        let at = self.offset as usize;
+        let byte = *reply
+            .get(at)
+            .ok_or_else(|| Error::short(reply.len(), at + 1))?;
+        let mask = self.mask_byte().map_err(Error::no_reading)?;
+        if mask == 0 {
+            return Err(Error::no_reading("battery mask 00 reads nothing"));
+        }
+        let byte = if self.invert { !byte } else { byte };
+        let raw = (byte & mask) as f64;
+        let value = raw * self.scale.unwrap_or(1.0) + self.add.unwrap_or(0.0);
+        if !value.is_finite() {
+            return Err(Error::no_reading("battery scale produced a non-finite value"));
+        }
+        let rounded = value.round();
+        if !(0.0..=100.0).contains(&rounded) {
+            return Err(Error::OutOfRange(rounded as i64));
+        }
+        Ok(rounded as u8)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FlagMatch {
+    pub offset: u32,
+    pub mask: String,
+    pub value: String,
+    /// XOR the byte with 0xFF before comparing (some vendors invert the flags).
+    #[serde(default)]
+    pub invert: bool,
+}
+
+impl FlagMatch {
+    fn matches(&self, reply: &[u8]) -> Result<bool, Error> {
+        let at = self.offset as usize;
+        let byte = *reply
+            .get(at)
+            .ok_or_else(|| Error::short(reply.len(), at + 1))?;
+        let byte = if self.invert { !byte } else { byte };
+        let mask = parse_hex_bytes(&self.mask).map_err(Error::no_reading)?;
+        let value = parse_hex_bytes(&self.value).map_err(Error::no_reading)?;
+        if mask.len() != 1 || value.len() != 1 {
+            return Err(Error::no_reading("flag mask/value must be one byte"));
+        }
+        Ok((byte & mask[0]) == (value[0] & mask[0]))
+    }
+}
+
+/// One adapter rule. Every offset is 0-based over the whole HID report as
+/// returned by the transport: byte 0 is the report id.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AdapterRule {
+    /// Stable lowercase id: [a-z0-9._-], 1..=40 chars.
+    pub id: String,
+    /// Human name shown in the device table, e.g. "MCHOSE K87".
+    pub name: String,
+    /// Brand key from app/data/brands.json (empty = infer from the product name).
+    #[serde(default)]
+    pub brand: String,
+    /// Four hex digits, or "*".
+    pub vid: String,
+    /// Four hex digits, or "*".
+    pub pid: String,
+    /// Optional HID usage page filter, e.g. "0xFF00" or 65280.
+    #[serde(default, deserialize_with = "de_opt_u16")]
+    pub usage_page: Option<u16>,
+    #[serde(default, deserialize_with = "de_opt_u16")]
+    pub usage: Option<u16>,
+    /// Output report to send (hex, report id first), or a feature report for io=feature.
+    /// Empty for io=get_feature/get_input/input.
+    #[serde(default)]
+    pub query: String,
+    /// output | feature | get_feature | get_input | input
+    #[serde(default = "default_io")]
+    pub io: String,
+    /// mouse | keyboard | headset | gamepad | receiver | unknown
+    #[serde(default)]
+    pub kind: String,
+    /// rf | usb | bt
+    #[serde(default = "default_conn")]
+    pub conn: String,
+    /// Response byte signatures that must all match before a level is trusted.
+    #[serde(default)]
+    pub expect: Vec<ByteMatch>,
+    pub battery: BatteryField,
+    /// Flag that is true while charging. When absent the charge state is unknown.
+    #[serde(default)]
+    pub charging: Option<FlagMatch>,
+    /// Flag that is true when the battery is full. A full match counts as on power.
+    #[serde(default)]
+    pub full: Option<FlagMatch>,
+    #[serde(default, deserialize_with = "de_opt_u32")]
+    pub timeout_ms: Option<u32>,
+    /// Where the bytes came from (official driver, capture, issue link).
+    #[serde(default)]
+    pub evidence: String,
+    /// True only after a real hardware read matched. Imported rules start false.
+    #[serde(default)]
+    pub verified: bool,
+}
+
+fn default_conn() -> String {
+    "rf".to_string()
+}
+
+impl AdapterRule {
+    pub fn timeout(&self) -> u32 {
+        self.timeout_ms.unwrap_or(500).min(MAX_TIMEOUT_MS)
+    }
+
+    pub fn query_bytes(&self) -> Result<Vec<u8>, String> {
+        if self.query.trim().is_empty() {
+            Ok(Vec::new())
+        } else {
+            parse_hex_bytes(&self.query)
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id.is_empty()
+            || self.id.len() > 40
+            || !self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+        {
+            return Err(format!(
+                "id '{}' must be 1..=40 chars of lowercase a-z, 0-9, '.', '_' or '-'",
+                self.id
+            ));
+        }
+        if self.name.trim().is_empty() || self.name.chars().count() > 64 {
+            return Err("name must be 1..=64 characters".to_string());
+        }
+        for (label, value) in [("vid", &self.vid), ("pid", &self.pid)] {
+            if value != "*" && normalize_u16(value).is_err() {
+                return Err(format!("{label} '{}' must be four hex digits or '*'", value));
+            }
+        }
+        if !ALLOWED_IO.contains(&self.io.as_str()) {
+            return Err(format!(
+                "io '{}' is not one of {}",
+                self.io,
+                ALLOWED_IO.join(", ")
+            ));
+        }
+        if matches!(self.kind.as_str(), "" | "unknown") {
+            // allowed: scan falls back to the collection's own usage
+        } else if !matches!(
+            self.kind.as_str(),
+            "mouse" | "keyboard" | "headset" | "gamepad" | "receiver"
+        ) {
+            return Err(format!("kind '{}' is not a device type", self.kind));
+        }
+        if !matches!(self.conn.as_str(), "rf" | "usb" | "bt") {
+            return Err(format!("conn '{}' must be rf, usb or bt", self.conn));
+        }
+        let needs_query = matches!(self.io.as_str(), "output" | "feature");
+        match self.query_bytes() {
+            Ok(bytes) => {
+                if needs_query && bytes.is_empty() {
+                    return Err(format!("io '{}' needs a non-empty query", self.io));
+                }
+                if !bytes.is_empty() && bytes.len() > MAX_QUERY_BYTES {
+                    return Err(format!(
+                        "query is {} bytes; at most {MAX_QUERY_BYTES} are allowed",
+                        bytes.len()
+                    ));
+                }
+            }
+            Err(error) => return Err(format!("query: {error}")),
+        }
+        if self.io != "output" && self.io != "feature" && !self.query.trim().is_empty() {
+            // not harmful, but a get_* / input rule never sends: reject to avoid
+            // the author believing a query reaches the device.
+            return Err(format!("io '{}' never sends; leave query empty", self.io));
+        }
+        for (index, item) in self.expect.iter().enumerate() {
+            if item.offset as usize >= MAX_REPLY_BYTES {
+                return Err(format!("expect[{index}].offset is too large"));
+            }
+            let mask = parse_hex_bytes(&item.mask).map_err(|e| format!("expect[{index}].mask: {e}"))?;
+            let value = parse_hex_bytes(&item.value).map_err(|e| format!("expect[{index}].value: {e}"))?;
+            if mask.len() != 1 || value.len() != 1 {
+                return Err(format!("expect[{index}] mask/value must be one byte"));
+            }
+        }
+        if self.battery.offset as usize >= MAX_REPLY_BYTES {
+            return Err("battery.offset is too large".to_string());
+        }
+        self.battery.mask_byte()?;
+        let scale = self.battery.scale.unwrap_or(1.0);
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err("battery.scale must be a positive finite number".to_string());
+        }
+        if let Some(flag) = &self.charging {
+            for (label, text) in [("mask", &flag.mask), ("value", &flag.value)] {
+                let bytes = parse_hex_bytes(text).map_err(|e| format!("charging.{label}: {e}"))?;
+                if bytes.len() != 1 {
+                    return Err(format!("charging.{label} must be one byte"));
+                }
+            }
+            if flag.offset as usize >= MAX_REPLY_BYTES {
+                return Err("charging.offset is too large".to_string());
+            }
+        }
+        if let Some(flag) = &self.full {
+            for (label, text) in [("mask", &flag.mask), ("value", &flag.value)] {
+                let bytes = parse_hex_bytes(text).map_err(|e| format!("full.{label}: {e}"))?;
+                if bytes.len() != 1 {
+                    return Err(format!("full.{label} must be one byte"));
+                }
+            }
+            if flag.offset as usize >= MAX_REPLY_BYTES {
+                return Err("full.offset is too large".to_string());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn normalized(mut self) -> Result<Self, String> {
+        self.vid = self.vid.trim().to_ascii_uppercase();
+        self.pid = self.pid.trim().to_ascii_uppercase();
+        self.io = self.io.trim().to_ascii_lowercase();
+        self.kind = self.kind.trim().to_ascii_lowercase();
+        self.conn = self.conn.trim().to_ascii_lowercase();
+        self.id = self.id.trim().to_ascii_lowercase();
+        self.validate()?;
+        Ok(self)
+    }
+
+    /// Announcement-only shortcut: the id already encodes vid/pid/usage.
+    pub fn matches_collection(&self, vid: u16, pid: u16, usage_page: u16, usage: u16) -> bool {
+        let vid_ok = self.vid == "*" || normalize_u16(&self.vid).ok() == Some(vid);
+        let pid_ok = self.pid == "*" || normalize_u16(&self.pid).ok() == Some(pid);
+        if !vid_ok || !pid_ok {
+            return false;
+        }
+        if let Some(want) = self.usage_page {
+            if want != usage_page {
+                return false;
+            }
+        }
+        if let Some(want) = self.usage {
+            if want != usage {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Decode one reply. Never guesses: a failed signature or an out-of-range
+    /// level is an error, not 0%.
+    pub fn evaluate(&self, reply: &[u8]) -> Result<Reading, Error> {
+        for item in &self.expect {
+            let at = item.offset as usize;
+            let byte = *reply
+                .get(at)
+                .ok_or_else(|| Error::short(reply.len(), at + 1))?;
+            let mask = parse_hex_bytes(&item.mask).map_err(Error::no_reading)?;
+            let value = parse_hex_bytes(&item.value).map_err(Error::no_reading)?;
+            if (byte & mask[0]) != (value[0] & mask[0]) {
+                return Err(Error::unexpected(format!(
+                    "byte {at} is {:02X}, expected {:02X} under mask {:02X}",
+                    byte, value[0], mask[0]
+                )));
+            }
+        }
+        let battery = self.battery.decode(reply)?;
+        let charging = match &self.charging {
+            None => None,
+            Some(flag) => Some(flag.matches(reply)?),
+        };
+        let full = match &self.full {
+            None => false,
+            Some(flag) => flag.matches(reply)?,
+        };
+        let charging = match (charging, full) {
+            (Some(_flag), true) => Some(true),
+            (Some(flag), false) => Some(flag),
+            (None, true) => Some(true),
+            (None, false) => None,
+        };
+        let note = format!(
+            "adapter {} level {}%{}{}",
+            self.id,
+            battery,
+            match charging {
+                Some(true) => " charging",
+                Some(false) => " not charging",
+                None => " charge unknown",
+            },
+            if full { " full" } else { "" }
+        );
+        let mut reading = Reading::new(battery, charging, note);
+        reading.charging = charging;
+        Ok(reading)
+    }
+}
+
+/// The persisted file: {"version":1,"rules":[...]}. Parsing also accepts a bare
+/// array or a single rule object so an agent answer can be imported directly.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdapterFile {
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub rules: Vec<AdapterRule>,
+}
+
+fn default_version() -> u32 {
+    1
+}
+
+pub fn parse_rules(text: &str) -> Result<Vec<AdapterRule>, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("empty adapter rule text".to_string());
+    }
+    let raw: Vec<AdapterRule> = match serde_json::from_str::<AdapterFile>(trimmed) {
+        Ok(file) => file.rules,
+        Err(file_error) => match serde_json::from_str::<Vec<AdapterRule>>(trimmed) {
+            Ok(rules) => rules,
+            Err(_) => match serde_json::from_str::<AdapterRule>(trimmed) {
+                Ok(rule) => vec![rule],
+                Err(_) => return Err(format!("not an adapter rule file: {file_error}")),
+            },
+        },
+    };
+    let mut rules: Vec<AdapterRule> = Vec::new();
+    for rule in raw {
+        let rule = rule.normalized()?;
+        if rules.iter().any(|other| other.id == rule.id) {
+            return Err(format!("duplicate rule id '{}'", rule.id));
+        }
+        rules.push(rule);
+    }
+    if rules.len() > MAX_RULES {
+        return Err(format!("at most {MAX_RULES} adapter rules are allowed"));
+    }
+    Ok(rules)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> AdapterRule {
+        serde_json::from_str(
+            r##"{
+              "id":"demo-mouse","name":"Demo Mouse","brand":"demo",
+              "vid":"1234","pid":"5678","usage_page":"0xFF00","usage":"0x0001",
+              "query":"0x5A 0x81 0x00","io":"output",
+              "expect":[{"offset":0,"mask":"0xFF","value":"0xA1"}],
+              "battery":{"offset":6,"mask":"0x7F"},
+              "charging":{"offset":6,"mask":"0x80","value":"0x80"},
+              "kind":"mouse","conn":"rf","verified":false
+            }"##,
+        )
+        .expect("sample rule must parse")
+    }
+
+    #[test]
+    fn a_rule_decodes_level_and_charge_flag() {
+        let rule = sample().normalized().unwrap();
+        let reply = [0xA1, 0, 0, 0, 0, 0, 0x80 | 64, 0];
+        let reading = rule.evaluate(&reply).unwrap();
+        assert_eq!(reading.battery, 64);
+        assert_eq!(reading.charging, Some(true));
+    }
+
+    #[test]
+    fn a_wrong_signature_is_rejected_not_guessed() {
+        let rule = sample();
+        let reply = [0xA0, 0, 0, 0, 0, 0, 64, 0];
+        assert!(rule.evaluate(&reply).is_err());
+    }
+
+    #[test]
+    fn a_level_above_100_is_out_of_range() {
+        let rule = sample();
+        let reply = [0xA1, 0, 0, 0, 0, 0, 50, 0];
+        let mut bad = rule.clone();
+        bad.battery.scale = Some(5.0);
+        assert!(matches!(bad.evaluate(&reply), Err(Error::OutOfRange(_))));
+    }
+
+    #[test]
+    fn a_short_reply_is_a_short_report() {
+        let rule = sample();
+        assert!(matches!(rule.evaluate(&[0xA1]), Err(Error::ShortReport { .. })));
+    }
+
+    #[test]
+    fn invalid_ids_and_missing_queries_are_rejected() {
+        let mut rule = sample();
+        rule.id = "Bad Id".into();
+        assert!(rule.validate().is_err());
+        let mut rule = sample();
+        rule.query = String::new();
+        assert!(rule.validate().is_err());
+        let mut rule = sample();
+        rule.io = "get_feature".into();
+        assert!(rule.validate().is_err());
+        rule.query = String::new();
+        assert!(rule.validate().is_ok());
+    }
+
+    #[test]
+    fn the_file_accepts_an_object_an_array_and_a_single_rule() {
+        let one = sample();
+        let json = serde_json::to_string(&one).unwrap();
+        assert_eq!(parse_rules(&json).unwrap().len(), 1);
+        assert_eq!(parse_rules(&format!("[{json}]")).unwrap().len(), 1);
+        assert_eq!(parse_rules(&format!("{{\"version\":1,\"rules\":[{json}]}}")).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn duplicates_are_rejected() {
+        let one = sample();
+        let json = serde_json::to_string(&one).unwrap();
+        assert!(parse_rules(&format!("[{json},{json}]")).is_err());
+    }
+
+    #[test]
+    fn matching_respects_vid_pid_and_optional_usage() {
+        let rule = sample().normalized().unwrap();
+        assert!(rule.matches_collection(0x1234, 0x5678, 0xFF00, 0x0001));
+        assert!(!rule.matches_collection(0x1234, 0x5678, 0xFF01, 0x0001));
+        assert!(!rule.matches_collection(0x1234, 0x9999, 0xFF00, 0x0001));
+    }
+
+    #[test]
+    fn wildcard_matches_any_pid() {
+        let mut rule = sample();
+        rule.pid = "*".into();
+        assert!(rule.matches_collection(0x1234, 0x0001, 0xFF00, 0x0001));
+    }
+}

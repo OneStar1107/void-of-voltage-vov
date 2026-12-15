@@ -5,9 +5,14 @@
 //! wizard and the refresh path consume. Protocol byte layouts live in
 //! `vov-core::protocols`, not here.
 
+pub mod adapter;
 pub mod bt;
+pub mod compx_io;
+pub mod evision_io;
+pub mod race_io;
 /// 蓝牙链路的充电状态（华硕私有 GATT 服务 `FFF0` / `FFF2`）。
 pub mod bt_gatt;
 pub mod hid;
 pub mod sampler;
 pub mod scan;
+pub mod strength;

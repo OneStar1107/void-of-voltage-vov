@@ -16,7 +16,8 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
 };
 use windows_sys::Win32::Devices::HumanInterfaceDevice::{
     HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetFeature, HidD_GetHidGuid,
-    HidD_GetInputReport, HidD_GetPreparsedData, HidD_GetProductString, HidP_GetCaps,
+    HidD_GetInputReport, HidD_GetPreparsedData, HidD_GetProductString, HidD_SetFeature,
+    HidD_SetOutputReport, HidP_GetCaps,
     HIDD_ATTRIBUTES, HIDP_CAPS,
 };
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
@@ -428,6 +429,38 @@ impl Device {
             return Err(format!("E_HID: no input report (os {code})"));
         }
         Ok(buffer)
+    }
+
+    /// Send one feature report (byte 0 = report id). Used by adapter rules whose
+    /// io is "feature": the rule sends one fixed query and reads one answer.
+    pub fn set_feature(&self, report: &[u8]) -> Result<(), String> {
+        let ok = unsafe {
+            HidD_SetFeature(self.handle, report.as_ptr() as *const c_void, report.len() as u32)
+        };
+        if !ok {
+            let code = unsafe { GetLastError() };
+            return Err(format!("E_HID: set feature failed (os {code})"));
+        }
+        Ok(())
+    }
+
+    /// Send one output report through HidD_SetOutputReport (control transfer) as
+    /// the fallback for devices that ignore WriteFile on their output collection.
+    pub fn set_output_report(&self, report: &[u8]) -> Result<(), String> {
+        let ok = unsafe {
+            HidD_SetOutputReport(self.handle, report.as_ptr() as *const c_void, report.len() as u32)
+        };
+        if !ok {
+            let code = unsafe { GetLastError() };
+            return Err(format!("E_HID: set output report failed (os {code})"));
+        }
+        Ok(())
+    }
+
+    /// The raw Win32 handle, for the strength reader's value-cap queries inside
+    /// this crate. Never exposed outside vov-hid.
+    pub(crate) fn raw_handle(&self) -> HANDLE {
+        self.handle
     }
 
     pub fn get_feature(&self, len: usize) -> Result<Vec<u8>, String> {

@@ -144,6 +144,24 @@ pub fn from_strength_bits(
         value |= u64::from(set) << bit;
     }
 
+    from_strength_value(value, bit_size as u16, logical_max)
+}
+
+/// Normalise one Battery Strength value already extracted by the transport
+/// (`HidP_GetUsageValue`, or the bit reader above). The value is compared with
+/// the descriptor's logical maximum and scaled to 0..=100; the all-ones
+/// sentinel and anything above the maximum are errors, never a fabricated 0%.
+pub fn from_strength_value(value: u64, bit_size: u16, logical_max: i64) -> Result<Reading, Error> {
+    if bit_size == 0 || bit_size > 32 {
+        return Err(Error::unexpected(format!(
+            "battery strength field width {bit_size} is not 1..=32 bits"
+        )));
+    }
+    if logical_max <= 0 {
+        return Err(Error::unexpected(format!(
+            "battery strength logical maximum {logical_max} is not positive"
+        )));
+    }
     let all_ones = (1u64 << bit_size) - 1;
     let ceiling = logical_max as u64;
     if value == all_ones && value > ceiling {
@@ -154,7 +172,6 @@ pub fn from_strength_bits(
     if value > ceiling {
         return Err(Error::OutOfRange(value as i64));
     }
-
     // value <= ceiling, so this rounds into 0..=100 and never past the ends.
     let level = (value * 100 + ceiling / 2) / ceiling;
     let note = format!(

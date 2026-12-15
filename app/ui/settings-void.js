@@ -857,6 +857,7 @@
         : '') +
       '<div class="cta"><div class="ct"><b>' + esc(t('noBatteryCta')) + '</b></div>' +
       '<button type="button" class="btn solid" data-act="wizard">' + esc(t('ctxWizard')) + '</button>' +
+      '<button type="button" class="btn" data-act="adapt-ai">' + esc(L('AI 适配助手', 'AI adapter')) + '</button>' +
       '</div></div>';
 
     var hiddenBlock = '';
@@ -1834,6 +1835,9 @@
         break;
       case 'wizard':
         openWizard(value);
+        break;
+      case 'adapt-ai':
+        RP.showAdapt();
         break;
       case 'wizClose':
         closeWizard();
