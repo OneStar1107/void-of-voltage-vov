@@ -437,6 +437,7 @@ fn provider_label(protocol: &str) -> String {
         "rapoo" => "Rapoo · 24AE 被动接收（不发送命令）".to_string(),
         "shanwan" => "ShanWan 手柄 · 仅识别（无公开电量协议）".to_string(),
         "sony-gamepad" => "Sony DualSense / DualShock · 被动输入报告（不发送命令）".to_string(),
+        "eightbitdo" => "8BitDo Ultimate · D-Input 被动 / 310B 只读查询".to_string(),
         other if other.starts_with("adapter:") => {
             format!("适配规则 · {}", &other["adapter:".len()..])
         }
@@ -1834,5 +1835,13 @@ mod extended_tests {
         assert!(label.contains("被动") && label.contains("不发送命令"), "{label}");
         assert_eq!(brand_for("054C:0CE6", "DualSense Wireless Controller"), "sony");
         assert_eq!(brand_for("054C:05C4", "Wireless Controller"), "sony");
+    }
+
+    #[test]
+    fn eightbitdo_provider_label_and_brand_are_explicit() {
+        let label = provider_label("eightbitdo");
+        assert!(label.contains("8BitDo") && label.contains("被动") && label.contains("只读查询"), "{label}");
+        assert_eq!(brand_for("2DC8:6012", "8BitDo Ultimate 2 Wireless"), "8bitdo");
+        assert_eq!(brand_for("2DC8:310B", "8BitDo Ultimate 2 (2.4G)"), "8bitdo");
     }
 }

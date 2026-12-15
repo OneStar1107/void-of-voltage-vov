@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use serde::Serialize;
-use vov_core::protocols::{asus_omni, hid_battery, hidpp, sony_gamepad, xiberia, Reading, Step};
+use vov_core::protocols::{asus_omni, eightbitdo, hid_battery, hidpp, sony_gamepad, xiberia, Reading, Step};
 
 use crate::hid;
 
@@ -761,6 +761,47 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                 Err(_) => QuickReading { battery: None, charge: None, connected: true },
             });
         }
+        // 8BitDo D-Input rows: passive-only. A present collection that yields
+        // no valid report stays connected (Alive), not unreachable.
+        if eightbitdo::is_dinput(vid, pid, page, usage) {
+            let live = hid::list().into_iter().find(|info| {
+                info.vid == vid
+                    && info.pid == pid
+                    && info.usage_page == page
+                    && info.usage == usage
+            });
+            return live.map(|info| match crate::eightbitdo_io::query_dinput(&info) {
+                Ok(reading) => QuickReading {
+                    battery: Some(reading.battery as i32),
+                    charge: reading.charging,
+                    connected: true,
+                },
+                Err(_) => QuickReading { battery: None, charge: None, connected: true },
+            });
+        }
+        // 8BitDo shared-PID 310B dongle: identity is checked on every poll
+        // before the battery query. Unconfirmed/not-Ultimate-2 has no row, so
+        // it must not keep one alive; a confirmed Ultimate 2 whose battery
+        // query failed stays connected with no new reading.
+        if eightbitdo::is_config(vid, pid, page, usage) {
+            let live = hid::list().into_iter().find(|info| {
+                info.vid == vid
+                    && info.pid == pid
+                    && info.usage_page == page
+                    && info.usage == usage
+            });
+            return live.and_then(|info| match crate::eightbitdo_io::query_dongle(&info) {
+                Ok(reading) => Some(QuickReading {
+                    battery: Some(reading.battery as i32),
+                    charge: reading.charging,
+                    connected: true,
+                }),
+                Err(crate::eightbitdo_io::DongleError::BatteryFailed(_)) => {
+                    Some(QuickReading { battery: None, charge: None, connected: true })
+                }
+                Err(_) => None,
+            });
+        }
         // SteelSeries A-tier rows include wildcard usage and interface limits,
         // so several collections may share this page. Try every registered
         // collection for this receiver and return the first answer.
@@ -1356,6 +1397,104 @@ fn sony_candidate(info: &hid::DeviceInfo, outcome: Result<Reading, String>) -> C
         sampled_at_ms,
         note,
     }
+}
+
+/// Row for a documented 8BitDo D-Input controller. The exact PID + collection
+/// prove presence, so a failed passive read still leaves a visible row with
+/// battery None (—), never a vanished device or a fabricated 0%.
+fn eightbitdo_dinput_candidate(info: &hid::DeviceInfo, outcome: Result<Reading, String>) -> Candidate {
+    let (name_zh, name_en) = eightbitdo::dinput_model(info.pid)
+        .unwrap_or(("八位堂手柄", "8BitDo Controller"));
+    let conn = if eightbitdo::is_bluetooth_path(&info.path) { "bt" } else { "usb" };
+    let (battery, charge_flag, sampled_at_ms, note) = match outcome {
+        Ok(reading) => (
+            Some(reading.battery as i32),
+            reading.charging,
+            Some(vov_core::rules::now_millis().max(0) as u64),
+            reading.note,
+        ),
+        Err(error) => (
+            None,
+            None,
+            None,
+            format!("8BitDo D-Input controller recognised; passive read failed: {error}"),
+        ),
+    };
+    Candidate {
+        id: format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        ),
+        vidpid: info.vidpid(),
+        product: if info.product.is_empty() {
+            name_en.to_string()
+        } else {
+            info.product.clone()
+        },
+        name_zh: name_zh.to_string(),
+        name_en: name_en.to_string(),
+        instance: info.key.clone(),
+        protocol: eightbitdo::ID.to_string(),
+        kind: "gamepad".to_string(),
+        model_key: None,
+        conn: conn.to_string(),
+        battery,
+        charge_flag,
+        trust: "documented".to_string(),
+        connected: true,
+        sampled_at_ms,
+        note,
+    }
+}
+
+/// Row for the shared-PID 310B X-Input dongle. Only an identity-confirmed
+/// Ultimate 2 (Ok or BatteryFailed after 0x6013 was proven) creates a row;
+/// another model behind the same PID stays an error, never a mislabelled row.
+fn eightbitdo_dongle_candidate(
+    info: &hid::DeviceInfo,
+    outcome: Result<Reading, crate::eightbitdo_io::DongleError>,
+) -> Option<Candidate> {
+    let (name_zh, name_en) = eightbitdo::dongle_names();
+    let (battery, charge_flag, sampled_at_ms, note) = match outcome {
+        Ok(reading) => (
+            Some(reading.battery as i32),
+            reading.charging,
+            Some(vov_core::rules::now_millis().max(0) as u64),
+            reading.note,
+        ),
+        Err(crate::eightbitdo_io::DongleError::BatteryFailed(error)) => (
+            None,
+            None,
+            None,
+            format!("8BitDo Ultimate 2 2.4G confirmed (0x6013); {error}"),
+        ),
+        Err(_) => return None,
+    };
+    Some(Candidate {
+        id: format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        ),
+        vidpid: info.vidpid(),
+        product: if info.product.is_empty() {
+            name_en.to_string()
+        } else {
+            info.product.clone()
+        },
+        name_zh: name_zh.to_string(),
+        name_en: name_en.to_string(),
+        instance: info.key.clone(),
+        protocol: eightbitdo::ID.to_string(),
+        kind: "gamepad".to_string(),
+        model_key: None,
+        conn: "rf".to_string(),
+        battery,
+        charge_flag,
+        trust: "documented".to_string(),
+        connected: true,
+        sampled_at_ms,
+        note,
+    })
 }
 
 pub fn scan() -> Scan {
@@ -3057,6 +3196,78 @@ pub fn scan() -> Scan {
         devices.push(sony_candidate(info, outcome));
     }
 
+    // 3.76 8BitDo Ultimate 2 Wireless / Ultimate 2 Bluetooth / Ultimate 3 on
+    //      D-Input collections (2DC8:6012 / 6011 / 202F on 0001:0005 or
+    //      0001:0004): passive read-only handles only, zero requests; byte 14
+    //      bits 0..6 = 1..100%, bit 7 = charging while below 100%. The shared
+    //      X-Input dongle 2DC8:310B on FF7A:0001 first sends one read-only
+    //      device-type query; only a proven 0x6013 (Ultimate 2) is followed by
+    //      the read-only battery query. A recognised D-Input controller always
+    //      gets a row (battery None — when silent); an unconfirmed or different
+    //      310B model is reported as an error without inventing an identity.
+    let mut eightbitdo_dinput_groups: std::collections::BTreeMap<(String, u16), Vec<&hid::DeviceInfo>> =
+        std::collections::BTreeMap::new();
+    let mut eightbitdo_config_groups: std::collections::BTreeMap<String, Vec<&hid::DeviceInfo>> =
+        std::collections::BTreeMap::new();
+    for info in &collections {
+        if eightbitdo::is_dinput(info.vid, info.pid, info.usage_page, info.usage) {
+            eightbitdo_dinput_groups
+                .entry((info.key.clone(), info.pid))
+                .or_default()
+                .push(info);
+        } else if eightbitdo::is_config(info.vid, info.pid, info.usage_page, info.usage) {
+            eightbitdo_config_groups
+                .entry(info.key.clone())
+                .or_default()
+                .push(info);
+        }
+    }
+    for members in eightbitdo_dinput_groups.values() {
+        let info = members[0];
+        for member in members {
+            consumed.insert(member.path.clone());
+        }
+        let outcome = if members.len() == 1 {
+            crate::eightbitdo_io::query_dinput(info)
+        } else {
+            Err(format!(
+                "E_8BITDO: {} matching D-Input collections on one interface; not opened",
+                members.len()
+            ))
+        };
+        if let Err(error) = &outcome {
+            errors.push(format!("eightbitdo {}: {error}", info.label()));
+        }
+        devices.push(eightbitdo_dinput_candidate(info, outcome));
+    }
+    for members in eightbitdo_config_groups.values() {
+        let info = members[0];
+        for member in members {
+            consumed.insert(member.path.clone());
+        }
+        let outcome = if members.len() == 1 {
+            crate::eightbitdo_io::query_dongle(info)
+        } else {
+            Err(crate::eightbitdo_io::DongleError::Unconfirmed(format!(
+                "{} matching FF7A:0001 collections on one interface; not opened",
+                members.len()
+            )))
+        };
+        match outcome {
+            Ok(reading) => {
+                if let Some(candidate) = eightbitdo_dongle_candidate(info, Ok(reading)) {
+                    devices.push(candidate);
+                }
+            }
+            Err(error) => {
+                errors.push(format!("eightbitdo {}: {}", info.label(), error.text()));
+                if let Some(candidate) = eightbitdo_dongle_candidate(info, Err(error)) {
+                    devices.push(candidate);
+                }
+            }
+        }
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
@@ -4032,5 +4243,93 @@ mod tests {
             assert_eq!(candidate.charge_flag, None);
             assert!(candidate.connected);
         }
+    }
+
+    fn eightbitdo_info(pid: u16, page: u16, usage: u16, path: &str) -> hid::DeviceInfo {
+        hid::DeviceInfo {
+            path: path.to_string(),
+            key: path.to_string(),
+            vid: 0x2DC8,
+            pid,
+            product: "8BitDo Controller".to_string(),
+            usage_page: page,
+            usage,
+            input_len: 64,
+            output_len: 64,
+            feature_len: 0,
+        }
+    }
+
+    #[test]
+    fn eightbitdo_dinput_rows_keep_exact_names_and_survive_a_failed_read() {
+        let mut info = eightbitdo_info(0x6012, 0x0001, 0x0005, "hid#vid_2dc8&pid_6012&mi_03#abc");
+        let ok = eightbitdo_dinput_candidate(&info, Ok(Reading::new(62, Some(true), "8BitDo D-Input report")));
+        assert_eq!(ok.id, "hid-2dc8-6012-0001-5");
+        assert_eq!(ok.protocol, "eightbitdo");
+        assert_eq!(ok.kind, "gamepad");
+        assert_eq!(ok.conn, "usb");
+        assert_eq!(ok.name_zh, "八位堂 Ultimate 2 无线");
+        assert_eq!(ok.name_en, "8BitDo Ultimate 2 Wireless");
+        assert_eq!(ok.battery, Some(62));
+        assert_eq!(ok.charge_flag, Some(true));
+        assert!(ok.sampled_at_ms.is_some());
+        assert_eq!(ok.trust, "documented");
+
+        let failed = eightbitdo_dinput_candidate(&info, Err("E_8BITDO: D-Input no frame".to_string()));
+        assert_eq!(failed.id, ok.id);
+        assert_eq!(failed.battery, None);
+        assert_eq!(failed.charge_flag, None);
+        assert!(failed.connected, "the exact PID + collection proves presence; the row stays visible");
+        assert_eq!(failed.sampled_at_ms, None);
+        assert!(failed.note.contains("passive read failed"));
+
+        info.pid = 0x6011;
+        info.path = "hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&00022dc8_pid&6011#abc".to_string();
+        let bt = eightbitdo_dinput_candidate(&info, Err("no frame".to_string()));
+        assert_eq!(bt.conn, "bt");
+        assert_eq!(bt.name_zh, "八位堂 Ultimate 2 蓝牙");
+        assert_eq!(bt.name_en, "8BitDo Ultimate 2 BT");
+
+        info.pid = 0x202F;
+        info.usage = 0x0004;
+        info.path = "hid#vid_2dc8&pid_202f&mi_03#abc".to_string();
+        let u3 = eightbitdo_dinput_candidate(&info, Err("no frame".to_string()));
+        assert_eq!(u3.name_en, "8BitDo Ultimate 3");
+        assert_eq!(u3.id, "hid-2dc8-202f-0001-4");
+    }
+
+    #[test]
+    fn eightbitdo_310b_only_emits_a_row_after_identity_is_proven() {
+        let info = eightbitdo_info(0x310B, 0xFF7A, 0x0001, "hid#vid_2dc8&pid_310b&mi_03#abc");
+        let ok = eightbitdo_dongle_candidate(&info, Ok(Reading::new(84, Some(true), "8BitDo 310B")))
+            .expect("confirmed row");
+        assert_eq!(ok.conn, "rf");
+        assert_eq!(ok.name_zh, "八位堂 Ultimate 2 2.4G");
+        assert_eq!(ok.name_en, "8BitDo Ultimate 2 2.4G");
+        assert_eq!(ok.battery, Some(84));
+        assert_eq!(ok.charge_flag, Some(true));
+        assert_eq!(ok.id, "hid-2dc8-310b-ff7a-1");
+        assert_eq!(ok.protocol, "eightbitdo");
+
+        let confirmed_fail = eightbitdo_dongle_candidate(
+            &info,
+            Err(crate::eightbitdo_io::DongleError::BatteryFailed("E_8BITDO: timeout".to_string())),
+        )
+        .expect("a confirmed Ultimate 2 whose battery query failed stays visible");
+        assert_eq!(confirmed_fail.battery, None);
+        assert!(confirmed_fail.connected);
+        assert_eq!(confirmed_fail.sampled_at_ms, None);
+        assert!(confirmed_fail.note.contains("0x6013"));
+
+        assert!(eightbitdo_dongle_candidate(
+            &info,
+            Err(crate::eightbitdo_io::DongleError::NotUltimate2(0x6009)),
+        )
+        .is_none(), "another model behind the shared PID must not get an Ultimate 2 row");
+        assert!(eightbitdo_dongle_candidate(
+            &info,
+            Err(crate::eightbitdo_io::DongleError::Unconfirmed("timeout".to_string())),
+        )
+        .is_none(), "an unproven identity must not get an Ultimate 2 row");
     }
 }

@@ -18,6 +18,7 @@ pub mod compx;
 pub mod corsair_bragi;
 pub mod corsair_headset;
 pub mod dareu_jm;
+pub mod eightbitdo;
 pub mod evision_kb;
 pub mod evo_keyboard;
 pub mod flydigi_v1;
