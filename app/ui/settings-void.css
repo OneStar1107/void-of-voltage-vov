@@ -16,6 +16,9 @@
   --mut: #a0a0a9;
   --mut2: #86868f;
   --red: #ff002c;
+  /* Wired-only power: the same dark-taskbar cold accent as the chip. */
+  --wired: #66e0cf;
+  --wired-on: #06171a;
   --ok: #f2f2f5;
   --blue: #6e8bff;
   --amber: #f0a868;
@@ -1289,3 +1292,13 @@ body.reduce .vovwiz .wzpath { transition: none; }
 .dmap--void .dmap-all:hover { border-color: rgba(255,255,255,.55); color: #fff; }
 .dmap--void .dmap-all.on { border-color: #ff5f4e; color: #ffb4aa; background: rgba(255,95,78,.1); }
 .dmap--void .dmap-wait { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); border-radius: 2px; }
+/* ===== wired-only (USB-powered, ∞) ===== */
+.dic { position: relative; }
+.dic .swire { position: absolute; right: -5px; top: -5px; width: 16px; height: 16px; border-radius: 50%; background: var(--wired); color: var(--wired-on); display: flex; align-items: center; justify-content: center; font-style: normal; }
+/* The tile glyph is 19px; the corner badge glyph is 9px. */
+.dic .swire svg { width: 9px; height: 9px; margin: 0; }
+.drow.wired .dic { border-color: rgba(102, 224, 207, .42); }
+.drow.wired .dnum, .drow.wired:hover .dnum { color: var(--wired); }
+.statwired { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.statwired b { display: flex; align-items: baseline; gap: 5px; font: 600 14px/1.4 var(--sans); color: var(--wired); }
+.statwired > span { font-size: 11px; line-height: 1.6; color: var(--mut); }

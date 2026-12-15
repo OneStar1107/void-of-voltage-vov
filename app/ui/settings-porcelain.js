@@ -127,6 +127,9 @@
     m = m.replace(/^Error:\s*/, '').replace(/\s+/g, ' ').trim();
     return m || L('未知原因', 'unknown reason');
   }
+  function plugSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V8ZM12 17v4"/></svg>';
+  }
   /* A failed line carries the action that failed as `retry`, and the slot
      renders the next step next to the reason. The button replays that action
      through the same act() dispatcher a click would use. */
@@ -282,6 +285,10 @@
     if (RP.stateOf(dev) !== 'charging') return '';
     return '<span class="mk-bolt" aria-hidden="true"><svg viewBox="5.2 2 13 20" fill="currentColor" aria-hidden="true"><path d="M13.6 2 5.2 13.4h5.1L8.9 22l8.6-11.4h-5.2L13.6 2Z"/></svg></span>';
   }
+  function plugMark(dev) {
+    if (RP.stateOf(dev) !== 'wired') return '';
+    return '<span class="mk-wire" aria-hidden="true">' + plugSvg() + '</span>';
+  }
   function trustKey(t) {
     return t === 'verified' ? 'trustVerified' : t === 'documented' ? 'trustDocumented' : t === 'estimated' ? 'trustEstimated' : 'trustUnknown';
   }
@@ -358,26 +365,26 @@
     return s + '</svg>';
   }
   function bandItem(dev, form) {
-    var s = RP.stateOf(dev), low = s === 'low', p = dev.battery == null ? 0 : dev.battery;
+    var s = RP.stateOf(dev), low = s === 'low', wired = s === 'wired', p = wired ? 100 : (dev.battery == null ? 0 : dev.battery);
     form = form || get('trayForm') || 'chip';
     var mk = s === 'full' ? '<span class="mk">✓</span>' : s === 'asleep' ? '<span class="mk">·</span>' : s === 'unknown' ? '<span class="mk">–</span>' : '';
-    var cls = (low ? ' low' : '') + (s === 'asleep' ? ' asleep' : '');
+    var cls = (low ? ' low' : '') + (s === 'asleep' ? ' asleep' : '') + (wired ? ' wired' : '');
     if (form === 'capsule') {
-      return '<span class="b-caps' + cls + '">' + brandMark(dev, 12) + '<b>' + RP.fmtPct(dev) + boltMark(dev) + '</b>' +
+      return '<span class="b-caps' + cls + '">' + brandMark(dev, 12) + '<b>' + RP.fmtPct(dev) + boltMark(dev) + plugMark(dev) + '</b>' +
         '<span class="cb"><i style="width:' + p + '%"></i></span>' + mk + '</span>';
     }
     if (form === 'ring') {
       return '<span class="b-ring' + cls + '">' + ringSVG(p, get('ringStyle') === 'segmented') +
-        '<span class="brc"><b>' + RP.fmtPct(dev) + '</b>' + (dev.battery == null ? '' : '<u>%</u>') + '</span></span>';
+        '<span class="brc"><b>' + RP.fmtPct(dev) + (wired ? plugMark(dev) : '') + '</b>' + (dev.battery == null ? '' : '<u>%</u>') + '</span></span>';
     }
     if (form === 'dial') {
       var nd = (-120 + 240 * p / 100).toFixed(1);
       return '<span class="b-dial' + cls + '">' + dialSVG() +
         '<span class="nd" style="--deg:' + nd + 'deg;transform:rotate(' + nd + 'deg)"></span>' +
-        '<span class="bdc"><b>' + RP.fmtPct(dev) + '</b>' + (dev.battery == null ? '' : '<u>%</u>') + '</span></span>';
+        '<span class="bdc"><b>' + RP.fmtPct(dev) + (wired ? plugMark(dev) : '') + '</b>' + (dev.battery == null ? '' : '<u>%</u>') + '</span></span>';
     }
     return '<span class="b-chip' + cls + '">' + brandMark(dev, 13) +
-      '<span class="bnw"><b class="bn">' + RP.fmtPct(dev) + (dev.battery == null ? '' : '<u>%</u>') + boltMark(dev) + mk + '</b>' +
+      '<span class="bnw"><b class="bn">' + RP.fmtPct(dev) + (dev.battery == null ? '' : '<u>%</u>') + boltMark(dev) + plugMark(dev) + mk + '</b>' +
       '<span class="bu" style="width:' + (12 + p * 0.14).toFixed(0) + 'px"></span></span></span>';
   }
   function petPicker(cur) {
@@ -716,7 +723,7 @@
   /* ---------------- 01 devices ---------------- */
   function ledgerRow(dev, isHidden) {
     var s = RP.stateOf(dev), low = s === 'low', ren = ui.renaming === dev.id;
-    var cls = 'l-row' + (low ? ' low' : '') + (s === 'asleep' ? ' asleep' : '') + (s === 'unknown' ? ' unk' : '');
+    var cls = 'l-row' + (low ? ' low' : '') + (s === 'asleep' ? ' asleep' : '') + (s === 'unknown' ? ' unk' : '') + (s === 'wired' ? ' wired' : '');
     var nameHtml = ren
       ? '<input class="nmin" id="renameInput" type="text" value="' + esc(ui.renameDraft) + '" maxlength="32" data-k="r:' + dev.id +
         '" data-rename="' + dev.id + '" aria-label="' + esc(T('devRename')) + '" autocomplete="off" spellcheck="false">'
@@ -738,7 +745,7 @@
       (dev.pinned ? '✓' : '') + '</button></div>' +
       '<div class="l-mid"><div class="l-name">' + nameHtml + '<i class="ld"></i></div>' +
       '<div class="l-sub">' + brandMark(dev, 10) + '<span>' + esc(sub) + '</span></div></div>' +
-      '<div class="l-num">' + pctCell(dev) + boltMark(dev) + '</div>' +
+      '<div class="l-num">' + pctCell(dev) + boltMark(dev) + plugMark(dev) + '</div>' +
       '<div class="l-st">' + esc(stateText) + '</div>' +
       surfaceCell(dev, 'tray') + surfaceCell(dev, 'chip') + surfaceCell(dev, 'widget') +
       '<div class="l-tools">' + hideSw + forget + '</div></div>';
@@ -895,7 +902,7 @@
   /* ---------------- 05 read ---------------- */
   function secRead() {
     var last = RP.lastRead ? T('readLast', { t: RP.time(RP.lastRead), ms: RP.lastReadMs }) : '\u2014';
-    var unread = RP.visible().filter(function (d) { return d.battery == null; });
+    var unread = RP.visible().filter(function (d) { return d.battery == null && RP.stateOf(d) !== 'wired'; });
     var groups = {};
     RP.visible().forEach(function (d) {
       var name = String(d.provider || '\u2014').split(' · ')[0];
@@ -968,7 +975,7 @@
     ui.statsDev = dev ? dev.id : null;
     var hist = dev ? RP.historySlots(dev, days) : [];
     var recorded = hist.filter(function (o) { return o.recorded; });
-    var usable = !!(dev && recorded.length);
+    var usable = !!(dev && RP.stateOf(dev) !== 'wired' && recorded.length);
     var avg = 0;
     var lowAll = 100;
     var highAll = 0;
@@ -993,7 +1000,11 @@
           '<span class="nmx">' + esc(nm) + '</span></button>';
       }).join('') + '</div>');
     h += '</div>';
-    if (usable) {
+    if (dev && RP.stateOf(dev) === 'wired') {
+      h += '<div class="wiredstats"><b><span aria-hidden="true">\u221e</span> ' + esc(L('有线供电', 'Wired power')) + '</b>' +
+        '<span>' + esc(L('这台设备由线缆持续供电，没有电池可测，因此没有电量曲线。',
+          'This device is powered by its cable and has no battery to measure, so there is no level curve.')) + '</span></div>';
+    } else if (usable) {
       h += '<div class="chartbox" role="img" aria-label="' + esc(T('statsCurve') + ' · ' + RP.nameOf(dev) + ' · ' + T(days === 14 ? 'days14' : 'days7')) + '">' +
         RP.statsSvg(hist, get('threshold')) + '</div>';
       h += '<div class="chartx" aria-hidden="true">' + hist.map(function (o) {
@@ -1017,7 +1028,7 @@
     h += '<div class="facts">' +
       '<div><em>' + esc(T('avg')) + '</em><b>' + (usable ? avg + '<small>%</small>' +
         (highAll > lowAll ? ' <i class="mini">' + lowAll + '\u2013' + highAll + '%</i>' : '') : '\u2014') + '</b></div>' +
-      '<div><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' + (dev && dev.drain
+      '<div><em>' + esc(L('使用耗电', 'Active drain')) + '</em><b>' + (dev && RP.stateOf(dev) !== 'wired' && dev.drain
         ? (dev.drain * 24).toFixed(1) + '<small>%</small> ' + esc(L('每天', 'a day')) : '\u2014') +
         '<br><i class="mini standby" data-standby title="' + esc(RP.standby(dev).title) + '">' +
         esc(RP.standby(dev).text) + '</i>' + '</b></div>' +
@@ -1404,7 +1415,7 @@
     var want = deviceId || saved.deviceId || '';
     if (want && RP.byId(want)) WIZ.deviceId = want;
     if (!WIZ.deviceId) {
-      var unreadable = RP.visible().filter(function (device) { return device.battery == null; });
+      var unreadable = RP.visible().filter(function (device) { return device.battery == null && RP.stateOf(device) !== 'wired'; });
       var first = unreadable[0] || RP.visible()[0] || RP.devices[0] || null;
       WIZ.deviceId = first ? first.id : null;
     }
@@ -2094,8 +2105,6 @@
     if (p && p.catch) {
       p.catch(function (e) { setMsg('widget', L('切换失败：', 'Switch failed: ') + errText(e), 'bad'); });
     }
-    setMsg('widget', L(next ? '已打开桌面小组件' : '已关闭桌面小组件',
-      next ? 'Desktop widget on' : 'Desktop widget off'), 'ok');
   }
   function doRenameStart(id) {
     var dev = devById(id);

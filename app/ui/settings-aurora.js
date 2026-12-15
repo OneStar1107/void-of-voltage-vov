@@ -109,6 +109,9 @@
     if (err.message) return String(err.message);
     return String(err);
   }
+  function plugSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V8ZM12 17v4"/></svg>';
+  }
   function appVersion() { return RP.app && RP.app.version ? RP.app.version : '\u2014'; }
   function minDev() {
     var list = RP.visible();
@@ -158,6 +161,7 @@
     var p = RP.fmtPct(d);
     if (p === '\u2014') return 'unk';
     var s = RP.stateOf(d);
+    if (s === 'wired') return 'wired';
     if (s === 'low') return (d.battery != null && d.battery <= 10) ? 'bad' : 'mid';
     if (s === 'asleep' || s === 'unknown') return 'unk';
     return 'ok';
@@ -593,8 +597,10 @@
     if (d.hostText) sub.push(d.hostText);
     var pinnedOn = !!d.pinned;
     var forgetArmed = state.forgetArm === d.id;
-    var h = '<div class="sdev' + (d.hidden ? ' hid' : '') + '" data-dev="' + esc(d.id) + '" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">' +
-      '<span class="sicon" style="--bc:' + esc(brand.color) + '">' + RP.brandMark(d.brand, 18) + '</span>' +
+    var wired = RP.stateOf(d) === 'wired';
+    var h = '<div class="sdev' + (d.hidden ? ' hid' : '') + (wired ? ' wired' : '') + '" data-dev="' + esc(d.id) + '" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">' +
+      '<span class="sicon" style="--bc:' + esc(brand.color) + '">' + RP.brandMark(d.brand, 18) +
+        (wired ? '<i class="swire" aria-hidden="true">' + plugSvg() + '</i>' : '') + '</span>' +
       '<div class="sinfo"><span class="au-line">' + name + '</span>' +
       '<span class="sub">' + esc(sub.filter(Boolean).join(' \u00b7 ')) + '</span></div>' +
       '<b class="spct ' + pctCls(d) + '">' + esc(pct) + (pct === '\u2014' || pct === '\u221e' ? '' : '%') + '</b>' +
@@ -1094,7 +1100,7 @@
   }
   function pageRead() {
     var prefs = RP.prefs || {};
-    var unread = RP.visible().filter(function (d) { return d.battery == null; });
+    var unread = RP.visible().filter(function (d) { return d.battery == null && RP.stateOf(d) !== 'wired'; });
     var last = RP.lastReadMs
       ? t('readLast', { t: RP.time(RP.lastRead), ms: RP.lastReadMs })
       : L('上次读取 —（还没读过）', 'Last read — (never read)');
@@ -1180,6 +1186,11 @@
       '<div class="statprog" role="img" aria-label="' + esc(label) + '"><i style="width:' + pct + '%"></i></div>' +
       '<span class="statprog-t">' + esc(label) + '</span></div>';
   }
+  function statsWired() {
+    return '<div class="empty wiredstats"><b><span aria-hidden="true">\u221e</span> ' + esc(L('有线供电', 'Wired power')) + '</b>' +
+      '<span>' + esc(L('这台设备由线缆持续供电，没有电池可测，因此没有电量曲线。',
+        'This device is powered by its cable and has no battery to measure, so there is no level curve.')) + '</span></div>';
+  }
 
   function pageStats() {
     var list = RP.visible();
@@ -1199,6 +1210,9 @@
           return [x.id, RP.nameOf(x)];
         }), false), '');
     var recorded = hist.filter(function (x) { return x.recorded; });
+    if (d && RP.stateOf(d) === 'wired') {
+      return card(t('statsCurve'), controls + statsWired());
+    }
     if (!d || pct === '\u2014' || !recorded.length) {
       return card(t('statsCurve'), controls + statsProgress(d));
     }
@@ -2075,8 +2089,6 @@
         if (pending && pending.catch) {
           pending.catch(function (error) { say('widget', String((error && error.message) || error), 'bad'); });
         }
-        say('widget', L(next ? '已打开桌面小组件' : '已关闭桌面小组件',
-          next ? 'Desktop widget on' : 'Desktop widget off'), 'ok');
         return;
       }
       case 'surface': {
@@ -2302,7 +2314,7 @@
     var want = deviceId || saved.deviceId || '';
     if (want && RP.byId(want)) WIZ.deviceId = want;
     if (!WIZ.deviceId) {
-      var unreadable = RP.visible().filter(function (device) { return device.battery == null; });
+      var unreadable = RP.visible().filter(function (device) { return device.battery == null && RP.stateOf(device) !== 'wired'; });
       var first = unreadable[0] || RP.visible()[0] || RP.devices[0] || null;
       WIZ.deviceId = first ? first.id : null;
     }

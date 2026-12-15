@@ -145,8 +145,14 @@
   function asleep(d) { return !!d && d.state === 'asleep'; }
   function stateText(d) {
     if (!d) return '';
+    /* Wired-only is a state, not a power verdict: the power layer may still
+       say unknown/off-power, so never let its label overwrite 有线供电. */
+    if (wired(d)) return d.stateLabel || '';
     return d.powerLabel || d.stateLabel || '';
   }
+  /* Wired-only: USB-powered, no battery to measure. ∞ is the figure; the plug
+     glyph and the cold accent carry the meaning, and there is never a % unit. */
+  function wired(d) { return !!d && d.state === 'wired'; }
   /* The short status word a four-slot unit prints under its figure. It reads the
      same state key the panel reads, never a verdict of the widget's own, and the
      waiting state keeps its verb instead of falling back to a dash. A page
@@ -162,6 +168,7 @@
   function remain(d) { return d && d.remainText ? d.remainText : ''; }
   function fill(d) {
     if (waiting(d)) return 0;
+    if (wired(d)) return 100;
     var v = num(d);
     return v == null ? 0 : Math.max(0, Math.min(100, v));
   }
@@ -195,6 +202,12 @@
       '<path d="M2.2 6.4 4.9 9.1 9.8 2.9" fill="none" stroke="currentColor" stroke-width="1.9" ' +
       'stroke-linecap="round" stroke-linejoin="round"/></svg>';
   }
+  function plug(size) {
+    var px = size || 10;
+    return '<svg class="wplug" width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+      '<path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V8ZM12 17v4"/></svg>';
+  }
 
   /* A dark lamp: the same shape as a lit state mark, drawn hollow, for a device
      whose level is a memory rather than a measurement. */
@@ -220,6 +233,7 @@
      cannot disagree about which claim wins. */
   function mark(d, px) {
     if (waiting(d)) return waitMark(px);
+    if (wired(d)) return plug(px);
     if (charging(d)) return bolt(px);
     if (full(d)) return check(px);
     if (asleep(d)) return lamp(px);
@@ -321,6 +335,7 @@
   function mood() {
     var d = primary();
     if (!d) return 'none';
+    if (wired(d)) return 'ok';
     var p = power(d);
     if (asleep(d) || p === 'offline') return 'asleep';
     if (p === 'charging') return 'charging';
@@ -492,9 +507,11 @@
     remain: remain,
     bolt: bolt,
     check: check,
+    plug: plug,
     lamp: lamp,
     waitMark: waitMark,
     mark: mark,
+    wired: wired,
     ringSegments: ringSegments,
     petSvg: petSvg,
     petImage: petImage,

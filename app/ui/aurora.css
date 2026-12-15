@@ -13,6 +13,9 @@
   --line: #e8e8ed;
   --line2: #dcdce3;
   --ok: #1d7a35;
+  /* Wired-only power: the same light-surface accent as the taskbar band. */
+  --wired: #0b7a70;
+  --wired-on: #ffffff;
   --warn: #a86600;
   --bad: #d22f27;
   --accent: #6e8bff;
@@ -158,6 +161,27 @@ input { font: inherit; color: inherit; }
 .devcard.low .dcpct { color: var(--bad); }
 .devcard.warn .dcpct { color: var(--warn); }
 .devcard.unk .dcpct { color: var(--mut2); }
+.devcard.wired .dcpct { color: var(--wired); }
+/* Wired-only rows keep the brand tile; a small cold plug disc rides its
+   top-right corner and the name line carries the matching plug mark. */
+.devcard .au-ticon { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+.devcard .dcicon .au-wire {
+  position: absolute;
+  right: -6px;
+  top: -6px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--wired);
+  color: var(--wired-on);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+}
+/* Override the 30px tile glyph rule for the 8px badge glyph. */
+.devcard .dcicon .au-wire svg { width: 8px; height: 8px; }
+.devcard.wired .au-mk { color: var(--wired); }
 /* Waiting: the big figure becomes three dots; the card is not dimmed, because it
    is awake and reconnecting, not asleep. */
 .devcard.link .dcpct { color: var(--link); align-items: center; gap: 6px; }

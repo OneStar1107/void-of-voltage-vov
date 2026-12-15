@@ -11,6 +11,8 @@
   --line: rgba(255, 255, 255, .10);
   --line2: rgba(255, 255, 255, .16);
   --red: #ff002c;
+  /* Wired-only power: cold accent; the same token family as the taskbar chip. */
+  --wired: #66e0cf;
   --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
   --sans: "Segoe UI", system-ui, sans-serif;
   --disp: Bahnschrift, "Segoe UI", sans-serif;
@@ -420,3 +422,15 @@ body.is-click.is-locked .grip { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+/* ===== wired-only (USB-powered, ∞) — every form of the VOID widget ===== */
+.uring.wired { background: conic-gradient(var(--wired) 0 var(--deg, 0deg), rgba(255, 255, 255, .10) var(--deg, 0deg) 360deg); }
+.uring.seg.wired { background: none; }
+.upct.wired, .usq.wired, .udig.wired, .iconbadge.wired b { color: var(--wired); }
+.usq.wired { border-color: rgba(102, 224, 207, .5); background: rgba(102, 224, 207, .07); }
+.u.wired .ust, .u.wired .wplug,
+.r.wired > b, .r.wired > b i, .r.wired .rs,
+.pill.wired b, .pill.wired .pstate,
+.brow.wired b, .brow.wired b i, .brow.wired .bst { color: var(--wired); }
+.brow .cell i.wired { background: var(--wired); }
+.brow.wired .cell { border-color: rgba(102, 224, 207, .5); }
+.brow.wired .cell:after { background: rgba(102, 224, 207, .5); }

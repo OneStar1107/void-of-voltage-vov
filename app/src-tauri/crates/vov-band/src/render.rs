@@ -611,23 +611,33 @@ fn item_spec(model: &BandModel, dev: &BandDevice) -> ItemSpec {
         rail: None,
         wm: None,
     };
-    if dev.state == State::Wired && model.form == Form::Chip {
-        // Wired-only variant: same chip box and mark as the battery plate, with
+    if dev.state == State::Wired && matches!(model.form, Form::Chip | Form::Capsule) {
+        // Wired-only variant: same plate box and mark as the battery form, with
         // the figure slot holding ∞, no unit, no state glyph, and a full rail.
+        // The chip was approved in 0.11.7; the capsule is its pill-shaped sibling
+        // (same figure language, the pill's own edge/ground/bar from the table).
+        let capsule = model.form == Form::Capsule;
         match skin {
             Skin::Void => {
                 spec.h = 26.0;
-                spec.min_w = 74.0;
-                spec.pad = [0.0, 18.0, 4.0, 6.0];
+                spec.min_w = if capsule { 92.0 } else { 74.0 };
+                spec.pad = if capsule {
+                    [0.0, 7.0, 0.0, 3.5]
+                } else {
+                    [0.0, 18.0, 4.0, 6.0]
+                };
                 spec.gap = 3.5;
-                spec.rail = Some(Rail::Gauge {
-                    left: 5.0,
-                    right: 5.0,
-                    bottom: 4.0,
-                    h: 2.5,
-                    radius: 1.25,
-                });
-                spec.wm = Some(21.0);
+                spec.border = capsule;
+                if !capsule {
+                    spec.rail = Some(Rail::Gauge {
+                        left: 5.0,
+                        right: 5.0,
+                        bottom: 4.0,
+                        h: 2.5,
+                        radius: 1.25,
+                    });
+                    spec.wm = Some(21.0);
+                }
                 els.push(El::Mark { size: 15.0 });
                 els.push(El::Figure {
                     font: TextParams::new(Face::Sans, 15.0, 700),
@@ -635,39 +645,72 @@ fn item_spec(model: &BandModel, dev: &BandDevice) -> ItemSpec {
                     unit: None,
                     stack: None,
                 });
+                if capsule {
+                    els.push(El::Bar {
+                        w: 19.0,
+                        h: 2.5,
+                        radius: 0.0,
+                    });
+                }
             }
             Skin::Aurora => {
                 spec.h = 26.0;
-                spec.min_w = 78.0;
-                spec.pad = [0.0, 20.0, 5.0, 6.0];
+                spec.min_w = if capsule { 112.0 } else { 78.0 };
+                spec.pad = if capsule {
+                    [0.0, 9.5, 0.0, 7.0]
+                } else {
+                    [0.0, 20.0, 5.0, 6.0]
+                };
                 spec.gap = 4.5;
-                spec.rail = Some(Rail::Arc {
-                    left: 8.0,
-                    right: 8.0,
-                    bottom: 2.5,
-                    h: 4.5,
+                spec.border = capsule;
+                spec.ground = capsule;
+                if !capsule {
+                    spec.rail = Some(Rail::Arc {
+                        left: 8.0,
+                        right: 8.0,
+                        bottom: 2.5,
+                        h: 4.5,
+                    });
+                    spec.wm = Some(20.0);
+                }
+                els.push(El::Mark {
+                    size: if capsule { 17.0 } else { 16.0 },
                 });
-                spec.wm = Some(20.0);
-                els.push(El::Mark { size: 16.0 });
                 els.push(El::Figure {
                     font: TextParams::new(Face::Sans, 17.0, 500),
                     spacing: 0.0,
                     unit: None,
                     stack: None,
                 });
+                if capsule {
+                    els.push(El::Bar {
+                        w: 23.5,
+                        h: 3.0,
+                        radius: 1.5,
+                    });
+                }
             }
             Skin::Porcelain => {
                 spec.h = 26.0;
-                spec.min_w = 78.0;
-                spec.pad = [0.0, 19.0, 0.0, 6.0];
+                spec.min_w = if capsule { 0.0 } else { 78.0 };
+                spec.pad = if capsule {
+                    [0.0, 9.5, 0.0, 3.5]
+                } else {
+                    [0.0, 19.0, 0.0, 6.0]
+                };
                 spec.gap = 4.5;
-                spec.wm = Some(21.0);
-                els.push(El::Mark { size: 15.0 });
+                spec.border = capsule;
+                if !capsule {
+                    spec.wm = Some(21.0);
+                }
+                els.push(El::Mark {
+                    size: if capsule { 16.0 } else { 15.0 },
+                });
                 els.push(El::Figure {
                     font: TextParams::new(Face::Serif, 17.0, 400),
                     spacing: 0.0,
                     unit: None,
-                    stack: Some(1.2),
+                    stack: Some(if capsule { 2.4 } else { 1.2 }),
                 });
             }
         }
@@ -1533,7 +1576,9 @@ fn draw_ring(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
             if segmented {
                 seg_arcs(c, p, cx, cy, 10.38, 1.73, track);
             } else {
-                c.stroke_circle(cx, cy, 10.62, 1.73, track, false);
+                if !p.wired {
+                    c.stroke_circle(cx, cy, 10.62, 1.73, track, false);
+                }
                 if p.frac > 0.0 {
                     c.arc(
                         cx,
@@ -1649,7 +1694,7 @@ fn draw_dial(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
             dim(p.ink.link, p.asleep),
             skin != Skin::Void,
         );
-    } else if dev.pct.is_some() {
+    } else if dev.pct.is_some() || p.wired {
         let angle = (240.0 + 240.0 * p.frac).to_radians();
         let length = if skin == Skin::Porcelain { 8.5 } else { 8.8 };
         let width = if skin == Skin::Porcelain { 1.1 } else { 1.5 };
@@ -1677,8 +1722,20 @@ fn draw_dial(c: &mut Canvas, model: &BandModel, p: &Paint, dev: &BandDevice, x: 
     }
 }
 
-/// The 9 DIP plug micro-badge at the mark's top-right corner: a filled cold
-/// circle with a hairline plug. Drawn only for the wired-only chip variant.
+/// A filled cold circle with a hairline plug: the one wired-only badge shared
+/// by chip/capsule (at the brand mark's top-right) and ring/dial (at the
+/// instrument's top-right). Radius 4.5 DIP everywhere, a positioned annotation
+/// that never changes the slot width.
+fn draw_plug_badge(c: &mut Canvas, ink: Ink, bx: f64, cy: f64) {
+    c.fill_circle(bx, cy, 4.5, ink.wired);
+    let lw = 1.05;
+    // Two prongs, a small rounded body and the cable stem.
+    c.line(bx - 1.2, cy - 2.9, bx - 1.2, cy - 1.3, lw, ink.wired_on, true);
+    c.line(bx + 1.2, cy - 2.9, bx + 1.2, cy - 1.3, lw, ink.wired_on, true);
+    c.stroke_round_rect(bx - 2.2, cy - 1.3, 4.4, 2.9, 1.2, lw, ink.wired_on);
+    c.line(bx, cy + 1.6, bx, cy + 3.1, lw, ink.wired_on, true);
+}
+
 fn draw_wire_badge(
     c: &mut Canvas,
     ink: Ink,
@@ -1693,13 +1750,7 @@ fn draw_wire_badge(
     };
     let bx = x + border + offset + mark_w + 0.5;
     let cy = center_y - mark_w / 2.0 + 0.5;
-    c.fill_circle(bx, cy, 4.5, ink.wired);
-    let lw = 1.05;
-    // Two prongs, a small rounded body and the cable stem.
-    c.line(bx - 1.2, cy - 2.9, bx - 1.2, cy - 1.3, lw, ink.wired_on, true);
-    c.line(bx + 1.2, cy - 2.9, bx + 1.2, cy - 1.3, lw, ink.wired_on, true);
-    c.stroke_round_rect(bx - 2.2, cy - 1.3, 4.4, 2.9, 1.2, lw, ink.wired_on);
-    c.line(bx, cy + 1.6, bx, cy + 3.1, lw, ink.wired_on, true);
+    draw_plug_badge(c, ink, bx, cy);
 }
 
 fn draw_item(
@@ -1715,10 +1766,16 @@ fn draw_item(
     let paint = paint_for(model, ink, dev);
     if model.form == Form::Ring {
         draw_ring(c, model, &paint, dev, x, y);
+        if paint.wired {
+            draw_plug_badge(c, ink, x + RING_SIZE - 2.5, y + 2.5);
+        }
         return;
     }
     if model.form == Form::Dial {
         draw_dial(c, model, &paint, dev, x, y);
+        if paint.wired {
+            draw_plug_badge(c, ink, x + DIAL_SIZE - 2.5, y + 2.5);
+        }
         return;
     }
     let h = item.spec.h;
@@ -1782,7 +1839,7 @@ fn draw_item(
         let ex = x + border + *offset;
         draw_el(c, model, &paint, el, ex, *width, center_y, dev);
     }
-    if paint.wired && model.form == Form::Chip {
+    if paint.wired && (model.form == Form::Chip || model.form == Form::Capsule) {
         draw_wire_badge(c, ink, item, x, border, center_y);
     }
     if paint.asleep && model.form == Form::Chip {
@@ -2490,19 +2547,44 @@ mod tests {
             .expect("contact sheet");
     }
     #[test]
-    fn wired_chip_renders_infinity_on_every_skin_and_theme() {
+    fn wired_renders_infinity_on_every_skin_form_and_theme() {
         assert_eq!(State::parse("wired"), State::Wired);
         for skin in [Skin::Void, Skin::Aurora, Skin::Porcelain] {
-            for theme in [Theme::Dark, Theme::Light] {
-                let mut wired = device("wired", "rog", "keyboard", None, State::Wired);
-                wired.pct_text = "\u{221e}".to_string();
-                let frame = render(&model(Form::Chip, skin, theme, vec![wired]));
-                assert!(!frame.empty, "wired chip is not the empty row");
-                assert_eq!(frame.hits.len(), 1);
-                assert!(
-                    frame.hits[0].w >= slot(Form::Chip, skin),
-                    "wired chip keeps the slot width for {skin:?}/{theme:?}"
-                );
+            for form in [Form::Chip, Form::Capsule, Form::Ring, Form::Dial] {
+                for theme in [Theme::Dark, Theme::Light] {
+                    let mut wired = device("wired", "rog", "keyboard", None, State::Wired);
+                    wired.pct_text = "\u{221e}".to_string();
+                    let mut m = model(form, skin, theme, vec![wired]);
+                    m.width_dip = 488.0;
+                    m.height_dip = 32.0;
+                    let frame = render(&m);
+                    assert!(!frame.empty, "wired {form:?} is not the empty row");
+                    assert_eq!(frame.hits.len(), 1, "wired {form:?} hit count");
+                    assert!(
+                        frame.hits[0].w >= 24.0,
+                        "wired {form:?} keeps a drawable slot for {skin:?}/{theme:?}"
+                    );
+                    if form == Form::Chip {
+                        assert!(
+                            frame.hits[0].w >= slot(Form::Chip, skin),
+                            "wired chip keeps the slot width for {skin:?}/{theme:?}"
+                        );
+                    }
+                    // Every wired form must actually paint the cold wired ink
+                    // (∞ figure / full rail / ticks / plug badge), not the
+                    // neutral unknown grey it used before the linkage pass.
+                    let wired = palette(skin, theme).wired;
+                    let want = [wired.b, wired.g, wired.r, 0xff];
+                    let painted = frame
+                        .pixels
+                        .chunks_exact(4)
+                        .filter(|px| px[0] == want[0] && px[1] == want[1] && px[2] == want[2] && px[3] == want[3])
+                        .count();
+                    assert!(
+                        painted > 6,
+                        "wired {form:?} paints only {painted} wired-ink pixels for {skin:?}/{theme:?}"
+                    );
+                }
             }
         }
     }

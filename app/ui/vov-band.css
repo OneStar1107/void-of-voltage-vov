@@ -628,7 +628,15 @@
   pointer-events: none;
 }
 .vovband .vb.wired .vb-plug svg { display: block; width: 6px; height: 6px; }
-.vovband[data-skin="void"] .vb.wired .vb-inf {
+/* Ring and dial have no brand-mark container, so their plug badge anchors to
+   the instrument's own top-right corner instead (same 9px disc, 8px on the
+   tighter 28/30px boxes). It is a positioned annotation: it changes no slot. */
+.vovband .vb.wired .vb-plug-corner { right: -2px; top: -2px; width: 8.5px; height: 8.5px; z-index: 4; }
+.vovband .vb.wired .vb-plug-corner svg { width: 5.2px; height: 5.2px; }
+/* The larger ∞ face is the chip/capsule figure. Ring and dial keep their own
+   compact centre sizes (8.4-9.1px) so the figure cannot crowd the scale. */
+.vovband[data-skin="void"] .vb-chip.wired .vb-inf,
+.vovband[data-skin="void"] .vb-cap.wired .vb-inf {
   font-family: var(--vb-disp);
   font-size: 15px;
   font-weight: 700;
@@ -636,7 +644,8 @@
 }
 .vovband[data-skin="void"] .vb.wired .vb-gauge { background: transparent; }
 .vovband[data-skin="void"] .vb.wired .vb-gauge i { width: 100% !important; background: var(--vb-wired); border-radius: 1.25px; }
-.vovband[data-skin="aurora"] .vb.wired .vb-inf {
+.vovband[data-skin="aurora"] .vb-chip.wired .vb-inf,
+.vovband[data-skin="aurora"] .vb-cap.wired .vb-inf {
   font-family: var(--vb-disp);
   font-size: 17px;
   font-weight: 500;
@@ -644,7 +653,8 @@
 }
 .vovband[data-skin="aurora"] .vb.wired .vb-arc-track { opacity: 0; }
 .vovband[data-skin="aurora"] .vb.wired .vb-arc-fill { stroke: var(--vb-wired); stroke-width: 1.05; opacity: .95; }
-.vovband[data-skin="porcelain"] .vb.wired .vb-inf {
+.vovband[data-skin="porcelain"] .vb-chip.wired .vb-inf,
+.vovband[data-skin="porcelain"] .vb-cap.wired .vb-inf {
   font-family: var(--vb-serif);
   font-style: italic;
   font-size: 17px;
@@ -652,3 +662,9 @@
   padding-bottom: 1px;
 }
 .vovband[data-skin="porcelain"] .vb.wired .vb-rule { width: 100%; background: var(--vb-wired); opacity: 1; }
+/* A wired capsule's bar is its full power rail: the track is covered by the
+   fill, and the accent is the same cold token as the chip rail. Ring and dial
+   read --vb-lv (set to --vb-wired by .vb.wired) for ticks, arcs and needle. */
+.vovband .vb.wired .vb-capbar { background: transparent; }
+.vovband .vb.wired .vb-capbar i { background: var(--vb-wired); }
+.vovband .vb.wired .vb-needle { background: var(--vb-wired); }

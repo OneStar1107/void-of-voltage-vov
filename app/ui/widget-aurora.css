@@ -11,6 +11,9 @@
   --line: #e8e8ed;
   --line2: #dcdce3;
   --ok: #1d7a35;
+  /* Wired-only power: dark enough on the white card for the ∞ and plug mark. */
+  --wired: #0b7a70;
+  --wired-on: #ffffff;
   --warn: #a86600;
   --bad: #d22f27;
   --accent: #6e8bff;
@@ -515,3 +518,17 @@ body.is-embed .iconbadge {
 .pet .vov-pet-au .rib-flow,
 .pet .vov-pet-au .au-mote,
 .pet .vov-pet-au .pet-eyes { animation: none !important; }
+/* ===== wired-only (USB-powered, ∞) — every form of the AURORA widget ===== */
+.hdr.wired .dot { width: auto; height: auto; background: none; color: var(--wired); display: inline-flex; align-items: center; }
+.hdr.wired .dot svg, .udot.wired svg { display: block; }
+.udot.wired { width: auto; height: auto; background: none; color: var(--wired); display: inline-flex; align-items: center; }
+.u.wired .ust { color: var(--wired); }
+.upct.wired { color: var(--wired); }
+.usq.wired { background: linear-gradient(150deg, #0d8074, #0b7a70 55%, #075a53); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 10px 20px -12px rgba(11, 122, 112, .65); color: #fff; }
+.udig.wired { color: var(--wired); }
+.r.wired > b, .r.wired > b i, .r.wired .rs,
+.pill.wired b, .pill.wired .pstate,
+.brow.wired b, .brow.wired b i, .brow.wired .bst { color: var(--wired); }
+.brow .cell i.wired { background-image: linear-gradient(180deg, rgba(255, 255, 255, .4), rgba(255, 255, 255, 0) 58%), linear-gradient(90deg, #16998b, #0b7a70 62%, #075a53); box-shadow: 0 1px 4px -1px rgba(11, 122, 112, .5); }
+.iconbadge.wired b { color: var(--wired); }
+.iconbadge.wired b i { color: var(--wired); }

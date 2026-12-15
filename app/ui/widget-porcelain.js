@@ -30,9 +30,9 @@
   }
 
   function smallRing(device) {
-    var fill = W.unknown(device) ? 0 : W.fill(device);
+    var fill = W.fill(device);
     /* Low ink is the text red (#e4442f was 3.25 : 1 on the #e6e6e2 track). */
-    var color = W.low(device) ? '#c03a26' : '#141414';
+    var color = W.low(device) ? '#c03a26' : (W.wired(device) ? '#0b7a70' : '#141414');
     var segmented = W.prefs().ringStyle === 'segmented';
     var dash = (fill / 100) * SMALL_C;
     var body = segmented
@@ -80,7 +80,7 @@
 
   function cells(list) {
     return list.map(function (device) {
-      var fill = W.unknown(device) ? 0 : W.fill(device);
+      var fill = W.fill(device);
       /* Device name on the left, battery and level on the right (the owner
          asked for the name, not the brand initials). */
       return '<div class="brow ' + state(device) + '">' +

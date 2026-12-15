@@ -99,6 +99,7 @@
      stays the panel's number and the unit is in the tooltip and the aria label. */
   function numHtml(device, compact) {
     if (connecting(device)) return waitDots();
+    if (wired(device)) return '<span class="vb-num vb-inf" aria-hidden="true">\u221e</span>';
     var value = RP.fmtPct(device);
     if (value === '\u2014') return '<span class="vb-num">\u2014</span>';
     return '<span class="vb-num">' + value + (compact ? '' : '<u>%</u>') + '</span>';
@@ -205,15 +206,18 @@
   function plugSvg() {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V8ZM12 17v4"/></svg>';
   }
+  function plugBadge(corner) {
+    return '<span class="vb-plug' + (corner ? ' vb-plug-corner' : '') + '" aria-hidden="true">' + plugSvg() + '</span>';
+  }
   /* Wired-only chip (approved 0.11.7): the same plate, with ∞ in the figure
      slot, a 9px plug badge on the mark and a full power rail. The same tokens
      follow dark/light taskbars. */
   function wiredChip(device, skin, opts) {
     var ghost = opts && opts.watermark ? watermark(device, skin) : '';
     var mark = '<span class="vb-mark">' + RP.brandMark(device.brand, skin === 'aurora' ? 16 : 15) +
-      '<i class="vb-plug" aria-hidden="true">' + plugSvg() + '</i></span>';
+      plugBadge(false) + '</span>';
     var num = '<span class="vb-num vb-inf" aria-hidden="true">\u221e</span>';
-    var head = '<span' + attrs(device, 'chip', 'wired') + '>';
+    var head = '<span' + attrs(device, 'chip') + '>';
     if (skin === 'porcelain') {
       return head + ghost + mark + '<span class="vb-stack">' + num + '<span class="vb-rule"></span></span></span>';
     }
@@ -253,6 +257,7 @@
      AURORA keeps the glass ground its reference draws. */
   function capsule(device, skin) {
     var waiting = connecting(device);
+    var isWired = wired(device);
     var width = waiting ? '100' : (fracOf(device) * 100).toFixed(1);
     var bar = '<span class="vb-capbar' + (waiting ? ' vb-wait' : '') + '" aria-hidden="true">' +
       '<i style="width:' + width + '%"></i></span>';
@@ -265,16 +270,15 @@
        reading) instead of a bar after the number — a printed label has an
        underline, not a gauge. */
     var mark = skin === 'aurora' ? 17 : (skin === 'porcelain' ? 16 : 15);
+    var markHtml = '<span class="vb-mark">' + RP.brandMark(device.brand, mark) + (isWired ? plugBadge(false) : '') + '</span>';
+    var st = isWired ? '' : stateMark(device);
     var figure = skin === 'aurora' ? numHtml(device) : numHtml(device, true);
     if (skin === 'porcelain') {
       return '<span' + attrs(device, 'cap') + '>' +
-        '<span class="vb-mark">' + RP.brandMark(device.brand, mark) + '</span>' +
-        '<span class="vb-stack">' + figure + arcRule() + '</span>' +
-        stateMark(device) + '</span>';
+        markHtml + '<span class="vb-stack">' + figure + arcRule() + '</span>' + st + '</span>';
     }
     return '<span' + attrs(device, 'cap') + '>' +
-      '<span class="vb-mark">' + RP.brandMark(device.brand, mark) + '</span>' +
-      figure + stateMark(device) + bar + '</span>';
+      markHtml + figure + st + bar + '</span>';
   }
 
   /* ---------------- ring geometry ----------------
@@ -373,7 +377,8 @@
     return out + '</svg>';
   }
   function ring(device, skin) {
-    return '<span' + attrs(device, 'ring') + '>' + ringSvg(device, skin) + numHtml(device, true) + '</span>';
+    return '<span' + attrs(device, 'ring') + '>' + ringSvg(device, skin) + numHtml(device, true) +
+      (wired(device) ? plugBadge(true) : '') + '</span>';
   }
 
   /* ---------------- dial geometry ----------------
@@ -449,9 +454,10 @@
     /* CSS rotate(0) points up; the scale starts at 150 degrees from 3 o'clock,
        which is rotate(240) for a pointer. */
     var angle = 240 + 240 * frac;
-    var needle = (rawPct(device) == null || connecting(device)) ? '' :
+    var needle = ((rawPct(device) == null && !wired(device)) || connecting(device)) ? '' :
       '<span class="vb-needle" style="transform:rotate(' + angle.toFixed(1) + 'deg)"></span>';
-    return '<span' + attrs(device, 'dial') + '>' + dialSvg(device, skin) + needle + numHtml(device, true) + '</span>';
+    return '<span' + attrs(device, 'dial') + '>' + dialSvg(device, skin) + needle + numHtml(device, true) +
+      (wired(device) ? plugBadge(true) : '') + '</span>';
   }
 
   function item(device, form, skin, opts) {
@@ -551,10 +557,11 @@
      ones: the row is measured once, from the list this returns. */
   function visibleList(devices, form) {
     /* The taskbar switch is defined once, in RP.bandScope(); this module only
-       adds the band's own requirement that there be a level to print. A wired-
-       only row has no level: its own chip variant (form === 'chip') draws ∞. */
+       requires something honest to print. A battery row prints its level; a
+       wired-only row has none and prints ∞ on every form (chip, capsule, ring
+       and dial all have a wired variant). */
     return RP.bandScope(devices).filter(function (device) {
-      return rawPct(device) != null || (form === 'chip' && wired(device));
+      return rawPct(device) != null || wired(device);
     });
   }
 

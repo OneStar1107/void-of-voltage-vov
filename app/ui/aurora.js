@@ -63,6 +63,9 @@
   function checkSvg() {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4 4L19 6.5"/></svg>';
   }
+  function plugSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V8ZM12 17v4"/></svg>';
+  }
   /* The verdict is Rust device.power, not the legacy boolean or the older
      state word: only "charging" earns the bolt, "fullOnPower" earns the solid
      check (full is observable, "finished charging" is not), and everything else
@@ -72,6 +75,7 @@
 
   function mark(device) {
     if (device.state === 'connecting') return '';
+    if (device.state === 'wired') return '<span class="au-mk wire" aria-hidden="true">' + plugSvg() + '</span>';
     var power = powerOf(device);
     if (power === 'charging') return '<span class="au-mk bolt" aria-hidden="true">' + boltSvg() + '</span>';
     if (power === 'fullOnPower') return '<span class="au-mk chk" aria-hidden="true">' + checkSvg() + '</span>';
@@ -81,7 +85,8 @@
 
   function typeIcon(device) {
     var brand = RP.brandOf(device);
-    return '<span style="color:' + brand.color + '">' + (IC[device.type] || IC.receiver) + '</span>';
+    return '<span class="au-ticon" style="color:' + brand.color + '">' + (IC[device.type] || IC.receiver) +
+      (device.state === 'wired' ? '<i class="au-wire" aria-hidden="true">' + plugSvg() + '</i>' : '') + '</span>';
   }
 
   function filtered() {
@@ -104,6 +109,7 @@
     var cls = [];
     if (device.pinned) cls.push('on');
     if (power === 'charging' || power === 'fullOnPower') cls.push('chg');
+    if (s === 'wired') cls.push('wired');
     if (s === 'asleep') cls.push('sleep');
     if (s === 'connecting') cls.push('link');
     if (s === 'unknown') cls.push('unk');
@@ -119,7 +125,7 @@
     button.dataset.power = power;
     button.setAttribute('aria-label', s === 'connecting'
       ? RP.nameOf(device) + ' · ' + t(device.stateKey) + (value === '\u2014' ? '' : ' · ' + t('lastPct', { n: value }))
-      : RP.nameOf(device) + ' · ' + value + (value === '\u2014' || value === '\u221e' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
+      : RP.nameOf(device) + ' · ' + value + (value === '\u2014' || value === '\u221e' ? '' : '%') + ' · ' + (s === 'wired' ? t(device.stateKey) : (device.powerLabel || t(device.stateKey))));
     button.innerHTML =
       (device.pinned ? starSvg(false) : '<span class="pinplus" aria-hidden="true">' + plusSvg() + '</span>') +
       '<span class="dcicon">' + typeIcon(device) + '</span>' +

@@ -332,6 +332,7 @@ unsafe fn apply(hwnd: HWND, devices: &[TrayDevice], live: &mut Vec<(String, u32)
             draw_icon(
                 device.pct,
                 device.charging,
+                device.wired,
                 &device.brand,
                 &device.kind,
                 device.badge,
@@ -626,6 +627,8 @@ struct Palette {
     high: [u8; 4],
     /// Charging bolt: azure on the dark taskbar, a deeper mix on the light one.
     bolt: [u8; 4],
+    /// Wired-only power: the cold accent the taskbar band uses (full fill).
+    wired: [u8; 4],
 }
 
 /// Dark taskbar (the default): white ink, the chips' dark-theme level colours.
@@ -635,6 +638,7 @@ const DARK_TASKBAR: Palette = Palette {
     mid: [0xF5, 0xC5, 0x42, 0xFF],
     high: [0x37, 0xD6, 0x7A, 0xFF],
     bolt: [0x7F, 0xD8, 0xFF, 0xFF],
+    wired: [0x66, 0xE0, 0xCF, 0xFF],
 };
 
 /// Light taskbar: near-black ink and the chips' light-theme level colours, so
@@ -650,6 +654,7 @@ const LIGHT_TASKBAR: Palette = Palette {
     mid: [0x8A, 0x56, 0x00, 0xFF],
     high: [0x1B, 0x6F, 0xA8, 0xFF],
     bolt: [0x1B, 0x6F, 0xA8, 0xFF],
+    wired: [0x0B, 0x7A, 0x70, 0xFF],
 };
 
 /// Same low-battery threshold the core applies to the chips (prefs default 20).
@@ -812,6 +817,7 @@ const BADGE_24: u8 = 10;
 unsafe fn draw_icon(
     pct: Option<f64>,
     charging: bool,
+    wired: bool,
     brand: &str,
     kind: &str,
     badge_wanted: bool,
@@ -820,7 +826,11 @@ unsafe fn draw_icon(
     let size = tray_canvas_px();
     let palette = palette();
     let mut pixels = vec![0u8; (size * size * 4) as usize];
-    let level = level_color(pct, palette);
+    // Wired-only is not a percentage: the device icon paints a full mark in
+    // the cold wired accent (and a full skin frame/rail), never an empty or
+    // 0% battery. Tooltip and panel carry the same state.
+    let pct = if wired { Some(100.0) } else { pct };
+    let level = if wired { Some(palette.wired) } else { level_color(pct, palette) };
     let layout = layout(size, charging, badge_wanted);
 
     // The frame is part of the skin, drawn under the mark so it only shows at
@@ -860,7 +870,7 @@ unsafe fn draw_icon(
         if let Some(badge) = crate::type_marks::sprite_for(kind, layout.badge) {
             let px = badge.px as i32;
             // Left corner, opposite the charging bolt on the right.
-            blit_solid(&mut pixels, size, badge.alpha, px, 0, 0, palette.ink);
+            blit_solid(&mut pixels, size, badge.alpha, px, 0, 0, if wired { palette.wired } else { palette.ink });
         }
     }
 

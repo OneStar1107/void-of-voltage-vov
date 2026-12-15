@@ -15,6 +15,9 @@
   --line: #e8e8ed;
   --line2: #dcdce3;
   --ok: #1d7a35;
+  /* Wired-only power: the same light-surface cold accent as the taskbar band. */
+  --wired: #0b7a70;
+  --wired-on: #ffffff;
   --warn: #a86600;
   --bad: #d22f27;
   --accent: #6e8bff;
@@ -1260,3 +1263,12 @@ html.reduce .vovwiz .wstep { transition: none; }
 .dmap--aurora .dmap-all:hover { background: #fff; border-color: #8eabe0; }
 .dmap--aurora .dmap-all.on { background: #2e6ff2; border-color: #2e6ff2; color: #fff; }
 .dmap--aurora .dmap-wait { border-radius: 18px; background: #edf3fc; }
+/* ===== wired-only (USB-powered, ∞) ===== */
+.sicon { position: relative; }
+.sicon .swire { position: absolute; right: -4px; top: -4px; width: 14px; height: 14px; border-radius: 50%; background: var(--wired); color: var(--wired-on); display: flex; align-items: center; justify-content: center; font-style: normal; }
+.sicon .swire svg { width: 8px; height: 8px; }
+.sdev.wired .sicon { background: #eaf5f2; }
+.spct.wired { color: #0b7a70; }
+.wiredstats { gap: 6px; }
+.wiredstats b { display: block; font: 600 13px/1.4 var(--sans); color: var(--wired); margin-bottom: 3px; }
+.wiredstats > span { font-size: 11.5px; line-height: 1.6; color: var(--mut); }

@@ -12,6 +12,8 @@
   --line2: #d5d5cf;
   /* Text red: #e4442f is 3.89 : 1 on paper. */
   --red: #c03a26;
+  /* Wired-only power: printed cold ink on paper. */
+  --wired: #0b7a70;
   --serif: Georgia, "Songti SC", "Times New Roman", "SimSun", serif;
   --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
 }
@@ -378,3 +380,14 @@ body.is-click.is-locked .grip { display: none; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 .pet .vov-pet-ink { opacity: .92; }
+/* ===== wired-only (USB-powered, ∞) — every form of the PORCELAIN widget ===== */
+.u.wired .ust, .u.wired .wplug, .upct.wired { color: var(--wired); }
+.usq.wired { color: var(--wired); border-color: var(--wired); }
+.udig.wired { color: var(--wired); }
+.r.wired > b, .r.wired > b i, .r.wired .rs,
+.strip.wired b, .strip.wired .ss,
+.brow.wired b, .brow.wired b i, .brow.wired .bst { color: var(--wired); }
+.brow .cell i.wired { background: var(--wired); }
+.brow.wired .cell { border-color: var(--wired); }
+.brow.wired .cell:after { background: var(--wired); }
+.iconbadge.wired b, .iconbadge.wired b i { color: var(--wired); }

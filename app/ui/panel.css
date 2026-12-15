@@ -15,6 +15,9 @@
      panel surface, so the waiting dots read at a glance. */
   --link: #a8c0d0;
   --red: #ff002c;
+  /* Wired-only power: the same cold accent as the taskbar chip (dark bar). */
+  --wired: #66e0cf;
+  --wired-on: #06171a;
   --ok: #f2f2f5;
   --blue: #6e8bff;
   --r: 6px;
@@ -185,8 +188,29 @@ input { font: inherit; color: inherit; }
   place-items: center;
   color: var(--fg);
   background: rgba(255, 255, 255, .02);
+  position: relative;
 }
 .prow .dic svg { width: 19px; height: 19px; display: block; }
+/* Wired-only row: the plug badge rides the brand mark's top-right corner and
+   the figure keeps the cold accent. It changes no row height or column width. */
+.prow .dic .pwire {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--wired);
+  color: var(--wired-on);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+}
+.prow .dic .pwire svg { width: 8px; height: 8px; }
+.prow.wired .dic { border-color: rgba(102, 224, 207, .42); }
+/* The header speaks for the whole table: ∞ when every visible row is wired. */
+.prow.wired .pv { color: var(--wired); }
 .prow .pn { min-width: 0; }
 .prow .pn b {
   display: block;

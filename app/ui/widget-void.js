@@ -37,9 +37,9 @@
      the dial reads as ink on the card, not as a disc pasted on top. */
   function miniRing(device) {
     var cls = state(device);
-    var fill = W.unknown(device) ? 0 : W.fill(device);
+    var fill = W.fill(device);
     var segmented = W.prefs().ringStyle === 'segmented';
-    var color = W.low(device) ? '#FF002C' : '#F2F2F5';
+    var color = W.low(device) ? '#FF002C' : (W.wired(device) ? '#66E0CF' : '#F2F2F5');
     var inner = segmented
       ? '<svg class="usvg" viewBox="0 0 44 44" aria-hidden="true" focusable="false">' +
         W.ringSegments(fill, { r: 18, cx: 22, cy: 22, width: 3.2, color: color, track: 'rgba(255,255,255,.10)' }) +
@@ -85,7 +85,7 @@
 
   function cells(list) {
     return list.map(function (device) {
-      var fill = W.unknown(device) ? 0 : W.fill(device);
+      var fill = W.fill(device);
       /* Device name on the left, battery and level on the right (the owner
          asked for the name, not the brand initials). */
       return '<div class="brow ' + state(device) + '">' +

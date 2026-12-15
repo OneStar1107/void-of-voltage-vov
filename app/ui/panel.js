@@ -51,6 +51,9 @@
   function checkSvg() {
     return '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.6 8.4 6.2 12l7.2-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   }
+  function plugSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V8ZM12 17v4"/></svg>';
+  }
 
   /* The charge verdict is the Rust power field, never the legacy boolean:
      only "charging" may draw the bolt; "fullOnPower" gets the solid check
@@ -119,11 +122,12 @@
     }
 
     var dic = document.createElement('span');
-    dic.className = 'dic';
+    dic.className = 'dic' + (device.state === 'wired' ? ' wired' : '');
     dic.style.width = '28px';
     dic.style.height = '28px';
     dic.style.borderRadius = '5px';
-    dic.innerHTML = RP.brandMark(device.brand, 15);
+    dic.innerHTML = RP.brandMark(device.brand, 15) +
+      (device.state === 'wired' ? '<i class="pwire" aria-hidden="true">' + plugSvg() + '</i>' : '');
     button.appendChild(dic);
 
     var pn = document.createElement('span');
@@ -371,7 +375,8 @@
     search.placeholder = t('search');
 
     var min = minPct();
-    count.textContent = (min === null ? '\u2014' : min + '%') + ' · ' + t('devicesN', { n: RP.visible().length });
+    var headValue = min === null ? (RP.visible().some(function (device) { return device.state === 'wired'; }) ? '\u221e' : '\u2014') : min + '%';
+    count.textContent = headValue + ' · ' + t('devicesN', { n: RP.visible().length });
     count.title = t('devicesN', { n: RP.visible().length });
     count.setAttribute('aria-label', count.textContent);
 

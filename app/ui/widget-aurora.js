@@ -25,11 +25,11 @@
      boxed in 图一 and asked to delete; the rows already name each device. */
   function header(device, label) {
     var cls = state(device);
-    var lamp = '<span class="dot">' + (W.full(device) ? W.check(7) : '') + '</span>';
+    var lamp = '<span class="dot">' + (W.wired(device) ? W.plug(7) : (W.full(device) ? W.check(7) : '')) + '</span>';
     return '<div class="hdr ' + cls + '">' + lamp + '<span>' + esc(label) + '</span></div>';
   }
   function lamp(device) {
-    var glyph = W.full(device) ? W.check(6) : (W.waiting(device) ? W.waitMark(6) : '');
+    var glyph = W.wired(device) ? W.plug(6) : (W.full(device) ? W.check(6) : (W.waiting(device) ? W.waitMark(6) : ''));
     return '<span class="udot ' + state(device) + '">' + glyph + '</span>';
   }
   function meta(device) {
@@ -41,11 +41,11 @@
      green/red verdict, the same segmented preference. Four of them share the
      card instead of one hero ring. */
   function smallRing(device) {
-    var fill = W.unknown(device) ? 0 : W.fill(device);
+    var fill = W.fill(device);
     /* The ring is a graphic: each colour must clear 3 : 1 against the #eef0f4
        track (4.44 / 4.77 / 4.24 : 1), which the old #ff3b30 / #34c759 /
        #6e8bff did not. */
-    var color = W.low(device) ? '#d22f27' : (W.charging(device) ? '#1d7a35' : '#4e6ad8');
+    var color = W.low(device) ? '#d22f27' : (W.charging(device) ? '#1d7a35' : (W.wired(device) ? '#0b7a70' : '#4e6ad8'));
     var segmented = W.prefs().ringStyle === 'segmented';
     var dash = (fill / 100) * SMALL_C;
     var body = segmented
@@ -91,7 +91,7 @@
 
   function cells(list) {
     return list.map(function (device) {
-      var fill = W.unknown(device) ? 0 : W.fill(device);
+      var fill = W.fill(device);
       /* Name on the left, the battery and its level on the right: the owner
          asked for the device's own name (the abbreviation said only the brand),
          and for the reading to sit at the right edge. The state word stays at

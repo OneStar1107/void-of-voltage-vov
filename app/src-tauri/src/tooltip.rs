@@ -1166,11 +1166,13 @@ fn colors(state: &str, light: bool) -> Colors {
                low: COLORREF,
                charging: COLORREF,
                connecting: COLORREF,
+               wired: COLORREF,
                neutral: COLORREF| match state {
         "ok" | "full" => ok,
         "low" => low,
         "charging" => charging,
         "connecting" => connecting,
+        "wired" => wired,
         _ => neutral,
     };
     if light {
@@ -1183,6 +1185,7 @@ fn colors(state: &str, light: bool) -> Colors {
                 rgb(0xC4, 0x1E, 0x32),
                 rgb(0x1B, 0x6F, 0xA8),
                 rgb(0x4C, 0x6B, 0x7E),
+                rgb(0x0B, 0x7A, 0x70),
                 rgb(0x6E, 0x6E, 0x76),
             ),
         }
@@ -1196,6 +1199,7 @@ fn colors(state: &str, light: bool) -> Colors {
                 rgb(0xFF, 0x5A, 0x6E),
                 rgb(0x7F, 0xD8, 0xFF),
                 rgb(0xA8, 0xC0, 0xD0),
+                rgb(0x66, 0xE0, 0xCF),
                 rgb(0x8A, 0x8A, 0x93),
             ),
         }

@@ -14,6 +14,8 @@
   --line2: #d5d5cf;
   /* The text red, not the stamp red: #e4442f is 3.89 : 1 on paper. */
   --red: #c03a26;
+  /* Wired-only power: the same light-surface accent as the taskbar band. */
+  --wired: #0b7a70;
   --accent: #141414;
   --r: 6px;
   --serif: Georgia, "Songti SC", "Times New Roman", "SimSun", serif;
@@ -108,6 +110,7 @@ input { font: inherit; color: inherit; }
 .rn .rv { font-family: var(--serif); font-size: 15px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; }
 .rn .rv u { text-decoration: none; font-size: 8px; color: var(--mut2); }
 .r-row.low .rv, .r-row.low .rv u { color: var(--red); }
+.r-row.wired .rv { color: var(--wired); }
 /* Asleep text stays readable; only the pin mark and the icon dim. */
 .r-row.asleep .rn b, .r-row.asleep .rv, .r-row.asleep .rv u { color: var(--mut); }
 .r-row.asleep .rk { opacity: .55; }
@@ -121,6 +124,9 @@ input { font: inherit; color: inherit; }
 @keyframes pwwait { 0%, 62%, 100% { opacity: .22; } 18% { opacity: 1; } }
 .mk-bolt, .mk-full { display: inline-flex; align-items: center; justify-content: center; width: 1em; height: 1em; flex: 0 0 auto; margin-left: 2px; vertical-align: -.12em; overflow: visible; font-size: 9px; line-height: 1; letter-spacing: 0; color: var(--ink); }
 .mk-bolt svg, .mk-full svg { display: block; width: 100%; height: 100%; overflow: visible; }
+/* Wired-only plug: the paper receipt's own tiny stamp, printed beside ∞. */
+.mk-wire { display: inline-flex; align-items: center; justify-content: center; width: 1em; height: 1em; flex: 0 0 auto; margin-left: 2px; vertical-align: -.12em; font-size: 9px; line-height: 1; color: var(--wired); }
+.mk-wire svg { display: block; width: 100%; height: 100%; }
 .r-row.low .rv .mk-bolt { color: var(--red); }
 /* A stamped ring that fades in and out: the only cue that current is flowing,
    and it is deliberately faint. The animation is the sole frame source; both

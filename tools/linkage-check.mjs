@@ -359,6 +359,32 @@ const tooltip = readUI('tooltip.html');
 const missingStates = states.filter((s) => !new RegExp('\\.d\\.' + s + '\\b').test(tooltip));
 check('tooltip-paints-every-state', missingStates.length === 0, missingStates);
 
+/* 8. wired-only power flows through every surface -------------------------- */
+/* The wired state is not a chip-only decoration: a device powered by its USB
+   cable has no percentage, so every list, instrument and row must still draw
+   it (as ∞ + plug mark + cold accent) instead of dropping it or printing % .
+   This gate turns a future one-surface-only change into a red build. */
+const wiredJs = code(js('vov-band.js'));
+const widgetCommonJs = code(readUI('widget-common.js'));
+const panelJs = ['panel.js', 'aurora.js', 'porcelain.js'].map((f) => code(readUI(f)));
+const panelCss = ['panel.css', 'aurora.css', 'porcelain.css'].map((f) => readUI(f));
+const settingsJs = ['settings-void.js', 'settings-aurora.js', 'settings-porcelain.js'].map((f) => code(readUI(f)));
+const tooltipRs = shellSources.find(([f]) => f === 'tooltip.rs');
+const trayRs = shellSources.find(([f]) => f === 'traydev.rs');
+const wiredRules = [
+  ['band lists wired on every form', /rawPct\(device\)\s*!=\s*null\s*\|\|\s*wired\(device\)/.test(wiredJs) && !/form === 'chip' && wired/.test(wiredJs)],
+  ['band has wired chip/capsule/ring/dial markup', /function wiredChip/.test(wiredJs) && /function plugBadge/.test(wiredJs) && /var isWired = wired\(device\)/.test(wiredJs) && (wiredJs.match(/plugBadge\(/g) || []).length >= 4],
+  ['band css gives ring/dial their own wired face', /\.vb-chip\.wired \.vb-inf/.test(readUI('vov-band.css')) && /\.vb-cap\.wired \.vb-inf/.test(readUI('vov-band.css')) && /\.vb-plug-corner/.test(readUI('vov-band.css'))],
+  ['native band renders wired capsule', /State::Wired && matches!\(model\.form, Form::Chip \| Form::Capsule\)/.test(renderRs)],
+  ['native band badges ring and dial', /draw_plug_badge\(c, ink, x \+ RING_SIZE/.test(renderRs) && /draw_plug_badge\(c, ink, x \+ DIAL_SIZE/.test(renderRs) && /draw_wire_badge\(c, ink, item/.test(renderRs)],
+  ['widgets fill and mark wired in every form', /if \(wired\(d\)\) return 100;/.test(widgetCommonJs) && /if \(wired\(d\)\) return plug\(px\);/.test(widgetCommonJs) && widgetCommonJs.includes('wired: wired')],
+  ['all three panels draw a wired mark and accent', panelJs.every((t) => /wired/.test(t)) && panelCss.every((t) => /--wired:/.test(t) && /\.wired/.test(t))],
+  ['all three settings rows and stats handle wired', settingsJs.every((t, i) => /wired/.test(t) && (i === 0 ? /statsWired/.test(t) : /wiredstats/.test(t)))],
+  ['native tooltip dot knows wired', !!tooltipRs && /"wired" => wired/.test(tooltipRs[1])],
+  ['tray device icon paints wired', !!trayRs && /device\.wired/.test(trayRs[1]) && /if wired \{ Some\(100\.0\) \} else \{ pct \}/.test(trayRs[1])]
+];
+check('wired-power-flows-everywhere', wiredRules.every(([, ok]) => ok), wiredRules.filter(([, ok]) => !ok).map(([name]) => name));
+
 /* report ----------------------------------------------------------------- */
 let failed = 0;
 for (const r of results) {

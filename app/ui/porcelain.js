@@ -59,6 +59,9 @@
     var value = RP.fmtPct(device);
     return value === '\u2014' || value === '\u221e' ? value : value + '<u>%</u>';
   }
+  function plugSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V8ZM12 17v4"/></svg>';
+  }
   /* One source for the verdict, the same as the other two skins: Rust device.power.
      Only "charging" draws the bolt; "fullOnPower" draws a solid ink check, because
      full is observable and "finished charging" is not. Everything else draws
@@ -67,6 +70,7 @@
 
   function chargeMark(device) {
     if (device.state === 'connecting') return '';
+    if (device.state === 'wired') return '<span class="mk-wire" aria-hidden="true">' + plugSvg() + '</span>';
     var power = powerOf(device);
     if (power === 'charging') {
       return '<span class="mk-bolt on" aria-hidden="true"><svg viewBox="5.2 2 13 20" fill="currentColor" aria-hidden="true"><path d="M13.6 2 5.2 13.4h5.1L8.9 22l8.6-11.4h-5.2L13.6 2Z"/></svg></span>';
@@ -99,6 +103,7 @@
       (device.state === 'low' ? ' low' : '') +
       (device.state === 'asleep' ? ' asleep' : '') +
       (device.state === 'connecting' ? ' link' : '') +
+      (device.state === 'wired' ? ' wired' : '') +
       (device.pinned ? ' pin' : '');
     button.dataset.id = device.id;
     button.tabIndex = 0;
@@ -106,7 +111,7 @@
     button.dataset.power = powerOf(device);
     button.setAttribute('aria-label', device.state === 'connecting'
       ? RP.nameOf(device) + ' · ' + t(device.stateKey) + (RP.fmtPct(device) === '\u2014' ? '' : ' · ' + t('lastPct', { n: RP.fmtPct(device) }))
-      : RP.nameOf(device) + ' · ' + RP.fmtPct(device) + (RP.fmtPct(device) === '\u2014' || RP.fmtPct(device) === '\u221e' ? '' : '%') + ' · ' + (device.powerLabel || t(device.stateKey)));
+      : RP.nameOf(device) + ' · ' + RP.fmtPct(device) + (RP.fmtPct(device) === '\u2014' || RP.fmtPct(device) === '\u221e' ? '' : '%') + ' · ' + (device.state === 'wired' ? t(device.stateKey) : (device.powerLabel || t(device.stateKey))));
     button.innerHTML =
       '<span class="rk"><i></i></span>' +
       '<span class="rm"><span class="rn"><b>' + RP.escape(RP.nameOf(device)) + '</b><i class="ld"></i>' +
@@ -321,6 +326,8 @@
     var shown = filtered();
     var avg = average();
     var isEn = RP.lang === 'en';
+    var hasBattery = all.some(function (d) { return d.battery != null; });
+    var hasWired = all.some(function (d) { return d.state === 'wired'; });
 
     rhLogo.textContent = isEn ? 'BATTERY RECEIPT' : '电量收据';
     rhDate.textContent = dateStr();
@@ -329,7 +336,7 @@
     rhCount.setAttribute('aria-label', t('devicesN', { n: all.length }));
     search.setAttribute('aria-label', t('search'));
     search.placeholder = isEn ? 'Search devices' : '搜索设备';
-    avgEl.innerHTML = avg == null ? '\u2014' : avg + '<u>%</u>';
+    avgEl.innerHTML = avg == null ? ((!hasBattery && hasWired) ? '\u221e' : '\u2014') : avg + '<u>%</u>';
     // .r-line is display:none in this skin and restated the pinned count and
     // the device count the receipt header already prints, so it stays empty.
 

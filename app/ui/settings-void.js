@@ -174,6 +174,9 @@
   function bolt() {
     return '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M9.4 1 3 9h4.1L7 15l6.3-8H9.2L9.4 1Z" fill="currentColor"/></svg>';
   }
+  function plugSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V8ZM12 17v4"/></svg>';
+  }
 
   function petSvg(id, cell, width) {
     var grid = PET_PIX[id];
@@ -268,7 +271,7 @@
   function lowestDevice() {
     var best = null;
     RP.visible().forEach(function (device) {
-      if (isUnknown(device)) return;
+      if (isUnknown(device) || device.battery == null) return;
       if (!best || device.battery < best.battery) best = device;
     });
     return best;
@@ -833,9 +836,11 @@
       : '<div class="dnum">' + (state === 'charging' ? bolt() : '') + esc(pctOf(device)) + (state === 'wired' ? '' : '<i>%</i>') + '</div>';
 
     return '<div class="drow' + (lowOf(device) ? ' low' : '') + (state === 'asleep' ? ' asleep' : '') +
+      (state === 'wired' ? ' wired' : '') +
       (unknown ? ' unk' : '') + '" data-devrow="' + esc(device.id) + '" tabindex="0"' +
       ' aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">' +
-      '<span class="dic">' + RP.brandMark(device.brand, 19) + '</span>' +
+      '<span class="dic">' + RP.brandMark(device.brand, 19) +
+        (state === 'wired' ? '<i class="swire" aria-hidden="true">' + plugSvg() + '</i>' : '') + '</span>' +
       '<div class="dn"><div class="dnt">' + nameCell +
         '<em class="bdg" style="--bc:' + esc(brandOf(device).color) + '">' + esc(brandOf(device).abbr) + '</em></div>' +
         '<span class="dmeta">' + esc(meta) + '</span>' +
@@ -1319,6 +1324,14 @@
       '<div class="statprog" role="img" aria-label="' + esc(label) + '"><i style="width:' + pct + '%"></i></div>' +
       '<span class="statprog-t">' + esc(label) + '</span>';
   }
+  /* Wired-only devices have no battery, so the daily-level curve has nothing
+     to measure. Say that once instead of showing a 0/2-days collection bar that
+     would never advance. */
+  function statsWired() {
+    return '<div class="statwired"><b><span aria-hidden="true">\u221e</span> ' + esc(L('有线供电', 'Wired power')) + '</b>' +
+      '<span>' + esc(L('这台设备由线缆持续供电，没有电池可测，因此没有电量曲线。',
+        'This device is powered by its cable and has no battery to measure, so there is no level curve.')) + '</span></div>';
+  }
 
   function renderStats() {
     var list = RP.visible();
@@ -1337,7 +1350,9 @@
     var empty = !device || !recorded.length;
 
     var body;
-    if (empty) {
+    if (device && RP.stateOf(device) === 'wired') {
+      body = '<div class="statsempty">' + statsWired() + '</div>';
+    } else if (empty) {
       body = '<div class="statsempty">' + statsProgress(device) + '</div>';
     } else {
       var sum = 0;
@@ -1789,8 +1804,6 @@
         var next = !RP.widgetVisible;
         var call = next ? RP.showWidget() : RP.hideWidget();
         if (call && call.catch) call.catch(function (error) { toastFail(error); });
-        setMsg('widget', L(next ? '已打开桌面小组件' : '已关闭桌面小组件',
-          next ? 'Desktop widget on' : 'Desktop widget off'), 'ok');
         break;
       }
       case 'threshold':

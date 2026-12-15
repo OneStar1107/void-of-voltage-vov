@@ -12,6 +12,7 @@
   color-scheme:light;
   --paper:#FAFAF8; --card:#FFFFFF; --ink:#141414; --mut:#5E5E5B; --mut2:#6C6C67;
   --line:#E6E6E2; --line2:#D5D5CF; --red:#C03A26; --accent:#141414;
+  --wired:#0B7A70;
   --r:6px;
   --serif:Georgia,"Songti SC","Times New Roman","SimSun",serif;
   --sans:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
@@ -714,3 +715,14 @@ body.reduce .vovwiz .prow,body.reduce .vovwiz .opt{transition:none}
 .dmap--porcelain .dmap-all:hover { color: #1c1b18; border-bottom-color: #1c1b18; }
 .dmap--porcelain .dmap-all.on { color: #b33a2a; border-bottom-color: #b33a2a; }
 .dmap--porcelain .dmap-wait { border-radius: 0; background: #f5f2ea; border: 1px solid #e2ddd1; }
+/* ===== wired-only (USB-powered, ∞) ===== */
+.l-row.wired .l-num, .l-row.wired .l-st { color: var(--wired); }
+.mk-wire { display: inline-flex; align-items: center; justify-content: center; width: 1em; height: 1em; margin-left: 2px; vertical-align: -.12em; color: var(--wired); font-size: 10px; line-height: 1; }
+.mk-wire svg { display: block; width: 100%; height: 100%; }
+.wiredstats { padding: 16px 0; font: 400 12px/1.7 var(--sans); color: var(--mut); }
+.wiredstats b { display: block; font-family: var(--serif); font-weight: 400; font-size: 15px; color: var(--wired); margin-bottom: 2px; }
+.b-chip.wired, .b-caps.wired, .b-ring.wired, .b-dial.wired { color: var(--wired); }
+.b-chip.wired .bu { background: var(--wired); }
+.b-caps.wired { border-color: rgba(11, 122, 112, .45); }
+.b-caps.wired .cb i { background: var(--wired); }
+.b-dial.wired .nd { background: var(--wired); }
