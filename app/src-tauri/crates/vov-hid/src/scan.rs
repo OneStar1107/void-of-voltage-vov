@@ -1021,6 +1021,40 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            if let Some(row) = vov_core::protocols::atk_mouseinfo::admit(
+                info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+            ) {
+                match crate::atk_mouseinfo_io::query(row, &info) {
+                    Ok(reading) => {
+                        return Some(QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        });
+                    }
+                    Err(_) => {
+                        fallback = Some(QuickReading { battery: None, charge: None, connected: false });
+                        continue;
+                    }
+                }
+            }
+            if let Some(row) = vov_core::protocols::atk_n9::admit(
+                info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+            ) {
+                match crate::atk_n9_io::query(row, &info) {
+                    Ok(reading) => {
+                        return Some(QuickReading {
+                            battery: Some(reading.battery as i32),
+                            charge: reading.charging,
+                            connected: true,
+                        });
+                    }
+                    Err(_) => {
+                        fallback = Some(QuickReading { battery: None, charge: None, connected: false });
+                        continue;
+                    }
+                }
+            }
             if vov_core::protocols::hyperx_flight2::eligible(
                 info.vid,
                 info.pid,
@@ -4537,6 +4571,96 @@ pub fn scan() -> Scan {
         }
     }
 
+    // 3.85 ATK / VXE MouseInfo getMouseInfo 0x13 (VAR_ATK_MOUSEINFO).
+    //      Exact 373B:FFFF on FFA0:0002 / FF88:0088 (wireless rows) and
+    //      373B:1147 on FFA0:0002 (A9 Pro Max wired); exact 64/64 reports
+    //      and report ids proven in both directions by the HID descriptor.
+    //      A failed query still keeps a recognised row with battery None (—).
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = vov_core::protocols::atk_mouseinfo::admit(
+            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+        ) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::atk_mouseinfo_io::query(row, info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("atk-mouseinfo {}: {error}", info.label()));
+                (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { row.name.to_string() } else { info.product.clone() },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::atk_mouseinfo::ID.to_string(),
+            kind: "mouse".to_string(),
+            model_key: None,
+            conn: row.conn.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: (battery.is_some() || charge_flag.is_some()).then(|| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
+    // 3.86 ATK N9 V2 PRO / Ultimate / ULTRA headsets (Bolutek FF90:0001).
+    //      Exact six PIDs, report 0x55, Output 64 and Input 22..=64 bytes with
+    //      descriptor proof (including the C-Media constant-only 64B Output).
+    //      State 04 full -> 100% not charging; state 1A / 55 0A = offline and
+    //      never a percentage. Failed/no-answer rows are kept with battery None.
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = vov_core::protocols::atk_n9::admit(
+            info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
+        ) else {
+            continue;
+        };
+        let (battery, charge_flag, note) = match crate::atk_n9_io::query(row, info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("atk-n9 {}: {error}", info.label()));
+                (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+            }
+        };
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+            vidpid: info.vidpid(),
+            product: if info.product.is_empty() { row.name.to_string() } else { info.product.clone() },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::atk_n9::ID.to_string(),
+            kind: "headset".to_string(),
+            model_key: None,
+            conn: row.conn.to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: (battery.is_some() || charge_flag.is_some()).then(|| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
@@ -6142,4 +6266,3 @@ mod xinput_tests {
         }
     }
 }
-

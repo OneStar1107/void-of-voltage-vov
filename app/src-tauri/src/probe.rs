@@ -445,6 +445,8 @@ fn provider_label(protocol: &str) -> String {
         "atk-nearlink" => "ATK NearLink · FFB2 power_info 0x1A".to_string(),
         "atk-hfd" => "ATK HFD · FF60 02 96 24".to_string(),
         "atk-hechi" => "ATK HECHI · FFA0 report 0x0B".to_string(),
+        "atk-mouseinfo" => "ATK MouseInfo · FFA0/FF88 getMouseInfo 0x13".to_string(),
+        "atk-n9" => "ATK N9 V2 耳机 · FF90 55 65 01".to_string(),
         "skn-ultralink" => "SKN Ultra-Link · B3 06".to_string(),
         "vgn-kc2" => "VGN kc2 · B3 06".to_string(),
         "mchose-glw" => "MCHOSE · G87 V2 GLW config".to_string(),
@@ -1838,6 +1840,8 @@ mod extended_tests {
             ("atk-nearlink", "ATK NearLink"),
             ("atk-hfd", "ATK HFD"),
             ("atk-hechi", "ATK HECHI"),
+            ("atk-mouseinfo", "ATK MouseInfo"),
+            ("atk-n9", "ATK N9"),
         ] {
             let label = provider_label(protocol);
             assert!(label.contains("ATK") && label.contains(needle), "{protocol}: {label}");
