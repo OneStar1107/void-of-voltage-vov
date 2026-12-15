@@ -27,9 +27,26 @@ pub struct Row {
 /// 0x11D9 is the 8K wireless dongle from the public reverse-engineered tool;
 /// 0x103D is the same retail model's secondary USB identity (catalogue only).
 pub const ROWS: &[Row] = &[
-    Row { pid: 0x11D9, name: "ATK X1 Ultimate", conn: "rf" },
-    Row { pid: 0x103D, name: "ATK X1 Ultimate", conn: "usb" },
+    Row { pid: 0x11D9, name: "ATK 8K 大师版鼠标", conn: "rf" },
+    Row { pid: 0x11B6, name: "ATK A9 大师版", conn: "usb" },
+    Row { pid: 0x103D, name: "ATK X1 大师版", conn: "usb" },
 ];
+
+/// Product-string hint for the shared 11D9 8K dongle, which pairs with either
+/// the A9 Ultimate (master) or X1 Ultimate. Wired 11B6 is A9 Ultimate by PID.
+pub fn display_names(row: &Row, product: &str) -> (&'static str, &'static str) {
+    let lower = product.to_ascii_lowercase();
+    if row.pid == 0x11D9 {
+        if lower.contains("a9") {
+            return ("ATK A9 大师版", "ATK A9 Ultimate");
+        }
+        if lower.contains("x1") {
+            return ("ATK X1 大师版", "ATK X1 Ultimate");
+        }
+        return ("ATK 8K 大师版鼠标", "ATK 8K Ultimate mouse");
+    }
+    (row.name, row.name)
+}
 
 pub fn admit(vid: u16, pid: u16, page: u16, usage: u16, input_len: u16, output_len: u16) -> Option<&'static Row> {
     if vid != VID || page != PAGE || usage != USAGE || input_len != REPORT_LEN || output_len != REPORT_LEN {
@@ -48,28 +65,26 @@ pub fn request() -> [u8; 17] {
 }
 
 pub fn parse(raw: &[u8]) -> Result<Reading, Error> {
-    if raw.len() < 9 {
-        return Err(Error::short(raw.len(), 9));
+    if raw.len() < 17 {
+        return Err(Error::short(raw.len(), 17));
     }
-    if raw.len() > 17 {
-        return Err(Error::unexpected(format!("ATK X1 Ultimate report length {} > 17", raw.len())));
+    if raw == request() {
+        return Err(Error::unexpected("ATK X1 Ultimate request echoed back"));
     }
-    if raw[0] == REPORT_ID && raw[1] == CMD_BATTERY && raw.len() >= 8 {
-        if raw[..raw.len().min(17)] == request()[..raw.len().min(17)] {
-            return Err(Error::unexpected("ATK X1 Ultimate request echoed back"));
-        }
+    if (raw[0] == 0x08 || raw[0] == 0x09) && raw[1] == CMD_BATTERY {
         let level = raw[6];
         let flag = raw[7];
         if level == 0 || level > 100 {
-            return Err(Error::no_reading(format!("ATK X1 Ultimate battery level {level} (asleep/offline)")));
+            return Err(Error::no_reading(format!("ATK Ultimate battery level {level} (asleep/offline)")));
         }
-        if flag > 1 {
-            return Err(Error::unexpected(format!("ATK X1 Ultimate wired flag {flag} not 0/1")));
+        if flag > 2 {
+            return Err(Error::unexpected(format!("ATK Ultimate charge flag {flag} not 0/1/2")));
         }
-        return Ok(Reading::new(level, Some(flag == 1),
-            format!("ATK X1 Ultimate 0x08/0x04 battery -> {level}% (wired/charging flag {flag})")));
+        let charging = Some(flag != 0);
+        return Ok(Reading::new(level, charging,
+            format!("ATK Ultimate 0x08/0x04 battery -> {level}% (charge flag {flag})")));
     }
-    Err(Error::unexpected("not an ATK X1 Ultimate 0x08/0x04 battery reply"))
+    Err(Error::unexpected("not an ATK Ultimate 0x08/0x04 battery reply"))
 }
 
 #[cfg(test)]
@@ -87,6 +102,7 @@ mod tests {
     #[test]
     fn admission_is_exact() {
         assert_eq!(admit(VID, 0x11D9, PAGE, USAGE, 17, 17).unwrap().conn, "rf");
+        assert_eq!(admit(VID, 0x11B6, PAGE, USAGE, 17, 17).unwrap().name, "ATK A9 大师版");
         assert_eq!(admit(VID, 0x103D, PAGE, USAGE, 17, 17).unwrap().conn, "usb");
         assert!(admit(VID, 0x11D9, PAGE, USAGE, 16, 17).is_none());
         assert!(admit(VID, 0x11D9, 0xFF04, USAGE, 17, 17).is_none());
@@ -101,9 +117,23 @@ mod tests {
         assert_eq!((x.battery, x.charging), (63, Some(false)));
         r[7] = 1;
         assert_eq!(parse(&r).unwrap().charging, Some(true));
+        r[7] = 2;
+        assert_eq!(parse(&r).unwrap().charging, Some(true));
+        r[0] = 0x09;
+        assert_eq!(parse(&r).unwrap().battery, 63);
+        r[0] = 0x08;
         r[6] = 0; assert!(parse(&r).is_err(), "sleep/offline 0 is not 0%");
         r[6] = 101; assert!(parse(&r).is_err());
         assert!(parse(&request()).is_err(), "echo rejected");
-        r[6] = 50; r[7] = 2; assert!(parse(&r).is_err());
+        r[6] = 50; r[7] = 3; assert!(parse(&r).is_err());
+    }
+
+    #[test]
+    fn shared_dongle_name_uses_the_product_hint() {
+        let row = admit(VID, 0x11D9, PAGE, USAGE, 17, 17).unwrap();
+        assert_eq!(display_names(row, "ATK A9 Ultimate 8K Dongle").0, "ATK A9 大师版");
+        assert_eq!(display_names(row, "ATK X1 Ultimate").0, "ATK X1 大师版");
+        let wired = admit(VID, 0x11B6, PAGE, USAGE, 17, 17).unwrap();
+        assert_eq!(display_names(wired, "").0, "ATK A9 大师版");
     }
 }

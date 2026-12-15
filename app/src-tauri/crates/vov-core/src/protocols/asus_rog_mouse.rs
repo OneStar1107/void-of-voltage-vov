@@ -113,6 +113,22 @@ pub const ROWS: &[Row] = &[
         layout: Layout::Numbered64,
         interface: 3,
     },
+    Row {
+        pid: 0x1A94,
+        name_zh: "ROG 龙鳞 Ace",
+        name_en: "ROG Harpe Ace Aim Lab Edition",
+        conn: "rf",
+        layout: Layout::Unnumbered65,
+        interface: 0,
+    },
+    Row {
+        pid: 0x1A92,
+        name_zh: "ROG 龙鳞 Ace",
+        name_en: "ROG Harpe Ace Aim Lab Edition",
+        conn: "usb",
+        layout: Layout::Unnumbered65,
+        interface: 0,
+    },
 ];
 
 pub fn row_for(pid: u16) -> Option<&'static Row> {
@@ -369,7 +385,7 @@ mod tests {
             assert!(!matches!(row.pid, 0x1ACE | 0x1C24 | 0x1C25 | 0x1A70 | 0x1A72 | 0x196B | 0x1A85 | 0x1A83));
             assert!(row.conn == "usb" || row.conn == "rf");
         }
-        assert_eq!(ROWS.len(), 4);
+        assert_eq!(ROWS.len(), 6);
         assert_eq!(row_for(0xFFFF), None);
         assert_eq!(row_for(0x1B63).unwrap().interface, 0);
         assert_eq!(row_for(0x1B16).unwrap().interface, 0);
@@ -377,6 +393,8 @@ mod tests {
         assert_eq!(row_for(0x1DBF).unwrap().interface, 3);
         assert_eq!(row_for(0x1AD0).unwrap().layout, Layout::Numbered64);
         assert_eq!(row_for(0x1DBF).unwrap().layout, Layout::Numbered64);
+        assert_eq!(row_for(0x1A94).unwrap().layout, Layout::Unnumbered65);
+        assert_eq!(row_for(0x1A92).unwrap().interface, 0);
     }
 
     #[test]

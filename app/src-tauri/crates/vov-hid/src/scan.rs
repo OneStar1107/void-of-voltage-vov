@@ -283,6 +283,10 @@ fn asus_names(pid: Option<u16>, page: u16) -> (String, String) {
             "ROG 战刃 3 AP".to_string(),
             "ROG Gladius III Wireless AP".to_string(),
         ),
+        Some(0x1A94) | Some(0x1A92) => (
+            "ROG 龙鳞 Ace".to_string(),
+            "ROG Harpe Ace Aim Lab Edition".to_string(),
+        ),
         _ => match kind_for_page(page) {
             "mouse" => ("ROG 鼠标".to_string(), "ROG Mouse".to_string()),
             _ => ("ROG 键盘".to_string(), "ROG Keyboard".to_string()),
@@ -5222,6 +5226,7 @@ pub fn scan() -> Scan {
         ) else {
             continue;
         };
+        let (name_zh, name_en) = vov_core::protocols::atk_x1_ultimate::display_names(row, &info.product);
         let (battery, charge_flag, note) = match crate::atk_x1_ultimate_io::query(row, info) {
             Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
             Err(error) => {
@@ -5233,8 +5238,8 @@ pub fn scan() -> Scan {
             id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage),
             vidpid: info.vidpid(),
             product: if info.product.is_empty() { row.name.to_string() } else { info.product.clone() },
-            name_zh: row.name.to_string(),
-            name_en: row.name.to_string(),
+            name_zh: name_zh.to_string(),
+            name_en: name_en.to_string(),
             instance: info.key.clone(),
             protocol: vov_core::protocols::atk_x1_ultimate::ID.to_string(),
             kind: "mouse".to_string(),
