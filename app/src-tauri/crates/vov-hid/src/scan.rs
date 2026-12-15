@@ -5032,6 +5032,112 @@ pub fn scan() -> Scan {
         consumed.insert(info.path.clone());
     }
 
+    // 3.87 Razer wireless headset family: PA and BSV2 2020 (VID 1532).
+    //      PA rows use 64-byte output/input reports on FF00:0000 (or FF14),
+    //      report id 0x02 (Barracuda Pro also has a rid-1 hardware capture),
+    //      the reversible remote handshake and read-only battery 0x21 /
+    //      charger 0x2A queries. BSV2 2020 uses the 64-byte 0xFF feature
+    //      report on FF00:0001. Exact PID/page/usage and descriptor guards;
+    //      a recognised row stays with no level when the headset does not
+    //      answer or no collection matches. BlackShark V3 057A is
+    //      intentionally absent: MyFinder diagnostics show it runs a
+    //      different 60 00 protocol on FF14:0001, never this PA transport.
+    for row in vov_core::protocols::razer_audio::ROWS {
+        let matching: Vec<&hid::DeviceInfo> = collections
+            .iter()
+            .filter(|info| {
+                info.vid == vov_core::protocols::razer_audio::VID
+                    && info.pid == row.pid
+                    && info.usage_page == row.page
+                    && info.usage == row.usage
+            })
+            .collect();
+        if matching.is_empty() {
+            continue;
+        }
+        let mut reading = None;
+        let mut last_error: Option<String> = None;
+        for info in &matching {
+            if let Err(error) = crate::razer_audio_io::admit(row, info) {
+                last_error = Some(error);
+                continue;
+            }
+            match crate::razer_audio_io::query(row, info) {
+                Ok(found) => {
+                    reading = Some(found);
+                    break;
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        let (battery, charge_flag, connected, sampled_at_ms, note) = match reading {
+            Some(reading) => {
+                let battery = if reading.on_power {
+                    None
+                } else {
+                    Some(reading.battery as i32)
+                };
+                (
+                    battery,
+                    reading.charging,
+                    true,
+                    (battery.is_some() || reading.charging.is_some())
+                        .then(|| vov_core::rules::now_millis().max(0) as u64),
+                    reading.note,
+                )
+            }
+            None => {
+                let error = last_error.unwrap_or_else(|| {
+                    "no collection declares the documented report id and size".to_string()
+                });
+                errors.push(format!(
+                    "{} {}: {error}",
+                    vov_core::protocols::razer_audio::protocol_id(row),
+                    matching[0].label()
+                ));
+                (
+                    None,
+                    None,
+                    false,
+                    None,
+                    format!(
+                        "{} recognised; battery query did not answer: {error}",
+                        row.name
+                    ),
+                )
+            }
+        };
+        let collection = matching[0];
+        devices.push(Candidate {
+            id: format!(
+                "hid-{:04x}-{:04x}-{:04x}-{}",
+                collection.vid, collection.pid, collection.usage_page, collection.usage
+            ),
+            vidpid: collection.vidpid(),
+            product: if collection.product.is_empty() {
+                row.name.to_string()
+            } else {
+                collection.product.clone()
+            },
+            name_zh: row.name.to_string(),
+            name_en: row.name.to_string(),
+            instance: collection.key.clone(),
+            protocol: vov_core::protocols::razer_audio::protocol_id(row).to_string(),
+            kind: "headset".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected,
+            sampled_at_ms,
+            note,
+        });
+        for info in matching {
+            consumed.insert(info.path.clone());
+        }
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
