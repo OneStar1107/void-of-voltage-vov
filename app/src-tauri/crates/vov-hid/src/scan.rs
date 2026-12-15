@@ -700,6 +700,36 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
             }
+            if let Some(row) = vov_core::protocols::corsair_bragi::ROWS.iter().find(|row| {
+                info.output_len >= vov_core::protocols::corsair_bragi::OUTPUT_LEN
+                    && vov_core::protocols::corsair_bragi::row_matches(
+                        row, info.vid, info.pid, info.usage_page, info.usage, &info.product,
+                    )
+            }) {
+                return Some(match crate::corsair_bragi_io::query(row, &info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
+            if let Some(row) = vov_core::protocols::corsair_headset::ROWS.iter().find(|row| {
+                info.output_len >= vov_core::protocols::corsair_headset::MIN_OUTPUT_LEN
+                    && vov_core::protocols::corsair_headset::row_matches(
+                        row, info.vid, info.pid, info.usage_page, info.usage, &info.product,
+                    )
+            }) {
+                return Some(match crate::corsair_headset_io::query(row, &info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             let dareu_lower = info.product.to_ascii_lowercase();
             let is_dareu_jm = info.vid == vov_core::protocols::dareu_jm::VID
                 && info.usage_page == vov_core::protocols::dareu_jm::PAGE
@@ -2285,6 +2315,109 @@ pub fn scan() -> Scan {
                 note: format!("{} recognised; battery query did not answer: {error}", row.name),
             });
             consumed.insert(info.path.clone());
+        }
+    }
+
+    // 3.72 Corsair Bragi / Slipstream 65-byte GET (K65 PLUS Wireless,
+    //      Dark Core RGB Pro SE, M75 Wireless). Exact VID:PID + FF42:0001 +
+    //      product guard only; the 0xFFFF generic wildcard is not claimed.
+    //      Only battery property 0x0F is queried; charging stays unknown.
+    for row in vov_core::protocols::corsair_bragi::ROWS {
+        for info in &collections {
+            if consumed.contains(&info.path)
+                || info.output_len < vov_core::protocols::corsair_bragi::OUTPUT_LEN
+                || !vov_core::protocols::corsair_bragi::row_matches(
+                    row, info.vid, info.pid, info.usage_page, info.usage, &info.product,
+                )
+            {
+                continue;
+            }
+            let (battery, charge_flag, note) = match crate::corsair_bragi_io::query(row, info) {
+                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+                Err(error) => {
+                    errors.push(format!("corsair-bragi {}: {error}", info.label()));
+                    (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+                }
+            };
+            devices.push(Candidate {
+                id: format!(
+                    "hid-{:04x}-{:04x}-{:04x}-{}",
+                    info.vid, info.pid, info.usage_page, info.usage
+                ),
+                vidpid: info.vidpid(),
+                product: if info.product.is_empty() {
+                    row.name.to_string()
+                } else {
+                    info.product.clone()
+                },
+                name_zh: row.name.to_string(),
+                name_en: row.name.to_string(),
+                instance: info.key.clone(),
+                protocol: vov_core::protocols::corsair_bragi::ID.to_string(),
+                kind: row.kind.to_string(),
+                conn: "rf".to_string(),
+                battery,
+                charge_flag,
+                trust: "documented".to_string(),
+                connected: true,
+                sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+                note,
+            });
+            consumed.insert(info.path.clone());
+            break;
+        }
+    }
+
+    // 3.73 Corsair Headset V2 (Void v2, Virtuoso Max/SE/XT, HS80 Max): exact
+    //      VID:PID + FF42:0001 rows. Framed 65B for the three newer headsets,
+    //      bare 64B for Virtuoso SE/XT. Only GET 0x0F and (Virtuoso) 0x10 are
+    //      sent; no wake/session or LED command is issued.
+    for row in vov_core::protocols::corsair_headset::ROWS {
+        for info in &collections {
+            if consumed.contains(&info.path)
+                || info.output_len < vov_core::protocols::corsair_headset::MIN_OUTPUT_LEN
+                || !vov_core::protocols::corsair_headset::row_matches(
+                    row, info.vid, info.pid, info.usage_page, info.usage, &info.product,
+                )
+            {
+                continue;
+            }
+            let (battery, charge_flag, note) = match crate::corsair_headset_io::query(row, info) {
+                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+                Err(error) => {
+                    errors.push(format!("corsair-headset-v2 {}: {error}", info.label()));
+                    (None, None, format!("{} recognised; battery query did not answer: {error}", row.name))
+                }
+            };
+            devices.push(Candidate {
+                id: format!(
+                    "hid-{:04x}-{:04x}-{:04x}-{}",
+                    info.vid, info.pid, info.usage_page, info.usage
+                ),
+                vidpid: info.vidpid(),
+                product: if info.product.is_empty() {
+                    row.name.to_string()
+                } else {
+                    info.product.clone()
+                },
+                name_zh: row.name.to_string(),
+                name_en: row.name.to_string(),
+                instance: info.key.clone(),
+                protocol: vov_core::protocols::corsair_headset::ID.to_string(),
+                kind: "headset".to_string(),
+                conn: row.conn.to_string(),
+                battery,
+                charge_flag,
+                trust: "documented".to_string(),
+                connected: true,
+                sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+                note,
+            });
+            consumed.insert(info.path.clone());
+            break;
+        }
+    }
+
         }
     }
 
