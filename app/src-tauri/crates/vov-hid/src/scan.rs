@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use serde::Serialize;
-use vov_core::protocols::{asus_omni, hid_battery, hidpp, xiberia, Reading, Step};
+use vov_core::protocols::{asus_omni, hid_battery, hidpp, sony_inzone as sony, xiberia, Reading, Step};
 
 use crate::hid;
 
@@ -740,6 +740,68 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         let vid = u16::from_str_radix(parts[0], 16).ok()?;
         let pid = u16::from_str_radix(parts[1], 16).ok()?;
         let page = u16::from_str_radix(parts[2], 16).ok()?;
+        // Sony INZONE H5 / H9 II / Buds: one validated FF04 collection per
+        // receiver. Buds yields three rows from the same collection, so the
+        // row id's suffix selects left / right / case.
+        if vid == sony::VID {
+            let suffix = parts.get(4).copied();
+            let all = hid::list();
+            let mut eligible = all
+                .iter()
+                .filter(|info| info.vid == vid && info.pid == pid && info.usage_page == page)
+                .filter_map(|info| {
+                    sony::model_for_collection(
+                        info.vid,
+                        info.pid,
+                        info.usage_page,
+                        info.usage,
+                        hid::interface_number(&info.path),
+                        info.input_len,
+                        info.output_len,
+                    )
+                    .map(|model| (info, model))
+                });
+            let Some((info, model)) = eligible.next() else {
+                return None;
+            };
+            if eligible.next().is_some() {
+                // More than one eligible collection (or receiver): do not guess.
+                return Some(QuickReading {
+                    battery: None,
+                    charge: None,
+                    connected: false,
+                });
+            }
+            let Some(part) = sony::part_from_suffix(model, suffix) else {
+                return Some(QuickReading {
+                    battery: None,
+                    charge: None,
+                    connected: false,
+                });
+            };
+            return Some(match crate::sony_inzone_io::query(model, info) {
+                Ok(status) => match status
+                    .unit(part)
+                    .and_then(|unit| unit.level.map(|level| (level, unit.charging)))
+                {
+                    Some((level, charging)) => QuickReading {
+                        battery: Some(i32::from(level)),
+                        charge: charging,
+                        connected: true,
+                    },
+                    None => QuickReading {
+                        battery: None,
+                        charge: None,
+                        connected: false,
+                    },
+                },
+                Err(_) => QuickReading {
+                    battery: None,
+                    charge: None,
+                    connected: false,
+                },
+            });
+        }
         // SteelSeries A-tier rows include wildcard usage and interface limits,
         // so several collections may share this page. Try every registered
         // collection for this receiver and return the first answer.
@@ -1282,6 +1344,101 @@ fn rapoo_choices<'a>(
         .collect()
 }
 
+// ---------- Sony INZONE H5 / H9 II / Buds ----------
+
+/// One physical receiver: `hid::device_key` already dropped `&colNN`; drop
+/// `&mi_XX` too so two FF04 collections on different interfaces of the same
+/// composite receiver count as one receiver (and as ambiguity when both match).
+fn sony_receiver_key(key: &str) -> String {
+    key.split('&')
+        .filter(|part| !part.to_ascii_lowercase().starts_with("mi_"))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn sony_candidate_id(info: &hid::DeviceInfo, model: sony::Model, part: sony::Part) -> String {
+    let base = format!(
+        "hid-{:04x}-{:04x}-{:04x}-{}",
+        info.vid, info.pid, info.usage_page, info.usage
+    );
+    match (model.is_buds(), part.suffix()) {
+        (true, Some(suffix)) => format!("{base}-{suffix}"),
+        _ => base,
+    }
+}
+
+/// Turn one Sony query result (or its failure) into the rows the device table
+/// shows: one row for H5 / H9 II and three rows for Buds (left, right, case).
+/// A recognised receiver keeps its row(s) with `battery: None` when the query
+/// failed or a unit reported 0xFF, so the UI shows `—` instead of dropping it.
+fn sony_candidates(
+    info: &hid::DeviceInfo,
+    model: sony::Model,
+    result: Result<sony::Status, String>,
+    now_ms: u64,
+) -> Vec<Candidate> {
+    let parts: &[sony::Part] = if model.is_buds() {
+        &[sony::Part::Left, sony::Part::Right, sony::Part::Case]
+    } else {
+        &[sony::Part::Headset]
+    };
+    let (status, error) = match result {
+        Ok(status) => (Some(status), None),
+        Err(error) => (None, Some(error)),
+    };
+    parts
+        .iter()
+        .map(|&part| {
+            let unit = status.as_ref().and_then(|status| status.unit(part));
+            let level = unit.and_then(|unit| unit.level);
+            let available = level.is_some();
+            let charging = if available {
+                unit.and_then(|unit| unit.charging)
+            } else {
+                None
+            };
+            let (name_zh, name_en) = sony::unit_name(model, part);
+            let note = match (&error, unit) {
+                (Some(error), _) => format!(
+                    "{} recognised; battery query did not answer: {error}",
+                    model.name()
+                ),
+                (None, Some(unit)) if available => format!(
+                    "Sony HCI BATTERY_INFO reply: level {}%, charging {:?}",
+                    unit.level.unwrap_or(0),
+                    unit.charging
+                ),
+                _ => format!(
+                    "{} recognised; reply carries no usable level for this unit",
+                    model.name()
+                ),
+            };
+            Candidate {
+                id: sony_candidate_id(info, model, part),
+                vidpid: info.vidpid(),
+                product: if info.product.is_empty() {
+                    model.name().to_string()
+                } else {
+                    info.product.clone()
+                },
+                name_zh: name_zh.to_string(),
+                name_en: name_en.to_string(),
+                instance: info.key.clone(),
+                protocol: sony::ID.to_string(),
+                kind: "headset".to_string(),
+                model_key: None,
+                conn: "rf".to_string(),
+                battery: level.map(i32::from),
+                charge_flag: charging,
+                trust: "documented".to_string(),
+                connected: available,
+                sampled_at_ms: available.then_some(now_ms),
+                note,
+            }
+        })
+        .collect()
+}
+
 pub fn scan() -> Scan {
     let started = Instant::now();
     let mut devices = Vec::new();
@@ -1615,6 +1772,22 @@ pub fn scan() -> Scan {
             continue;
         }
         if info.vid == asus_omni::VID_ASUS || info.vid == xiberia::VID_XIBERIA {
+            continue;
+        }
+        // Sony INZONE receivers with the exact FF04 report layout belong to
+        // the dedicated BATTERY_INFO path below; a generic strength field on
+        // that same collection must not claim it first.
+        if vov_core::protocols::sony_inzone::model_for_collection(
+            info.vid,
+            info.pid,
+            info.usage_page,
+            info.usage,
+            hid::interface_number(&info.path),
+            info.input_len,
+            info.output_len,
+        )
+        .is_some()
+        {
             continue;
         }
         if let Ok(Some(strength)) = crate::strength::read(info) {
@@ -2941,6 +3114,58 @@ pub fn scan() -> Scan {
         });
     }
 
+    // 3.75 Sony INZONE H5 (054C:0EBF), H9 II (054C:0FA8) and Buds (054C:0EC2):
+    //      one Sony vendor collection (FF04, 64-byte Report 0x02 both ways),
+    //      one HCI BATTERY_INFO GET per receiver. Buds return left/right/case
+    //      in one reply and keep three rows with their own ids. More than one
+    //      eligible collection on one receiver is ambiguous: keep the row(s)
+    //      with `—` and send nothing. A failed or unavailable answer keeps the
+    //      row(s) as well.
+    let mut sony_groups: std::collections::BTreeMap<String, Vec<(&hid::DeviceInfo, sony::Model)>> =
+        std::collections::BTreeMap::new();
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        if let Some(model) = sony::model_for_collection(
+            info.vid,
+            info.pid,
+            info.usage_page,
+            info.usage,
+            hid::interface_number(&info.path),
+            info.input_len,
+            info.output_len,
+        ) {
+            sony_groups
+                .entry(sony_receiver_key(&info.key))
+                .or_default()
+                .push((info, model));
+        }
+    }
+    for group in sony_groups.values() {
+        let now = vov_core::rules::now_millis().max(0) as u64;
+        if group.len() != 1 {
+            for (info, _) in group {
+                consumed.insert(info.path.clone());
+            }
+            let (info, model) = group[0];
+            let error = format!(
+                "{} eligible FF04 collections on one receiver (ambiguous); not opened",
+                group.len()
+            );
+            errors.push(format!("sony-inzone {}: {error}", info.label()));
+            devices.extend(sony_candidates(info, model, Err(error), now));
+            continue;
+        }
+        let (info, model) = group[0];
+        let result = crate::sony_inzone_io::query(model, info);
+        if let Err(ref error) = result {
+            errors.push(format!("sony-inzone {}: {error}", info.label()));
+        }
+        devices.extend(sony_candidates(info, model, result, now));
+        consumed.insert(info.path.clone());
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     let rules = crate::adapter::load_rules();
@@ -3818,6 +4043,152 @@ mod tests {
         assert_ne!(
             model_key_of("keyboard", "ROG 夜魔", "ROG Azoth"),
             MODEL_ASUS_AZOTH_X
+        );
+    }
+
+    fn sony_info(pid: u16, usage: u16, interface: u8) -> hid::DeviceInfo {
+        hid::DeviceInfo {
+            path: format!("hid#vid_054c&pid_{pid:04x}&mi_{interface:02x}&col01#node"),
+            key: format!("hid#vid_054c&pid_{pid:04x}&mi_{interface:02x}&node"),
+            vid: 0x054C,
+            pid,
+            product: "INZONE receiver".to_string(),
+            usage_page: 0xFF04,
+            usage,
+            input_len: 64,
+            output_len: 64,
+            feature_len: 0,
+        }
+    }
+
+    fn sony_reply(tid: u16, pairs: &[(u8, u8)]) -> Vec<u8> {
+        let mut report = vec![0u8; sony::REPORT_LEN];
+        let length = 12 + pairs.len() * 2;
+        report[0] = sony::REPORT_ID;
+        report[1] = length as u8;
+        report[2] = 0x04;
+        report[3] = 0xFF;
+        report[4] = (length - 3) as u8;
+        report[5..10].copy_from_slice(&[0x00, 0x96, 0xC3, 0x14, 0x04]);
+        report[10] = 0x10;
+        report[11..13].copy_from_slice(&tid.to_le_bytes());
+        for (index, (charge, level)) in pairs.iter().enumerate() {
+            report[13 + index * 2] = *charge;
+            report[14 + index * 2] = *level;
+        }
+        let end = length + 1;
+        let sum = report[5..end]
+            .iter()
+            .fold(0u8, |sum, byte| sum.wrapping_add(*byte));
+        report[end] = sum;
+        report
+    }
+
+    #[test]
+    fn sony_buds_reply_becomes_three_rows_and_survives_merge() {
+        let info = sony_info(sony::PID_BUDS, 1, 1);
+        let status = sony::parse(
+            &sony_reply(7, &[(0, 100), (0, 100), (0, 97)]),
+            7,
+            sony::Model::Buds,
+        )
+        .unwrap();
+        let rows = sony_candidates(&info, sony::Model::Buds, Ok(status), 2222);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(
+            rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            vec![
+                "hid-054c-0ec2-ff04-1-left",
+                "hid-054c-0ec2-ff04-1-right",
+                "hid-054c-0ec2-ff04-1-case",
+            ]
+        );
+        assert_eq!(rows.iter().map(|row| row.name_en.as_str()).collect::<Vec<_>>(),
+            vec!["Sony INZONE Buds Left", "Sony INZONE Buds Right", "Sony INZONE Buds Case"]);
+        assert_eq!(rows[0].name_zh, "Sony INZONE Buds 左耳");
+        for row in &rows {
+            assert_eq!(row.protocol, "sony-inzone");
+            assert_eq!(row.kind, "headset");
+            assert_eq!(row.conn, "rf");
+            assert_eq!(row.vidpid, "054C:0EC2");
+            assert!(row.connected);
+            assert_eq!(row.sampled_at_ms, Some(2222));
+            assert!(row.note.contains("BATTERY_INFO"));
+        }
+        assert_eq!(rows.iter().map(|row| row.battery).collect::<Vec<_>>(),
+            vec![Some(100), Some(100), Some(97)]);
+        assert_eq!(rows.iter().map(|row| row.charge_flag).collect::<Vec<_>>(),
+            vec![Some(false), Some(false), None]);
+        // Three parts of one receiver must stay three rows through transport merge.
+        let merged = merge_transports(rows);
+        assert_eq!(merged.len(), 3);
+        assert!(merged.iter().any(|row| row.id.ends_with("-left")));
+        assert!(merged.iter().any(|row| row.id.ends_with("-right")));
+        assert!(merged.iter().any(|row| row.id.ends_with("-case")));
+    }
+
+    #[test]
+    fn sony_failed_or_unavailable_units_keep_rows_without_a_level() {
+        let info = sony_info(sony::PID_BUDS, 1, 1);
+        let failed = sony_candidates(
+            &info,
+            sony::Model::Buds,
+            Err("E_SONY_INZONE: no matching Sony HCI battery reply".to_string()),
+            2222,
+        );
+        assert_eq!(failed.len(), 3);
+        for row in &failed {
+            assert_eq!(row.battery, None);
+            assert_eq!(row.charge_flag, None);
+            assert!(!row.connected);
+            assert_eq!(row.sampled_at_ms, None);
+            assert!(row.note.contains("battery query did not answer"));
+        }
+        // Unavailable left (0xFF) and an unusable case value (200) keep the rows;
+        // the right ear still reports its own level and charge bit.
+        let status = sony::parse(
+            &sony_reply(7, &[(0, 0xFF), (1, 55), (0, 200)]),
+            7,
+            sony::Model::Buds,
+        )
+        .unwrap();
+        let partial = sony_candidates(&info, sony::Model::Buds, Ok(status), 2222);
+        assert_eq!(partial.len(), 3);
+        assert_eq!((partial[0].battery, partial[0].charge_flag, partial[0].connected), (None, None, false));
+        assert_eq!((partial[1].battery, partial[1].charge_flag, partial[1].connected), (Some(55), Some(true), true));
+        assert_eq!((partial[2].battery, partial[2].charge_flag, partial[2].connected), (None, None, false));
+
+        // H5 / H9 II keep one row; a silent receiver shows — instead of vanishing.
+        let h5 = sony_info(sony::PID_H5, 1, 3);
+        let rows = sony_candidates(&h5, sony::Model::H5, Err("E_SONY_INZONE: timeout".to_string()), 2222);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "hid-054c-0ebf-ff04-1");
+        assert_eq!(rows[0].name_en, "Sony INZONE H5");
+        assert_eq!(rows[0].battery, None);
+        assert!(!rows[0].connected);
+        let h9 = sony_info(sony::PID_H9_II, 1, 5);
+        let status = sony::parse(&sony_reply(7, &[(1, 64)]), 7, sony::Model::H9II).unwrap();
+        let rows = sony_candidates(&h9, sony::Model::H9II, Ok(status), 2222);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name_en, "Sony INZONE H9 II");
+        assert_eq!(rows[0].battery, Some(64));
+        assert_eq!(rows[0].charge_flag, Some(true));
+        assert!(rows[0].connected);
+    }
+
+    #[test]
+    fn sony_receiver_key_ignores_interfaces_but_not_two_receivers() {
+        assert_eq!(
+            sony_receiver_key("hid#vid_054c&pid_0ebf&mi_03&hash&0&0001"),
+            "hid#vid_054c&pid_0ebf&hash&0&0001"
+        );
+        assert_eq!(
+            sony_receiver_key("hid#vid_054c&pid_0ebf&hash&0&0001"),
+            "hid#vid_054c&pid_0ebf&hash&0&0001"
+        );
+        assert_ne!(
+            sony_receiver_key("hid#vid_054c&pid_0ebf&hash1&0&0001"),
+            sony_receiver_key("hid#vid_054c&pid_0ebf&hash2&0&0001")
         );
     }
 

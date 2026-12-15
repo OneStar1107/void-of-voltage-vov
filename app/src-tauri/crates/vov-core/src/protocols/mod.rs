@@ -29,6 +29,7 @@ pub mod razer;
 pub mod shanwan;
 pub mod skn;
 pub mod sinowealth;
+pub mod sony_inzone;
 pub mod vgn_kc2;
 pub mod steelseries;
 pub mod asus_omni;
