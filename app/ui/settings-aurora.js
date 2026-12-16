@@ -591,11 +591,7 @@
       f.setAttribute('aria-hidden', 'true');
       f.setAttribute('title', wformLabel(fm));
       f.addEventListener('load', function () { placeFormTiles(); });
-      /* The six tiles choose a FORM; in icon display mode the real page would
-         draw the icon badge in all six and the chooser would stop choosing.
-         ?mode=card pins the tile page to the card (the live preview keeps the
-         real mode), so the tiles keep meaning what they say. */
-      f.setAttribute('src', 'widget-aurora.html?embed=1&form=' + fm + '&mode=card');
+      f.setAttribute('src', 'widget-aurora.html?embed=1&form=' + fm);
       slot.appendChild(f);
       layer.appendChild(slot);
       map[fm] = f;
@@ -1232,7 +1228,6 @@
   function sizeReadout() {
     var prefs = RP.prefs || {};
     var g = sizeGeom();
-    if (g && g.icon) return L('图标模式', 'Icon mode') + ' · ' + g.w + 'px';
     return sizeLabel(prefs.widgetSize) + (g ? ' · ' + g.w + 'px' : '');
   }
   /* Redraw the size card from the live geometry (the frame's own W table).
@@ -1284,12 +1279,6 @@
     /* No specimen of its own: the size changes the widget drawn in the preview
        column, and a second drawing here was a second opinion about both. */
     h += card(t('wSize'), row('widgetSize', '', '<div class="sizerow">' + sizes + '</div>', '', true) +
-      (prefs.displayMode === 'icon'
-        ? '<div class="mini sizenote">' +
-          esc(L('图标模式固定 80px；尺寸在卡片、任务栏、右缘模式下生效。',
-            'Icon mode is a fixed 80 px badge; size applies in card, taskbar and right-edge modes.')) +
-          '</div>'
-        : ''),
       sizeReadout(), 'sizeHint');
     h += card(t('wOpacity'),
       row('widgetOpacity', '', '<div class="ctlleft"><div class="aop"><input type="range" class="aop-range" data-widget-opacity min="20" max="100" step="5" value="' + opacity +
@@ -1301,7 +1290,7 @@
       ' \u00b7 ' + esc(L('已固定', 'pinned')) + ' ' + RP.pinned().length + '</span></div>', '');
     h += card(t('displayMode'),
       row('displayMode', '', '<div class="ctlleft">' + seg('displayMode', 'seg', prefs.displayMode,
-        [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]], true) + '</div>', '', true), '');
+        [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')]], true) + '</div>', '', true), '');
     h += card(t('petWidget'),
       row('pet', '', '<div class="ctlleft"><div class="petctl">' + petPicker(prefs.pet) + '</div></div>', '', true) +
       row('petImport', '',
@@ -1312,6 +1301,7 @@
         '', true), '');
     h += card(t('wLock'),
       row('widgetLocked', t('wLock'), tgl('widgetLocked', t('wLock')), '') +
+      row('widgetTopmost', t('wTopmost'), tgl('widgetTopmost', t('wTopmost')), '') +
       row('widgetReset', L('位置', 'Position'), btn('widgetReset', L('回到默认位置', 'Reset position')),
         '') +
       row('widgetClickThrough', t('wClick'), tgl('widgetClickThrough', t('wClick')), '') +
@@ -1752,24 +1742,6 @@
   function sizeGeom(which) {
     var tbl = widgetTable();
     if (!tbl) return null;
-    var frame = state.widgetFrame;
-    var W = frame && frame.contentWindow && frame.contentWindow.W;
-    /* Icon placement is one fixed badge: the window is 64 + 16, and the size
-       preference is not applied (widget.rs content_size). The preview used to
-       size the frame from the form instead, so an icon widget appeared as a
-       64 px badge floating in a 220 px frame. */
-    if (W && typeof W.isIcon === 'function' && W.isIcon()) {
-      var ib = W.iconBox || 64;
-      return {
-        w: ib + WIDGET_MARGIN * 2,
-        h: ib + WIDGET_MARGIN * 2,
-        frameW: ib + tbl.pad * 2,
-        frameH: ib + tbl.pad * 2,
-        base: [ib, ib],
-        k: 1,
-        icon: true
-      };
-    }
     var prefs = RP.prefs || {};
     var form = tbl.base[prefs.widgetForm] ? prefs.widgetForm : 'multi';
     var base = tbl.base[form] || tbl.base.multi;
@@ -1915,7 +1887,7 @@
         t({ both: 'surfBoth', taskbar: 'surfTaskbar', tray: 'surfTray' }[prefs.surfaces] || 'surfBoth')],
       [t('lookDisplay'), RP.displayTargetLabel()],
       [t('displayMode'),
-        t({ card: 'dispCard', taskbar: 'dispTaskbar', right: 'dispRight', icon: 'dispIcon' }[prefs.displayMode] || 'dispCard')],
+        t({ card: 'dispCard', taskbar: 'dispTaskbar', right: 'dispRight' }[prefs.displayMode] || 'dispCard')],
       [t('widgetFilter'), prefs.widgetFilter === 'featured' ? t('filterFeatured') : t('filterAll')],
       [t('ringStyle'), prefs.ringStyle === 'segmented' ? t('ringSegmented') : t('ringContinuous')],
       [t('petWidget'), pet ? (RP.lang === 'en' ? pet.en : pet.zh) : t('petNone')]

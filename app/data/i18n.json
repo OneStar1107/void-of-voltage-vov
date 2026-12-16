@@ -134,6 +134,7 @@
     "sizeM": "中",
     "sizeL": "大",
     "wLock": "锁定位置",
+    "wTopmost": "始终置顶",
     "wClick": "鼠标点穿",
     "wAnim": "充电时播放动效",
     "wOpacity": "组件不透明度",
@@ -283,7 +284,6 @@
     "dispCard": "卡片窗",
     "dispTaskbar": "任务栏",
     "dispRight": "屏幕右侧",
-    "dispIcon": "悬浮图标",
     "miniBar": "迷你条",
     "miniBarHint": "任务栏旁 120×8 的细条，悬停才展开",
     "petWidget": "角色组件",
@@ -448,6 +448,7 @@
     "sizeM": "Medium",
     "sizeL": "Large",
     "wLock": "Lock position",
+    "wTopmost": "Always on top",
     "wClick": "Click-through",
     "wAnim": "Charging animation",
     "wOpacity": "Widget opacity",
@@ -597,7 +598,6 @@
     "dispCard": "Card window",
     "dispTaskbar": "Taskbar",
     "dispRight": "Right side",
-    "dispIcon": "Floating icon",
     "miniBar": "Mini bar",
     "miniBarHint": "A 120×8 strip beside the taskbar, expands on hover",
     "petWidget": "Character widget",
@@ -1157,6 +1157,10 @@
     "wLock": {
       "zh": "锁定位置",
       "en": "Lock position"
+    },
+    "wTopmost": {
+      "zh": "始终置顶",
+      "en": "Always on top"
     },
     "wClick": {
       "zh": "鼠标点穿",
@@ -1753,10 +1757,6 @@
     "dispRight": {
       "zh": "屏幕右侧",
       "en": "Right side"
-    },
-    "dispIcon": {
-      "zh": "悬浮图标",
-      "en": "Floating icon"
     },
     "miniBar": {
       "zh": "迷你条",

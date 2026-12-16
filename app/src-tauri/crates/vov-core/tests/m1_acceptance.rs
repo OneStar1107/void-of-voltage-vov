@@ -437,9 +437,32 @@ fn stored_prefs_are_merged_and_sanitized_against_the_options() {
     assert_eq!(store.prefs().refresh_min, 5);
     assert!(store.prefs().read_only);
     assert!(!store.prefs().telemetry);
+    assert!(!store.prefs().widget_topmost, "old state files default topmost off");
     // A state file with no device list means "nothing read yet": the prototype's
     // eleven sample devices are no longer injected as the starting table.
     assert!(store.devices().is_empty());
+}
+
+#[test]
+fn retired_icon_display_mode_falls_back_to_card() {
+    let dir = temp_dir();
+    let path = dir.join("state.json");
+    fs::write(
+        &path,
+        r#"{"schemaVersion":1,"rp.prefs.v3":{"displayMode":"icon"}}"#,
+    )
+    .expect("write retired display mode");
+    let mut store =
+        StateStore::open_with_data(path, bundle()).expect("open retired display mode");
+    assert_eq!(store.prefs().display_mode, "card");
+    assert!(
+        store.set_pref("displayMode", &json!("icon")).is_err(),
+        "the removed option must not be writable"
+    );
+    store
+        .set_pref("displayMode", &json!("right"))
+        .expect("remaining modes still write");
+    assert_eq!(store.prefs().display_mode, "right");
 }
 
 #[test]
@@ -954,4 +977,18 @@ fn widget_state_is_opt_in_and_survives_a_reload() {
         Some(1800),
         "hiding keeps the last position for the next show"
     );
+}
+
+#[test]
+fn widget_topmost_defaults_off_and_is_writable() {
+    let mut store = open();
+    assert!(!store.prefs().widget_topmost, "topmost must default to off");
+    store
+        .set_pref("widgetTopmost", &json!(true))
+        .expect("enable topmost");
+    assert!(store.prefs().widget_topmost);
+    store
+        .set_pref("widgetTopmost", &json!(false))
+        .expect("disable topmost");
+    assert!(!store.prefs().widget_topmost);
 }

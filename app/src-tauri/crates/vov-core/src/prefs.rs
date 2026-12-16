@@ -32,6 +32,8 @@ pub struct Prefs {
     /// always transparent; this only decides how much of the card ground is
     /// painted over the wallpaper.
     pub widget_opacity: i64,
+    /// Keep the desktop widget above every normal window (default off).
+    pub widget_topmost: bool,
     pub ring_style: String,
     pub display_mode: String,
     /// "both" | "taskbar" | "tray": which of the two readout surfaces is shown.

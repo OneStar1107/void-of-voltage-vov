@@ -24,6 +24,10 @@ pub enum AudioKind {
     /// `55 65 <percent> <state>` where 0x00/0x03 is external power with no
     /// percentage (公开协议资料 issue #1226, user hardware verified).
     XiberiaK03sBlk,
+    /// XIBERIA T10 (36F9:F001): `55 10 01` status; byte 4 is 1 online / 0
+    /// offline / 2 wired, byte 7 low 7 bits is the percentage. Only the online
+    /// state carries a trusted wireless percentage; charge is not reported.
+    XiberiaT10,
 }
 
 /// Exact VID:PID rows whose documented layout belongs to this family.
@@ -52,6 +56,8 @@ pub const ROWS: &[AudioRow] = &[
     // Actions-chip 2.4G K03S variant (公开协议资料 #2363): same FF90:0001 query family.
     AudioRow { vid: "36F9", pid: "C009", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA K03S", kind: AudioKind::XiberiaK03s },
     AudioRow { vid: "36F9", pid: "F039", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA S21GS", kind: AudioKind::XiberiaK03s },
+    AudioRow { vid: "36F9", pid: "F002", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA K06S", kind: AudioKind::XiberiaK03s },
+    AudioRow { vid: "36F9", pid: "F001", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA T10", kind: AudioKind::XiberiaT10 },
 ];
 
 pub fn build_query(kind: AudioKind) -> Vec<u8> {
@@ -61,6 +67,7 @@ pub fn build_query(kind: AudioKind) -> Vec<u8> {
         AudioKind::Blk65 => frame[..3].copy_from_slice(&[0x55, 0x65, 0x01]),
         AudioKind::XiberiaK03s => frame[..3].copy_from_slice(&[0x55, 0x10, 0x01]),
         AudioKind::XiberiaK03sBlk => frame[..3].copy_from_slice(&[0x55, 0x65, 0x01]),
+        AudioKind::XiberiaT10 => frame[..3].copy_from_slice(&[0x55, 0x10, 0x01]),
     }
     frame
 }
@@ -265,12 +272,42 @@ fn parse_k03s_blk(buf: &[u8]) -> Result<Reading, Error> {
     }
 }
 
+fn parse_t10(buf: &[u8]) -> Result<Reading, Error> {
+    if buf.len() < 8 {
+        return Err(Error::short(buf.len(), 8));
+    }
+    if buf[0] != 0x55 || buf[1] != 0x10 || buf[2] != 0x01 {
+        return Err(Error::unexpected(format!(
+            "not a T10 55 10 01 status frame (first bytes {:02X} {:02X} {:02X})",
+            buf[0], buf[1], buf[2]
+        )));
+    }
+    match buf[4] {
+        0 => Err(Error::no_reading("T10 reports offline (byte 4 = 0)")),
+        1 => {
+            let level = buf[7] & 0x7F;
+            if level > 100 {
+                return Err(Error::OutOfRange(i64::from(level)));
+            }
+            Ok(Reading::without_charge(
+                level,
+                format!("XIBERIA T10 55 10 01 status: level {level}% (charge unknown)"),
+            ))
+        }
+        2 => Err(Error::no_reading("T10 reports wired mode (byte 4 = 2); no trusted wireless percentage")),
+        other => Err(Error::unexpected(format!(
+            "T10 status byte 4 = 0x{other:02X} is not documented"
+        ))),
+    }
+}
+
 pub fn parse(kind: AudioKind, buf: &[u8]) -> Result<Reading, Error> {
     match kind {
         AudioKind::AudioMc => parse_audio_mc(buf),
         AudioKind::Blk65 => parse_55_65(buf),
         AudioKind::XiberiaK03s => parse_k03s(buf),
         AudioKind::XiberiaK03sBlk => parse_k03s_blk(buf),
+        AudioKind::XiberiaT10 => parse_t10(buf),
     }
 }
 
@@ -418,5 +455,36 @@ mod tests {
         assert!(parse(AudioKind::XiberiaK03s, &legacy).is_err());
         legacy[3] = 0;
         assert!(parse(AudioKind::XiberiaK03s, &legacy).is_err());
+    }
+
+    #[test]
+    fn xiberia_k06s_and_t10_rows_and_t10_status_are_covered() {
+        assert!(ROWS.iter().any(|r| r.vid == "36F9" && r.pid == "F002" && r.kind == AudioKind::XiberiaK03s));
+        let t10 = ROWS
+            .iter()
+            .find(|r| r.vid == "36F9" && r.pid == "F001")
+            .expect("T10 row");
+        assert_eq!(t10.kind, AudioKind::XiberiaT10);
+        assert_eq!(&build_query(AudioKind::XiberiaT10)[..3], &[0x55, 0x10, 0x01]);
+        assert_eq!(build_queries(AudioKind::XiberiaT10).len(), 1);
+
+        let mut buf = vec![0u8; 64];
+        buf[..3].copy_from_slice(&[0x55, 0x10, 0x01]);
+        buf[4] = 1;
+        buf[7] = 89;
+        let reading = parse(AudioKind::XiberiaT10, &buf).expect("T10 89%");
+        assert_eq!((reading.battery, reading.charging), (89, None));
+        buf[4] = 0;
+        assert!(parse(AudioKind::XiberiaT10, &buf).is_err(), "offline state");
+        buf[4] = 2;
+        assert!(parse(AudioKind::XiberiaT10, &buf).is_err(), "wired state is not a wireless level");
+        buf[4] = 1;
+        buf[7] = 0x80 | 42;
+        assert_eq!(parse(AudioKind::XiberiaT10, &buf).unwrap().battery, 42);
+
+        // K06S shares the K03S Actions family: the legacy 55 65 00 <pct> reply.
+        let mut legacy = vec![0u8; 64];
+        legacy[..4].copy_from_slice(&[0x55, 0x65, 0x00, 64]);
+        assert_eq!(parse(AudioKind::XiberiaK03s, &legacy).unwrap().battery, 64);
     }
 }

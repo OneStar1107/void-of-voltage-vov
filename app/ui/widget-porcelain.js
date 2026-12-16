@@ -107,12 +107,6 @@
       '<div class="wdsub">' + esc(W.remain(device) || RP.t('updatedAt', { t: RP.time(RP.lastRead) })) + '</div></div>';
   }
 
-  function iconMarkup(device) {
-    if (!device) return '<div class="iconbadge unk"><b>\u2014</b><span>' + esc(t('noDevices')) + '</span></div>';
-    return '<div class="iconbadge' + W.stateClass(device) + '"><b>' + esc(W.pct(device)) +
-      (W.unknown(device) ? '' : '<i>%</i>') + '</b><span>' + esc(W.typeText(device)) + '</span></div>';
-  }
-
   function emptyMarkup() {
     return '<div class="card"><div class="empty">' + esc(W.featured() ? t('wNoPin') : t('noDevices')) + '</div></div>';
   }
@@ -130,9 +124,7 @@
     W.layout();
     var data = W.chrome();
     var device = data.device;
-    stage.innerHTML = W.isIcon()
-      ? iconMarkup(device)
-      : (device ? markup(data.list, device) : emptyMarkup()) + petMarkup();
+    stage.innerHTML = (device ? markup(data.list, device) : emptyMarkup()) + petMarkup();
     if (device) {
       var label = W.name(device) + ' \u00b7 ' + W.pct(device) + (W.unknown(device) ? '' : '%') + ' \u00b7 ' + W.stateText(device);
       // aria-label only. A title= attribute would hand this text to WebView2's own

@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use serde::Serialize;
-use vov_core::protocols::{asus_omni, eightbitdo, hid_battery, hidpp, sony_gamepad, sony_inzone as sony, xiberia, Reading, Step};
+use vov_core::protocols::{asus_omni, crociris_x7, eightbitdo, hid_battery, hidpp, sony_gamepad, sony_inzone as sony, xiberia, Reading, Step};
 
 use crate::hid;
 
@@ -342,6 +342,27 @@ fn xiberia_names(pid: u16, product: &str) -> (String, String) {
         _ if lower.contains("t7") => ("西伯利亚 T7".to_string(), "XIBERIA T7".to_string()),
         _ => (product.to_string(), product.to_string()),
     }
+}
+/// Localized XIBERIA headset names for the shared-PID 55-65 family. The product
+/// string disambiguates the models sharing receiver ids: K02BS / WG500S / K01S /
+/// S21GS / K03S on 10D6:4801 and K02S Pro / S21 / K03S Wireless 7.1 on 36F9:C001.
+fn xiberia_audio_names(pid: &str, fallback: &str, product: &str) -> (String, String) {
+    let lower = product.to_ascii_lowercase();
+    let en = match pid {
+        "4801" if lower.contains("k02bs") => "XIBERIA K02BS",
+        "4801" if lower.contains("wg500s") => "XIBERIA WG500S",
+        "4801" if lower.contains("k01s") => "XIBERIA K01S",
+        "4801" if lower.contains("s21gs") => "XIBERIA S21GS",
+        "C001" if lower.contains("k02s") => "XIBERIA K02S Pro",
+        "C001" if lower.contains("k05s") => "XIBERIA K05S",
+        "C001" if lower.contains("s21") => "XIBERIA S21",
+        _ => fallback,
+    };
+    let zh = match en.strip_prefix("XIBERIA ") {
+        Some(rest) => format!("西伯利亚 {rest}"),
+        None => en.to_string(),
+    };
+    (zh, en.to_string())
 }
 
 // ---------- Bluetooth ----------
@@ -1390,6 +1411,32 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                 }
                 fallback = Some(reading);
                 continue;
+            }
+            // XIBERIA / CROCIRIS X7 series mice: 36F9:AA20 (X7 / X7 Pro Max / X7
+            // Ultra Max 2.4G receiver), AA22 (X7S 2.4G), AA10/AA21/AA23/AA25
+            // (wired X7 / X7S / X7 Pro Max / X7 Ultra Max), FFFF (generic wireless).
+            // Only the FF0A:0001 vendor collection answers AA 12; the standard
+            // mouse/keyboard collections of the same receiver are never queried.
+            if info.vid == vid
+                && info.pid == pid
+                && info.usage_page == page
+                && crociris_x7::eligible(
+                    info.vid,
+                    info.pid,
+                    info.usage_page,
+                    info.usage,
+                    info.input_len,
+                    info.output_len,
+                )
+            {
+                return Some(match crate::crociris_x7_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
             }
             if vid == xiberia::VID_XIBERIA {
                 let mut driver =
@@ -3466,6 +3513,92 @@ pub fn scan() -> Scan {
         consumed.insert(info.path.clone());
     }
 
+    // 2.05 XIBERIA / CROCIRIS X7 series mice. The 8K 2.4G receiver (36F9:AA20)
+    //      serves X7, X7 Pro Max and X7 Ultra Max; AA22 serves X7S; the wired
+    //      product ids are AA10/AA21/AA23/AA25 and FFFF is the generic wireless
+    //      mouse receiver. Only the FF0A:0001 vendor collection answers `AA 12`.
+    //      The receiver/protocol carries no model string, so AA20 is named as the
+    //      X7 series and each wired product id keeps its exact model name.
+    let mut x7_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = crociris_x7::row_for(info.pid) else {
+            continue;
+        };
+        if !crociris_x7::eligible(
+            info.vid,
+            info.pid,
+            info.usage_page,
+            info.usage,
+            info.input_len,
+            info.output_len,
+        ) {
+            continue;
+        }
+        if !x7_seen.insert(info.key.clone()) {
+            continue;
+        }
+        let id = format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        );
+        match crate::crociris_x7_io::query(info) {
+            Ok(reading) => {
+                devices.push(Candidate {
+                    id,
+                    vidpid: info.vidpid(),
+                    product: if info.product.is_empty() {
+                        row.name_en.to_string()
+                    } else {
+                        info.product.clone()
+                    },
+                    name_zh: row.name_zh.to_string(),
+                    name_en: row.name_en.to_string(),
+                    instance: info.key.clone(),
+                    protocol: crociris_x7::ID.to_string(),
+                    kind: "mouse".to_string(),
+                    model_key: Some(row.model_key.to_string()),
+                    conn: row.conn.to_string(),
+                    battery: Some(reading.battery as i32),
+                    charge_flag: reading.charging,
+                    trust: "documented".to_string(),
+                    connected: true,
+                    sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                    note: reading.note,
+                });
+            }
+            Err(error) => {
+                // Recognised mouse whose radio is asleep/off or temporarily
+                // unlinked: keep the row visible with an honest dash, never 0%.
+                devices.push(Candidate {
+                    id,
+                    vidpid: info.vidpid(),
+                    product: if info.product.is_empty() {
+                        row.name_en.to_string()
+                    } else {
+                        info.product.clone()
+                    },
+                    name_zh: row.name_zh.to_string(),
+                    name_en: row.name_en.to_string(),
+                    instance: info.key.clone(),
+                    protocol: crociris_x7::ID.to_string(),
+                    kind: "mouse".to_string(),
+                    model_key: Some(row.model_key.to_string()),
+                    conn: row.conn.to_string(),
+                    battery: None,
+                    charge_flag: None,
+                    trust: "documented".to_string(),
+                    connected: false,
+                    sampled_at_ms: None,
+                    note: error,
+                });
+            }
+        }
+        consumed.insert(info.path.clone());
+    }
+
     // 2.95 Logitech Centurion bridge headsets: G PRO X 2 LIGHTSPEED (046D:0AF7),
     //      G522 LIGHTSPEED (046D:0B18), PRO X 3 LIGHTSPEED (046D:0B45) on
     //      FFA0:0001 with 64-byte reports. Only feature discovery and the 0x0104
@@ -3970,14 +4103,8 @@ pub fn scan() -> Scan {
             }
             match crate::mchose_audio_io::query(row.kind, info) {
                 Ok(reading) => {
-                    let product_lower = info.product.to_ascii_lowercase();
-                    let display_name = if row.pid == "C001"
-                        && (product_lower.contains("k02s") || product_lower.contains("k02s pro"))
-                    {
-                        "西伯利亚 K02S Pro"
-                    } else {
-                        row.name
-                    };
+                    let (name_zh, name_en) =
+                        xiberia_audio_names(row.pid, row.name, &info.product);
                     devices.push(Candidate {
                         id: format!(
                             "hid-{:04x}-{:04x}-{:04x}-{}",
@@ -3989,8 +4116,8 @@ pub fn scan() -> Scan {
                         } else {
                             info.product.clone()
                         },
-                        name_zh: display_name.to_string(),
-                        name_en: display_name.to_string(),
+                        name_zh,
+                        name_en,
                         instance: info.key.clone(),
                         protocol: "mchose-audio".to_string(),
                         kind: "headset".to_string(),
@@ -4013,20 +4140,14 @@ pub fn scan() -> Scan {
                     // with an honest dash instead of making the device vanish.
                     let vidpid = info.vidpid();
                     if !devices.iter().any(|d| d.vidpid == vidpid && d.protocol == "mchose-audio") {
-                        let product_lower = info.product.to_ascii_lowercase();
-                        let display_name = if row.pid == "C001"
-                            && (product_lower.contains("k02s") || product_lower.contains("k02s pro"))
-                        {
-                            "西伯利亚 K02S Pro"
-                        } else {
-                            row.name
-                        };
+                        let (name_zh, name_en) =
+                            xiberia_audio_names(row.pid, row.name, &info.product);
                         devices.push(Candidate {
                             id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage),
                             vidpid,
-                            product: if info.product.is_empty() { display_name.to_string() } else { info.product.clone() },
-                            name_zh: display_name.to_string(),
-                            name_en: display_name.to_string(),
+                            product: if info.product.is_empty() { name_en.clone() } else { info.product.clone() },
+                            name_zh,
+                            name_en,
                             instance: info.key.clone(),
                             protocol: "mchose-audio".to_string(),
                             kind: "headset".to_string(),
@@ -9468,5 +9589,35 @@ mod xinput_tests {
         assert!(failed.connected);
         assert!(failed.note.contains("recognised from its reply"));
         assert!(error_line.expect("error line").starts_with("steelseries wildcard "));
+    }
+
+    #[test]
+    fn xiberia_audio_names_distinguish_shared_pid_models() {
+        assert_eq!(
+            xiberia_audio_names("4801", "XIBERIA K03S", "K02BS"),
+            ("西伯利亚 K02BS".to_string(), "XIBERIA K02BS".to_string())
+        );
+        assert_eq!(xiberia_audio_names("4801", "XIBERIA K03S", "XIBERIA WG500S").0, "西伯利亚 WG500S");
+        assert_eq!(xiberia_audio_names("4801", "XIBERIA K03S", "K01S").0, "西伯利亚 K01S");
+        assert_eq!(xiberia_audio_names("4801", "XIBERIA K03S", "S21GS").0, "西伯利亚 S21GS");
+        assert_eq!(
+            xiberia_audio_names("C001", "XIBERIA K03S Wireless 7.1", "K02S PRO"),
+            ("西伯利亚 K02S Pro".to_string(), "XIBERIA K02S Pro".to_string())
+        );
+        assert_eq!(
+            xiberia_audio_names("C001", "XIBERIA K03S Wireless 7.1", "XIBERIA S21 Wireless 7.1"),
+            ("西伯利亚 S21".to_string(), "XIBERIA S21".to_string())
+        );
+        assert_eq!(
+            xiberia_audio_names("C001", "XIBERIA K03S Wireless 7.1", "K05S"),
+            ("西伯利亚 K05S".to_string(), "XIBERIA K05S".to_string())
+        );
+        assert_eq!(xiberia_audio_names("F002", "XIBERIA K06S", "XIBERIA K06S Wireless").0, "西伯利亚 K06S");
+        assert_eq!(xiberia_audio_names("F001", "XIBERIA T10", "XIBERIA T10 Wireless").0, "西伯利亚 T10");
+        // Non-XIBERIA rows keep their family name in both languages.
+        assert_eq!(
+            xiberia_audio_names("6011", "MCHOSE V9 Pro 2", "MCHOSE V9 Pro 2"),
+            ("MCHOSE V9 Pro 2".to_string(), "MCHOSE V9 Pro 2".to_string())
+        );
     }
 }

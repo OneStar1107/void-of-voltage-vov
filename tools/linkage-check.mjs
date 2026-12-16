@@ -220,6 +220,106 @@ for (const key of prefKeys) {
 }
 check('every-pref-is-read', unread.length === 0, unread);
 
+/* The floating-icon display mode was removed. The three settings pages,
+   prefs.default.json and the widget runtime must agree on the three live
+   placements, and none may keep the retired badge. */
+const displayModes = (prefsDoc.options.displayMode || []).join(',');
+const modesLeft = [];
+for (const f of SETTINGS) {
+  const text = js(f);
+  const start = text.indexOf("seg('displayMode'");
+  if (start === -1) { modesLeft.push(f + ' missing displayMode'); continue; }
+  const head = text.slice(start);
+  const end = head.indexOf(']]');
+  const modes = end === -1 ? [] : uniq([...head.slice(0, end + 2).matchAll(/\['([a-z]+)'\s*,/g)].map((m) => m[1]));
+  if (!same(modes, ['card', 'taskbar', 'right'])) modesLeft.push(f + ': ' + modes.join(','));
+  if (/dispIcon/.test(text)) modesLeft.push(f + ' still asks for dispIcon');
+}
+if (displayModes !== 'card,taskbar,right') modesLeft.push('prefs options: ' + displayModes);
+if (i18n.zh.dispIcon || i18n.en.dispIcon || (i18n.full && i18n.full.dispIcon)) modesLeft.push('i18n still carries dispIcon');
+for (const f of WIDGETS.concat(['widget-common.js'])) {
+  if (/\bisIcon\b|\biconBox\b|ICON_BOX|iconMarkup/.test(code(js(f)))) modesLeft.push(f + ' still has the icon runtime');
+}
+for (const f of ['widget-void.css', 'widget-aurora.css', 'widget-porcelain.css']) {
+  if (/mode-icon|iconbadge/.test(readUI(f))) modesLeft.push(f + ' still has icon styles');
+}
+if (/\bICON_BOX\b|==\s*"icon"/.test(read('app/src-tauri/src/widget.rs'))) modesLeft.push('widget.rs still has icon placement');
+check('retired-icon-display-mode-stays-gone', modesLeft.length === 0,
+  modesLeft.length ? modesLeft : ['prefs + 3 skins offer card, taskbar, right only']);
+
+/* The widget's outer surface is shadowless: the old blurred shadows were wider
+   than the window's 8 px transparent margin, so screenshots showed them cut off
+   at the right and bottom edges. Inset highlights are fine. */
+function outerShadows(css) {
+  const bad = [];
+  const rx = /([^{}]+)\{([^{}]*)\}/g;
+  let m;
+  while ((m = rx.exec(code(css)))) {
+    const sel = m[1];
+    if (!/(^|[ ,>+~])\.(card|pill|strip)(?![a-zA-Z0-9_-])/.test(sel)) continue;
+    for (const hit of m[2].matchAll(/box-shadow\s*:\s*([^;]+)/g)) {
+      const value = hit[1].trim();
+      if (value === 'none') continue;
+      const parts = [];
+      let depth = 0, cur = '';
+      for (const ch of value) {
+        if (ch === '(') depth += 1;
+        if (ch === ')') depth -= 1;
+        if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
+      }
+      parts.push(cur);
+      for (const part of parts) {
+        const p = part.trim();
+        if (p && !/^inset\b/.test(p)) bad.push(sel.trim().replace(/\s+/g, ' ') + ' → ' + p.slice(0, 70));
+      }
+    }
+  }
+  return bad;
+}
+const shadowLeft = [];
+for (const f of ['widget-void.css', 'widget-aurora.css', 'widget-porcelain.css']) {
+  for (const hit of outerShadows(readUI(f))) shadowLeft.push(f + ': ' + hit);
+}
+check('widget-surface-shadows-are-gone', shadowLeft.length === 0,
+  shadowLeft.length ? shadowLeft.slice(0, 12) : ['card / pill / strip carry no outer shadow']);
+
+/* The always-on-top switch is shared by all three skins, off by default, and
+   the shell actually applies it to the widget window. */
+const widgetRs = read('app/src-tauri/src/widget.rs');
+const topmostWired =
+  prefsDoc.defaults.widgetTopmost === false &&
+  !!i18n.zh.wTopmost && !!i18n.en.wTopmost &&
+  SETTINGS.every((f) => js(f).includes('widgetTopmost')) &&
+  /widget_topmost/.test(read('app/src-tauri/crates/vov-core/src/prefs.rs')) &&
+  /\.always_on_top\(snapshot\.prefs\.widget_topmost\)/.test(widgetRs) &&
+  /set_always_on_top\(want_top\)/.test(widgetRs) &&
+  /is_always_on_top\(\)/.test(widgetRs);
+check('widget-topmost-is-wired', topmostWired,
+  topmostWired ? ['default off · 3 skins · window applied'] : ['topmost pref / UI / shell read are out of step']);
+
+/* Minimize keeps the real minimized window (so the VOV taskbar button stays);
+   close still hides it and removes the button. */
+const commandsRs = read('app/src-tauri/src/commands.rs');
+const panelRs = read('app/src-tauri/src/panel.rs');
+function commandBody(name) {
+  const start = commandsRs.indexOf('pub fn ' + name);
+  if (start === -1) return '';
+  const end = commandsRs.indexOf('#[tauri::command]', start + 1);
+  return commandsRs.slice(start, end === -1 ? start + 500 : end);
+}
+const minStart = panelRs.indexOf('pub fn minimize_settings');
+const minBody = minStart === -1 ? '' : panelRs.slice(minStart, minStart + 500);
+const buildStart = panelRs.indexOf('fn create_settings');
+const buildBody = buildStart === -1 ? '' : panelRs.slice(buildStart, buildStart + 1200);
+const minimizeOk =
+  commandBody('vov_settings_minimize').includes('panel::minimize_settings') &&
+  !commandBody('vov_settings_minimize').includes('close_settings') &&
+  commandBody('vov_settings_hide').includes('close_settings') &&
+  /window\.minimize\(\)/.test(minBody) &&
+  !/skip_taskbar\(true\)/.test(buildBody);
+check('settings-minimize-keeps-taskbar', minimizeOk,
+  minimizeOk ? ['minimize = window.minimize(); close = hide'] : ['settings minimize/close contract drifted']);
+
 /* 6. native taskbar band ------------------------------------------------- */
 /* The band used to be a page (taskbar.html). It is a GDI+ renderer now, hosted
    by band_host.rs, so a state broadcast that forgets to repaint it would leave

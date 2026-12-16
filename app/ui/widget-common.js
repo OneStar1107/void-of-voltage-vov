@@ -20,9 +20,8 @@
     battery: [224, 118],
     digits: [190, 110]
   };
-  var FACTOR = { s: 0.8, m: 1, l: 1.25 };
-  var ICON_BOX = 64;
-  var PAD = 8;
+ var FACTOR = { s: 0.8, m: 1, l: 1.25 };
+ var PAD = 8;
   var EMBED = /(^|[?&])embed=1(&|$)/.test(location.search);
   /* The 8 px around the card exists so the desktop card's shadow has room. A
      preview frame is clipped to its own viewport and carries no shadow (see the
@@ -86,19 +85,10 @@
     var m = /[?&]form=(multi|ring|squircle|capsule|battery|digits)(&|$)/.exec(location.search);
     return m ? m[1] : '';
   })();
-  function form() { return FORM_OVERRIDE || prefs().widgetForm || 'multi'; }
-  function formPinned() { return !!FORM_OVERRIDE; }
-  /* ?mode= pins the placement for one frame. The settings' six form tiles need
-     the card form even while the desktop widget is in icon mode, or all six
-     tiles would draw the same badge and the chooser would stop choosing. The
-     live preview does not pass it, so it still shows the real placement. */
-  var MODE_OVERRIDE = (function () {
-    var m = /[?&]mode=(card|taskbar|right|icon)(&|$)/.exec(location.search);
-    return m ? m[1] : '';
-  })();
-  function mode() { return MODE_OVERRIDE || prefs().displayMode || 'card'; }
-  function isIcon() { return mode() === 'icon'; }
-  function factor() { return FACTOR[prefs().widgetSize] || 1; }
+ function form() { return FORM_OVERRIDE || prefs().widgetForm || 'multi'; }
+ function formPinned() { return !!FORM_OVERRIDE; }
+  function mode() { return prefs().displayMode || 'card'; }
+ function factor() { return FACTOR[prefs().widgetSize] || 1; }
   function featured() { return prefs().widgetFilter === 'featured'; }
   function locked() { return !!prefs().widgetLocked; }
   function clickThrough() { return !!prefs().widgetClickThrough; }
@@ -358,7 +348,7 @@
     document.documentElement.style.setProperty('--w-alpha', String(opacity / 100));
     /* has-pet gates the room reserved for the character: without it every form
        paid 22px for a pet that was never drawn and clipped its own name. */
-    var petOn = !isIcon() && !!((RP && RP.petImage && RP.petImage()) || (p.pet && p.pet !== 'none'));
+    var petOn = !!((RP && RP.petImage && RP.petImage()) || (p.pet && p.pet !== 'none'));
     body.className = [
       'w-' + form(),
       'mode-' + mode(),
@@ -385,8 +375,8 @@
   function layout() {
     var stage = document.getElementById('stage');
     if (!stage) return;
-    var base = isIcon() ? [ICON_BOX, ICON_BOX] : (BASE[form()] || BASE.multi);
-    var k = isIcon() ? 1 : factor();
+    var base = BASE[form()] || BASE.multi;
+    var k = factor();
     stage.style.width = base[0] + 'px';
     stage.style.height = base[1] + 'px';
     stage.style.zoom = k;
@@ -404,35 +394,58 @@
     invoke('vov_widget_drag').catch(function () {});
   }
 
-  /* Pointer contract: a press that does not move opens the panel, a press that
-     moves drags the window (the poll lives in Rust). Locked means no drag at
-     all, but a click still opens the panel. */
-  function bind(render) {
-    if (EMBED) {
-      // The embedded preview still subscribes: it borrows the host page's RP
-      // (see the shim above), so a reading change repaints the preview without
-      // the settings page having to reload the frame.
-      document.body.classList.add('is-embed');
-      if (RP && RP.subscribe) RP.subscribe(render);
-      return;
-    }
-    document.addEventListener('pointerdown', function (event) {
-      if (event.button !== 0) return;
-      var target = event.target;
-      if (target && target.closest && target.closest('button, a, input')) return;
-      var startX = event.clientX;
-      var startY = event.clientY;
-      if (!locked()) startDrag();
-      function up(moveEvent) {
+  /* Pointer contract: a press that stays inside a 4 px slop is a click and
+     opens the panel on release. Moving past the slop turns it into a drag (the
+     poll lives in Rust); a drag never opens the panel, wherever it ends. Locked
+     means no drag at all, but a click still opens the panel. */
+  var DRAG_SLOP = 4;
+ function bind(render) {
+   if (EMBED) {
+     // The embedded preview still subscribes: it borrows the host page's RP
+     // (see the shim above), so a reading change repaints the preview without
+     // the settings page having to reload the frame.
+     document.body.classList.add('is-embed');
+     if (RP && RP.subscribe) RP.subscribe(render);
+     return;
+   }
+    var endGesture = null;
+   document.addEventListener('pointerdown', function (event) {
+     if (event.button !== 0) return;
+     var target = event.target;
+     if (target && target.closest && target.closest('button, a, input')) return;
+      if (endGesture) endGesture();
+     var startX = event.clientX;
+     var startY = event.clientY;
+      var dragged = false;
+      function cleanup() {
+        document.removeEventListener('pointermove', move);
         document.removeEventListener('pointerup', up);
-        var dx = Math.abs(moveEvent.clientX - startX);
-        var dy = Math.abs(moveEvent.clientY - startY);
-        if (dx < 4 && dy < 4) openPanel();
+        document.removeEventListener('pointercancel', cancel);
+        global.removeEventListener('blur', cancel);
+        if (endGesture === cleanup) endGesture = null;
       }
-      document.addEventListener('pointerup', up);
-    });
-    if (RP && RP.subscribe) RP.subscribe(render);
-  }
+      function move(moveEvent) {
+        if (dragged) return;
+        if (Math.abs(moveEvent.clientX - startX) < DRAG_SLOP &&
+            Math.abs(moveEvent.clientY - startY) < DRAG_SLOP) return;
+        dragged = true;
+        if (!locked()) startDrag();
+      }
+      function up() {
+        cleanup();
+        if (!dragged) openPanel();
+      }
+      function cancel() {
+        cleanup();
+      }
+      endGesture = cleanup;
+      document.addEventListener('pointermove', move);
+     document.addEventListener('pointerup', up);
+      document.addEventListener('pointercancel', cancel);
+      global.addEventListener('blur', cancel);
+   });
+   if (RP && RP.subscribe) RP.subscribe(render);
+ }
 
   function boot(render) {
     if (!RP) return;
@@ -483,15 +496,13 @@
   global.W = {
     EMBED: EMBED,
     BASE: BASE,
-    SIZES: FACTOR,
-    pad: INSET,
-    iconBox: ICON_BOX,
-    factor: factor,
-    form: form,
-    formPinned: formPinned,
-    mode: mode,
-    isIcon: isIcon,
-    prefs: prefs,
+   SIZES: FACTOR,
+   pad: INSET,
+   factor: factor,
+   form: form,
+   formPinned: formPinned,
+   mode: mode,
+   prefs: prefs,
     scoped: scoped,
     primary: primary,
     pct: pct,

@@ -618,7 +618,6 @@ html.reduce *, html.reduce *::before, html.reduce *::after {
 }
 .sizebox b { align-self: end; font: 500 10.5px/1 var(--sans); color: var(--mut); }
 .sizebox.on b { color: var(--ink); }
-.sizenote { margin-top: 8px; }
 
 .dmstate {
   display: flex;

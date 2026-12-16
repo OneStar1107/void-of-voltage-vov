@@ -1466,6 +1466,7 @@
           '" aria-label="' + esc(t('wOpacity')) + '"><span class="wop-val" data-wopacity-val>' + opacity + '%</span></div>') +
       grp(L('行为', 'Behaviour'),
         row(t('wLock'), sw('toggle', 'widgetLocked', !!prefs.widgetLocked, t('wLock'))) +
+        row(t('wTopmost'), sw('toggle', 'widgetTopmost', !!prefs.widgetTopmost, t('wTopmost'))) +
         row(L('位置', 'Position'),
           '<button type="button" class="btn" data-act="widgetReset">' + esc(L('回到默认位置', 'Reset position')) + '</button>' +
           msgHtml('widgetPos')) +
@@ -1475,7 +1476,7 @@
         row(t('widgetFilter'), seg('widgetFilter', prefs.widgetFilter,
           [['all', t('filterAll')], ['featured', t('filterFeatured')]])) +
         row(t('displayMode'), seg('displayMode', prefs.displayMode,
-          [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')], ['icon', t('dispIcon')]]))) +
+          [['card', t('dispCard')], ['taskbar', t('dispTaskbar')], ['right', t('dispRight')]]))) +
       grp(L('角色', 'Pet'),
         row(t('pet'), petPicker()) +
         row(t('petImport'),

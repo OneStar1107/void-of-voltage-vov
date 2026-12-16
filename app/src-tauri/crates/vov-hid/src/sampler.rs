@@ -104,6 +104,22 @@ pub fn capabilities_for(device: &Device) -> Capabilities {
         };
     }
     if vid == "36F9" || device.id.to_ascii_lowercase().contains("36f9") {
+        let pid = vidpid
+            .split(':')
+            .nth(1)
+            .and_then(|part| u16::from_str_radix(part, 16).ok());
+        if pid.and_then(vov_core::protocols::crociris_x7::row_for).is_some() {
+            // X7-series mice have a live charge/full flag and sleep like a mouse:
+            // keep them warm while charging and re-poll on real input activity.
+            return Capabilities {
+                adapter: AdapterKind::Xiberia,
+                charge_capable: true,
+                wake_poll: true,
+                transition_watch: true,
+                activity_wake: true,
+                bluetooth_gatt: false,
+            };
+        }
         return Capabilities {
             adapter: AdapterKind::Xiberia,
             wake_poll: true,
@@ -505,6 +521,16 @@ mod tests {
         let t7 = capabilities_for(&device("hid-36f9-f009-ff90-1", "36F9:F009", "rf", "headset", "x"));
         assert_eq!(t7.adapter, AdapterKind::Xiberia);
         assert!(t7.transition_watch);
+
+        let x7 = capabilities_for(&device(
+            "hid-36f9-aa20-ff0a-1",
+            "36F9:AA20",
+            "rf",
+            "mouse",
+            "XIBERIA X7 · AA 12 battery query",
+        ));
+        assert_eq!(x7.adapter, AdapterKind::Xiberia);
+        assert!(x7.charge_capable && x7.wake_poll && x7.activity_wake && x7.transition_watch);
 
         let hidpp = capabilities_for(&device("hid-046d-c094-ff00-1", "046D:C094", "rf", "mouse", "Logitech HID++ 2.0"));
         assert_eq!(hidpp.adapter, AdapterKind::Hidpp);

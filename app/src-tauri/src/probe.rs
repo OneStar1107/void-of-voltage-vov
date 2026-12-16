@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
 
-use vov_core::protocols::{self, asus_omni, hidpp, xiberia, Step};
+use vov_core::protocols::{self, asus_omni, crociris_x7, hidpp, xiberia, Step};
 use vov_core::{Device, LocalizedText, Snapshot, StateStore};
 
 use crate::AppState;
@@ -624,6 +624,7 @@ fn provider_label(protocol: &str) -> String {
         "logitech-centurion" => "Logitech Centurion · FFA0 bridge 0x0104".to_string(),
         "logitech-centurion-unread" => "Logitech Centurion · 已识别，读取失败".to_string(),
         xiberia::ID => "XIBERIA T7 · 55 10 01 query".to_string(),
+        crociris_x7::ID => "XIBERIA X7 · AA 12 battery query".to_string(),
         "compx" => "Compx · 17-byte 08 04 query".to_string(),
         "dareu-jm" => "Dareu Jm · 17-byte 08 03 → 08 04".to_string(),
         "hid-strength" => "HID · Battery Strength 0x0020".to_string(),
@@ -1958,6 +1959,14 @@ mod tests {
         assert_eq!(brand_for("1234:5678", "Microsoft Basic Optical Mouse"), "microsoft");
         assert_eq!(brand_for("045E:0B13", "Xbox Wireless Controller"), "xbox");
         assert_eq!(brand_for("1234:5678", "Nothing Here"), "unknown");
+    }
+
+    #[test]
+    fn xiberia_x7_provider_label_is_distinct_from_the_headset_reader() {
+        let x7 = provider_label(crociris_x7::ID);
+        assert!(x7.contains("XIBERIA X7") && x7.contains("AA 12"), "label {x7}");
+        assert_ne!(x7, provider_label(xiberia::ID));
+        assert!(provider_label("mchose-audio").contains("55 65"));
     }
 
     #[test]

@@ -180,12 +180,13 @@
     widgetLocked: true,
     widgetClickThrough: false,
     widgetAnim: true,
-    widgetFilter: 'all',       // all | featured（全部 / 精选）
-    widgetOpacity: 72,         // 20..100 · desktop widget surface opacity (%)
+   widgetFilter: 'all',       // all | featured（全部 / 精选）
+   widgetOpacity: 72,         // 20..100 · desktop widget surface opacity (%)
+    widgetTopmost: false,      // always on top (default off)
     ringStyle: 'continuous',   // continuous | segmented（连续 / 三段弧）
-    displayMode: 'card',       // card | taskbar | right | icon（卡片窗 / 任务栏 / 右侧 / 悬浮图标）
+    displayMode: 'card',       // card | taskbar | right（卡片窗 / 任务栏 / 屏幕右侧）
     surfaces: 'both',          // both | taskbar | tray（任务栏芯片 / 托盘图标 / 两处都显示）
-    trayGlyph: true,           // 托盘图标上标出外设类型（鼠标 / 键盘 / 耳机 …）
+   trayGlyph: true,           // 托盘图标上标出外设类型（鼠标 / 键盘 / 耳机 …）
     miniBar: false,            // 任务栏旁的迷你条
     pet: 'none',               // none | slime | ghost | cat | robot（角色组件）
     pairedName: true,          // 面板里显示已配对的主机名
@@ -413,8 +414,9 @@
     sizeS:              { zh: '小', en: 'Small' },
     sizeM:              { zh: '中', en: 'Medium' },
     sizeL:              { zh: '大', en: 'Large' },
-    wLock:              { zh: '锁定位置', en: 'Lock position' },
-    wClick:             { zh: '鼠标点穿', en: 'Click-through' },
+   wLock:              { zh: '锁定位置', en: 'Lock position' },
+    wTopmost:           { zh: '始终置顶', en: 'Always on top' },
+   wClick:             { zh: '鼠标点穿', en: 'Click-through' },
     wAnim:              { zh: '充电时播放动效', en: 'Charging animation' },
     wOpacity:           { zh: '组件不透明度', en: 'Widget opacity' },
     wDesktopOnly:       { zh: '只显示在桌面层，不盖窗口、不进 Alt+Tab。', en: 'Desktop layer only — never covers windows, never in Alt+Tab.' },
@@ -578,11 +580,10 @@
     ringContinuous:     { zh: '连续弧', en: 'Continuous' },
     ringSegmented:      { zh: '三段弧', en: '3-segment' },
     displayMode:        { zh: '显示方式', en: 'Display mode' },
-    dispCard:           { zh: '卡片窗', en: 'Card window' },
-    dispTaskbar:        { zh: '任务栏', en: 'Taskbar' },
-    dispRight:          { zh: '屏幕右侧', en: 'Right side' },
-    dispIcon:           { zh: '悬浮图标', en: 'Floating icon' },
-    miniBar:            { zh: '迷你条', en: 'Mini bar' },
+   dispCard:           { zh: '卡片窗', en: 'Card window' },
+   dispTaskbar:        { zh: '任务栏', en: 'Taskbar' },
+   dispRight:          { zh: '屏幕右侧', en: 'Right side' },
+   miniBar:            { zh: '迷你条', en: 'Mini bar' },
     miniBarHint:        { zh: '任务栏旁 120×8 的细条，悬停才展开', en: 'A 120×8 strip beside the taskbar, expands on hover' },
     petWidget:          { zh: '角色组件', en: 'Character widget' },
   pairedName:         { zh: '显示已配对主机', en: 'Paired host name' },

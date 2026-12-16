@@ -99,18 +99,12 @@ fn page(skin: &str) -> &'static str {
     }
 }
 
-/// Compact badge used by the "icon" placement.
-const ICON_BOX: f64 = 64.0;
-
 pub fn mode_of(snapshot: &Snapshot) -> &str {
     snapshot.prefs.display_mode.as_str()
 }
 
 /// The card's own geometry, before the transparent padding.
 fn content_size(snapshot: &Snapshot) -> (f64, f64) {
-    if mode_of(snapshot) == "icon" {
-        return (ICON_BOX, ICON_BOX);
-    }
     let (width, height) = base(&snapshot.prefs.widget_form);
     let k = factor(&snapshot.prefs.widget_size);
     (width * k, height * k)
@@ -121,8 +115,8 @@ pub fn logical_size(snapshot: &Snapshot) -> (f64, f64) {
     (width + MARGIN * 2.0, height + MARGIN * 2.0)
 }
 
-/// The three fixed placements. "card" is free and remembers its drag, so it
-/// answers None and the caller keeps the stored position.
+/// The two fixed placements (taskbar, right edge). "card" is free and remembers
+/// its drag, so it answers None and the caller keeps the stored position.
 fn chosen_monitor(window: &WebviewWindow, target: &str) -> Option<tauri::Monitor> {
     let primary = window.primary_monitor().ok().flatten();
     if target == "secondary" || target.starts_with("mon:") {
@@ -161,7 +155,6 @@ fn anchored(window: &WebviewWindow, snapshot: &Snapshot, width: i32, height: i32
     match mode_of(snapshot) {
         "taskbar" => Some((left + (area.size.width as i32 - width) / 2, bottom - height - inset)),
         "right" => Some((right - width - inset, top + (area.size.height as i32 - height) / 2)),
-        "icon" => Some((right - width - inset, top + inset)),
         _ => {
             let _ = gap;
             None
@@ -285,7 +278,7 @@ fn create(app: &AppHandle, snapshot: &Snapshot) -> Result<(), String> {
     .minimizable(false)
     .closable(false)
     .skip_taskbar(true)
-    .always_on_top(false)
+    .always_on_top(snapshot.prefs.widget_topmost)
     .focused(false)
     .focusable(false)
     .visible(false)
@@ -487,6 +480,14 @@ fn place_window(window: &WebviewWindow, snapshot: &Snapshot) {
         let _ = window.set_position(PhysicalPosition::new(x, y));
     }
     let _ = window.set_ignore_cursor_events(snapshot.prefs.widget_click_through);
+    let want_top = snapshot.prefs.widget_topmost;
+    if window
+        .is_always_on_top()
+        .map(|on| on != want_top)
+        .unwrap_or(true)
+    {
+        let _ = window.set_always_on_top(want_top);
+    }
     remember(x, y, width, height, scale, snapshot);
     APPLYING.store(false, Ordering::SeqCst);
 }

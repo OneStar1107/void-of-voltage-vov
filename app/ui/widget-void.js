@@ -113,13 +113,7 @@
       esc(W.remain(device) || RP.t('updatedAt', { t: RP.time(RP.lastRead) })) + '</span></div></div>';
   }
 
-  function iconMarkup(device) {
-    if (!device) return '<div class="iconbadge unk"><b>\u2014</b><span>' + esc(t('noDevices')) + '</span></div>';
-    return '<div class="iconbadge' + W.stateClass(device) + '"><b>' + esc(W.pct(device)) +
-      (W.unknown(device) ? '' : '<i>%</i>') + '</b><span>' + esc(W.typeText(device)) + '</span></div>';
-  }
-
-  function emptyMarkup() {
+ function emptyMarkup() {
     var text = W.featured() ? t('wNoPin') : t('noDevices');
     return '<div class="card"><div class="empty">' + esc(text) + '</div></div>';
   }
@@ -137,9 +131,7 @@
     W.layout();
     var data = W.chrome();
     var device = data.device;
-    stage.innerHTML = W.isIcon()
-      ? iconMarkup(device)
-      : (device ? markup(data.list, device) : emptyMarkup()) + petMarkup();
+    stage.innerHTML = (device ? markup(data.list, device) : emptyMarkup()) + petMarkup();
     stage.style.setProperty('--pct', (device && device.battery != null ? device.battery : 0) + '');
     if (device) {
       var label = W.name(device) + ' \u00b7 ' + W.pct(device) + (W.unknown(device) ? '' : '%') + ' \u00b7 ' + W.stateText(device);

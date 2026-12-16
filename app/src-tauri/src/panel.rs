@@ -891,6 +891,20 @@ pub fn close_settings(app: &AppHandle) {
     });
 }
 
+/// Minimize the settings window to the taskbar. Unlike closing (which hides it
+/// and removes the VOV taskbar button), the window stays a real minimized
+/// window, so its taskbar icon remains until the owner closes it.
+pub fn minimize_settings(app: &AppHandle) {
+    if app.get_webview_window(SETTINGS_LABEL).is_none() {
+        return;
+    }
+    crate::uiop::defer_named(app, "settings-minimize", 0, move |app| {
+        if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
+            let _ = window.minimize();
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::{settings_url, settings_query};

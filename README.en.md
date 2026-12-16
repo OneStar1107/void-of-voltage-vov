@@ -30,8 +30,8 @@ It sends read-only queries only. It never writes lighting, DPI, polling rate or 
 | **Taskbar band** | Up to 4 real battery readings in four forms, all supporting wired power ∞; left by default, right optional, and able to follow the selected display; display only, never steals focus |
 | **Notification area** | Exactly one VOV entry in Windows' "Other system tray icons"; per-device tray icons can be switched on in Settings with tooltips such as "name · 82% · status" or "name · wired power" |
 | **Panel** | Search, pin, drag to reorder; rename, hide, remove and per-surface switches live in Settings 01 |
-| **Desktop widget** | Six forms, three sizes, four anchors, built-in characters and a custom image option |
-| **Settings & display** | Eight pages; display selection reads the real monitors and draws a numbered arrangement map; Settings can minimize to the tray |
+| **Desktop widget** | Six forms, three sizes, card window / taskbar / right-side display modes, always-on-top switch, built-in characters and a custom image option |
+| **Settings & display** | Eight pages; display selection reads the real monitors and draws a numbered arrangement map; minimizing Settings keeps the VOV taskbar button, closing hides it to the tray |
 
 Four rules run through every surface: **no reading shows —, never 0%**; **wired power is a power state, never a fake percentage**; **queries only, no device writes**; **zero frames at rest, no focus stealing, no Alt+Tab**.
 
@@ -49,7 +49,7 @@ Four rules run through every surface: **no reading shows —, never 0%**; **wire
 | **Avoidance & fullscreen yield** | Positions against the real taskbar button group; fullscreen, auto-hide and third-party docks each have defined behaviour |
 | **Three tray icon styles** | Brand mark as a level gauge, three level colours and a charging bolt; off by default, enabled per device in Settings 01 |
 | **Three panels** | Single-column instrument / two-column cards / paper receipt; shared search, pinning, drag and keyboard reordering |
-| **Six widget forms** | Multi-device, ring gauge, squircle, horizontal capsule, classic battery and light digits; S / M / L sizes, four anchors |
+| **Six widget forms** | Multi-device, ring gauge, squircle, horizontal capsule, classic battery and light digits; S / M / L sizes, card window / taskbar / right-side display modes |
 | **Real read-only readers** | ROG / ASUS, Logitech, Razer, SteelSeries, Corsair, Rapoo, ATK, VGN, MCHOSE, Flydigi, XIBERIA, HyperX, Sony, 8BitDo, HECATE, Dareu and more, plus Windows Bluetooth battery, standard HID Battery Strength and generic wired HID |
 | **States and power are separate** | Normal / low / charging / full / asleep / connecting / wired power / unavailable / not connected; power verdicts are their own axis |
 | **Eight Settings pages** | My devices / Appearance / Widgets / Alerts / Reading / General / Stats / About; changes save immediately, there is no Save button |
@@ -150,12 +150,11 @@ The brand mark sits on the left, the figure in the middle, and a 17% type outlin
 
 <img src="assets/readme/widget-void.png" width="40%" align="right" alt="VOID multi-device desktop widget">
 
-Six forms: multi-device, ring gauge, squircle, horizontal capsule, classic battery and light digits; S / M / L sizes, up to four devices.
+Six forms: multi-device, ring gauge, squircle, horizontal capsule, classic battery and light digits; S / M / L sizes, up to four devices; cards have no outer shadow.
 
-- Four anchors: free card / centred above the taskbar / right screen edge / top-right icon. Icon mode is a fixed 80px window with a 64px badge.
-- Free dragging snaps to an 8px grid and clamps to the work area; positions persist across restarts.
+- Three display modes: card window (drag with 8px grid snap, clamped to the work area, position persists across restarts) / taskbar / right screen edge.
 - Four built-in characters (slime / ghost / battery cat / robot) plus your own PNG / GIF / WebP / JPEG (≤4 MiB).
-- Switches: lock position, click-through (the top-right handle still drags), charge motion. Transparent, borderless, never steals focus, no Alt+Tab; zero frames at rest.
+- Switches: lock position, always on top, click-through (the top-right handle still drags), charge motion. Transparent, borderless, never steals focus, no Alt+Tab; zero frames at rest.
 - Wired-only devices appear in all six widget forms as ∞ with a plug mark, a full cold-teal fill and the state word "Wired power".
 
 </details>
@@ -167,7 +166,7 @@ Six forms: multi-device, ring gauge, squircle, horizontal capsule, classic batte
 | --- | --- |
 | **01 My devices** | Online / asleep / not shown in taskbar groups; rename, pin, hide / restore, remove, drag or Alt+↑/↓ order; per-device tray, taskbar and widget switches; "Adapt new device" and "AI adapt assistant" |
 | **02 Appearance** | Taskbar form, surface, per-device type badge, live preview, three skin cards, ring style, paired host, display picker |
-| **03 Widgets** | Desktop switch, six form thumbnails, S/M/L, all / featured only, placement, character and custom image, lock, reset position, click-through, charge motion |
+| **03 Widgets** | Desktop switch, six form thumbnails, S/M/L, all / featured only, display mode (card window / taskbar / right side), character and custom image, lock, always on top, reset position, click-through, charge motion |
 | **04 Alerts** | Low-battery alert and threshold 15 / 20 / 30, full alert, charging alert, quiet hours, defer during fullscreen games or presentations |
 | **05 Reading** | Refresh interval 1 / 5 / 15 / 30 min, faster while charging, slower when asleep, read now, reader list and errors |
 | **06 General** | 中文 / English, start with Windows, start minimized to tray, single instance, check for updates at launch, Ctrl+K quick search, reduced motion, reset defaults |
@@ -176,7 +175,7 @@ Six forms: multi-device, ring gauge, squircle, horizontal capsule, classic batte
 | **Adapt wizard** | Pick device → pick method (estimate / capture / AI) → verify; estimates are marked as estimates and replaced by real readings |
 | **AI adapt assistant** | Pick device → generate read-only diagnostics and a prompt → hand to any agent → paste the returned JSON rule → validate and test → save; three skinned windows |
 | **Notifications** | Low and full alerts are deduplicated per 6 hours; charging alert once per session; three independent switches; muted in quiet hours, fullscreen alerts queued and merged afterwards |
-| **Windows** | Settings is always 1120×780 with three layouts; changing skin swaps the document and keeps the section; minimize hides to tray |
+| **Windows** | Settings is always 1120×780 with three layouts; changing skin swaps the document and keeps the section; minimize keeps the VOV taskbar button, closing hides to tray |
 
 </details>
 

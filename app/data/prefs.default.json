@@ -11,6 +11,7 @@
     "widgetAnim": true,
     "widgetFilter": "all",
     "widgetOpacity": 72,
+    "widgetTopmost": false,
     "ringStyle": "continuous",
     "displayMode": "card",
     "surfaces": "both",
@@ -79,8 +80,7 @@
     "displayMode": [
       "card",
       "taskbar",
-      "right",
-      "icon"
+      "right"
     ],
     "surfaces": [
       "both",

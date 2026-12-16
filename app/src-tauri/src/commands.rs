@@ -636,12 +636,12 @@ pub fn vov_settings_ready(window: tauri::WebviewWindow, at: Option<u64>, state: 
     ));
 }
 
-/// Minimize to the tray: hide the settings window, keeping the loaded WebView
-/// alive so the next open is instant. VOV has no taskbar window of its own;
-/// the single GUID tray icon is its resting place.
+/// Minimize the settings window to the taskbar: the VOV taskbar button stays
+/// visible while minimized, and only closing (the X, Esc, or Alt+F4) hides the
+/// window and removes that button.
 #[tauri::command]
 pub fn vov_settings_minimize(app: AppHandle) -> CmdResult<()> {
-    crate::panel::close_settings(&app);
+    crate::panel::minimize_settings(&app);
     Ok(())
 }
 

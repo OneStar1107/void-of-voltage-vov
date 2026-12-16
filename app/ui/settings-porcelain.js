@@ -1115,10 +1115,11 @@
       '<div class="pop"><input type="range" class="pop-range" data-change="widgetOpacity" min="20" max="100" step="5" value="' + opacity +
       '" aria-label="' + esc(T('wOpacity')) + '"><span class="pop-val" data-wopacity-val>' + opacity + '%</span></div>');
     h += cl(lab('displayMode'),
-      seg('displayMode', get('displayMode'), [['card', T('dispCard')], ['taskbar', T('dispTaskbar')], ['right', T('dispRight')], ['icon', T('dispIcon')]], T('displayMode')));
+      seg('displayMode', get('displayMode'), [['card', T('dispCard')], ['taskbar', T('dispTaskbar')], ['right', T('dispRight')]], T('displayMode')));
     h += cl(lab('widgetFilter'),
       seg('widgetFilter', get('widgetFilter') || 'all', [['all', T('filterAll')], ['featured', T('filterFeatured')]], T('widgetFilter')));
     h += cl(lab('wLock'), sw('widgetLocked', T('wLock')));
+    h += cl(lab('wTopmost'), sw('widgetTopmost', T('wTopmost')));
     h += cl('<span>' + esc(L('位置', 'Position')) + '</span>',
       button('widgetReset', null, L('回到默认位置', 'Reset position')) + msgSlot('widgetReset'));
     h += cl(lab('wClick', { hintText: inert ? L('锁定与点穿同时开着：组件只显示，点不动。', 'Lock + click-through: the widget is display-only.') : '' }), sw('widgetClickThrough', T('wClick')));
