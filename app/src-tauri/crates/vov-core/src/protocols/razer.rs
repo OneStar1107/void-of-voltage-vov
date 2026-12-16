@@ -29,8 +29,25 @@ pub fn battery_only_pid(pid: u16) -> bool {
         pid,
         0x009C | 0x00B3 | 0x00B4 | 0x00B9 | 0x00BF | 0x00C5 | 0x00C8 | 0x00CD
             | 0x00D1 | 0x00D4 | 0x00D7 | 0x00DB | 0x00DF | 0x00E0 | 0x00E3
+            | 0x00B8 | 0x00C0 | 0x00C1 | 0x00DE
             | 0x00E6 | 0x00F0
     )
+}
+
+/// Locally reviewed Razer mice whose HID product string is a generic receiver
+/// name. OpenRazer / myfinder model tables carry both the wired and wireless
+/// ids under the same product name.
+pub fn model_name(pid: u16) -> Option<(&'static str, &'static str)> {
+    match pid {
+        0x00B6 | 0x00B7 | 0x00C2 | 0x00C3 => Some(("雷蛇 炼狱蝰蛇 V3 专业版", "Razer DeathAdder V3 Pro")),
+        0x00B8 => Some(("雷蛇 毒蝰 V3 极速版", "Razer Viper V3 HyperSpeed")),
+        0x00C0 | 0x00C1 => Some(("雷蛇 毒蝰 V3 专业版", "Razer Viper V3 Pro")),
+        0x00DE | 0x00DF => Some(("雷蛇 毒蝰 V3 专业版 SE", "Razer Viper V3 Pro SE")),
+        0x00C4 | 0x00C5 => Some(("雷蛇 炼狱蝰蛇 V3 极速版", "Razer DeathAdder V3 HyperSpeed")),
+        0x00E5 | 0x00E6 => Some(("雷蛇 毒蝰 V4 专业版", "Razer Viper V4 Pro")),
+        0x00E2 | 0x00E3 => Some(("雷蛇 巴塞利斯蛇 V4 专业版", "Razer Basilisk V4 Pro")),
+        _ => None,
+    }
 }
 
 /// PIDs whose battery transaction id differs (BatteryHub keyboard table).
@@ -164,13 +181,21 @@ mod tests {
 
     #[test]
     fn battery_only_pids_are_the_reviewed_wireless_models() {
-        for pid in [0x00B3, 0x00B4, 0x00BF, 0x00C5, 0x00D7, 0x00E3, 0x00E6, 0x00F0] {
+        for pid in [0x00B3, 0x00B4, 0x00BF, 0x00C5, 0x00D7, 0x00E3, 0x00E6, 0x00F0, 0x00B8, 0x00C0, 0x00C1, 0x00DE] {
             assert!(battery_only_pid(pid), "{pid:04X} must keep the battery-only path");
         }
         assert!(battery_only_pid(0x009C), "DeathAdder V2 X HyperSpeed receiver");
-        for pid in [0x00A5, 0x00B6, 0x00B7, 0x00C0, 0x00C1, 0x0001] {
+        for pid in [0x00A5, 0x00B6, 0x00B7, 0x0001] {
             assert!(!battery_only_pid(pid), "{pid:04X} is not in the battery-only table");
         }
+    }
+
+    #[test]
+    fn viper_v3_pids_get_a_real_product_name() {
+        assert_eq!(model_name(0x00B8).unwrap().1, "Razer Viper V3 HyperSpeed");
+        assert_eq!(model_name(0x00C0).unwrap().1, "Razer Viper V3 Pro");
+        assert_eq!(model_name(0x00C1).unwrap().0, "雷蛇 毒蝰 V3 专业版");
+        assert!(model_name(0x0001).is_none());
     }
 
     #[test]

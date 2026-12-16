@@ -181,6 +181,7 @@
     widgetClickThrough: false,
     widgetAnim: true,
     widgetFilter: 'all',       // all | featured（全部 / 精选）
+    widgetOpacity: 72,         // 20..100 · desktop widget surface opacity (%)
     ringStyle: 'continuous',   // continuous | segmented（连续 / 三段弧）
     displayMode: 'card',       // card | taskbar | right | icon（卡片窗 / 任务栏 / 右侧 / 悬浮图标）
     surfaces: 'both',          // both | taskbar | tray（任务栏芯片 / 托盘图标 / 两处都显示）
@@ -415,6 +416,7 @@
     wLock:              { zh: '锁定位置', en: 'Lock position' },
     wClick:             { zh: '鼠标点穿', en: 'Click-through' },
     wAnim:              { zh: '充电时播放动效', en: 'Charging animation' },
+    wOpacity:           { zh: '组件不透明度', en: 'Widget opacity' },
     wDesktopOnly:       { zh: '只显示在桌面层，不盖窗口、不进 Alt+Tab。', en: 'Desktop layer only — never covers windows, never in Alt+Tab.' },
     wPreview:           { zh: '实时预览', en: 'Live preview' },
     wDragHint:          { zh: '拖到桌面任意位置，松手吸附 8px。', en: 'Drag anywhere; it snaps within 8px.' },

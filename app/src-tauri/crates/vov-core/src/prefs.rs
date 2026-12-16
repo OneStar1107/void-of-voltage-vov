@@ -21,6 +21,10 @@ pub struct Prefs {
     pub widget_click_through: bool,
     pub widget_anim: bool,
     pub widget_filter: String,
+    /// Desktop widget surface opacity in percent (20..=100). The window is
+    /// always transparent; this only decides how much of the card ground is
+    /// painted over the wallpaper.
+    pub widget_opacity: i64,
     pub ring_style: String,
     pub display_mode: String,
     /// "both" | "taskbar" | "tray": which of the two readout surfaces is shown.
@@ -171,6 +175,15 @@ impl Prefs {
                 }
             }
         }
+        // Opacity is a bounded integer, not an enum: clamp a foreign or old
+        // value instead of rejecting the whole preferences object.
+        let opacity = object
+            .get("widgetOpacity")
+            .and_then(Value::as_i64)
+            .map(|value| value.clamp(20, 100))
+            .or_else(|| default_value.get("widgetOpacity").and_then(Value::as_i64))
+            .unwrap_or(72);
+        object.insert("widgetOpacity".to_string(), Value::from(opacity));
 
         object.insert("readOnly".to_string(), Value::Bool(true));
         object.insert("telemetry".to_string(), Value::Bool(false));
@@ -265,6 +278,18 @@ impl Prefs {
                     return Err(VovError::InvalidPref {
                         key: key.to_string(),
                         reason: "time must be HH:MM".into(),
+                    });
+                }
+            }
+            "widgetOpacity" => {
+                let valid = value
+                    .as_i64()
+                    .map(|current| (20..=100).contains(&current))
+                    .unwrap_or(false);
+                if !valid {
+                    return Err(VovError::InvalidPref {
+                        key: key.to_string(),
+                        reason: "opacity must be an integer from 20 to 100".into(),
                     });
                 }
             }

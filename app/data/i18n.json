@@ -1,6 +1,6 @@
 {
   "source": "design/prototypes/core.js · var I18N",
-  "keyCount": 311,
+  "keyCount": 312,
   "zh": {
     "appName": "外设电量",
     "brandLine": "ROG POWER · 只读电量",
@@ -136,6 +136,7 @@
     "wLock": "锁定位置",
     "wClick": "鼠标点穿",
     "wAnim": "充电时播放动效",
+    "wOpacity": "组件不透明度",
     "wDesktopOnly": "只显示在桌面层，不盖窗口、不进 Alt+Tab。",
     "wPreview": "实时预览",
     "wDragHint": "拖到桌面任意位置，松手吸附 8px。",
@@ -449,6 +450,7 @@
     "wLock": "Lock position",
     "wClick": "Click-through",
     "wAnim": "Charging animation",
+    "wOpacity": "Widget opacity",
     "wDesktopOnly": "Desktop layer only — never covers windows, never in Alt+Tab.",
     "wPreview": "Live preview",
     "wDragHint": "Drag anywhere; it snaps within 8px.",
@@ -1163,6 +1165,10 @@
     "wAnim": {
       "zh": "充电时播放动效",
       "en": "Charging animation"
+    },
+    "wOpacity": {
+      "zh": "组件不透明度",
+      "en": "Widget opacity"
     },
     "wDesktopOnly": {
       "zh": "只显示在桌面层，不盖窗口、不进 Alt+Tab。",

@@ -4,6 +4,8 @@
   color-scheme: light;
   --paper: #ffffff;
   --ink: #1d1d1f;
+  /* Surface alpha, set from prefs.widgetOpacity by widget-common.js. */
+  --w-alpha: .72;
   /* Readable inks: #86868b / #a6a6ad are 3.62 / 2.42 : 1 on the white card. */
   --mut: #5f5f66;
   --mut2: #6b6b72;
@@ -41,7 +43,7 @@ svg { display: block; }
   padding: 9px 11px;
   display: flex;
   flex-direction: column;
-  background: rgba(255, 255, 255, .95);
+  background: rgba(255, 255, 255, var(--w-alpha));
   backdrop-filter: blur(26px) saturate(1.5);
   -webkit-backdrop-filter: blur(26px) saturate(1.5);
   border-radius: 20px;
@@ -220,7 +222,7 @@ body.w-ring .units:not(.n1) .uab { display: none; }
   height: 22px;
   padding: 0 10px 0 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, .95);
+  background: rgba(255, 255, 255, var(--w-alpha));
   backdrop-filter: blur(24px) saturate(1.5);
   -webkit-backdrop-filter: blur(24px) saturate(1.5);
   box-shadow: 0 20px 40px -22px rgba(29, 29, 31, .45), 0 0 0 1px rgba(29, 29, 31, .05);

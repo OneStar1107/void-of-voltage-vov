@@ -714,3 +714,10 @@ body.reduce .vovwiz .prow,body.reduce .vovwiz .opt{transition:none}
 .b-caps.wired { border-color: rgba(11, 122, 112, .45); }
 .b-caps.wired .cb i { background: var(--wired); }
 .b-dial.wired .nd { background: var(--wired); }
+
+/* ---------- widget ground opacity ---------- */
+.pop{display:flex;align-items:center;gap:12px;width:100%}
+.pop-range{-webkit-appearance:none;appearance:none;flex:1 1 auto;height:20px;background:transparent;cursor:pointer}
+.pop-range::-webkit-slider-runnable-track{height:1px;background:var(--ink)}
+.pop-range::-webkit-slider-thumb{-webkit-appearance:none;width:8px;height:16px;margin-top:-8px;border:0;border-radius:0;background:var(--ink)}
+.pop-val{flex:0 0 40px;text-align:right;font:400 12px/1 var(--serif);color:var(--ink);font-variant-numeric:tabular-nums}

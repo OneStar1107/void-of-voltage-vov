@@ -159,15 +159,29 @@ fn render_diagnostics(
             continue;
         }
         found_any = true;
+        let input_ids = info
+            .input_report_ids
+            .iter()
+            .map(|id| format!("{id:02X}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let output_ids = info
+            .output_report_ids
+            .iter()
+            .map(|id| format!("{id:02X}"))
+            .collect::<Vec<_>>()
+            .join(",");
         out.push_str(&format!(
-            "vidpid={} product=\"{}\" usage_page={} usage={} input_len={} output_len={} feature_len={}\n",
+            "vidpid={} product=\"{}\" usage_page={} usage={} input_len={} output_len={} feature_len={} input_ids=[{}] output_ids=[{}]\n",
             info.vidpid(),
             clean_field(&info.product),
             hex16(info.usage_page),
             hex16(info.usage),
             info.input_len,
             info.output_len,
-            info.feature_len
+            info.feature_len,
+            input_ids,
+            output_ids
         ));
     }
     if !found_any {
@@ -349,6 +363,8 @@ brand="{brand}" model="{model}" link="{connection}" vidpid="{vidpid}"
 
 字段说明：
 - io=output：WriteFile(query) 后 ReadFile 一次；io=feature：HidD_SetFeature(query) 后 HidD_GetFeature 一次；io=get_feature：零写入读 feature 报告；io=get_input：零写入读最近一条 input 报告；io=input：零写入被动读一条 input 报告。除 output/feature 外 query 必须留空。
+- 诊断里 feature_len 为 90/91..128 但没有输入/输出报告长度的集合，通常是 Windows 保护的 Feature-only 接口（例如雷蛇受保护的鼠标集合）。它们仍然是可用的只读通道：可以用 io=feature 或 io=get_feature，VOV 会用零访问权限句柄只发规则里那一条查询；不要因为不能普通读写就判定为“没有 HID 通道”。input_ids/output_ids 是该集合描述符声明的报告编号，可用来核对报告 ID/长度。
+- 用户导入的适配规则会先于内置协议执行；只要规则在本机实测通过并保存，内置读取器不会挡住它。
 - battery.offset 指向一个字节：若 invert=true 先把字节 XOR 0xFF，再 raw = (byte & mask)，percent = round(raw * scale + add)。结果必须落在 0..=100，否则 VOV 拒绝该读数（不会显示 0%）。mask 默认 0xFF，scale 默认 1，add 默认 0，invert 默认 false。
 - charging / full 是单字节掩码比较：invert=true 时先把字节 XOR 0xFF，再 (byte & mask) == (value & mask) 为真。没有可靠充电位就不要写 charging（未知优于乱猜）。
 - expect 中每一项都要匹配才接受回包（offset 同样是整条 report 偏移）。宁可校验失败，也不要误读。

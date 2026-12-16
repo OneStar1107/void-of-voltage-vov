@@ -10,6 +10,7 @@
     "widgetClickThrough": false,
     "widgetAnim": true,
     "widgetFilter": "all",
+    "widgetOpacity": 72,
     "ringStyle": "continuous",
     "displayMode": "card",
     "surfaces": "both",

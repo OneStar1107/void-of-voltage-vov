@@ -484,7 +484,22 @@
     var k = parseFloat(stage.style.zoom) || 1;
     var pad = parseFloat(doc.body.style.padding) || 0;
     if (!(w > 1) || !(h > 1)) return null;
-    return { w: Math.ceil(w * k) + pad * 2, h: Math.ceil(h * k) + pad * 2 };
+    // A label or font fallback can make a form wider/taller than its base box.
+    // Measure the document's real scroll extent too, otherwise an overflowing
+    // right-hand tile is clipped by the iframe viewport (the squircle form did
+    // exactly that). The extra width is transparent padding, never a layout change.
+    var scrollW = Math.max(
+      doc.documentElement ? doc.documentElement.scrollWidth : 0,
+      doc.body ? doc.body.scrollWidth : 0
+    );
+    var scrollH = Math.max(
+      doc.documentElement ? doc.documentElement.scrollHeight : 0,
+      doc.body ? doc.body.scrollHeight : 0
+    );
+    return {
+      w: Math.max(Math.ceil(w * k), scrollW) + pad * 2,
+      h: Math.max(Math.ceil(h * k), scrollH) + pad * 2
+    };
   }
 
   /* The embedded copy is a picture, not a window, so it drops the drag grip.
@@ -679,16 +694,21 @@
       }
       node.retry = 0;
       var box = node.box;
-      // 2px of slack: the frame is whole-pixel zoomed, and a rounded edge would
-      // otherwise shave the last line of the card.
+      // 2px of slack for the slot border. Scale with a transform rather than
+      // CSS zoom on the iframe: WebView2 can lay the inner viewport out at a
+      // different width than zoom assumes, which clipped the right column.
       var scale = Math.min(1, (rect.width - 2) / box.w, (rect.height - 2) / box.h);
       node.frame.style.width = box.w + 'px';
       node.frame.style.height = box.h + 'px';
-      node.frame.style.zoom = String(Math.round(scale * 1000) / 1000);
-      node.host.style.left = Math.round(rect.left + (rect.width - box.w * scale) / 2) + 'px';
-      node.host.style.top = Math.round(rect.top + (rect.height - box.h * scale) / 2) + 'px';
-      node.host.style.width = Math.round(box.w * scale) + 'px';
-      node.host.style.height = Math.round(box.h * scale) + 'px';
+      node.frame.style.zoom = '1';
+      node.frame.style.transformOrigin = '0 0';
+      node.frame.style.transform = 'scale(' + scale + ')';
+      var shownW = Math.ceil(box.w * scale);
+      var shownH = Math.ceil(box.h * scale);
+      node.host.style.left = Math.round(rect.left + (rect.width - shownW) / 2) + 'px';
+      node.host.style.top = Math.round(rect.top + (rect.height - shownH) / 2) + 'px';
+      node.host.style.width = shownW + 'px';
+      node.host.style.height = shownH + 'px';
       node.host.classList.add('on');
     });
   }
@@ -1153,6 +1173,7 @@
   function renderWidget() {
     var prefs = RP.prefs || {};
     var inert = prefs.widgetLocked && prefs.widgetClickThrough;
+    var opacity = Math.max(20, Math.min(100, typeof prefs.widgetOpacity === 'number' ? prefs.widgetOpacity : 72));
     return '<section class="sec" id="sec-widget">' +
       secHead('03', 'navWidget', 'WIDGETS / F14') +
       grp(L('桌面', 'Desktop'),
@@ -1164,6 +1185,9 @@
         rowSpan(t('wForm'), widgetFormsHtml()) +
         row(t('wSize'), seg('widgetSize', prefs.widgetSize,
           [['s', t('sizeS')], ['m', t('sizeM')], ['l', t('sizeL')]]))) +
+        row(t('wOpacity'),
+          '<div class="wop"><input type="range" class="wop-range" data-widget-opacity min="20" max="100" step="5" value="' + opacity +
+          '" aria-label="' + esc(t('wOpacity')) + '"><span class="wop-val" data-wopacity-val>' + opacity + '%</span></div>') +
       grp(L('行为', 'Behaviour'),
         row(t('wLock'), sw('toggle', 'widgetLocked', !!prefs.widgetLocked, t('wLock'))) +
         row(L('位置', 'Position'),
@@ -2574,6 +2598,13 @@
     var target = event.target;
     if (!target || !target.getAttribute) return;
     var act = target.getAttribute('data-act');
+    if (target.hasAttribute('data-widget-opacity')) {
+      var opacity = Math.max(20, Math.min(100, parseInt(target.value, 10) || 72));
+      var out = target.parentNode && target.parentNode.querySelector('[data-wopacity-val]');
+      if (out) out.textContent = opacity + '%';
+      written('widgetOpacity', opacity);
+      return;
+    }
     if (act === 'wizHours') {
       wizCommitHours(target);
       return;
@@ -2599,6 +2630,12 @@
   document.addEventListener('input', function (event) {
     var target = event.target;
     if (!target || !target.getAttribute) return;
+    if (target.hasAttribute('data-widget-opacity')) {
+      var live = Math.max(20, Math.min(100, parseInt(target.value, 10) || 72));
+      var label = target.parentNode && target.parentNode.querySelector('[data-wopacity-val]');
+      if (label) label.textContent = live + '%';
+      return;
+    }
     if (target.getAttribute('data-act') === 'wizHours') {
       wizSetHours(target);
       return;

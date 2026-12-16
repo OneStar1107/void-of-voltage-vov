@@ -264,7 +264,7 @@ unsafe fn report_ids(preparsed: isize, report_type: HIDP_REPORT_TYPE) -> Vec<u8>
 
 unsafe fn probe_path(path: &str) -> Option<DeviceInfo> {
     let target = wide(path);
-    let handle = CreateFileW(
+    let mut handle = CreateFileW(
         target.as_ptr(),
         GENERIC_READ,
         FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -273,6 +273,24 @@ unsafe fn probe_path(path: &str) -> Option<DeviceInfo> {
         FILE_ATTRIBUTE_NORMAL,
         std::ptr::null_mut(),
     );
+    // Some protected keyboard/mouse collections (Razer's Feature-only mouse
+    // interface, for example) refuse GENERIC_READ even for metadata. They are
+    // still enumerable, and their Feature mailbox works on a zero-access handle.
+    // Dropping them here used to hide the whole device from the scanner and from
+    // the AI adapter diagnostics ("no HID collection exposed").
+    let mut zero_access_only = false;
+    if handle == INVALID_HANDLE_VALUE {
+        handle = CreateFileW(
+            target.as_ptr(),
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            std::ptr::null_mut(),
+        );
+        zero_access_only = handle != INVALID_HANDLE_VALUE;
+    }
     if handle == INVALID_HANDLE_VALUE {
         return None;
     }
@@ -298,6 +316,14 @@ unsafe fn probe_path(path: &str) -> Option<DeviceInfo> {
         HidD_FreePreparsedData(preparsed);
     }
 
+    // A zero-access collection is only useful to us when it exposes a Feature
+    // mailbox (protected battery endpoints). Internal/virtual keyboard and mouse
+    // collections that merely refuse GENERIC_READ are not user peripherals and
+    // must not be advertised as wired-only devices in the generic fallback.
+    if zero_access_only && caps.FeatureReportByteLength == 0 {
+        CloseHandle(handle);
+        return None;
+    }
     CloseHandle(handle);
 
     let (vid, pid) = parse_vid_pid(path);

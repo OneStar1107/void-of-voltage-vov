@@ -1298,3 +1298,10 @@ body.reduce .vovwiz .wzpath { transition: none; }
 .statwired { display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .statwired b { display: flex; align-items: baseline; gap: 5px; font: 600 14px/1.4 var(--sans); color: var(--wired); }
 .statwired > span { font-size: 11px; line-height: 1.6; color: var(--mut); }
+
+/* ---------- widget ground opacity ---------- */
+.wop { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 180px; }
+.wop-range { -webkit-appearance: none; appearance: none; flex: 1 1 auto; height: 20px; background: transparent; cursor: pointer; }
+.wop-range::-webkit-slider-runnable-track { height: 2px; background: var(--line2); }
+.wop-range::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 16px; margin-top: -7px; border-radius: 2px; border: 0; background: var(--fg); }
+.wop-val { flex: 0 0 40px; text-align: right; font: 500 12px/1 var(--mono); color: var(--mut); font-variant-numeric: tabular-nums; }

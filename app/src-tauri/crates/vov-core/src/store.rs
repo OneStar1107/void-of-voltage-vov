@@ -90,6 +90,11 @@ pub struct DayPoint {
     /// field existed; the UI must not present that as "zero samples".
     #[serde(default)]
     pub samples: u32,
+    /// Total time the device was asleep during this local day, in milliseconds.
+    /// Completed sleep windows are banked here when the device wakes; a sleep
+    /// still in progress is added live by the snapshot.
+    #[serde(default)]
+    pub standby_ms: u64,
 }
 
 /// How many days one device keeps. Seven-day and fourteen-day views both fit,
@@ -106,6 +111,12 @@ pub const HISTORY_SAVE_MS: u64 = 300_000;
 pub fn local_day_index(timestamp_ms: u64, utc_offset_minutes: i32) -> i64 {
     let local = timestamp_ms as i64 + i64::from(utc_offset_minutes) * 60_000;
     local.div_euclid(86_400_000)
+}
+
+/// UTC millisecond timestamp of 00:00 for one local day index.
+pub fn local_day_start_ms(day: i64, utc_offset_minutes: i32) -> u64 {
+    let local = day * 86_400_000 - i64::from(utc_offset_minutes) * 60_000;
+    local.max(0) as u64
 }
 
 
@@ -957,6 +968,7 @@ impl StateStore {
             max: level,
             last: level,
             samples: 1,
+            standby_ms: 0,
         });
         if list.len() > HISTORY_DAYS {
             let cut = list.len() - HISTORY_DAYS;
@@ -1775,6 +1787,25 @@ impl StateStore {
                     sleep_last_drop = before_level
                         .map(|from| (from - level_now).max(0))
                         .unwrap_or(0);
+                    // Bank the part of this completed sleep window that falls on
+                    // the local day the device woke in. A window crossing midnight
+                    // only adds today's slice; the snapshot already showed that
+                    // slice live while the device was still asleep.
+                    let day_now = local_day_index(event_ms, self.utc_offset_minutes);
+                    let day_start = local_day_start_ms(day_now, self.utc_offset_minutes);
+                    let from = sleep_started.max(day_start);
+                    if event_ms > from {
+                        let mut banked = false;
+                        if let Some(list) = self.history.get_mut(id) {
+                            if let Some(point) = list.iter_mut().rev().find(|point| point.day == day_now) {
+                                point.standby_ms = point.standby_ms.saturating_add(event_ms - from);
+                                banked = true;
+                            }
+                        }
+                        if banked {
+                            self.history_dirty = true;
+                        }
+                    }
                 }
             }
             sleep_since = 0;
@@ -2408,8 +2439,32 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
     pub fn snapshot_at(&self, now_ms: u64) -> Result<Snapshot, VovError> {
         let lang = self.prefs.lang();
         let today = local_day_index(now_ms, self.utc_offset_minutes);
+        let day_start = local_day_start_ms(today, self.utc_offset_minutes);
         let mut devices = Vec::with_capacity(self.devices.len());
         for device in &self.devices {
+            let banked_standby = self
+                .history
+                .get(&device.id)
+                .and_then(|days| days.iter().rev().find(|point| point.day == today))
+                .map(|point| point.standby_ms)
+                .unwrap_or(0);
+            let ongoing_standby = if device.asleep {
+                let started = if device.sleep_since > 0 {
+                    device.sleep_since
+                } else {
+                    device.battery_at
+                };
+                if started > 0 {
+                    now_ms.saturating_sub(started.max(day_start))
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
+            let today_standby_ms = banked_standby
+                .saturating_add(ongoing_standby)
+                .min(now_ms.saturating_sub(day_start));
             let state = state_of(device, self.prefs.threshold());
             let unreachable_channel = self.is_unreachable(&device.id);
             // 超过 30 分钟没有任何真实读数：它不是睡着了，是不在这条链路上。
@@ -2513,6 +2568,7 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
                 self.history_of_at(&device.id, 14, today),
             )
             .with_power(device.power, power_key, power_label);
+            view.today_standby_ms = today_standby_ms;
             if unlinked {
                 // 文案里带分钟数，和「约 {m} 分钟充满」同一套占位符机制。
                 let minutes = (now_ms.saturating_sub(device.battery_at) / 60_000).max(1);
@@ -3629,6 +3685,44 @@ mod reading_tests {
         assert_eq!(device.sleep_last_drop, 0);
         assert_eq!(device.sleep_since, 0, "the next sleep starts a new window");
         assert_eq!(device.sleep_samples, 0, "no drop means no invented rate");
+    }
+
+    #[test]
+    fn today_standby_sums_sleep_windows_and_splits_at_midnight() {
+        let minute = 60_000u64;
+        let hour = 60 * minute;
+        let day0 = 10 * 86_400_000u64;
+        let t0 = day0 + 23 * hour;
+        let mut store = open_temp();
+        store.apply_reading("m1", &pass(Some(90), t0)).expect("measured");
+        let silent = |now| {
+            ReadingUpdate::new(None, "documented", "test", now)
+                .with_online(false)
+                .with_asleep(true)
+                .with_transport(Transport::Rf { receiver_present: true })
+        };
+        store.apply_reading("m1", &silent(t0 + 60_001)).expect("miss 1");
+        let asleep_at = t0 + 120_001;
+        store.apply_reading("m1", &silent(asleep_at)).expect("asleep");
+        let snap = store.snapshot_at(asleep_at + 30 * minute).expect("snap");
+        let view = snap.devices.iter().find(|v| v.device.id == "m1").expect("view");
+        assert_eq!(view.today_standby_ms, 30 * minute, "ongoing sleep counts live");
+        // Wake at 01:00 next day: only the part after midnight belongs to today.
+        let wake = day0 + 25 * hour;
+        store.apply_reading("m1", &pass(Some(80), wake)).expect("woke");
+        let snap = store.snapshot_at(wake + minute).expect("snap");
+        let view = snap.devices.iter().find(|v| v.device.id == "m1").expect("view");
+        assert_eq!(view.today_standby_ms, hour, "midnight split keeps today's slice");
+        // A second sleep the same day adds to the daily total instead of replacing it.
+        let t1 = wake + minute;
+        store.apply_reading("m1", &silent(t1 + 60_001)).expect("miss 1");
+        let sleep2 = t1 + 120_001;
+        store.apply_reading("m1", &silent(sleep2)).expect("asleep again");
+        let wake2 = sleep2 + 45 * minute;
+        store.apply_reading("m1", &pass(Some(78), wake2)).expect("woke again");
+        let snap = store.snapshot_at(wake2 + minute).expect("snap");
+        let view = snap.devices.iter().find(|v| v.device.id == "m1").expect("view");
+        assert_eq!(view.today_standby_ms, hour + 45 * minute, "daily total sums every sleep window");
     }
 
     /// The day record keeps how many readings it saw, so the chart can say how

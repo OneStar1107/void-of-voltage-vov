@@ -856,6 +856,10 @@
       '<figcaption><b>' + esc(L('实时预览', 'LIVE')) + '</b></figcaption></figure>';
     h += cl(lab('wForm'), samples, { wide: true });
     h += cl(lab('wSize'), seg('widgetSize', get('widgetSize'), [['s', T('sizeS')], ['m', T('sizeM')], ['l', T('sizeL')]], T('wSize')));
+    var opacity = Math.max(20, Math.min(100, typeof get('widgetOpacity') === 'number' ? get('widgetOpacity') : 72));
+    h += cl(lab('wOpacity'),
+      '<div class="pop"><input type="range" class="pop-range" data-change="widgetOpacity" min="20" max="100" step="5" value="' + opacity +
+      '" aria-label="' + esc(T('wOpacity')) + '"><span class="pop-val" data-wopacity-val>' + opacity + '%</span></div>');
     h += cl(lab('displayMode'),
       seg('displayMode', get('displayMode'), [['card', T('dispCard')], ['taskbar', T('dispTaskbar')], ['right', T('dispRight')], ['icon', T('dispIcon')]], T('displayMode')));
     h += cl(lab('widgetFilter'),
@@ -2405,6 +2409,13 @@
     if (!t || !t.getAttribute) return;
     var key = t.getAttribute('data-change');
     if (!key) return;
+    if (key === 'widgetOpacity') {
+      var opacity = Math.max(20, Math.min(100, parseInt(t.value, 10) || 72));
+      var out = t.parentNode && t.parentNode.querySelector('[data-wopacity-val]');
+      if (out) out.textContent = opacity + '%';
+      commit('widgetOpacity', opacity);
+      return;
+    }
     if (t.getAttribute('data-act') === 'wizHours') {
       wizCommitHours(t);
       return;
@@ -2422,6 +2433,12 @@
   document.addEventListener('input', function (e) {
     var t = e.target;
     if (!t || !t.getAttribute) return;
+    if (t.getAttribute('data-change') === 'widgetOpacity') {
+      var live = Math.max(20, Math.min(100, parseInt(t.value, 10) || 72));
+      var label = t.parentNode && t.parentNode.querySelector('[data-wopacity-val]');
+      if (label) label.textContent = live + '%';
+      return;
+    }
     if (t.id === 'renameInput') {
       ui.renameDraft = t.value;
       return;

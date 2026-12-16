@@ -1020,6 +1020,7 @@
        header prints the current width in px. 中 and 大 cannot be two names for
        one box any more. */
     var sizes = sizeBoxes();
+    var opacity = Math.max(20, Math.min(100, typeof prefs.widgetOpacity === 'number' ? prefs.widgetOpacity : 72));
     var h = '';
     h += card(L('桌面', 'Desktop'), row('widget', t('wShow'), widgetTgl(t('wShow')), ''), '');
     h += card(t('wForm'), row('widgetForm', '', '<div class="formgrid">' + tiles + '</div>', '', true), '');
@@ -1033,6 +1034,9 @@
           '</div>'
         : ''),
       sizeReadout(), 'sizeHint');
+    h += card(t('wOpacity'),
+      row('widgetOpacity', '', '<div class="ctlleft"><div class="aop"><input type="range" class="aop-range" data-widget-opacity min="20" max="100" step="5" value="' + opacity +
+      '" aria-label="' + esc(t('wOpacity')) + '"><span class="aop-val" data-wopacity-val>' + opacity + '%</span></div></div>', '', true), '');
     h += card(t('widgetFilter'),
       row('widgetFilter', '', '<div class="ctlleft">' + seg('widgetFilter', 'seg', prefs.widgetFilter,
         [['all', t('filterAll')], ['featured', t('filterFeatured')]]) + '</div>', '', true) +
@@ -2793,6 +2797,13 @@
     var el = event.target;
     if (!el || !el.getAttribute) return;
     var name = el.getAttribute('data-act');
+    if (el.hasAttribute('data-widget-opacity')) {
+      var opacity = Math.max(20, Math.min(100, parseInt(el.value, 10) || 72));
+      var out = el.parentNode && el.parentNode.querySelector('[data-wopacity-val]');
+      if (out) out.textContent = opacity + '%';
+      write('widgetOpacity', opacity, 'widgetOpacity');
+      return;
+    }
     if (name === 'wizHours') {
       wizCommitHours(el);
       return;
@@ -2816,6 +2827,12 @@
   document.addEventListener('input', function (event) {
     var el = event.target;
     if (!el || !el.getAttribute) return;
+    if (el.hasAttribute('data-widget-opacity')) {
+      var live = Math.max(20, Math.min(100, parseInt(el.value, 10) || 72));
+      var label = el.parentNode && el.parentNode.querySelector('[data-wopacity-val]');
+      if (label) label.textContent = live + '%';
+      return;
+    }
     if (el.getAttribute('data-act') === 'renameInput') {
       state.renameDraft = el.value;
       return;

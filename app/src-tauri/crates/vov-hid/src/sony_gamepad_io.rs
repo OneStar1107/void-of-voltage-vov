@@ -42,6 +42,15 @@ pub fn query(info: &hid::DeviceInfo) -> Result<Reading, String> {
     }
     let read_len = (info.input_len as usize).min(MAX_READ_LEN);
     let device = hid::open_read(&info.path).map_err(|error| format!("E_SONY: {error}"))?;
+    // Prefer the last report the controller already published. A GET_REPORT
+    // for the numbered input report writes nothing, and it still answers when
+    // no fresh input arrives during the short passive window (for example while
+    // a game holds the controller or it is idle between reports).
+    if let Ok(answer) = device.get_input_report(report_id, read_len) {
+        if let Ok(reading) = sony_gamepad::parse(model, link, &answer) {
+            return Ok(reading);
+        }
+    }
     let deadline = Instant::now() + Duration::from_millis(READ_WINDOW_MS);
     let mut last_error = format!("no input report within {READ_WINDOW_MS} ms");
     for _ in 0..MAX_READS {

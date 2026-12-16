@@ -51,6 +51,9 @@ pub struct DeviceView {
     /// "not enough data" state instead of a curve nobody measured.
     pub history7: Vec<HistoryPoint>,
     pub history14: Vec<HistoryPoint>,
+    /// Total time this device was asleep today (local calendar day), including
+    /// a sleep that is still in progress. The stats card reads this directly.
+    pub today_standby_ms: u64,
     /// How many daily records this device has. The stats page draws its curve
     /// only from the second day on, so this is the number its empty state needs
     /// to show how far along the collection is instead of a bare "not yet".
@@ -138,6 +141,7 @@ impl DeviceView {
             history7,
             history14,
             history_days: 0,
+            today_standby_ms: 0,
         }
     }
 

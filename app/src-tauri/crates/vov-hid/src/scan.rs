@@ -3010,6 +3010,71 @@ fn asus_rog_mouse_candidate(
     };
     (candidate, error_line)
 }
+
+/// Run declarative adapter rules against live collections and append their
+/// candidates. Shared by the early user-rule pass (user rules take precedence
+/// over built-in protocol readers) and the bundled/community rules pass.
+fn run_adapter_rules(
+    rules: &[vov_core::protocols::adapter::AdapterRule],
+    collections: &[hid::DeviceInfo],
+    devices: &mut Vec<Candidate>,
+    consumed: &mut std::collections::HashSet<String>,
+    errors: &mut Vec<String>,
+) {
+    for rule in rules {
+        let protocol = format!("adapter:{}", rule.id);
+        if devices.iter().any(|device| device.protocol == protocol) {
+            continue;
+        }
+        let candidates: Vec<&hid::DeviceInfo> = collections
+            .iter()
+            .filter(|info| !consumed.contains(&info.path))
+            .filter(|info| rule.matches_collection(info.vid, info.pid, info.usage_page, info.usage))
+            .take(4)
+            .collect();
+        for info in candidates {
+            match crate::adapter::query_rule(rule, info) {
+                Ok(reading) => {
+                    let kind = if rule.kind.is_empty() || rule.kind == "unknown" {
+                        kind_from_collection(info.usage_page, info.usage, &info.product)
+                    } else {
+                        rule.kind.as_str()
+                    };
+                    devices.push(Candidate {
+                        id: format!(
+                            "adp-{}-{:04x}-{:04x}-{:04x}-{}",
+                            rule.id, info.vid, info.pid, info.usage_page, info.usage
+                        ),
+                        vidpid: info.vidpid(),
+                        product: if info.product.is_empty() {
+                            rule.name.clone()
+                        } else {
+                            info.product.clone()
+                        },
+                        name_zh: rule.name.clone(),
+                        name_en: rule.name.clone(),
+                        instance: info.key.clone(),
+                        protocol: protocol.clone(),
+                        kind: kind.to_string(),
+                        model_key: None,
+                        conn: rule.conn.clone(),
+                        battery: Some(reading.battery as i32),
+                        charge_flag: reading.charging,
+                        trust: "documented".to_string(),
+                        connected: true,
+                        sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                        note: reading.note,
+                    });
+                    consumed.insert(info.path.clone());
+                    break;
+                }
+                Err(error) => {
+                    errors.push(format!("adapter {} {}: {}", rule.id, info.label(), error));
+                }
+            }
+        }
+    }
+}
 pub fn scan() -> Scan {
     let started = Instant::now();
     let mut devices = Vec::new();
@@ -3026,6 +3091,16 @@ pub fn scan() -> Scan {
     // Collections already answered by a vendor driver; the standard battery
     // strength field and adapter rules never create a second row for them.
     let mut consumed: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    // 0. User-imported adapter rules run first. A rule is an explicit user
+    //    instruction (often the fix for a device whose built-in reader fails or
+    //    has the wrong layout); built-in readers must not consume the collection
+    //    before it gets a chance. A failed rule consumes nothing, so the vendor
+    //    protocols below still run as the fallback.
+    let user_rules = crate::adapter::load_user_rules();
+    if !user_rules.is_empty() {
+        run_adapter_rules(&user_rules, &collections, &mut devices, &mut consumed, &mut errors);
+    }
 
     // 1. ASUS ROG Omni receiver. The pairing table of every receiver is read
     //    first, because it is what proves which device classes are attached: a
@@ -4642,9 +4717,12 @@ pub fn scan() -> Scan {
         { "rf" } else { "usb" }.to_string();
         match attempt {
             Ok((reading, name, kind)) => {
+                let (name_zh, name_en) = vov_core::protocols::razer::model_name(info.pid)
+                    .map(|(zh, en)| (zh.to_string(), en.to_string()))
+                    .unwrap_or_else(|| (name.clone(), name.clone()));
                 let candidate = Candidate {
                     id, vidpid, product: if product.is_empty() { name.clone() } else { product },
-                    name_zh: name.clone(), name_en: name, instance: info.key.clone(),
+                    name_zh, name_en, instance: info.key.clone(),
                     protocol: "razer-90b".to_string(), kind: kind.to_string(), conn,
                     model_key: None,
                     battery: Some(reading.battery as i32), charge_flag: reading.charging,
@@ -4658,8 +4736,11 @@ pub fn scan() -> Scan {
             Err(error) => {
                 if existing.is_none() {
                     let name = if product.is_empty() { "Razer 设备".to_string() } else { product };
+                    let (name_zh, name_en) = vov_core::protocols::razer::model_name(info.pid)
+                        .map(|(zh, en)| (zh.to_string(), en.to_string()))
+                        .unwrap_or_else(|| (name.clone(), name.clone()));
                     devices.push(Candidate {
-                        id, vidpid, product: info.product.clone(), name_zh: name.clone(), name_en: name,
+                        id, vidpid, product: info.product.clone(), name_zh, name_en,
                         instance: info.key.clone(), protocol: "razer-90b".to_string(),
                         kind: if info.usage == 0x0006 { "keyboard" } else { "mouse" }.to_string(),
                         model_key: None,
@@ -6195,6 +6276,9 @@ pub fn scan() -> Scan {
     let mut sony_groups: std::collections::BTreeMap<(String, u16), Vec<&hid::DeviceInfo>> =
         std::collections::BTreeMap::new();
     for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
         if sony_gamepad::matches(info.vid, info.pid, info.usage_page, info.usage) {
             sony_groups
                 .entry((info.key.clone(), info.pid))
@@ -6203,18 +6287,40 @@ pub fn scan() -> Scan {
         }
     }
     for members in sony_groups.values() {
-        let info = members[0];
+        // Several 0001:0005 collections can appear under one physical device
+        // (different interfaces or collections). Narrow by the report the
+        // protocol actually needs before refusing as ambiguous.
+        let mut picked: Vec<&hid::DeviceInfo> = members.clone();
+        if picked.len() > 1 {
+            if let Some(model) = sony_gamepad::Model::from_pid(picked[0].pid) {
+                let narrowed: Vec<&hid::DeviceInfo> = picked
+                    .iter()
+                    .copied()
+                    .filter(|member| {
+                        let link = sony_gamepad::link_from_path(&member.path);
+                        let (report_id, _) = sony_gamepad::expected_report(model, link);
+                        sony_gamepad::can_read(model, link, member.input_len)
+                            && (member.input_report_ids.is_empty()
+                                || member.input_report_ids.contains(&report_id))
+                    })
+                    .collect();
+                if narrowed.len() == 1 {
+                    picked = narrowed;
+                }
+            }
+        }
+        let info = picked[0];
         for member in members {
             consumed.insert(member.path.clone());
         }
         // Two 0001:0005 collections under one physical key are ambiguous; do
         // not guess which one carries the battery report, but keep the row.
-        let outcome = if members.len() == 1 {
+        let outcome = if picked.len() == 1 {
             crate::sony_gamepad_io::query(info)
         } else {
             Err(format!(
                 "E_SONY: {} matching 0001:0005 collections on one interface; not opened",
-                members.len()
+                picked.len()
             ))
         };
         if let Err(error) = &outcome {
@@ -6775,60 +6881,13 @@ pub fn scan() -> Scan {
 
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
-    let rules = crate::adapter::load_rules();
-    for rule in &rules {
-        let protocol = format!("adapter:{}", rule.id);
-        if devices.iter().any(|device| device.protocol == protocol) {
-            continue;
-        }
-        let candidates: Vec<&hid::DeviceInfo> = collections
-            .iter()
-            .filter(|info| !consumed.contains(&info.path))
-            .filter(|info| rule.matches_collection(info.vid, info.pid, info.usage_page, info.usage))
-            .take(4)
-            .collect();
-        for info in candidates {
-            match crate::adapter::query_rule(rule, info) {
-                Ok(reading) => {
-                    let kind = if rule.kind.is_empty() || rule.kind == "unknown" {
-                        kind_from_collection(info.usage_page, info.usage, &info.product)
-                    } else {
-                        rule.kind.as_str()
-                    };
-                    devices.push(Candidate {
-                        id: format!(
-                            "adp-{}-{:04x}-{:04x}-{:04x}-{}",
-                            rule.id, info.vid, info.pid, info.usage_page, info.usage
-                        ),
-                        vidpid: info.vidpid(),
-                        product: if info.product.is_empty() {
-                            rule.name.clone()
-                        } else {
-                            info.product.clone()
-                        },
-                        name_zh: rule.name.clone(),
-                        name_en: rule.name.clone(),
-                        instance: info.key.clone(),
-                        protocol: protocol.clone(),
-                        kind: kind.to_string(),
-                        model_key: None,
-                        conn: rule.conn.clone(),
-                        battery: Some(reading.battery as i32),
-                        charge_flag: reading.charging,
-                        trust: "documented".to_string(),
-                        connected: true,
-                        sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
-                        note: reading.note,
-                    });
-                    consumed.insert(info.path.clone());
-                    break;
-                }
-                Err(error) => {
-                    errors.push(format!("adapter {} {}: {}", rule.id, info.label(), error));
-                }
-            }
-        }
-    }
+    //     User rules already ran in step 0 (so built-in readers cannot consume
+    //     their collection first); run only the built-in/community rest here.
+    let remaining_rules: Vec<vov_core::protocols::adapter::AdapterRule> = crate::adapter::load_rules()
+        .into_iter()
+        .filter(|rule| !user_rules.iter().any(|user| user.id == rule.id))
+        .collect();
+    run_adapter_rules(&remaining_rules, &collections, &mut devices, &mut consumed, &mut errors);
 
     // 4. Bluetooth battery Windows already knows about. Only peripherals: a
     //    paired phone also publishes a battery level, and a peripheral battery
@@ -7078,6 +7137,13 @@ pub fn scan() -> Scan {
         }
         let product = info.product.trim();
         if product.is_empty() {
+            continue;
+        }
+        // Internal I2C HID (touchpads / laptop keyboard controllers) can share
+        // the mouse/keyboard usage pages after a zero-access enumeration. They
+        // are not user peripherals and must not join the wired-power list.
+        let product_lower = product.to_ascii_lowercase();
+        if product_lower.contains("hidi2c") || info.path.to_ascii_lowercase().contains("i2c") {
             continue;
         }
         let vidpid = info.vidpid();

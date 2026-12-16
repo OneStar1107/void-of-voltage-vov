@@ -350,6 +350,12 @@
     var list = scoped();
     var d = primary();
     var body = document.body;
+    /* One percent number drives how much of the card ground is painted over
+       the wallpaper. The window itself is already transparent; 100% keeps the
+       familiar solid card, lower values let the desktop show through. */
+    var opacity = typeof p.widgetOpacity === 'number' ? p.widgetOpacity : 72;
+    opacity = Math.max(20, Math.min(100, opacity));
+    document.documentElement.style.setProperty('--w-alpha', String(opacity / 100));
     /* has-pet gates the room reserved for the character: without it every form
        paid 22px for a pet that was never drawn and clipped its own name. */
     var petOn = !isIcon() && !!((RP && RP.petImage && RP.petImage()) || (p.pet && p.pet !== 'none'));

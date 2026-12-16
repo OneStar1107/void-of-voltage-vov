@@ -328,62 +328,35 @@
       if (hours > 0) return hours + ' 小时' + (mins > 0 ? ' ' + mins + ' 分' : '');
       return mins + ' 分钟';
     },
-    /* Standby cell under Active drain.
-       - learned rate -> estimated standby runtime from the current level, with
-         the measured rate and last real sleep window in the tooltip;
-       - still asleep / already slept -> the measured standby duration, so the
-         card shows real data before a rate can be learned;
-       - never slept -> an honest dash, with the rule in the tooltip. */
+    /* Standby cell under Active drain: total time the device spent asleep
+       during today's local calendar day, including a sleep still in progress.
+       The shell banks completed sleep windows per day and adds the ongoing
+       window at snapshot time; this only formats that number. */
     standby: function (device) {
       var tr = function (zh, en) { return RP.lang === 'en' ? en : zh; };
-      var dash = {
-        text: tr('待机 ', 'standby ') + '\u2014',
-        title: tr('设备睡着至少 20 分钟、醒来后电量掉了 1% 以上才能学到', 'needs one sleep of 20 min+ that loses at least 1%')
-      };
-      if (!device) return dash;
-      var rate = Number(device.sleepDrain) || 0;
-      var samples = Number(device.sleepSamples) || 0;
-      var level = Number(device.battery);
+      if (!device) return { text: tr('今日待机 ', 'Standby today ') + '\u2014', title: tr('今天还没有待机记录', 'No standby recorded today yet') };
+      var total = Math.max(0, Number(device.todayStandbyMs) || 0);
+      var asleep = !!device.asleep;
+      var since = Number(device.sleepSince) || 0;
       var lastMs = Number(device.sleepLastMs) || 0;
       var lastDrop = Number(device.sleepLastDrop) || 0;
-      var since = Number(device.sleepSince) || 0;
-      /* Device keeps its legacy snake_case timestamp on the wire. */
-      var lastRead = Number(device.battery_at != null ? device.battery_at : device.batteryAt) || 0;
-      var now = Date.now();
-      var asleep = !!device.asleep;
-      var ongoing = asleep && level >= 0 && (since > 0 || lastRead > 0)
-        ? Math.max(0, now - (since > 0 ? since : lastRead)) : 0;
-      var lastText = lastMs > 0
-        ? (lastDrop > 0
-          ? tr('上次待机 ' + RP.spanText(lastMs) + '，掉电 ' + lastDrop + '%', 'Last asleep ' + RP.spanText(lastMs) + ', lost ' + lastDrop + '%')
-          : tr('上次待机 ' + RP.spanText(lastMs) + '，电量未变', 'Last asleep ' + RP.spanText(lastMs) + ', level unchanged'))
-        : '';
-      if (samples > 0 && rate > 0 && isFinite(level) && level > 0) {
-        var rateDay = (rate * 24).toFixed(1);
-        var estMin = level / rate * 60;
-        return {
-          text: tr('待机 约 ' + RP.spanText(estMin * 60000), 'standby ~' + RP.spanText(estMin * 60000)),
-          title: tr('按实测待机耗电 ' + rateDay + '% / 天 估算' + (lastText ? '；' + lastText : ''),
-            'Estimated from measured standby drain ' + rateDay + '%/day' + (lastText ? '; ' + lastText : ''))
-        };
+      var rate = Number(device.sleepDrain) || 0;
+      var samples = Number(device.sleepSamples) || 0;
+      var known = total > 0 || asleep || since > 0 || lastMs > 0;
+      if (!known) {
+        return { text: tr('今日待机 ', 'Standby today ') + '\u2014', title: tr('今天还没有待机记录', 'No standby recorded today yet') };
       }
-      if (ongoing > 0) {
-        return {
-          text: tr('待机中 ' + RP.spanText(ongoing), 'asleep ' + RP.spanText(ongoing)),
-          title: tr('设备正处于待机；还需一次睡着 ≥20 分钟且掉电 ≥1% 的窗口来估算待机耗电',
-            'Asleep now; one sleep of 20 min+ losing at least 1% is needed to learn the standby drain')
-        };
+      var duration = total < 60000 ? tr('不到 1 分钟', '<1 min') : RP.spanText(total);
+      var title = [tr('今天累计待机时间', 'Total standby time today')];
+      if (samples > 0 && rate > 0) {
+        title.push(tr('实测待机耗电 ' + (rate * 24).toFixed(1) + '% / 天', 'measured standby drain ' + (rate * 24).toFixed(1) + '%/day'));
       }
       if (lastMs > 0) {
-        return {
-          text: tr('待机 ' + RP.spanText(lastMs), 'standby ' + RP.spanText(lastMs)),
-          title: tr('已测到的上次待机时长' + (lastDrop > 0 ? '，掉电 ' + lastDrop + '%' : '，电量未变') +
-            '；估算剩余待机时间还需一次达标窗口（≥20 分钟且掉电 ≥1%）',
-            'Last measured sleep window' + (lastDrop > 0 ? ', lost ' + lastDrop + '%' : ', level unchanged') +
-            '; a qualifying window (20 min+, at least 1%) is needed for a runtime estimate')
-        };
+        title.push(lastDrop > 0
+          ? tr('上次待机 ' + RP.spanText(lastMs) + '，掉电 ' + lastDrop + '%', 'Last asleep ' + RP.spanText(lastMs) + ', lost ' + lastDrop + '%')
+          : tr('上次待机 ' + RP.spanText(lastMs) + '，电量未变', 'Last asleep ' + RP.spanText(lastMs) + ', level unchanged'));
       }
-      return dash;
+      return { text: tr('今日待机 ', 'Standby today ') + duration, title: title.join(tr('；', '; ')) };
     },
     fmtPct: function (device) {
       if (!device) return '\u2014';
