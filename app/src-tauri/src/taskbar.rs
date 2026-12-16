@@ -1,8 +1,7 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
 
 use tauri::AppHandle;
 use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -98,7 +97,15 @@ static HOVER: Mutex<Option<(String, String, String, i32, i32)>> = Mutex::new(Non
 /// pointer event on the machine waits for it. A callback that blocks for longer
 /// than LowLevelHooksTimeout gets the hook dropped and the user is left with a
 /// pointer that will not move (the 0.6.0 settings-close hang).
-static CLICK_TX: OnceLock<Sender<(bool, i32, i32)>> = OnceLock::new();
+/// Messages leave the hook: a button press/release, or a coalesced pointer
+/// move. The worker blocks on this channel when nothing happens instead of
+/// waking 62 times a second just to see an empty queue.
+#[derive(Clone, Copy)]
+enum HookMsg {
+    Button { released: bool, x: i32, y: i32 },
+    Move,
+}
+static CLICK_TX: OnceLock<Sender<HookMsg>> = OnceLock::new();
 /// Latest pointer position for hover, coalesced into one atomic pair: the hook
 /// only stores it and sets a flag, the worker does the hit test.
 static MOVE_PACKED: AtomicI64 = AtomicI64::new(i64::MIN);
@@ -131,7 +138,7 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
                     return 1;
                 }
                 if let Some(tx) = CLICK_TX.get() {
-                    let _ = tx.send((false, info.x, info.y));
+                    let _ = tx.send(HookMsg::Button { released: false, x: info.x, y: info.y });
                 }
             }
             WM_LBUTTONUP => {
@@ -140,13 +147,20 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
                     return 1;
                 }
                 if let Some(tx) = CLICK_TX.get() {
-                    let _ = tx.send((true, info.x, info.y));
+                    let _ = tx.send(HookMsg::Button { released: true, x: info.x, y: info.y });
                 }
             }
             WM_MOUSEMOVE => {
                 INPUT_MS.store(vov_core::rules::now_millis(), Ordering::SeqCst);
                 MOVE_PACKED.store(pack(info.x, info.y), Ordering::Relaxed);
-                MOVE_DIRTY.store(true, Ordering::Release);
+                // Only the first move since the worker last looked sends a
+                // wake-up: a 1000 Hz mouse produces at most one queued message
+                // per handled pass, never a growing queue.
+                if !MOVE_DIRTY.swap(true, Ordering::AcqRel) {
+                    if let Some(tx) = CLICK_TX.get() {
+                        let _ = tx.send(HookMsg::Move);
+                    }
+                }
             }
             _ => {}
         }
@@ -239,26 +253,52 @@ fn on_global_move(x: i32, y: i32) {
 
 /// Everything the hook cannot do itself: hit tests, the panel call, the hover
 /// label. Coalesced so a fast pointer does not queue hundreds of hit tests.
-fn spawn_hook_worker(rx: Receiver<(bool, i32, i32)>) {
-    std::thread::spawn(move || loop {
-        match rx.recv_timeout(Duration::from_millis(16)) {
-            Ok((released, x, y)) => {
-                // A taskbar click can raise Shell_TrayWnd during its animation;
-                // keep the band on top for the next 800 ms instead of letting the
-                // 500 ms watchdog show a blink. Both press and release count.
-                crate::band_host::start_raise_burst();
-                if released {
-                    on_global_click(x, y);
+fn spawn_hook_worker(rx: Receiver<HookMsg>) {
+    let spawned = std::thread::Builder::new()
+        .name("vov-hook-worker".into())
+        .spawn(move || loop {
+            // Blocked until the hook actually has something to say. Idle cost:
+            // one sleeping thread, zero wake-ups.
+            match rx.recv() {
+                Ok(HookMsg::Button { released, x, y }) => {
+                    // A taskbar click can raise Shell_TrayWnd during its animation;
+                    // keep the band on top for the next 800 ms instead of letting the
+                    // watchdog show a blink. Both press and release count.
+                    crate::band_host::start_raise_burst();
+                    if released {
+                        on_global_click(x, y);
+                    }
+                }
+                Ok(HookMsg::Move) => {
+                    // Coalesce a burst: one hit test per ~12 ms is faster than
+                    // the pointer can change the hover target, and a 1000 Hz
+                    // mouse no longer costs 1000 hit tests per second.
+                    std::thread::sleep(std::time::Duration::from_millis(12));
+                }
+                Err(_) => return,
+            }
+            // Coalesce anything that queued up while the last batch ran.
+            loop {
+                match rx.try_recv() {
+                    Ok(HookMsg::Button { released, x, y }) => {
+                        crate::band_host::start_raise_burst();
+                        if released {
+                            on_global_click(x, y);
+                        }
+                    }
+                    Ok(HookMsg::Move) => {}
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => return,
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
-        }
-        if MOVE_DIRTY.swap(false, Ordering::AcqRel) {
-            let (x, y) = unpack(MOVE_PACKED.load(Ordering::Relaxed));
-            on_global_move(x, y);
-        }
-    });
+            if MOVE_DIRTY.swap(false, Ordering::AcqRel) {
+                let (x, y) = unpack(MOVE_PACKED.load(Ordering::Relaxed));
+                on_global_move(x, y);
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("E_TASKBAR: hook worker failed to start: {error}");
+    }
 }
 
 /// Install the one global mouse hook the app uses. Idempotent: the taskbar host

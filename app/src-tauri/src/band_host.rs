@@ -237,6 +237,7 @@ static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 /// same millisecond; only the first one posts, and the run re-reads the store so
 /// it always paints the newest snapshot.
 static REFRESH_QUEUED: AtomicBool = AtomicBool::new(false);
+#[derive(Clone)]
 struct CachedFrame {
     sig: u64,
     width: u32,
@@ -249,6 +250,164 @@ struct CachedFrame {
 /// immediately, and a re-render that would produce the same fingerprint is
 /// skipped entirely.
 static CACHE: Mutex<Option<CachedFrame>> = Mutex::new(None);
+
+/// The same fingerprint, kept on disk across launches. A cold start with an
+/// unchanged row (same skin, same devices, same readings) then skips glyph
+/// shaping and rasterising: it reads a few tens of kilobytes and uploads them.
+/// A different fingerprint, a different build or any doubt about the file is a
+/// plain cache miss and the normal renderer runs.
+const FRAME_CACHE_MAGIC: &[u8; 7] = b"VOVBAND";
+const FRAME_CACHE_FORMAT: u32 = 1;
+static DISK_FRAME: Mutex<Option<Option<CachedFrame>>> = Mutex::new(None);
+static LAST_PERSISTED: AtomicU64 = AtomicU64::new(0);
+
+fn frame_cache_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from)?;
+    Some(base.join("VOV").join("band-frame.cache"))
+}
+
+fn frame_digest(sig: u64, width: u32, height: u32) -> u64 {
+    sig ^ ((width as u64).rotate_left(32)) ^ (height as u64).rotate_left(17)
+}
+
+fn encode_frame(sig: u64, width: u32, height: u32, pixels: &[u8], hits: &[BandHit]) -> Vec<u8> {
+    let version = env!("VOV_RELEASE_VERSION").as_bytes();
+    let mut out = Vec::with_capacity(64 + pixels.len());
+    out.extend_from_slice(FRAME_CACHE_MAGIC);
+    out.extend_from_slice(&FRAME_CACHE_FORMAT.to_le_bytes());
+    out.extend_from_slice(&(version.len() as u16).to_le_bytes());
+    out.extend_from_slice(version);
+    out.extend_from_slice(&sig.to_le_bytes());
+    out.extend_from_slice(&width.to_le_bytes());
+    out.extend_from_slice(&height.to_le_bytes());
+    out.extend_from_slice(&(hits.len() as u32).to_le_bytes());
+    for hit in hits {
+        let id = hit.id.as_bytes();
+        out.extend_from_slice(&(id.len() as u16).to_le_bytes());
+        out.extend_from_slice(id);
+        for value in [hit.x, hit.y, hit.w, hit.h] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&(pixels.len() as u32).to_le_bytes());
+    out.extend_from_slice(pixels);
+    out
+}
+
+fn decode_frame(bytes: &[u8]) -> Option<CachedFrame> {
+    fn take<'a>(bytes: &'a [u8], at: &mut usize, n: usize) -> Option<&'a [u8]> {
+        let end = at.checked_add(n)?;
+        if end > bytes.len() {
+            return None;
+        }
+        let slice = &bytes[*at..end];
+        *at = end;
+        Some(slice)
+    }
+    fn u16_at(bytes: &[u8], at: &mut usize) -> Option<u16> {
+        Some(u16::from_le_bytes(take(bytes, at, 2)?.try_into().ok()?))
+    }
+    fn u32_at(bytes: &[u8], at: &mut usize) -> Option<u32> {
+        Some(u32::from_le_bytes(take(bytes, at, 4)?.try_into().ok()?))
+    }
+    fn u64_at(bytes: &[u8], at: &mut usize) -> Option<u64> {
+        Some(u64::from_le_bytes(take(bytes, at, 8)?.try_into().ok()?))
+    }
+    fn f64_at(bytes: &[u8], at: &mut usize) -> Option<f64> {
+        Some(f64::from_le_bytes(take(bytes, at, 8)?.try_into().ok()?))
+    }
+    let mut at = 0usize;
+    if take(bytes, &mut at, 7)? != FRAME_CACHE_MAGIC {
+        return None;
+    }
+    if u32_at(bytes, &mut at)? != FRAME_CACHE_FORMAT {
+        return None;
+    }
+    let version_len = u16_at(bytes, &mut at)? as usize;
+    let version = take(bytes, &mut at, version_len)?;
+    if version != env!("VOV_RELEASE_VERSION").as_bytes() {
+        return None;
+    }
+    let sig = u64_at(bytes, &mut at)?;
+    let width = u32_at(bytes, &mut at)?;
+    let height = u32_at(bytes, &mut at)?;
+    if width == 0 || height == 0 || width > 4096 || height > 1024 {
+        return None;
+    }
+    let hit_count = u32_at(bytes, &mut at)?;
+    if hit_count > 64 {
+        return None;
+    }
+    let mut hits = Vec::with_capacity(hit_count as usize);
+    for _ in 0..hit_count {
+        let id_len = u16_at(bytes, &mut at)? as usize;
+        if id_len > 256 {
+            return None;
+        }
+        let id = String::from_utf8(take(bytes, &mut at, id_len)?.to_vec()).ok()?;
+        hits.push(BandHit {
+            id,
+            x: f64_at(bytes, &mut at)?,
+            y: f64_at(bytes, &mut at)?,
+            w: f64_at(bytes, &mut at)?,
+            h: f64_at(bytes, &mut at)?,
+        });
+    }
+    let pixels_len = u32_at(bytes, &mut at)? as usize;
+    let expected = width as usize * height as usize * 4;
+    if pixels_len != expected {
+        return None;
+    }
+    let pixels = take(bytes, &mut at, pixels_len)?.to_vec();
+    if at != bytes.len() {
+        return None;
+    }
+    Some(CachedFrame {
+        sig,
+        width,
+        height,
+        pixels,
+        hits,
+    })
+}
+
+/// Read the one saved frame once per process. A miss is remembered too, so a
+/// cold process does not re-read the file on every paint.
+fn disk_cache_lookup(sig: u64, width: u32, height: u32) -> Option<CachedFrame> {
+    let mut slot = DISK_FRAME.lock().ok()?;
+    if slot.is_none() {
+        let loaded = frame_cache_path()
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|bytes| decode_frame(&bytes));
+        *slot = Some(loaded);
+    }
+    slot.as_ref()
+        .and_then(|frame| frame.as_ref())
+        .filter(|frame| frame.sig == sig && frame.width == width && frame.height == height)
+        .cloned()
+}
+
+/// Save the frame after a real render, off the paint path. Skipped when the
+/// same fingerprint was already written this run.
+fn persist_frame(sig: u64, width: u32, height: u32, pixels: &[u8], hits: &[BandHit]) {
+    let digest = frame_digest(sig, width, height);
+    if LAST_PERSISTED.swap(digest, Ordering::AcqRel) == digest {
+        return;
+    }
+    let Some(path) = frame_cache_path() else { return };
+    let bytes = encode_frame(sig, width, height, pixels, hits);
+    std::thread::spawn(move || {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+        if std::fs::write(&tmp, &bytes).is_ok() {
+            if std::fs::rename(&tmp, &path).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+    });
+}
 
 fn taskbar_window() -> HWND {
     let class: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
@@ -646,6 +805,7 @@ fn place_band(index: i32, generation: u64) -> bool {
     };
     let hwnd = record.hwnd as HWND;
     let scale = scale_for_index(index);
+    let box_started = std::time::Instant::now();
     let target = match band_box(
         index,
         &record.side,
@@ -711,6 +871,7 @@ fn place_band(index: i32, generation: u64) -> bool {
             return false;
         }
     };
+    let box_us = box_started.elapsed().as_micros();
     update_state(generation, |record| {
         record.hidden_for_space = false;
         record.miss_since = None;
@@ -737,7 +898,15 @@ fn place_band(index: i32, generation: u64) -> bool {
         // Opening a taskbar flyout raises Shell_TrayWnd above every third-party
         // topmost overlay. Geometry alone would never notice, which is how the
         // chips stayed hidden in image 1 until the next layout change.
+        let keep_started = std::time::Instant::now();
         keep_above_taskbar(hwnd, taskbar_window_for(index));
+        if debug_on() {
+            trace(&format!(
+                "place-timing: idx={index} box={box_us}us keep={}us total={}us",
+                keep_started.elapsed().as_micros(),
+                box_started.elapsed().as_micros()
+            ));
+        }
         return false;
     }
     unsafe {
@@ -950,23 +1119,34 @@ pub(crate) fn start_raise_burst() {
     });
 }
 
-/// Start the one placement watchdog: every 500 ms on the event loop, put every
+/// Start the one placement watchdog: every 2 s on its own thread, put every
 /// band back on its contract box and re-assert its z-order. A new app button
 /// narrows the free strip, Explorer can move the window on any taskbar click,
 /// and an owned band is destroyed when Explorer restarts; this is the cheap net
 /// under all of them. It exits with the process.
+///
+/// Fullscreen transitions do not depend on this timer: the WinEvent watcher
+/// hides and restores the band in one frame. The old 500 ms tick posted an
+/// event-loop job twice a second even when the taskbar had not moved, which made
+/// it the largest idle cost in the whole process.
 pub(crate) fn start_watch(app: &AppHandle) {
     if WATCHING.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(500));
-        let handle = app.clone();
-        let for_job = app.clone();
-        let _ = app.run_on_main_thread(move || relayout(&for_job));
-        drop(handle);
-    });
+    let spawned = std::thread::Builder::new()
+        .name("vov-band-watch".into())
+        .spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(2000));
+            // Runs on this thread, not on Tauri's event loop: the geometry
+            // check is pure Win32 + state, and posting it to the UI thread woke
+            // the loop up twice a second for no gain. Only an actual geometry
+            // change posts a repaint back to the loop.
+            relayout(&app);
+        });
+    if let Err(error) = spawned {
+        eprintln!("E_BAND: placement watchdog failed to start: {error}");
+    }
 }
 
 /// Hide every band this instant, without deciding anything.
@@ -1051,13 +1231,22 @@ pub(crate) fn relayout(app: &AppHandle) {
                 .collect()
         })
         .unwrap_or_default();
+    let mut repaint: Vec<i32> = Vec::new();
     for (index, generation) in bands {
         if place_band(index, generation) {
             // A band that was hidden for space has to upload again the moment it
             // is shown: the layered surface may have been resized or the frame
             // may belong to an older geometry.
-            paint_index(app, index, true);
+            repaint.push(index);
         }
+    }
+    if !repaint.is_empty() {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            for index in repaint {
+                paint_index(&handle, index, true);
+            }
+        });
     }
 }
 
@@ -1151,6 +1340,22 @@ pub(crate) fn width_dip() -> Option<f64> {
         .ok()
         .and_then(|records| records.first().map(|record| record.width_dip))
         .filter(|width| width.is_finite() && *width > 0.0)
+}
+
+/// Bumped whenever a band frame reaches the screen (hits may have moved).
+static SURFACE_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn surface_epoch() -> u64 {
+    SURFACE_EPOCH.load(Ordering::Relaxed)
+}
+
+/// The pointer in screen pixels. One Win32 call, no allocation.
+pub(crate) fn cursor_pos() -> (i32, i32) {
+    let mut point: POINT = unsafe { std::mem::zeroed() };
+    if unsafe { GetCursorPos(&mut point) } == 0 {
+        return (i32::MIN, i32::MIN);
+    }
+    (point.x, point.y)
 }
 
 /// True while at least one band has chip rectangles the pointer can land on.
@@ -1435,6 +1640,7 @@ fn upload(hwnd: HWND, pixels: &[u8], width: u32, height: u32, reuse: bool) -> Re
             )
         };
         result = if ok != 0 {
+            SURFACE_EPOCH.fetch_add(1, Ordering::Relaxed);
             Ok(())
         } else {
             Err(format!(
@@ -1958,16 +2164,33 @@ fn paint_record(snapshot: &Snapshot, record: &BandState, force: bool) {
         ));
     }
 
-    let cached = if cache_enabled() {
+    let memory_cached = if cache_enabled() {
         CACHE.lock().ok().and_then(|cache| {
             cache.as_ref().and_then(|cached| {
                 if cached.sig == sig && cached.width == width && cached.height == height {
-                    Some((cached.pixels.clone(), cached.hits.clone()))
+                    Some(cached.clone())
                 } else {
                     None
                 }
             })
         })
+    } else {
+        None
+    };
+    let cached = if let Some(frame) = memory_cached {
+        Some((frame.pixels, frame.hits))
+    } else if cache_enabled() {
+        // First paint of this process: the same frame saved by the last launch
+        // is still valid when the fingerprint matches.
+        match disk_cache_lookup(sig, width, height) {
+            Some(frame) => {
+                if let Ok(mut cache) = CACHE.lock() {
+                    *cache = Some(frame.clone());
+                }
+                Some((frame.pixels, frame.hits))
+            }
+            None => None,
+        }
     } else {
         None
     };
@@ -2015,6 +2238,7 @@ fn paint_record(snapshot: &Snapshot, record: &BandState, force: bool) {
                         hits: frame.hits.clone(),
                     });
                 }
+                persist_frame(sig, frame.width, frame.height, &frame.pixels, &frame.hits);
             }
             note_painted(record.generation, &model, &frame.hits);
             if debug_on() {

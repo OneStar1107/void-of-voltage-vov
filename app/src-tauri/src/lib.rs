@@ -186,9 +186,29 @@ pub fn apply_surfaces(app: &tauri::AppHandle, snapshot: &vov_core::Snapshot) {
     } else if !taskbar::present(app)
         || taskbar::bands_mismatch(app, &snapshot.prefs.display_target)
     {
-        // A preference change (dual screen, surfaces) can add or remove hosts;
-        // setup is idempotent and closes the extras itself.
-        spawn_taskbar_host(app.clone(), snapshot.prefs.display_target.clone());
+        // Setup already runs on the event loop: attach the band right here
+        // instead of posting a job to a retry thread and waiting for the next
+        // loop turn (that hand-off was 15-20 ms of the first-frame time). The
+        // threaded path stays for calls from anywhere else and as the fallback
+        // when Explorer's taskbar is not ready yet.
+        if crate::is_main_thread() && crate::uiop::stall_ms() == 0 {
+            crate::boot::mark("band-attach-try:0");
+            match taskbar::setup(app, &snapshot.prefs.display_target) {
+                Ok(()) => {
+                    crate::boot::mark("band-attached");
+                    crate::note_band_attached();
+                    taskbar::ensure_click_hook(app);
+                }
+                Err(error) => {
+                    eprintln!("E_TASKBAR: direct attach failed, retrying: {error}");
+                    spawn_taskbar_host(app.clone(), snapshot.prefs.display_target.clone());
+                }
+            }
+        } else {
+            // A preference change (dual screen, surfaces) can add or remove hosts;
+            // setup is idempotent and closes the extras itself.
+            spawn_taskbar_host(app.clone(), snapshot.prefs.display_target.clone());
+        }
     }
 }
 
@@ -319,6 +339,14 @@ fn apply_cli() {
             // Verification hook: keep the panel visible after it loses focus so a
             // terminal can screenshot the real window (see panel::build_now).
             std::env::set_var("VOV_PANEL_STICKY", "1");
+        } else if let Some(value) = argument.strip_prefix("--panel-open-after=") {
+            // Verification hook: open the panel this many ms after setup, so the
+            // warm (prebuilt) open latency can be timed with boot marks.
+            std::env::set_var("VOV_PANEL_OPEN_AFTER", value);
+        } else if let Some(value) = argument.strip_prefix("--settings-open-after=") {
+            // Verification hook: open settings this many ms after setup, so the
+            // hidden-prewarmed open latency can be timed with boot marks.
+            std::env::set_var("VOV_SETTINGS_OPEN_AFTER", value);
         } else if argument == "--boot-trace" {
             // Verification hook: write the startup milestones to
             // %LOCALAPPDATA%\VOV\boot.log so a cold start has numbers, not a
@@ -917,6 +945,36 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
 
+            if let Ok(value) = std::env::var("VOV_PANEL_OPEN_AFTER") {
+                if let Ok(ms) = value.parse::<u64>() {
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(ms));
+                        let target = handle.clone();
+                        let _ = handle.run_on_main_thread(move || {
+                            crate::boot::mark("panel-open-fired");
+                            if let Err(error) = crate::panel::show(&target) {
+                                eprintln!("{error}");
+                            }
+                        });
+                    });
+                }
+            }
+            if let Ok(value) = std::env::var("VOV_SETTINGS_OPEN_AFTER") {
+                if let Ok(ms) = value.parse::<u64>() {
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(ms));
+                        let target = handle.clone();
+                        let _ = handle.run_on_main_thread(move || {
+                            crate::boot::mark("settings-open-fired");
+                            if let Err(error) = crate::panel::open_settings(&target) {
+                                eprintln!("{error}");
+                            }
+                        });
+                    });
+                }
+            }
             if let Ok(value) = std::env::var("VOV_SHOW_PANEL") {
                 let skin = if value.is_empty() || value == "1" {
                     "void"

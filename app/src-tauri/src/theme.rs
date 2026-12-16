@@ -111,9 +111,14 @@ static DEVICE_NOTIFY: AtomicIsize = AtomicIsize::new(0);
 enum DeviceEvent {
     /// A HID interface arrived: read now, and again while it boots.
     Arrived,
-    /// An interface left, or the node tree changed in a way Windows did not
-    /// itemise (DBT_DEVNODES_CHANGED is all a window gets without a
-    /// registration). One read is enough.
+    /// A HID interface left: re-enumerate so its row stops claiming to be
+    /// online.
+    Removed,
+    /// The node tree changed in a way Windows did not itemise, or the AC/battery
+    /// state flipped. DBT_DEVNODES_CHANGED fires for all sorts of unrelated
+    /// software nodes (Bluetooth housekeeping, phone beacons, ...), so this is
+    /// served by the lightweight direct read: a full enumeration here used to
+    /// cost ~600 ms several times a minute.
     Changed,
     /// The machine resumed from sleep: every persisted reading is stale.
     Resumed,
@@ -181,7 +186,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         let event = wp as u32;
         if event == DBT_DEVICEARRIVAL {
             signal(DeviceEvent::Arrived);
-        } else if event == DBT_DEVICEREMOVECOMPLETE || event == DBT_DEVNODES_CHANGED {
+        } else if event == DBT_DEVICEREMOVECOMPLETE {
+            signal(DeviceEvent::Removed);
+        } else if event == DBT_DEVNODES_CHANGED {
             signal(DeviceEvent::Changed);
         }
     }
@@ -307,17 +314,26 @@ fn spawn_device_worker(app: AppHandle) {
     std::thread::spawn(move || {
         while let Ok(first) = receiver.recv() {
             let mut arrival = first == DeviceEvent::Arrived;
+            let mut full = matches!(first, DeviceEvent::Arrived | DeviceEvent::Removed | DeviceEvent::Resumed);
             std::thread::sleep(std::time::Duration::from_millis(EVENT_DEBOUNCE_MS));
             // Drain the rest of the burst; the scan that follows sees the final
             // state and the burst costs one read, not one read per message.
             while let Ok(event) = receiver.try_recv() {
                 arrival |= event == DeviceEvent::Arrived;
+                full |= matches!(event, DeviceEvent::Arrived | DeviceEvent::Removed | DeviceEvent::Resumed);
             }
             // A full scan takes hundreds of milliseconds and may miss the first
             // answer while the endpoint is still coming up. The targeted probe
             // starts immediately and retries a few times, so the T7 GT changes
             // state on the first packet instead of on the scan ladder.
             crate::probe::kick_transition(&app);
+            if !full {
+                // A generic node-tree change (or an AC flip): re-read the rows
+                // we know directly instead of re-enumerating every HID
+                // collection and walking every vendor protocol again.
+                read_tick(&app);
+                continue;
+            }
             read_now(&app);
             if !arrival {
                 continue;
@@ -333,7 +349,14 @@ fn spawn_device_worker(app: AppHandle) {
                     offset.saturating_sub(elapsed),
                 ));
                 elapsed = offset;
-                read_now(&app);
+                // The device that just arrived can take a second or two to
+                // answer: keep the two prompt full scans, then poll the known
+                // rows directly. Six full scans per plug were ~3.6 s of CPU.
+                if wakes <= 2 {
+                    read_now(&app);
+                } else {
+                    read_tick(&app);
+                }
             }
         }
     });
@@ -346,6 +369,14 @@ fn read_now(app: &AppHandle) {
     match crate::probe::refresh_now(app) {
         Ok(_) => crate::refresh::mark_read(),
         Err(error) => eprintln!("E_DEVICE: read after a device change failed: {error}"),
+    }
+}
+
+/// The light read for events that do not need re-enumeration.
+fn read_tick(app: &AppHandle) {
+    match crate::probe::refresh_tick(app) {
+        Ok(()) => crate::refresh::mark_read(),
+        Err(error) => eprintln!("E_DEVICE: light read after a device change failed: {error}"),
     }
 }
 

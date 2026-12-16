@@ -3249,9 +3249,18 @@ fn run_adapter_rules(
 }
 pub fn scan() -> Scan {
     let started = Instant::now();
+    let scan_trace = std::env::var_os("VOV_SCAN_TRACE").is_some();
+    macro_rules! scan_lap {
+        ($name:expr) => {
+            if scan_trace {
+                eprintln!("scan-lap {:<14} total={}ms", $name, started.elapsed().as_millis());
+            }
+        };
+    }
     let mut devices = Vec::new();
     let mut errors = Vec::new();
     let collections = hid::list();
+    scan_lap!("list");
     // Passive Rapoo readers keep a read-only handle between scans so pushed
     // reports queued by Windows are not lost; close handles whose collection
     // is no longer enumerated.
@@ -3356,12 +3365,22 @@ pub fn scan() -> Scan {
         // One bounded re-poll: FF AA means the paired device dozed off, and a
         // second read right after usually still answers FF AA. The scan has to
         // stay fast enough for the 立即刷新 button, so this is 1 retry, not the
-        // 3s/5s/10s ladder the polling loop would use.
-        let mut answer = converse(&mut driver, info, 500);
-        if answer.is_err() {
-            std::thread::sleep(std::time::Duration::from_millis(300));
+        // 3s/5s/10s ladder the polling loop would use. A sleeping channel is the
+        // slow case here: the old 500 ms + 300 ms + 500 ms worst case cost ~1.3 s
+        // per silent channel, and the periodic read runs the whole scan again
+        // every minute. The quick reader already uses 220 ms for the same
+        // protocol; 300 ms per try and a 150 ms gap keep a real answer inside
+        // budget while cutting a silent channel's wait in half.
+        let mut answer = converse(&mut driver, info, 300);
+        // Only a device that actually answered (the FF AA pair / a frame with
+        // no level) is worth a second try: it was awake for an instant. A
+        // channel that simply timed out is asleep or unplugged, and polling it
+        // again only doubles the wait - this was ~600 ms of every minute's read.
+        let retry = matches!(&answer, Err(error) if error.contains("FF AA") || error.contains("no battery level"));
+        if retry {
+            std::thread::sleep(std::time::Duration::from_millis(150));
             driver = asus_omni::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
-            answer = converse(&mut driver, info, 500);
+            answer = converse(&mut driver, info, 300);
         }
         match answer {
             Ok(reading) => devices.push(Candidate {
@@ -3427,6 +3446,7 @@ pub fn scan() -> Scan {
         consumed.insert(info.path.clone());
     }
 
+    scan_lap!("asus");
     // 2. XIBERIA T7 headset: 36F9:F009 on 0xFF90 answers `55 10 01 00` and
     //    36F9:F008 on 0xFF00 answers the legacy `55 65 00`. The GT takes up to
     //    ~290 ms because the query crosses the 2.4 GHz link, so it gets a 900 ms
@@ -3513,6 +3533,7 @@ pub fn scan() -> Scan {
         consumed.insert(info.path.clone());
     }
 
+    scan_lap!("xiberia");
     // 2.05 XIBERIA / CROCIRIS X7 series mice. The 8K 2.4G receiver (36F9:AA20)
     //      serves X7, X7 Pro Max and X7 Ultra Max; AA22 serves X7S; the wired
     //      product ids are AA10/AA21/AA23/AA25 and FFFF is the generic wireless
@@ -3667,6 +3688,7 @@ pub fn scan() -> Scan {
         consumed.insert(info.path.clone());
     }
 
+    scan_lap!("before-hidpp");
     // 3. Logitech HID++ endpoints. Each physical receiver/cable/headset device is
     //    one endpoint: the long collection (0xFF00:0002, 20-byte reports) carries
     //    the 2.0 requests and the short collection of the same interface
@@ -3790,6 +3812,7 @@ pub fn scan() -> Scan {
         });
     }
 
+    scan_lap!("hidpp");
     // 3.5 Standard HID Battery Strength (Generic Device Controls 0x0006/0x0020).
     //    Any collection that declares the field can be read without a vendor
     //    table, so keyboards and mice from brands with no protocol support still
@@ -3849,6 +3872,7 @@ pub fn scan() -> Scan {
         }
     }
 
+    scan_lap!("standard-hid");
     // 3.55 CompX 17-byte protocol (exact VID:PID table in app/data/compx.json).
     //     Read-only query 08 04, answer 08/09 04 + level at byte 6 + charge flag.
     for entry in vov_core::protocols::compx::devices() {
@@ -7767,6 +7791,7 @@ pub fn scan() -> Scan {
     //    currently disconnected is the stale duplicate of the receiver row.
     let devices = merge_transports(devices);
 
+    scan_lap!("end-return");
     Scan {
         devices,
         errors,

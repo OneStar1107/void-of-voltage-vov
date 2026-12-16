@@ -601,8 +601,20 @@ pub fn start(app: &AppHandle) {
 }
 
 fn watch(app: AppHandle) {
+    let mut last_cursor: Option<(i32, i32)> = None;
+    let mut last_epoch = 0u64;
     loop {
         std::thread::sleep(RECONCILE_TICK);
+        let cursor = crate::band_host::cursor_pos();
+        let epoch = crate::band_host::surface_epoch();
+        // No label showing, pointer resting on the same pixel, band not
+        // repainted: nothing can have changed under the pointer. The old loop
+        // still ran a full hit test twice a second in that state.
+        if !is_visible() && Some(cursor) == last_cursor && epoch == last_epoch {
+            continue;
+        }
+        last_cursor = Some(cursor);
+        last_epoch = epoch;
         reconcile(&app);
     }
 }

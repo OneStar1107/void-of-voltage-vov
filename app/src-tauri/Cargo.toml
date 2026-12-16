@@ -1,6 +1,6 @@
 [package]
 name = "vov"
-version = "0.12.3"
+version = "0.12.4"
 edition = "2021"
 description = "Void Of Voltage - read-only peripheral battery for Windows (M1 data layer)"
 license = "GPL-3.0-only"
@@ -12,7 +12,7 @@ build = "build.rs"
 # while the release the user asked for is 0.9.1.4. Both build scripts read this
 # value, and it is what the About page and the updater compare.
 [package.metadata]
-release-version = "0.12.3"
+release-version = "0.12.4"
 
 [workspace]
 members = ["crates/vov-core", "crates/vov-hid", "crates/vov-hidprobe", "crates/vov-band"]
@@ -41,3 +41,11 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Wind
 # sampler in src/apps_edge.rs runs on its own MTA thread and never blocks the UI.
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Accessibility"] }
 winreg = "0.56"
+
+[profile.release]
+# Smaller binary and faster start: one codegen unit + thin LTO let the linker
+# drop unreachable code across crates, and stripping symbols removes debug
+# sections that only bloat the file Windows has to page in at login.
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

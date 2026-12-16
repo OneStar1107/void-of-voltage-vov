@@ -77,6 +77,14 @@ pub fn start_idle_watch(app: &AppHandle) {
             .map(Duration::from_secs)
             .unwrap_or(PANEL_IDLE_CLOSE);
         loop {
+            // Nothing hidden: there is no deadline to watch, so do not wake the
+            // thread once a second for the whole session. 5 s granularity costs
+            // nothing on an 8 s trim / 60 s close deadline.
+            if hidden_since().is_none() {
+                trimmed = false;
+                std::thread::sleep(Duration::from_millis(5000));
+                continue;
+            }
             std::thread::sleep(Duration::from_millis(1000));
             let Some(since) = hidden_since() else {
                 trimmed = false;
@@ -336,6 +344,7 @@ fn show_label(
     anchor_cursor: bool,
     anchor_x: Option<i32>,
 ) -> Result<(), String> {
+    crate::boot::mark_t("panel-show-request");
     let Some(window) = app.get_webview_window(label) else {
         // Panels are built on demand: four hidden webviews used to cost a
         // renderer each before the first click. The build and the show are
@@ -352,6 +361,7 @@ fn show_label(
             match build_now(app, skin) {
                 Ok(window) => {
                     let _ = present_window(app, &window, anchor_cursor, anchor_x);
+                    crate::boot::mark_t("panel-show-presented");
                     if let Some(id) = focus.clone() {
                         let _ = app.emit("vov://panel-focus", id);
                     }
@@ -364,6 +374,7 @@ fn show_label(
     };
     ensure_auto_hide(&window);
     present_window(app, &window, anchor_cursor, anchor_x)?;
+    crate::boot::mark_t("panel-show-presented");
     if let Some(id) = LAST_FOCUS.lock().ok().and_then(|value| value.clone()) {
         let _ = app.emit("vov://panel-focus", id);
     }

@@ -23,6 +23,85 @@ pub const WM_INPUT: u32 = 0x00FF;
 type Key = (u16, u16, &'static str);
 static LAST_NUDGE: AtomicU64 = AtomicU64::new(0);
 static RECENT: OnceLock<Mutex<HashMap<Key, u64>>> = OnceLock::new();
+/// The last RAW device handle and the identity it resolved to. A mouse that
+/// moves at 1000 Hz delivers every packet with the same handle; caching the
+/// identity here keeps the hot path to one atomic read instead of a
+/// GetRawInputDeviceInfoW call plus a hash-map lock per packet.
+static IDENT_HANDLE: AtomicU64 = AtomicU64::new(0);
+static IDENT_PACKED: AtomicU64 = AtomicU64::new(0);
+static IDENT_CACHE: OnceLock<Mutex<HashMap<usize, (u16, u16, &'static str)>>> = OnceLock::new();
+/// Same-device events inside this window share one map write. Lookups care
+/// about a 5 s "recently used" window, so 40 ms resolution loses nothing.
+const RECORD_EVERY_MS: u64 = 40;
+/// One nudge per 250 ms is plenty for the wake watcher; 100 ms was ten
+/// snapshot rebuilds a second while the pointer was moving.
+const NUDGE_EVERY_MS: u64 = 250;
+static LAST_RECORD_KEY: AtomicU64 = AtomicU64::new(0);
+static LAST_RECORD_AT: AtomicU64 = AtomicU64::new(0);
+
+fn kind_index(kind: &str) -> u64 {
+    match kind {
+        "mouse" => 0,
+        "keyboard" => 1,
+        _ => 2,
+    }
+}
+
+fn kind_from_index(value: u64) -> &'static str {
+    match value {
+        0 => "mouse",
+        1 => "keyboard",
+        _ => "hid",
+    }
+}
+
+fn pack_ident(vid: u16, pid: u16, kind: &str) -> u64 {
+    ((vid as u64) << 48) | ((pid as u64) << 16) | kind_index(kind)
+}
+
+fn unpack_ident(value: u64) -> (u16, u16, &'static str) {
+    (
+        ((value >> 48) & 0xFFFF) as u16,
+        ((value >> 16) & 0xFFFF) as u16,
+        kind_from_index(value & 0xFFFF),
+    )
+}
+
+fn pack_key(vid: u16, pid: u16, kind: &str) -> u64 {
+    (((vid as u64) << 32) | ((pid as u64) << 8) | kind_index(kind)) + 1
+}
+
+fn ident_cache() -> &'static Mutex<HashMap<usize, (u16, u16, &'static str)>> {
+    IDENT_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn identify_cached(device: HANDLE, raw_type: u32) -> (u16, u16, &'static str) {
+    let handle = device as usize;
+    if handle == 0 {
+        return identify(device, raw_type);
+    }
+    let handle64 = handle as u64;
+    if IDENT_HANDLE.load(Ordering::Relaxed) == handle64 {
+        return unpack_ident(IDENT_PACKED.load(Ordering::Relaxed));
+    }
+    if let Ok(map) = ident_cache().lock() {
+        if let Some(&id) = map.get(&handle) {
+            IDENT_PACKED.store(pack_ident(id.0, id.1, id.2), Ordering::Relaxed);
+            IDENT_HANDLE.store(handle64, Ordering::Relaxed);
+            return id;
+        }
+    }
+    let id = identify(device, raw_type);
+    if let Ok(mut map) = ident_cache().lock() {
+        if map.len() > 64 {
+            map.clear();
+        }
+        map.insert(handle, id);
+    }
+    IDENT_PACKED.store(pack_ident(id.0, id.1, id.2), Ordering::Relaxed);
+    IDENT_HANDLE.store(handle64, Ordering::Relaxed);
+    id
+}
 
 fn table() -> &'static Mutex<HashMap<Key, u64>> {
     RECENT.get_or_init(|| Mutex::new(HashMap::new()))
@@ -194,13 +273,22 @@ pub fn on_wm_input(lparam: LPARAM) {
     if got == u32::MAX {
         return;
     }
-    let (vid, pid, kind) = identify(header.hDevice, header.dwType);
+    let (vid, pid, kind) = identify_cached(header.hDevice, header.dwType);
     let at = now_ms();
-    record(vid, pid, kind, at);
+    // Coalesce a burst from one device into one map write; a switch to another
+    // device always writes immediately so per-device activity stays accurate.
+    let key = pack_key(vid, pid, kind);
+    let previous_key = LAST_RECORD_KEY.load(Ordering::Relaxed);
+    let previous_at = LAST_RECORD_AT.load(Ordering::Relaxed);
+    if key != previous_key || at.saturating_sub(previous_at) >= RECORD_EVERY_MS {
+        LAST_RECORD_KEY.store(key, Ordering::Relaxed);
+        LAST_RECORD_AT.store(at, Ordering::Relaxed);
+        record(vid, pid, kind, at);
+    }
     // Nudge the watcher out of its idle wait immediately (throttled so a stream
     // of mouse moves cannot flood the condvar). No coordinates/keys are stored.
     let last = LAST_NUDGE.load(Ordering::Relaxed);
-    if at.saturating_sub(last) >= 100 {
+    if at.saturating_sub(last) >= NUDGE_EVERY_MS {
         LAST_NUDGE.store(at, Ordering::Relaxed);
         crate::probe::notify_activity();
     }

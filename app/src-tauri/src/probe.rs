@@ -1110,8 +1110,13 @@ fn wait_for_activity_or_timeout(seen: &mut u64, ms: u64) {
 
 const CHARGE_GRACE_MS: u64 = 90_000;
 const CHARGE_TICK_MS: u64 = 60_000;
-const CHARGE_POLL_FAST_MS: u64 = 500;
-const CHARGE_POLL_SLOW_MS: u64 = 2_000;
+/// Charge-state probe cadence. Reading a HID channel is work on the device and
+/// on this process, so an idle charger-capable row is only checked every 15 s;
+/// a row the owner is actually using gets 2 s, and one that is really on power
+/// gets 1 s. Raw Input wakes the loop immediately, so first-touch response does
+/// not depend on these values.
+const CHARGE_POLL_FAST_MS: u64 = 2_000;
+const CHARGE_POLL_SLOW_MS: u64 = 15_000;
 const INPUT_MS: u64 = 10_000;
 /// Window within which a real input event on a device counts as "in use".
 const ACTIVITY_WINDOW_MS: u64 = 5_000;
@@ -1191,6 +1196,77 @@ fn apply_watched(app: &AppHandle, id: &str, provider: &str, sample: &vov_core::s
     applied
 }
 
+/// Periodic lightweight refresh used by the refresh timer.
+///
+/// It re-reads the rows VOV already knows through the sampler's direct routes
+/// instead of enumerating every HID collection and walking every vendor
+/// protocol again. With `refreshMin = 1` the old path ran a full ~650 ms scan
+/// each minute; that spike was the 0.7 %-1.1 % the owner saw in Task Manager.
+/// A full discovery still runs on start-up, on a manual refresh, and on device
+/// / power events.
+pub fn refresh_tick(app: &AppHandle) -> CmdResult<()> {
+    let started = std::time::Instant::now();
+    let mut sampler = vov_hid::sampler::Sampler::new();
+    let mut rows: Vec<(String, String)> = Vec::new();
+    {
+        let state = app.state::<AppState>();
+        let Ok(store) = state.store.lock() else {
+            return Err("E_STATE_LOCK: state lock poisoned".to_string());
+        };
+        let Ok(snapshot) = store.snapshot() else {
+            return Err("E_SNAPSHOT: cannot read state".to_string());
+        };
+        for view in &snapshot.devices {
+            if view.device.trust == "estimated" || view.device.hidden || view.device.asleep {
+                continue;
+            }
+            let caps = vov_hid::sampler::capabilities_for(&view.device);
+            let address = if caps.bluetooth_gatt {
+                bluetooth_address(&view.device.name.zh)
+            } else {
+                None
+            };
+            sampler.upsert(vov_hid::sampler::Route::from_device(&view.device, address));
+            rows.push((view.device.id.clone(), view.device.provider.clone()));
+        }
+    }
+    let mut read = 0usize;
+    let mut changed_any = false;
+    for (id, provider) in &rows {
+        let Some(sample) = sampler.poll(id, vov_hid::sampler::PollMode::Normal) else {
+            continue;
+        };
+        read += 1;
+        if let Some(applied) = apply_watched(app, id, provider, &sample) {
+            if applied.changed {
+                changed_any = true;
+            }
+        }
+    }
+    let elapsed = started.elapsed().as_millis() as i64;
+    let log_state = app.state::<AppState>();
+    if let Ok(mut store) = log_state.store.lock() {
+        let _ = store.record_read(elapsed);
+        let zh = format!("定时刷新：{read} 台直接读取 · {elapsed}ms");
+        let en = format!("Scheduled refresh: {read} devices read directly · {elapsed}ms");
+        let _ = store.add_log("read", &zh, &en);
+    }
+    drop(log_state);
+    if changed_any {
+        let snapshot = {
+            let state = app.state::<AppState>();
+            state.store.lock().ok().and_then(|store| store.snapshot().ok())
+        };
+        if let Some(snapshot) = snapshot {
+            let _ = app.emit("vov://state", &snapshot);
+            crate::band_host::refresh(app);
+            crate::tray::refresh(app, &snapshot);
+            crate::notify::after_read(app, &snapshot);
+        }
+    }
+    Ok(())
+}
+
 pub fn watch_wake(app: AppHandle) {
     if WATCHING.swap(true, Ordering::SeqCst) {
         return;
@@ -1198,6 +1274,9 @@ pub fn watch_wake(app: AppHandle) {
     std::thread::spawn(move || {
         let mut grace: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         let mut last_force: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        // Last real poll per row. Activity nudges wake the loop at 4 Hz; without
+        // this gate every wake-up would also re-read every warm HID channel.
+        let mut last_poll: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         let mut last_wait = 0u64;
         let mut last_charge_tick = 0u64;
         let mut sampler = vov_hid::sampler::Sampler::new();
@@ -1330,17 +1409,33 @@ pub fn watch_wake(app: AppHandle) {
                 if row.connecting {
                     has_connecting_work = true;
                 }
-                let mode = if row.caps.bluetooth_gatt && (row.asleep || active_recent) {
+                let force = row.caps.bluetooth_gatt && (row.asleep || active_recent);
+                let mode = if force {
                     vov_hid::sampler::PollMode::Force
                 } else {
                     vov_hid::sampler::PollMode::Normal
                 };
+                let gap = if force {
+                    ACTIVITY_REREAD_MS
+                } else if has_on_power {
+                    1_000
+                } else if activity_at.is_some() {
+                    CHARGE_POLL_FAST_MS
+                } else {
+                    CHARGE_POLL_SLOW_MS
+                };
+                if let Some(at) = last_poll.get(&row.id) {
+                    if now.saturating_sub(*at) < gap {
+                        continue;
+                    }
+                }
                 if mode == vov_hid::sampler::PollMode::Force {
                     let last = last_force.get(&row.id).copied().unwrap_or(0);
                     if last > 0 && now.saturating_sub(last) < ACTIVITY_REREAD_MS {
                         continue;
                     }
                 }
+                last_poll.insert(row.id.clone(), now);
                 let Some(sample) = sampler.poll(&row.id, mode) else { continue };
                 if mode == vov_hid::sampler::PollMode::Force {
                     last_force.insert(row.id.clone(), now);
@@ -1387,7 +1482,10 @@ pub fn watch_wake(app: AppHandle) {
                 }
             }
             let charge_wait = if has_on_power {
-                250
+                // A device that is genuinely on power is the one state whose
+                // level moves while the machine is idle. One second is still
+                // faster than any UI can show a 1 % step.
+                1_000
             } else if crate::taskbar::recent_input(INPUT_MS as i64) || has_activity {
                 CHARGE_POLL_FAST_MS
             } else {

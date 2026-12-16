@@ -11,16 +11,41 @@
 //! backs off while everything is asleep, and re-plans itself the moment a
 //! preference or a manual read touches the clock.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 
 use crate::AppState;
 
-/// Bumped by every reconfigure so a sleeping loop re-plans immediately.
-static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Bumped by every reconfigure so a sleeping loop re-plans immediately. The
+/// generation lives under one mutex with its condvar: a wake-up can never slip
+/// through the gap between "check the generation" and "go to sleep", and the
+/// loop sleeps until its real deadline instead of polling once a second.
+static WAKE: OnceLock<(Mutex<u64>, Condvar)> = OnceLock::new();
+
+fn wake() -> &'static (Mutex<u64>, Condvar) {
+    WAKE.get_or_init(|| (Mutex::new(0), Condvar::new()))
+}
+
+fn current_generation() -> u64 {
+    match wake().0.lock() {
+        Ok(generation) => *generation,
+        Err(poisoned) => *poisoned.into_inner(),
+    }
+}
+
+fn bump_generation() {
+    {
+        let (lock, condvar) = wake();
+        let mut generation = match lock.lock() {
+            Ok(generation) => generation,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *generation = generation.wrapping_add(1);
+        condvar.notify_all();
+    }
+}
 /// When the loop last finished a read. Seeded at startup so the first wait
 /// starts from "just read" instead of firing a second scan on top of the
 /// startup one.
@@ -43,30 +68,35 @@ pub fn start(app: &AppHandle) {
         return;
     }
     let handle = app.clone();
-    std::thread::spawn(move || {
-        mark_now();
-        loop {
-            let generation = GENERATION.load(Ordering::Acquire);
-            let wait = wait_for(&handle);
-            if !sleep_interruptible(wait, generation) {
-                continue;
+    if let Err(error) = std::thread::Builder::new()
+        .name("vov-refresh-clock".into())
+        .spawn(move || {
+            mark_now();
+            loop {
+                let generation = current_generation();
+                let wait = wait_for(&handle);
+                if !sleep_interruptible(wait, generation) {
+                    continue;
+                }
+                read_once(&handle);
             }
-            read_once(&handle);
-        }
-    });
+        })
+    {
+        eprintln!("E_REFRESH: timer thread failed to start: {error}");
+    }
 }
 
 /// A preference that changes the cadence (or a manual read) calls this: the
 /// sleeping loop wakes, recomputes and either reads now or waits the new span.
 pub fn reconfigure() {
-    GENERATION.fetch_add(1, Ordering::AcqRel);
+    bump_generation();
 }
 
 /// Called after a read that did not come from this loop (立即刷新, the tray menu,
 /// a probe): the next tick is measured from now, not from the previous one.
 pub fn mark_read() {
     mark_now();
-    GENERATION.fetch_add(1, Ordering::AcqRel);
+    bump_generation();
 }
 
 fn read_once(app: &AppHandle) {
@@ -79,7 +109,7 @@ fn read_once(app: &AppHandle) {
     }
     // A protocol read can wait on a sleeping device; nothing here touches the UI
     // thread, and the store lock is only taken after the scan is done.
-    if let Err(error) = crate::probe::refresh_now(app) {
+    if let Err(error) = crate::probe::refresh_tick(app) {
         eprintln!("E_REFRESH: {error}");
     }
     mark_now();
@@ -139,18 +169,33 @@ fn interval_secs(app: &AppHandle) -> u64 {
 }
 
 /// Sleep until the deadline, but give up early when the cadence changed.
+///
+/// Waits on the condvar for the whole remaining span: zero wake-ups while the
+/// timer counts down. A reconfigure bumps the generation under the same mutex,
+/// so the wake-up cannot be lost between the check and the wait.
 fn sleep_interruptible(wait: Duration, generation: u64) -> bool {
+    let (lock, condvar) = wake();
+    let mut current = match lock.lock() {
+        Ok(current) => current,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if *current != generation {
+        return false;
+    }
     let deadline = Instant::now() + wait;
     loop {
-        if GENERATION.load(Ordering::Acquire) != generation {
-            return false;
-        }
         let now = Instant::now();
         if now >= deadline {
             return true;
         }
-        // A coarse wake is enough: only a preference change has to interrupt it,
-        // and a second of latency there is invisible to the user.
-        std::thread::sleep((deadline - now).min(Duration::from_millis(1000)));
+        let remaining = deadline.saturating_duration_since(now);
+        let (next, _) = match condvar.wait_timeout(current, remaining) {
+            Ok(pair) => pair,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        current = next;
+        if *current != generation {
+            return false;
+        }
     }
 }
