@@ -16,14 +16,14 @@
 //!   page 0x18 request `00 AA 10 18 18 00 00 01`. First reply carries firmware
 //!   `45 0C 0A 80` at bytes 12..16, byte 24 == 2, level 1..=100 at byte 25,
 //!   byte 26 <= 1. Second reply must echo `55 10 18 18 00 00 01 00`.
-//!   Charging is unknown: byte 26 is not interpreted (X-Battery keeps it
-//!   unknown; myfinder treats it as charging; conservative reading is None).
+//!   Charging is unknown: byte 26 is not interpreted (公开协议资料 keeps it
+//!   unknown; 公开协议资料 treats it as charging; conservative reading is None).
 
 use super::{Error, Reading};
 
 pub const ID: &str = "aula-hfd";
 
-/// 2.4G dongles known to speak Sonix 20 01 on FF60:0061 (BatteryHub sonix.rs table,
+/// 2.4G dongles known to speak Sonix 20 01 on FF60:0061 (公开协议资料 sonix.rs table,
 /// public protocol facts). SKN Qinglong (362D:D028) is one of them; the rest
 /// broaden coverage to other brands sharing the Sonix receiver family.
 const SONIX_DONGLES: &[(u16, u16)] = &[

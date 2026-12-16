@@ -11,6 +11,39 @@
   <link rel="stylesheet" href="vov-skin-cards.css">
   <link rel="stylesheet" href="settings-aurora.css">
 <link rel="stylesheet" href="scroll-aurora.css">
+  <style>
+  /* per-device alert controls + 48h history */
+.sdev-tools{margin:0 0 8px;border:1px solid var(--line);border-radius:10px;background:#fbfbfd;color:var(--mut);font-size:11.5px;overflow:hidden;cursor:default}
+.a-sum{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px;padding:5px 9px 6px 43px}
+.a-summary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 11.5px/1.45 var(--sans);color:var(--mut2)}
+.a-expand{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 9px 9px 43px;border-top:1px solid var(--line);background:#fff}
+.a-sum .a-sumbtn{padding:3px 8px;font-size:11px}
+.a-devlow,.a-devalerts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.a-lab{color:var(--mut);font:500 11.5px/1.4 var(--sans)}
+  .sdev-tools input[type=number]{width:84px;height:26px;padding:0 7px;background:#fff;border:1px solid #8e8e96;border-radius:7px;color:var(--ink);font:500 12px/1 var(--sans);text-align:right;user-select:text}
+  .sdev-tools input[type=number]:focus{outline:2px solid var(--focus);outline-offset:2px;border-color:var(--focus)}
+  .sdev-tools .btn{padding:5px 9px;border-radius:7px;font-size:11px;line-height:1.2}
+  .sdev-tools .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .a-state{color:var(--mut2);font:500 11.5px/1.4 var(--sans)}
+  .a-toolmsg{flex-basis:100%;font:500 11.5px/1.5 var(--sans);color:var(--mut)}
+  .a-toolmsg.err{color:var(--bad)}
+  .a-toolmsg.ok{color:var(--ok)}
+  .a48-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+  .a48-head b{font:600 12px/1.4 var(--sans);color:var(--ink)}
+  .a48-meta{flex:1;min-width:0;font:500 11px/1.4 var(--sans);color:var(--mut2);text-align:right}
+  .a48-head .abtn{background:none;border:0;padding:0;color:var(--focus);font:600 11.5px/1.4 var(--sans)}
+  .a48-head .abtn:hover{text-decoration:underline}
+  .a48-head .abtn[disabled]{opacity:.45;cursor:not-allowed}
+  .a48-box{margin-top:6px;border:1px solid var(--line);border-radius:12px;padding:9px 10px 6px;background:#fcfcfe}
+  .a48-svg{display:block;width:100%;height:112px;overflow:visible}
+  .a48-svg .g{stroke:var(--line2);stroke-width:1}
+  .a48-svg .thr{stroke:#c47b00;stroke-width:1;stroke-dasharray:3 4;opacity:.8}
+  .a48-svg .bar{fill:rgba(110,139,255,.34)}
+  .a48-svg .bar.low{fill:rgba(210,47,39,.48)}
+  .a48-svg .ln{fill:none;stroke:var(--focus);stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+  .a48-axis{display:flex;justify-content:space-between;gap:8px;margin-top:4px;font:500 10.5px/1.4 var(--mono);color:var(--mut2)}
+  .a48-empty{min-height:92px;display:flex;align-items:center;justify-content:center;border:1px dashed var(--line2);border-radius:12px;margin-top:6px;color:var(--mut);font-size:12px;text-align:center;padding:10px;background:#fcfcfe}
+  </style>
 </head>
 <body>
   <div class="app">

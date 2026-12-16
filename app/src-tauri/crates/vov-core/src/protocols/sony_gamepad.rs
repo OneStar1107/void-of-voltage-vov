@@ -1,7 +1,7 @@
 //! Sony DualSense, DualSense Edge and DualShock 4 passive battery parsing.
 //!
 //! Protocol facts follow Linux's hid-playstation report layout, independently
-//! rechecked against the local myfinder and Octans references:
+//! rechecked against the local 公开协议资料 and 公开协议资料 references:
 //! - DualSense (054C:0CE6) and DualSense Edge (054C:0DF2):
 //!   USB input report 0x01 (64 B) carries status[0] at raw[53]; a full Bluetooth
 //!   input report 0x31 (78 B) carries it at raw[54] and ends with an IEEE

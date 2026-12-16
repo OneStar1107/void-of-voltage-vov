@@ -1,7 +1,7 @@
 //! Rapoo (VID 0x24AE) passive input families — zero-write listeners.
 //!
-//! Facts: myfinder `engine/providers/rapoo.py` + `rapoo_vt9.py` (verification
-//! grade C, not hardware-verified here), X-Battery `rapoo.rs` / `rapoo_vt3pro.rs`
+//! Facts: 公开协议资料 `engine/providers/rapoo.py` + `rapoo_vt9.py` (verification
+//! grade C, not hardware-verified here), 公开协议资料 `rapoo.rs` / `rapoo_vt3pro.rs`
 //! and `docs/research/myf-compat.json`. Three families push battery reports; no
 //! request is ever sent:
 //!
@@ -23,12 +23,12 @@
 //!
 //! Two active read-only families are registered after the passive rows:
 //!
-//! * R7 wired partners (official VT_nrf54L manifest pairs, Octans R7 rows):
+//! * R7 wired partners (official VT_nrf54L manifest pairs, 公开协议资料 R7 rows):
 //!   Input 0x07 on FF00:0002, read with a GET_INPUT_REPORT(7) snapshot first
 //!   (HidD_GetInputReport, zero writes) and the retained passive handle as
 //!   the fallback. Their wireless partners keep the existing passive rows.
-//! * GEN1_BA mice on FF00:000E (Octans `VAR_RAPOO_GEN1_BA`, 0x24AE:1851 from
-//!   X-Battery `rapoo_legacy.rs`, 0x24AE:1870 from `rapoo_office.rs`): one
+//! * GEN1_BA mice on FF00:000E (公开协议资料 `VAR_RAPOO_GEN1_BA`, 0x24AE:1851 from
+//!   公开协议资料 `rapoo_legacy.rs`, 0x24AE:1870 from `rapoo_office.rs`): one
 //!   read-only battery query `BA <target> AA ...` (32/33/64-byte output, no
 //!   settings, opcode 0xBA only), reply `BA 01 <state> <level>` or
 //!   `01 <state> <level>`, state 1 discharging / 2 charging. A pushed
@@ -110,7 +110,7 @@ const fn wired_r7(pid: u16, name: &'static str) -> Row {
     Row { vid: VID, pid, page: PAGE, usage: USAGE, name, family: Family::R7, kind: "mouse", conn: "usb" }
 }
 
-/// Exact VID:PID + collection rows. There is no wildcard PID here: the Octans
+/// Exact VID:PID + collection rows. There is no wildcard PID here: the 公开协议资料
 /// 24AE:FFFF row is deliberately not matched. The two keyboard collections
 /// are both listed; the IO layer tries them in order until one reports.
 pub const ROWS: &[Row] = &[
@@ -193,8 +193,8 @@ pub const ROWS: &[Row] = &[
     vt9(0x1601, USAGE, "Rapoo VT9 PRO"),
     vt9(0x1851, USAGE, "Rapoo VT9S"),
     vt9(0x185A, USAGE, "Rapoo VT9 PRO"),
-    // myfinder #1463 MT760 capture: FF00:0002 pushes 7-byte BB B0 .. LL;
-    // X-Battery rap oo_office.rs answers the active 0xBA query on FF00:000E.
+    // 公开协议资料 #1463 MT760 capture: FF00:0002 pushes 7-byte BB B0 .. LL;
+    // 公开协议资料 rap oo_office.rs answers the active 0xBA query on FF00:000E.
     vt9(0x1870, USAGE, "Rapoo MT760"),
     vt9(0x4405, USAGE, "Rapoo VT9 PRO"),
     // V700DIY-98 Long Battery Edition: 1924 2.4G receiver, 4824 USB cable.
@@ -203,7 +203,7 @@ pub const ROWS: &[Row] = &[
     keyboard(0x4824, USAGE, "usb"),
     keyboard(0x4824, KEYBOARD_USAGE, "usb"),
     // Wired partners of the 69 VT_nrf54L wireless manifests (official A HUB
-    // wireless/wired pairs, Octans VAR_RAPOO_MOUSE_R7 rows): FF00:0002 Input
+    // wireless/wired pairs, 公开协议资料 VAR_RAPOO_MOUSE_R7 rows): FF00:0002 Input
     // 0x07; the IO layer asks GET_INPUT_REPORT(7) first (zero writes).
     wired_r7(0x4610, "Rapoo VT0"), // 0x1410
     wired_r7(0x4611, "Rapoo VT3S"), // 0x1411
@@ -420,10 +420,10 @@ pub fn is_active(family: Family) -> bool {
 
 /// Build the single read-only GEN1_BA battery query for a collection's output
 /// report length. `output_len` is the Windows OutputReportByteLength
-/// (includes the report id); the layout comes from Octans
-/// `octans_proto_build_rapoo_gen1_ba` / `octans_proto_rapoo_gen1_target` and
-/// X-Battery `rapoo_legacy.rs` / `rapoo_office.rs`: `BA <target> AA` and
-/// zero padding. `retry` is Octans's second attempt: a non-wired receiver
+/// (includes the report id); the layout comes from 公开协议资料
+/// `公开协议资料_proto_build_rapoo_gen1_ba` / `公开协议资料_proto_rapoo_gen1_target` and
+/// 公开协议资料 `rapoo_legacy.rs` / `rapoo_office.rs`: `BA <target> AA` and
+/// zero padding. `retry` is 公开协议资料's second attempt: a non-wired receiver
 /// whose first target was 0xFF switches the routing byte to 0xA5.
 pub fn gen1_ba_request(pid: u16, output_len: usize, retry: bool) -> Option<Vec<u8>> {
     if !(32..=64).contains(&output_len) {
@@ -447,7 +447,7 @@ pub fn gen1_ba_request(pid: u16, output_len: usize, retry: bool) -> Option<Vec<u
 }
 
 /// Decode one R7 `07` frame: report id 0x07, optional Cybercafe 0xB0 byte
-/// before the body (Octans `octans_proto_parse_rapoo`, VAR_RAPOO_MOUSE_R7),
+/// before the body (公开协议资料 `公开协议资料_proto_parse_rapoo`, VAR_RAPOO_MOUSE_R7),
 /// state at body byte 6 (1 discharging, 2 charging, 3 full; anything else or
 /// level 0 is no measurement), level at body byte 7. This is the layout the
 /// wired R7 rows answer to GET_INPUT_REPORT(7) and the passive 0x07 push.
@@ -486,10 +486,10 @@ pub fn parse_r7(frame: &[u8]) -> Result<Reading, Error> {
     ))
 }
 
-/// Decode one GEN1_BA reply (Octans VAR_RAPOO_GEN1_BA branch):
+/// Decode one GEN1_BA reply (公开协议资料 VAR_RAPOO_GEN1_BA branch):
 /// `BA 01 <state> <level> ...` read from the input queue, or
 /// `01 <state> <level> ...` returned by HidD_GetInputReport (the Windows
-/// capture X-Battery's `rapoo_office.rs` / `rapoo_legacy.rs` describe); state
+/// capture 公开协议资料's `rapoo_office.rs` / `rapoo_legacy.rs` describe); state
 /// 1 is discharging, 2 charging, level 1..=100. A pushed `BB B0 ...` 7-byte
 /// status frame is accepted as the same reading. A busy reply (0x02) is not.
 pub fn parse_gen1_ba(frame: &[u8]) -> Result<Reading, Error> {
@@ -657,7 +657,7 @@ mod tests {
         let reading = parse_nrf54l(&[0x07, 0x10, 0x01, 0x40, 0x06, 0x40, 0x06, 0x01, 0x44]).unwrap();
         assert_eq!(reading.battery, 68);
         assert_eq!(reading.charging, Some(false));
-        // VT3S V2 at 10% (X-Battery #647 capture).
+        // VT3S V2 at 10% (公开协议资料 #647 capture).
         let v2 = [0x07, 0x20, 0x02, 0xB0, 0x04, 0xB0, 0x04, 0x01, 0x0A, 0x00, 0x03, 0x82, 0x00, 0x64, 0x46, 0x01, 0x02, 0x03, 0xB5];
         let reading = parse_nrf54l(&v2).unwrap();
         assert_eq!(reading.battery, 10);
@@ -670,7 +670,7 @@ mod tests {
         assert_eq!(parse_nrf54l(&frame07(95, 3)).unwrap().charging, Some(true));
         assert_eq!(parse_nrf54l(&frame07(95, 9)).unwrap().charging, None);
         // VT3 Max capture at 76% carries state 0: the level is real, charging
-        // is not established (myf keeps it; X-Battery rejects the state).
+        // is not established (myf keeps it; 公开协议资料 rejects the state).
         let vt3_max = [0x07, 0x20, 0x00, 0x20, 0x03, 0x20, 0x03, 0x00, 0x4C, 0x00, 0x03, 0x01, 0x01, 0x17, 0x46, 0x00, 0x00, 0x01, 0xB8];
         let reading = parse_nrf54l(&vt3_max).unwrap();
         assert_eq!(reading.battery, 76);
@@ -708,7 +708,7 @@ mod tests {
 
     #[test]
     fn keyboard_bd_capture_decodes_and_fallback_07_works() {
-        // HaloBattery capture `bd 01 00 07 00 46 00 01 54 ad cf 7d` at 84%.
+        // 公开协议资料 capture `bd 01 00 07 00 46 00 01 54 ad cf 7d` at 84%.
         let bd = [0xBD, 0x01, 0x00, 0x07, 0x00, 0x46, 0x00, 0x01, 0x54, 0xAD, 0xCF, 0x7D];
         let reading = parse_keyboard(&bd).unwrap();
         assert_eq!(reading.battery, 84);
@@ -743,24 +743,24 @@ mod tests {
 
     #[test]
     fn r7_frames_decode_with_and_without_the_cybercafe_b0_byte() {
-        // BatteryHub capture for VT3 Max Gen-2 on 24AE:1417: state 2 at byte 7,
+        // 公开协议资料 capture for VT3 Max Gen-2 on 24AE:1417: state 2 at byte 7,
         // level 0x19 at byte 8, link nibble 2 (cable).
         let wired = [0x07, 0x22, 0x03, 0x20, 0x03, 0x20, 0x03, 0x02, 0x19, 0x00, 0x04, 0x84, 0x00, 0x17, 0x46, 0x00, 0x02, 0x03, 0x00];
         let reading = parse_r7(&wired).unwrap();
         assert_eq!(reading.battery, 25);
         assert_eq!(reading.charging, Some(true));
-        // myfinder #120 VT3S capture: state 1, level 68%.
+        // 公开协议资料 #120 VT3S capture: state 1, level 68%.
         let reading = parse_r7(&[0x07, 0x10, 0x01, 0x40, 0x06, 0x40, 0x06, 0x01, 0x44]).unwrap();
         assert_eq!(reading.battery, 68);
         assert_eq!(reading.charging, Some(false));
         // State 3 is Full, treated as charging by the existing nRF54L mapping.
         assert_eq!(parse_r7(&frame07(80, 3)).unwrap().charging, Some(true));
-        // Octans: Cybercafe firmware inserts 0xB0 before the body.
+        // 公开协议资料: Cybercafe firmware inserts 0xB0 before the body.
         let cybercafe = [0x07, 0xB0, 0x10, 0x03, 0x20, 0x03, 0x20, 0x03, 0x01, 0x44, 0x00];
         let reading = parse_r7(&cybercafe).unwrap();
         assert_eq!(reading.battery, 68);
         assert_eq!(reading.charging, Some(false));
-        // Octans rejects state 0; VOV also never turns a zero level into 0%.
+        // 公开协议资料 rejects state 0; VOV also never turns a zero level into 0%.
         assert!(matches!(parse_r7(&frame07(76, 0)), Err(Error::NoReading(_))));
         assert!(matches!(parse_r7(&frame07(0, 1)), Err(Error::NoReading(_))));
         assert!(matches!(parse_r7(&frame07(101, 1)), Err(Error::OutOfRange(101))));
@@ -773,7 +773,7 @@ mod tests {
     }
 
     #[test]
-    fn gen1_ba_requests_use_the_octans_routing_byte_and_report_length() {
+    fn gen1_ba_requests_use_the_公开协议资料_routing_byte_and_report_length() {
         let req = gen1_ba_request(0x185A, 33, false).unwrap();
         assert_eq!(req.len(), 33);
         assert_eq!(&req[..3], &[0xBA, 0xA5, 0xAA]);
@@ -782,20 +782,20 @@ mod tests {
         assert_eq!(gen1_ba_request(0x186A, 64, false).unwrap()[1], 0xF7, "MT760 NL uses the RapooDevice F7 route");
         assert_eq!(gen1_ba_request(0x186B, 64, false).unwrap()[1], 0xA5);
         let office = gen1_ba_request(0x1870, 32, false).unwrap();
-        assert_eq!(office.len(), 32, "X-Battery rapoo_office.rs writes 32 bytes for 24AE:1870");
+        assert_eq!(office.len(), 32, "公开协议资料 rapoo_office.rs writes 32 bytes for 24AE:1870");
         assert_eq!(&office[..3], &[0xBA, 0xA5, 0xAA]);
         assert_eq!(gen1_ba_request(0x1870, 33, false).unwrap()[1], 0xA5);
         assert_eq!(gen1_ba_request(0x4400, 33, false).unwrap()[1], 0xFF, "wired stays on FF");
         assert_eq!(gen1_ba_request(0x4510, 33, true).unwrap()[1], 0xFF, "wired has no A5 retry");
         assert_eq!(gen1_ba_request(0x1300, 33, false).unwrap()[1], 0xFF);
-        assert_eq!(gen1_ba_request(0x1300, 33, true).unwrap()[1], 0xA5, "Octans retries a non-wired FF target as A5");
+        assert_eq!(gen1_ba_request(0x1300, 33, true).unwrap()[1], 0xA5, "公开协议资料 retries a non-wired FF target as A5");
         assert!(gen1_ba_request(0x185A, 31, false).is_none());
         assert!(gen1_ba_request(0x185A, 65, false).is_none());
     }
 
     #[test]
     fn gen1_ba_replies_decode_state_charge_and_reject_busy_or_bad_values() {
-        // X-Battery rapoo_legacy.rs / rapoo_office.rs prefix 01 01 5B / 01 02 64.
+        // 公开协议资料 rapoo_legacy.rs / rapoo_office.rs prefix 01 01 5B / 01 02 64.
         let with_id = [0xBA, 0x01, 0x01, 0x5B, 0x00, 0x00];
         let reading = parse_gen1_ba(&with_id).unwrap();
         assert_eq!(reading.battery, 91);
@@ -805,7 +805,7 @@ mod tests {
         let reading = parse_gen1_ba(&status_first).unwrap();
         assert_eq!(reading.battery, 100);
         assert_eq!(reading.charging, Some(true));
-        // Octans GEN1_BA also accepts the BB push on the same collection.
+        // 公开协议资料 GEN1_BA also accepts the BB push on the same collection.
         let bb = [0xBB, 0xB0, 0x01, 0x40, 0x06, 0x02, 0x5F];
         let reading = parse_gen1_ba(&bb).unwrap();
         assert_eq!(reading.battery, 95);

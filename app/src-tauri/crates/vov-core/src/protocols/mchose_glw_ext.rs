@@ -1,17 +1,17 @@
 //! MCHOSE broadcast-GLW keyboards sharing 3837:3033 beyond the existing G87 V2 path.
 //!
 //! G75 V2 and K99 V3 use the single read-only function-config read (command 05,
-//! offset 0, length 56) evidenced by BatteryHub/Wireless-Device-Battery-Monitor
-//! `mchose_glw.rs`, X-Battery `mchose_glw.rs`/`mchose_k99.rs`, and referenced
-//! against myfinder `mchose_k99v3.py` / `mchose_glw_keyboard.py`. The reply
+//! offset 0, length 56) evidenced by 公开协议资料/公开协议资料
+//! `mchose_glw.rs`, 公开协议资料 `mchose_glw.rs`/`mchose_k99.rs`, and referenced
+//! against 公开协议资料 `mchose_k99v3.py` / `mchose_glw_keyboard.py`. The reply
 //! checksum is verified for this read: byte 3 equals the sum of bytes 4..64.
 //! G75 V2 reports level in config[32] bits 0-6 and charging in bit 7. K99 V3
 //! freezes its low bits while external power sets bit 7: that state yields no
-//! trusted level and no guessed charge state (X-Battery mchose_k99.rs).
+//! trusted level and no guessed charge state (公开协议资料 mchose_k99.rs).
 //!
 //! K87S uses the same GLW header with active-profile traversal (command 04 then
 //! command 05 at 64*profile), but its active-profile rules are stricter and its
-//! level is only advertised in official ten-percent bands. Facts from X-Battery
+//! level is only advertised in official ten-percent bands. Facts from 公开协议资料
 //! `src/backends/mchose_k87s.rs`; the SDK establishes no reply checksum for
 //! this variant, so none is guessed. Charging is unknown for K87S.
 
@@ -267,7 +267,7 @@ pub fn parse_k87s_reply<'a>(
     Ok(&payload[8..8 + length as usize])
 }
 
-/// K87S active-profile selection from X-Battery mchose_k87s.rs. A present
+/// K87S active-profile selection from 公开协议资料 mchose_k87s.rs. A present
 /// permutation requires base[1] (count) > index; a legacy all-zero order table
 /// requires base[1] == 0 or index < base[1]. Malformed tables stop the read.
 pub fn k87s_active_profile(base: &[u8]) -> Result<u8, Error> {

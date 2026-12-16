@@ -1,6 +1,6 @@
 //! PMO / WOB RDR keyboards (PMO 80, Wave75, P75, Aurora 80).
 //!
-//! Protocol facts independently re-implemented from the public myfinder notes
+//! Protocol facts independently re-implemented from the public 公开协议资料 notes
 //! (which cite the official PMOHub bundle and real captures): shared 36B0:3002
 //! 2.4G receiver and wired PIDs 36B0:3004 / 302B / 3009 / 3012 on FF60:0061;
 //! unnumbered report 0, both directions exactly 33 or 65 bytes. RDR frames:

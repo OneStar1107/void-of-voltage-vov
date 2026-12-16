@@ -8,21 +8,21 @@
 //!
 //! # Evidence
 //!
-//! * myfinder `engine/providers/asus_headset.py`: VID 0x0B05, PIDs 0x1AFA
+//! * 公开协议资料 `engine/providers/asus_headset.py`: VID 0x0B05, PIDs 0x1AFA
 //!   (Delta II), 0x1D41 (Delta II KJP), 0x1B82 (Pelta USB-C wired), 0x1B84
 //!   (Pelta 2.4G), 0x1AD3 (Cetra SpeedNova); vendor collection FF00:0001,
 //!   report ID 0xCC, 64/64 bytes; query `CC 12 07` -> percent at reply[6],
 //!   echo `CC 12 07 00 00`; `CC 12 08` -> charging at reply[5] (0/1);
 //!   0xFE means "not known yet"; FF AA is asleep/off.
-//! * Octans `engine/prototable.h` `VAR_INDEP_ROG_PELTA` (Pelta 1B84, Delta II
+//! * 公开协议资料 `engine/prototable.h` `VAR_INDEP_ROG_PELTA` (Pelta 1B84, Delta II
 //!   1AFA): usage page FF00:0001, interface 3, report 0xCC, output 64 bytes,
-//!   input 64 bytes; `octans_proto_parse_rog_pelta` requires 64 bytes, echo
+//!   input 64 bytes; `公开协议资料_proto_parse_rog_pelta` requires 64 bytes, echo
 //!   `CC 12 07 00 00`, battery [6], charge reply [5] 0/1.
-//! * BatteryHub `src/drivers/rog_pelta.rs` (hardware-tested Pelta protocol):
+//! * 公开协议资料 `src/drivers/rog_pelta.rs` (hardware-tested Pelta protocol):
 //!   request `CC 12 07` + zeros to 64 bytes; answer `CC 12 07 00 00 <timer>
 //!   <percent> ...`; `CC 12 08 ... <0/1>`; `FF AA` at bytes 1..2 or 5..6 is
 //!   asleep; events `CC 12 09` / `CC 12 0E` are skipped. Pelta dongle 1B84,
-//!   cable 1B82, Delta II 1AFA (and KJP 1D41 / 1AD3 in X-Battery's
+//!   cable 1B82, Delta II 1AFA (and KJP 1D41 / 1AD3 in 公开协议资料's
 //!   `readonly_table.rs`, `RogPelta`).
 //! * `rog_pelta.rs` also documents 0x1E6B (Delta II Phantom Blade Zero) and
 //!   0x1CAC (Cetra Open Wireless, a different `CC 12 12` L/R/case command);
@@ -30,7 +30,7 @@
 //!
 //! Strix Go 2.4 (0B05:18D6 dongle, 0B05:18D7 USB wired):
 //!
-//! * BatteryHub `src/drivers/rog_strix_go.rs` was checked on a 18D6 side by
+//! * 公开协议资料 `src/drivers/rog_strix_go.rs` was checked on a 18D6 side by
 //!   side with Armoury Crate: vendor collection FF00:0001 on interface 3,
 //!   feature report 0xFF, 64 bytes. SET_FEATURE `FF 08 00 FD 04 12 F1 03 52 01`
 //!   (zeros to 64) is the read-only status request; GET_FEATURE 0xFF answers
@@ -38,8 +38,8 @@
 //!   little-endian`. LN 1B is fresh, LN 01 is the dongle's stale copy (headset
 //!   off/asleep). Level is 25 % steps with separate battery/charging voltage
 //!   limits (3670/3760/3930 mV; charging 3970/4060/4110 mV).
-//! * Octans `VAR_ROG_AVNERA_HS` / X-Battery `RogAvneraHs` carry the same
-//!   request for 18D6/18D7; Octans lists the wired 18D7 as always on charge,
+//! * 公开协议资料 `VAR_ROG_AVNERA_HS` / 公开协议资料 `RogAvneraHs` carry the same
+//!   request for 18D6/18D7; 公开协议资料 lists the wired 18D7 as always on charge,
 //!   and both list 18D7 as the USB wired endpoint. That estimate is coarse:
 //!   scan marks these rows `trust = "estimated"` and the UI shows it as an
 //!   estimate, never a measured percentage.
@@ -107,7 +107,7 @@ pub struct Row {
     pub conn: &'static str,
     /// Exact interface number of the vendor collection, when the sources
     /// prove one. GearLink rows and the Strix Go dongle (18D6) are interface
-    /// 3; Octans (`mi=-1`) and X-Battery list the wired 18D7 without an
+    /// 3; 公开协议资料 (`mi=-1`) and 公开协议资料 list the wired 18D7 without an
     /// interface constraint, so that row keeps None rather than guessing 3.
     pub interface: Option<u8>,
     pub variant: Variant,
@@ -398,14 +398,14 @@ pub fn decode_avnera(report: &[u8]) -> Option<AvneraReply> {
     }
     Some(AvneraReply::Fresh(AvneraStatus {
         connected: report[8] == 1,
-        // BatteryHub's hardware-checked charging rule: state byte 10 is 1..4
-        // while charging. Octans / X-Battery additionally read byte 9 == 0x0A.
+        // 公开协议资料's hardware-checked charging rule: state byte 10 is 1..4
+        // while charging. 公开协议资料 / 公开协议资料 additionally read byte 9 == 0x0A.
         charging: (1..=4).contains(&report[10]) || report[9] == 0x0A,
         millivolts: u16::from_le_bytes([report[11], report[12]]),
     }))
 }
 
-/// 25 % steps from the cell voltage. Tops are BatteryHub's hardware-checked
+/// 25 % steps from the cell voltage. Tops are 公开协议资料's hardware-checked
 /// limits for the Strix Go (different limits on battery and on charge, with
 /// no offset subtracted from the charging voltage).
 pub fn avnera_level(millivolts: u16, charging: bool) -> Option<u8> {
@@ -457,7 +457,7 @@ pub fn parse_avnera(row: &Row, report: &[u8]) -> Result<Reading, Error> {
             row.name_en, status.millivolts
         )));
     }
-    // Octans / X-Battery both mark the wired 18D7 endpoint as charging.
+    // 公开协议资料 / 公开协议资料 both mark the wired 18D7 endpoint as charging.
     let charging = status.charging || row.pid == PID_STRIX_WIRED;
     let level = avnera_level(status.millivolts, charging).ok_or_else(|| {
         Error::no_reading(format!("{}: no usable cell voltage", row.name_en))
@@ -559,7 +559,7 @@ mod tests {
         assert!(!collection_matches(strix, VID, 0x18D6, 0xFF00, 1, Some(2), 0, 0, 64));
         assert!(!collection_matches(strix, VID, 0x18D6, 0xFF00, 1, None, 0, 0, 64));
         assert!(!collection_matches(strix, VID, 0x18D7, 0xFF00, 1, Some(3), 0, 0, 64));
-        // 18D7 has no documented interface constraint (Octans mi=-1), so the
+        // 18D7 has no documented interface constraint (公开协议资料 mi=-1), so the
         // feature-length + exact-PID + vendor-page guards decide for it.
         let wired = row_for(0x18D7).unwrap();
         for iface in [Some(0u8), Some(3), None] {
@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn battery_reply_takes_percent_at_reply_byte_6() {
-        // BatteryHub's test shape: timer 10, 64 %, alert 15 %, state 1.
+        // 公开协议资料's test shape: timer 10, 64 %, alert 15 %, state 1.
         let report = frame(&[0xCC, 0x12, 0x07, 0x00, 0x00, 10, 64, 15, 1]);
         let reading = parse_battery(&report).expect("valid CC 12 07 reply");
         assert_eq!(reading.battery, 64);
@@ -661,7 +661,7 @@ mod tests {
     #[test]
     fn strix_go_real_battery_and_charging_answers_give_25_percent_steps() {
         let strix = row_for(0x18D6).unwrap();
-        // From BatteryHub's hardware-checked rog_strix_go.rs: 3744 mV on battery.
+        // From 公开协议资料's hardware-checked rog_strix_go.rs: 3744 mV on battery.
         let on_battery = frame(&[
             0xFF, 0x1B, 0x05, 0xFE, 0x12, 0x04, 0x1F, 0x14, 0x01, 0x03, 0x05, 0xA0, 0x0E, 0x40,
             0x12, 0x01, 0x00, 0x17, 0x25, 0x05, 0x20, 0xB4, 0x00,
@@ -680,7 +680,7 @@ mod tests {
         assert_eq!(reading.battery, 25);
         assert_eq!(reading.charging, Some(true));
         // Wired 18D7 has no dongle copy: it uses the same feature channel and
-        // Octans/X-Battery mark the cable endpoint as charging.
+        // 公开协议资料/公开协议资料 mark the cable endpoint as charging.
         let wired = row_for(0x18D7).unwrap();
         let mut on_wire = on_battery.clone();
         on_wire[10] = 0x05;
@@ -716,7 +716,7 @@ mod tests {
     }
 
     #[test]
-    fn strix_go_voltage_tops_follow_batteryhub_battery_and_charging_limits() {
+    fn strix_go_voltage_tops_follow_公开协议资料_battery_and_charging_limits() {
         for (mv, expected) in [(3500, 25), (3670, 25), (3671, 50), (3760, 50), (3761, 75), (3930, 75), (3931, 100)] {
             assert_eq!(avnera_level(mv, false), Some(expected), "{mv} mV on battery");
         }

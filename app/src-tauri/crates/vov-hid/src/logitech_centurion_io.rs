@@ -11,8 +11,8 @@
 //!                 0x00, sub_index, fn<<4|swid, params...]
 //! Replies carry the host's swid on the acknowledgement and swid 0 on the
 //! headset's own answer. Only read-only feature lookups and 0x0104 fn 0 are
-//! ever sent. Protocol facts cross-checked against Solaar, HeadsetControl and
-//! myfinder's Centurion reader; independent implementation, no code copied.
+//! ever sent. Protocol facts cross-checked against 公开协议资料, 公开协议资料 and
+//! 公开协议资料's Centurion reader; independent implementation, no code copied.
 //! No hardware was available while writing this, so every path here is
 //! unit-tested only and marked documented (not verified).
 

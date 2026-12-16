@@ -46,13 +46,13 @@ pub const ROWS: &[Row] = &[
     Row { vid: 0x320F, pid: 0x5088, page: 0xFF60, usage: 0x0061, name: "IQUNIX MQ80", conn: "rf", product_needle: "IQUNIX" },
     Row { vid: 0x320F, pid: 0x5055, page: 0xFF60, usage: 0x0061, name: "IQUNIX MQ80 (Wired)", conn: "usb", product_needle: "IQUNIX" },
     // CHERRY Utility 3.12 verified EVision keyboards (MX 3.0S / MX 8.3 TKL),
-    // plus the shared CHERRY wireless PID 046A:FFFF documented by Octans.
+    // plus the shared CHERRY wireless PID 046A:FFFF documented by 公开协议资料.
     Row { vid: 0x046A, pid: 0x00EA, page: 0xFF1C, usage: 0x0092, name: "CHERRY MX 3.0S Wireless", conn: "rf", product_needle: "" },
     Row { vid: 0x046A, pid: 0x00E3, page: 0xFF1C, usage: 0x0092, name: "CHERRY MX 3.0S Wireless (Wired)", conn: "usb", product_needle: "" },
     Row { vid: 0x046A, pid: 0x01DB, page: 0xFF1C, usage: 0x0092, name: "CHERRY MX 8.3 TKL Wireless", conn: "rf", product_needle: "" },
     Row { vid: 0x046A, pid: 0x01DA, page: 0xFF1C, usage: 0x0092, name: "CHERRY MX 8.3 TKL", conn: "rf", product_needle: "" },
     Row { vid: 0x046A, pid: 0xFFFF, page: 0xFF1C, usage: 0x0092, name: "CHERRY Wireless Keyboard", conn: "rf", product_needle: "" },
-    // MX 2.0S WL Pro (myfinder cherry / X-Battery cherry.rs): 2.4G dongle
+    // MX 2.0S WL Pro (公开协议资料 cherry / 公开协议资料 cherry.rs): 2.4G dongle
     // 01E0 and USB-cable 01DE; both need the MX 2.0S product string.
     Row { vid: 0x046A, pid: 0x01E0, page: 0xFF1C, usage: 0x0092, name: "CHERRY MX 2.0S WL Pro", conn: "rf", product_needle: "MX 2.0S" },
     Row { vid: 0x046A, pid: 0x01DE, page: 0xFF1C, usage: 0x0092, name: "CHERRY MX 2.0S WL Pro (Wired)", conn: "usb", product_needle: "MX 2.0S" },

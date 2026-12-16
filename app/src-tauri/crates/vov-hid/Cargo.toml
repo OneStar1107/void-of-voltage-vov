@@ -19,6 +19,7 @@ pollster = "0.4"
 windows = { version = "0.62", features = [
     "Foundation",
     "Devices_Bluetooth",
+    "Devices_Bluetooth_Advertisement",
     "Devices_Bluetooth_GenericAttributeProfile",
     # GattReadResult::Value() 返回 IBuffer，需要这个特性才生成方法。
     "Storage_Streams",

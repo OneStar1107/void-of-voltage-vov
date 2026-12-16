@@ -629,6 +629,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             adapt::vov_adapt_show,
             adapt::vov_adapt_ready,
             adapt::vov_adapt_close,
+            commands::vov_alert_snooze,
+            commands::vov_alert_mute,
+            commands::vov_alert_clear,
+            commands::vov_alert_actions,
+            commands::vov_history48,
+            commands::vov_set_low_threshold,
             commands::vov_settings_show,
             commands::vov_settings_hide,
             commands::vov_settings_page,
@@ -838,6 +844,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             refresh::start(app.handle());
             // Fetch the public community adapter pool in the background and
             // apply it without any developer action; no user data is uploaded.
+            // The user explicitly requires this to be enabled by default.
             community::spawn_refresh(app.handle().clone());
             // One transparent window for chip hover labels; created after the
             // taskbar host has settled so the two WebView2 environments do not

@@ -8,8 +8,8 @@
 //! (type 5D) with payload [status, charging, percent, health, present].
 //! A zero "present" flag means the mouse is asleep/absent: reject the frame.
 //!
-//! Sources: OpenMouse-Project/mouse-protocol docs/angry-miao-infinity-97-100R2.md
-//! and myfinder-device-battery am_infinity_97.py (static vendor-bundle analysis).
+//! Sources: 公开协议资料-Project/mouse-protocol docs/angry-miao-infinity-97-100R2.md
+//! and 公开协议资料 am_infinity_97.py (static vendor-bundle analysis).
 //! .100R2 has not been verified on hardware, so callers keep the documented
 //! (not verified) trust level.
 

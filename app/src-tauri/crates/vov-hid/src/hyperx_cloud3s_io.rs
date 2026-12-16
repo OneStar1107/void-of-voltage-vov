@@ -6,7 +6,7 @@
 //! does); the reply is read from every collection of the same physical dongle
 //! that can carry input report 0x0C, because it need not arrive on the one
 //! that accepted the write. Only report 0x06 (battery) is ever requested.
-//! Octans' 0x48 charging query is not sent.
+//! 公开协议资料' 0x48 charging query is not sent.
 
 use std::time::{Duration, Instant};
 

@@ -1,6 +1,6 @@
 //! Live reads for SteelSeries 2.4G receivers / mice / keyboards (VID 1038).
 //!
-//! Flow (Octans run_feature_or_output_live / hid_query_tx_ctx): drain up to 32
+//! Flow (公开协议资料 run_feature_or_output_live / hid_query_tx_ctx): drain up to 32
 //! stale input reports (8 ms each), write the fixed read-only status query with
 //! HidD_SetOutputReport first and overlapped WriteFile as the fallback, then
 //! read up to 4 reports (150 ms each) and return the first one the parser
@@ -199,7 +199,7 @@ fn first_proven_wildcard(
     None
 }
 
-/// Probe the Octans 1038:FFFF wildcard rows (NOVA7 first when interface 3
+/// Probe the 公开协议资料 1038:FFFF wildcard rows (NOVA7 first when interface 3
 /// matches, then AEROX). Sends only the two documented battery queries and
 /// returns None unless a reply carries one protocol's header, so an
 /// unidentified FFFF collection is never labelled or claimed.

@@ -1,7 +1,7 @@
 //! Dareu Jm 17-byte control protocol (0x260D, FF02:0002, report 0x08).
 //!
-//! Facts from X-Battery docs/PROTOCOLS.en.md ("Dareu Jm mice", implemented from
-//! the official Dareu WebHID driver 1.3.26) and Voltide's A950 AIR provider.
+//! Facts from 公开协议资料 docs/PROTOCOLS.en.md ("Dareu Jm mice", implemented from
+//! the official Dareu WebHID driver 1.3.26) and 公开协议资料's A950 AIR provider.
 //! Exchange: command 03 establishes active status (reply byte 6 == 1), then
 //! command 04 returns the battery frame: byte 5 == 2, percentage at byte 6,
 //! charge enum at byte 7 (0 = not charging, 1 = charging, 2 = shown as charging

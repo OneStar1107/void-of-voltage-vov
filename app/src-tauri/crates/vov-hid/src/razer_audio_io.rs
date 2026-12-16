@@ -364,7 +364,7 @@ mod tests {
         let mut wrong_pid = pa_info(0x0555, vec![0x02], vec![0x02]);
         wrong_pid.pid = 0x0556;
         assert!(admit(row, &wrong_pid).is_err());
-        // Barracuda Pro accepts its captured rid-1 layout and the Octans rid-2 one.
+        // Barracuda Pro accepts its captured rid-1 layout and the 公开协议资料 rid-2 one.
         let barracuda = razer_audio::row_for(0x053A, 0xFF00, 0x0000).unwrap();
         assert!(admit(barracuda, &pa_info(0x053A, vec![0x01], vec![0x01])).is_ok());
         assert!(admit(barracuda, &pa_info(0x053A, vec![0x02], vec![0x02])).is_ok());

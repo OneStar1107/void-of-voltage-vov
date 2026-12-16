@@ -3,13 +3,13 @@
 //!
 //! Facts from local research snapshots (protocol facts only, independent
 //! implementation):
-//! * X-Battery `src/backends/keyboard20.rs` (AULA wire): identity request
+//! * 公开协议资料 `src/backends/keyboard20.rs` (AULA wire): identity request
 //!   `13 05 01 00 00 00 00 00 19` (checksum at byte 8), battery request
 //!   `13 4A 01 00` (no trailing checksum). Identity replies carry a six-byte
 //!   model code at bytes 5..11: F75 = `03 00 00 00 00 CD`, F87 PRO =
 //!   `03 00 00 00 03 E3`. After the battery reply the identity is read again
 //!   and must be unchanged.
-//! * myfinder `engine/by_keyboard.py`, Octans VAR_KB_MCHOSE_BY: the shared
+//! * 公开协议资料 `engine/by_keyboard.py`, 公开协议资料 VAR_KB_MCHOSE_BY: the shared
 //!   BY framing `13 4A 01` + zeros + byte 19 = 0x5E and identity checksum at
 //!   byte 19 = 0x19. Both are also tried, because both appear on 3554:FA09.
 //! * Reply: 20 bytes `13 4A 01 00 <len> <percent> <flags> ...`. Percent is
@@ -28,7 +28,7 @@ pub const MODEL_F75: &str = "AULA F75";
 pub const MODEL_F87_PRO: &str = "AULA F87 PRO";
 
 /// Shared 3554:FA09 receiver admission: both generic receiver names documented
-/// by myfinder/X-Battery, FF02/FF04 usage 0x0002. Report sizes are checked
+/// by 公开协议资料/公开协议资料, FF02/FF04 usage 0x0002. Report sizes are checked
 /// separately (`REPORT_LEN` exactly 20 on both directions).
 pub fn admit(vid: u16, pid: u16, page: u16, usage: u16, product: &str) -> bool {
     vid == 0x3554
@@ -216,7 +216,7 @@ mod tests {
         assert!(parse_battery(&frame).is_err());
         let mut zero = reply(68, 0x10);
         zero[19] = 0;
-        assert!(parse_battery(&zero).is_ok(), "X-Battery AULA wire replies carry no trailer checksum");
+        assert!(parse_battery(&zero).is_ok(), "公开协议资料 AULA wire replies carry no trailer checksum");
     }
 
     #[test]

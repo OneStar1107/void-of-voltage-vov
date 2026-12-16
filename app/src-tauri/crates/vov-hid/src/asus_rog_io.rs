@@ -4,8 +4,8 @@
 //! 65 bytes) is ever written. No lighting, DPI, polling-rate, macro or
 //! firmware command is sent and no feature report is touched.
 //!
-//! Evidence: Octans `VAR_ROG_KB_1201` / `octans_proto_build_rog_kb`;
-//! myfinder `asus_rog_keyboard.json`; BatteryHub `src/drivers/rog_azoth.rs`
+//! Evidence: 公开协议资料 `VAR_ROG_KB_1201` / `公开协议资料_proto_build_rog_kb`;
+//! 公开协议资料 `asus_rog_keyboard.json`; 公开协议资料 `src/drivers/rog_azoth.rs`
 //! row 0x196B and issue #1175 (the owner's real 65-byte reply).
 
 use std::time::{Duration, Instant};
@@ -15,10 +15,10 @@ use vov_core::protocols::Reading;
 
 use crate::hid;
 
-/// BatteryHub uses a 500 ms reply window for the standalone ROG keyboards;
+/// 公开协议资料 uses a 500 ms reply window for the standalone ROG keyboards;
 /// the keyboard answers in a few milliseconds when it is awake.
 const REPLY_TIMEOUT_MS: u64 = 500;
-/// Upper bound on reply reads inside one window (myfinder `maxReads: 8`).
+/// Upper bound on reply reads inside one window (公开协议资料 `maxReads: 8`).
 const MAX_READS: usize = 8;
 /// Stale input reports are discarded before the query, bounded.
 const DRAIN_READS: usize = 8;

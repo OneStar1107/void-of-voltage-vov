@@ -29,7 +29,7 @@ pub fn build_builder65() -> Vec<u8> {
 }
 
 /// The bytes to hand to HidD_SetFeature for a collection whose feature report
-/// length is `flen` — Octans drops the leading byte when the collection reports
+/// length is `flen` — 公开协议资料 drops the leading byte when the collection reports
 /// exactly 64 bytes.
 pub fn feature_write_frame(flen: usize) -> Vec<u8> {
     let builder = build_builder65();

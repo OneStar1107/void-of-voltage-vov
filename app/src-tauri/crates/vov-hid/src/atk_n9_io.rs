@@ -25,7 +25,7 @@ pub fn query(row: &atk_n9::Row, info: &hid::DeviceInfo) -> Result<Reading, Strin
         }
     }
     let request = atk_n9::request();
-    // Per Voltide's captured dongle this collection accepts interrupt OUT only;
+    // Per 公开协议资料's captured dongle this collection accepts interrupt OUT only;
     // HidD_SetOutputReport fails with ERROR_INVALID_FUNCTION. Send one query, no write retries.
     device
         .write_report(&request)

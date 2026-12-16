@@ -3,7 +3,7 @@
 //! Target collection: FF90:FF00, 64-byte input reports. The dongle pushes
 //! state updates and a ~70 Hz 45 02 heartbeat; there is no query frame.
 //! Protocol facts from protocol-expand-2026-12-15.md, brands-2026-12-15-a.md,
-//! BatteryHub hyperx_flight2.rs and myfinder hyperx_flight2.py.
+//! 公开协议资料 hyperx_flight2.rs and 公开协议资料 hyperx_flight2.py.
 
 use super::Reading;
 

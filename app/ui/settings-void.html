@@ -13,6 +13,41 @@
 <link rel="stylesheet" href="vov-skin-cards.css">
 <link rel="stylesheet" href="settings-void.css">
 <link rel="stylesheet" href="scroll-void.css">
+<style>
+/* per-device alert controls + 48h history */
+.dtools{padding:0;border-bottom:1px solid var(--line);background:rgba(255,255,255,.018);cursor:default;color:var(--mut)}
+.dtools:last-child{border-bottom:0}
+.dt-sum{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:31px;padding:5px 13px 6px 65px}
+.dt-summary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 11.5px/1.45 var(--sans);color:var(--mut2)}
+.dt-panel{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 13px 9px 65px;border-top:1px solid var(--line);background:rgba(255,255,255,.012)}
+.dt-sum .dt-sumbtn{height:24px;min-width:48px;padding:0 9px}
+.dt-low,.dt-alerts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.dt-lab{color:var(--mut2);font:500 11.5px/1.4 var(--sans)}
+.dtools input[type=number]{width:84px;height:26px;padding:0 6px;background:var(--bg);border:1px solid var(--line2);border-radius:3px;color:var(--fg);font:500 12px/1 var(--mono);text-align:right;user-select:text}
+.dtools input[type=number]:focus{outline:1px solid #f2f2f5;outline-offset:1px;border-color:#f2f2f5}
+.dtools button{height:26px;padding:0 8px;border:1px solid var(--line2);border-radius:3px;color:var(--mut);font:500 11.5px/1 var(--sans);white-space:nowrap}
+.dtools button:hover{color:var(--fg);border-color:var(--mut2)}
+.dtools button[disabled]{opacity:.45;cursor:not-allowed}
+.dt-state{color:var(--mut2);font:500 11.5px/1.4 var(--sans)}
+.dt-msg{flex-basis:100%;font-size:11.5px;line-height:1.5;color:var(--mut2)}
+.dt-msg.err{color:#ff6075}
+.dt-msg.ok{color:var(--green)}
+.v48-head{display:flex;align-items:baseline;gap:10px;margin-top:14px}
+.v48-head .gh{flex:1}
+.v48-meta{font:500 11px/1.4 var(--mono);color:var(--mut2);text-align:right}
+.v48-head button{font:500 11.5px/1.4 var(--sans);color:var(--mut);padding:2px 0;border-bottom:1px solid var(--line2)}
+.v48-head button:hover{color:var(--fg);border-color:var(--fg)}
+.v48-head button[disabled]{opacity:.45;cursor:not-allowed}
+.v48-box{margin-top:8px;border:1px solid var(--line);border-radius:4px;padding:8px 10px 6px;background:rgba(255,255,255,.015)}
+.v48-svg{display:block;width:100%;height:112px;overflow:visible}
+.v48-svg .g{stroke:var(--line);stroke-width:1}
+.v48-svg .thr{stroke:var(--amber);stroke-width:1;stroke-dasharray:3 4;opacity:.75}
+.v48-svg .bar{fill:rgba(242,242,245,.4)}
+.v48-svg .bar.low{fill:var(--red)}
+.v48-svg .ln{fill:none;stroke:var(--fg);stroke-width:1.4;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+.v48-axis{display:flex;justify-content:space-between;gap:8px;margin-top:4px;font:500 10.5px/1.4 var(--mono);color:var(--mut2)}
+.v48-empty{min-height:92px;display:flex;align-items:center;justify-content:center;border:1px dashed var(--line2);border-radius:4px;margin-top:8px;color:var(--mut2);font-size:12px;text-align:center;padding:10px}
+</style>
 </head>
 <body data-skin="void">
   <header class="top" data-tauri-drag-region>

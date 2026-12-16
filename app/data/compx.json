@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source": "facts extracted from Octans prototable (GPL-3.0 facts only)",
+  "source": "VOV protocol facts catalogue",
   "devices": [
     {
       "vid": "3537",

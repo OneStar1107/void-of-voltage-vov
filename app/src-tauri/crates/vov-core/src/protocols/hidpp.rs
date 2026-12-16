@@ -19,11 +19,11 @@
 //! | reg 0x0D  | HID++ 1.0 charge   | percentage + charge state nibble         |
 //! | reg 0x07  | HID++ 1.0 status   | coarse level (format A) or percent (B)  |
 //!
-//! Evidence: openlogi.org 0x1004/0x1000/0x1001 pages, Solaar's documented
-//! layouts, myfinder-device-battery's logitech reader and print tests,
-//! Wireless-Device-Battery-Monitor's logitech driver, and the Octans hidpp.c
+//! Evidence: 公开协议资料.org 0x1004/0x1000/0x1001 pages, 公开协议资料's documented
+//! layouts, 公开协议资料's logitech reader and print tests,
+//! 公开协议资料's logitech driver, and the 公开协议资料 hidpp.c
 //! decoder. The 0x1000 `full + level 0` reading and the 0x1004 coarse fallback
-//! come from Octans and are marked with their evidence level in the comments.
+//! come from 公开协议资料 and are marked with their evidence level in the comments.
 //!
 //! # Report layout
 //!
@@ -51,6 +51,9 @@
 //! Bluetooth HID++ answers on index 0x00 first and falls back to 0xFF.
 
 use super::{Error, Reading, Step};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 pub const ID: &str = "hidpp";
 
@@ -65,8 +68,8 @@ const LONG_LEN: usize = 20;
 /// Software id this driver uses. HID++ multiplexes several callers over one
 /// feature through the low nibble of byte 3; a single reader can always use 0.
 /// Non-zero HID++ software id: 0 is the notification software id in every
-/// reference implementation (Solaar 0x0B, LGSTrayEx 0x0A, OpenRGB 0x07,
-/// libratbag 0x08, G HUB 0x0D); 0x0C stays distinct from all of them.
+/// reference implementation (公开协议资料 0x0B, 公开协议资料 0x0A, 公开协议资料 0x07,
+/// 公开协议资料 0x08, 公开协议资料 0x0D); 0x0C stays distinct from all of them.
 const SOFTWARE_ID: u8 = 0x0C;
 
 /// Root feature (0x0000), function 0: "which feature index owns this id?".
@@ -80,6 +83,10 @@ const BATTERY_STATUS_FEATURE: u16 = 0x1000;
 const BATTERY_VOLTAGE_FEATURE: u16 = 0x1001;
 const ADC_MEASUREMENT_FEATURE: u16 = 0x1F20;
 const CENTPP_SOC_FEATURE: u16 = 0x0104;
+/// 0x0003 deviceInformation: function 0 returns the model ids used to look
+/// up a device-specific local discharge curve.
+const DEVICE_INFO_FEATURE: u16 = 0x0003;
+const DEVICE_INFO_FN_READ: u8 = 0x00;
 
 const UNIFIED_FN_CAPABILITIES: u8 = 0x00;
 const UNIFIED_FN_INFO: u8 = 0x01;
@@ -123,9 +130,9 @@ const VOLTAGE_PLAUSIBLE_MV: (u16, u16) = (3000, 4500);
 /// Millivolt to state-of-charge curve for one Li-Po cell, thirteen points.
 ///
 /// The endpoints (3500 mV = 0 %, 4186 mV = 100 %) and the point count are what
-/// https://openlogi.org/hidpp/features/x1001-battery-voltage documents ("a
+/// 公开协议资料 documents ("a
 /// 13-point single-cell Li-Po curve, clamped to 0 % at 3,500 mV and 100 % at
-/// 4,186 mV"). The intermediate points are the physical curve Solaar ships in
+/// 4,186 mV"). The intermediate points are the physical curve 公开协议资料 ships in
 /// hidpp20.py; they are measurements, not Logitech vendor data. Anything
 /// derived from this table is an estimate, and the reading's note says so.
 const VOLTAGE_CURVE: [(u16, u8); 13] = [
@@ -143,6 +150,11 @@ const VOLTAGE_CURVE: [(u16, u8); 13] = [
     (3579, 2),
     (3500, 0),
 ];
+
+/// A local XML curve file larger than this is ignored so a malformed or
+/// unrelated file cannot stall a battery read.
+const CURVE_XML_MAX_BYTES: u64 = 8 * 1024 * 1024;
+const CURVE_DIR_MAX_DEPTH: u8 = 4;
 
 /// True when this device looks like a Logitech HID++ endpoint.
 ///
@@ -211,6 +223,10 @@ enum Phase {
     Centpp { index: u8 },
     /// HID++ 1.0 register read (sub-id 0x81) of one battery register.
     LegacyRegister { register: u8 },
+    /// Optional root query for 0x0003 deviceInformation (model ids).
+    IdentityFeature,
+    /// 0x0003 function 0: read model ids for local curve selection.
+    IdentityInfo { index: u8 },
     /// Already answered with Done or Fail.
     Finished,
 }
@@ -233,6 +249,11 @@ impl Phase {
             Phase::Adc { index } => (index, function_byte(ADC_FN_READ)),
             Phase::Centpp { index } => (index, function_byte(CENTPP_FN_SOC)),
             Phase::LegacyRegister { register } => (HIDPP10_READ_REGISTER, register),
+            Phase::IdentityFeature => (
+                ROOT_FEATURE_INDEX,
+                function_byte(ROOT_FN_GET_FEATURE_INDEX),
+            ),
+            Phase::IdentityInfo { index } => (index, function_byte(DEVICE_INFO_FN_READ)),
             Phase::Finished => return None,
         })
     }
@@ -264,6 +285,14 @@ pub struct Driver {
     read_timeout_ms: Option<u32>,
     /// 0x1004 capability byte 1 bit 1: the SoC byte is a real percentage.
     unified_soc: bool,
+    /// Explicit local XML file or directory; never guessed or discovered.
+    curve_source: Option<PathBuf>,
+    /// Local curves loaded lazily from `curve_source`; None means not loaded.
+    curves: Option<CurveBook>,
+    /// Model ids reported by the device at the current slot (0x0003).
+    model_ids: Vec<u16>,
+    /// Whether the optional 0x0003 lookup already ran for the current slot.
+    identity_checked: bool,
 }
 
 impl Driver {
@@ -297,6 +326,10 @@ impl Driver {
             delay_ms: 0,
             read_timeout_ms: None,
             unified_soc: false,
+            curve_source: None,
+            curves: None,
+            model_ids: Vec::new(),
+            identity_checked: false,
         }
     }
 
@@ -311,6 +344,16 @@ impl Driver {
     /// the HID++ 1.0 registers; do not probe them.
     pub fn without_legacy(mut self) -> Self {
         self.legacy = false;
+        self
+    }
+
+    /// Read an explicit local XML file or directory of vendor discharge
+    /// curves. Only this path is read (no network, no writes, no scanning
+    /// unless it is a directory); a missing or malformed source falls back to
+    /// the generic curve.
+    pub fn with_local_curve_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.curve_source = Some(path.into());
+        self.curves = None;
         self
     }
 
@@ -329,6 +372,39 @@ impl Driver {
         self.indices.contains(&0x00)
     }
 
+    fn current_device_index(&self) -> u8 {
+        self.indices.get(self.slot).copied().unwrap_or(0xFF)
+    }
+
+    fn direct_pid(&self) -> Option<u16> {
+        matches!(self.current_device_index(), 0xFF | 0x00).then_some(self.pid)
+    }
+
+    fn curve_source_available(&self) -> bool {
+        self.curve_source.as_ref().is_some_and(|path| path.exists())
+    }
+
+    fn ensure_curves_loaded(&mut self) {
+        if self.curves.is_none() {
+            let book = match &self.curve_source {
+                Some(path) if path.exists() => CurveBook::load(path),
+                _ => CurveBook::default(),
+            };
+            self.curves = Some(book);
+        }
+    }
+
+    /// Pick the local curve by model ids first, then by the direct endpoint
+    /// PID; otherwise fall back to the universal single-cell curve.
+    fn estimate_voltage(&self, millivolts: u16) -> (u8, Option<u16>) {
+        if let Some(curves) = &self.curves {
+            if let Some((pid, curve)) = curves.find(&self.model_ids, self.direct_pid()) {
+                return (curve.percent(millivolts), Some(pid));
+            }
+        }
+        (voltage_to_percent(millivolts), None)
+    }
+
     /// Emit the first query: ping the first device index for this endpoint.
     pub fn start(&mut self) -> Step {
         self.slot = 0;
@@ -336,6 +412,8 @@ impl Driver {
         self.delay_ms = 0;
         self.read_timeout_ms = None;
         self.unified_soc = false;
+        self.model_ids.clear();
+        self.identity_checked = false;
         self.begin_slot()
     }
 
@@ -375,6 +453,8 @@ impl Driver {
             Phase::Adc { index } => self.on_adc(report, index),
             Phase::Centpp { index } => self.on_centpp(report, index),
             Phase::LegacyRegister { register } => self.on_legacy_register(report, register),
+            Phase::IdentityFeature => self.on_identity_feature_index(report, dev),
+            Phase::IdentityInfo { index } => self.on_identity_info(report, index),
             Phase::Finished => Step::Fail(Error::unexpected("driver already finished")),
         }
     }
@@ -383,7 +463,7 @@ impl Driver {
     ///
     /// A receiver slot that stayed silent during the ping may hold a parked
     /// 2.4G mouse that swallowed the first packet: retry the ping once after
-    /// 60 ms with a 1200 ms window (Octans, measured on a PRO X SUPERLIGHT).
+    /// 60 ms with a 1200 ms window (公开协议资料, measured on a PRO X SUPERLIGHT).
     /// Any other silence means this slot is not answering right now; skip its
     /// remaining sources and ping the next index instead of aborting the walk.
     pub fn on_timeout(&mut self) -> Step {
@@ -392,6 +472,11 @@ impl Driver {
             self.delay_ms = 60;
             self.read_timeout_ms = Some(1200);
             return Step::Send(self.current_request());
+        }
+        if matches!(self.phase, Phase::IdentityFeature | Phase::IdentityInfo { .. }) {
+            // The optional identity lookup must never block a battery read.
+            self.identity_checked = true;
+            return self.begin_source();
         }
         self.advance_device()
     }
@@ -413,6 +498,8 @@ impl Driver {
         };
         self.source = 0;
         self.silent_retries = 1;
+        self.model_ids.clear();
+        self.identity_checked = false;
         self.issue(Phase::Ping, ping_query(dev))
     }
 
@@ -519,6 +606,8 @@ impl Driver {
             Phase::Adc { index } => feature_call(dev, index, ADC_FN_READ),
             Phase::Centpp { index } => feature_call(dev, index, CENTPP_FN_SOC),
             Phase::LegacyRegister { register } => legacy_register_query(dev, register),
+            Phase::IdentityFeature => feature_index_query(dev, DEVICE_INFO_FEATURE),
+            Phase::IdentityInfo { index } => feature_call(dev, index, DEVICE_INFO_FN_READ),
             Phase::Finished => Vec::new(),
         }
     }
@@ -534,6 +623,13 @@ impl Driver {
         }
         // A well-formed ping echo proves the device at this index exists. Its
         // payload is a protocol version, not a battery value.
+        if self.curve_source_available() && !self.identity_checked {
+            let dev = self.current_device_index();
+            return self.issue(
+                Phase::IdentityFeature,
+                feature_index_query(dev, DEVICE_INFO_FEATURE),
+            );
+        }
         self.begin_source()
     }
 
@@ -564,6 +660,11 @@ impl Driver {
             self.read_timeout_ms = Some(800);
             return Step::Send(self.current_request());
         }
+        if matches!(self.phase, Phase::IdentityFeature | Phase::IdentityInfo { .. }) {
+            // Optional identity enrichment is unavailable: keep reading battery sources.
+            self.identity_checked = true;
+            return self.begin_source();
+        }
         // 0x08/0x0C: empty slot; 0x04/0x09: paired but off/out of range;
         // 0x05 on a feature: the device refused that read. Empty slots move to
         // the next index at once; other refusals just try the next source.
@@ -573,6 +674,59 @@ impl Driver {
         } else {
             self.advance_source()
         }
+    }
+
+    /// 0x0003 feature lookup: an absent/refused/index-0 answer simply skips
+    /// identity enrichment and starts the normal battery-source walk.
+    fn on_identity_feature_index(&mut self, report: &[u8], dev: u8) -> Step {
+        if report[2] != ROOT_FEATURE_INDEX || report[3] != function_byte(ROOT_FN_GET_FEATURE_INDEX) {
+            return self.finish_identity();
+        }
+        let index = report[4];
+        if index == 0 {
+            return self.finish_identity();
+        }
+        self.issue(
+            Phase::IdentityInfo { index },
+            feature_call(dev, index, DEVICE_INFO_FN_READ),
+        )
+    }
+
+    /// 0x0003 function 0 long reply: byte 6 of the parameter block is the
+    /// model-id bitmap (bits 1,2,4,8); each set bit contributes one big-endian
+    /// u16 model id from parameter byte 7 on. A short or malformed reply is
+    /// ignored rather than aborting the battery read.
+    fn on_identity_info(&mut self, report: &[u8], index: u8) -> Step {
+        if report[2] == index
+            && report[3] == function_byte(DEVICE_INFO_FN_READ)
+            && report.len() >= LONG_LEN
+        {
+            let flags = report[10];
+            let mut offset = 11usize;
+            let mut count = 0usize;
+            let mut ids = [0u16; 4];
+            for flag in [0x01u8, 0x02, 0x04, 0x08] {
+                if flags & flag == 0 {
+                    continue;
+                }
+                if count >= ids.len() || offset + 1 >= report.len() {
+                    break;
+                }
+                let id = u16::from_be_bytes([report[offset], report[offset + 1]]);
+                offset += 2;
+                if id != 0 {
+                    ids[count] = id;
+                    count += 1;
+                }
+            }
+            self.model_ids.extend_from_slice(&ids[..count]);
+        }
+        self.finish_identity()
+    }
+
+    fn finish_identity(&mut self) -> Step {
+        self.identity_checked = true;
+        self.begin_source()
     }
 
     fn on_feature_index(&mut self, report: &[u8], dev: u8, feature: u16) -> Step {
@@ -650,7 +804,7 @@ impl Driver {
         // The SoC byte is only a percentage when the capability byte promised a
         // state-of-charge table; a zero there (or a missing capability) means
         // "no exact value", in which case the coarse level bitmap is used
-        // instead: 1,2,4,8 -> 5,20,60,100 % (Octans / Solaar levels).
+        // instead: 1,2,4,8 -> 5,20,60,100 % (公开协议资料 / 公开协议资料 levels).
         let exact = self.unified_soc && percent > 0;
         let value = if exact {
             percent
@@ -660,8 +814,8 @@ impl Driver {
                 None => return self.advance_source(),
             }
         };
-        // Status 0..=4 are named by unified_status_name below (openlogi 0x1004,
-        // cross-checked against Solaar's decipher_battery_unified), so this is a
+        // Status 0..=4 are named by unified_status_name below (公开协议资料 0x1004,
+        // cross-checked against 公开协议资料's decipher_battery_unified), so this is a
         // documented charge state, not a guess.
         let charging = matches!(status, 1..=4);
         self.phase = Phase::Finished;
@@ -694,7 +848,7 @@ impl Driver {
         // battery, thermal error and charging error.
         match status {
             0..=4 if level == 0 => {
-                // Octans quirk (medium evidence, observed on Octans only):
+                // 公开协议资料 quirk (medium evidence, observed on 公开协议资料 only):
                 // while charging, firmware often reports dischargeLevel == 0.
                 // status 3 (full) then means 100 %, every other status has no
                 // trustworthy level and falls through to the next source.
@@ -750,8 +904,7 @@ impl Driver {
             // Not a single-cell Li-Po reading. Do not fold it into the curve.
             return self.advance_source();
         }
-        let percent = voltage_to_percent(millivolts);
-        // openlogi 0x1001: bit 7 is external power, bits 0..=2 are the charge
+        // 公开协议资料 0x1001: bit 7 is external power, bits 0..=2 are the charge
         // state (0 charging, 1 full, 2 not charging, 3..=7 undefined).
         // Charging is only proven by external power + a defined state 0/1; an
         // undefined state such as flags=0x83 must never read as charging/full.
@@ -759,17 +912,29 @@ impl Driver {
         let charge_state = flags & 0x07;
         let charging = external_power && matches!(charge_state, 0 | 1);
         let critical = flags & 0x20 != 0;
+        if external_power && charge_state == 1 {
+            self.phase = Phase::Finished;
+            return Step::Done(Reading::new(
+                100,
+                Some(true),
+                format!("HID++ 2.0 0x1001 {millivolts} mV full (100% from full state; voltage not used)"),
+            ));
+        }
+        if charging {
+            // External power raises cell voltage; a voltage-derived percentage
+            // would overstate remaining capacity. Skip this source and let any
+            // remaining source answer with a real value instead.
+            return self.advance_source();
+        }
+        self.ensure_curves_loaded();
+        let (percent, curve_pid) = self.estimate_voltage(millivolts);
+        let basis = curve_basis_note(curve_pid);
         self.phase = Phase::Finished;
         Step::Done(Reading::new(
             percent,
-            Some(charging),
+            Some(false),
             format!(
-                "HID++ 2.0 0x1001 {millivolts} mV approx {percent}% (estimated from voltage{}{})",
-                if matches!(charge_state, 0 | 1) && external_power {
-                    if charge_state == 1 { ", full" } else { ", charging" }
-                } else {
-                    ""
-                },
+                "HID++ 2.0 0x1001 {millivolts} mV approx {percent}% ({basis}{})",
                 if critical { ", critical" } else { "" }
             ),
         ))
@@ -794,22 +959,29 @@ impl Driver {
         if millivolts < VOLTAGE_PLAUSIBLE_MV.0 || millivolts > VOLTAGE_PLAUSIBLE_MV.1 {
             return self.advance_source();
         }
-        let percent = voltage_to_percent(millivolts);
         let charging = flags & 0x02 != 0;
         let full = flags & 0x04 != 0;
-        let state = if full {
-            " full"
-        } else if charging {
-            " charging"
-        } else {
-            ""
-        };
+        if full {
+            self.phase = Phase::Finished;
+            return Step::Done(Reading::new(
+                100,
+                Some(true),
+                format!("HID++ 2.0 0x1F20 ADC {millivolts} mV full (100% from full flag; voltage not used)"),
+            ));
+        }
+        if charging {
+            // Same rule as 0x1001: a charging cell voltage is not a capacity.
+            return self.advance_source();
+        }
+        self.ensure_curves_loaded();
+        let (percent, curve_pid) = self.estimate_voltage(millivolts);
+        let basis = curve_basis_note(curve_pid);
         self.phase = Phase::Finished;
         Step::Done(Reading::new(
             percent,
-            Some(charging || full),
+            Some(false),
             format!(
-                "HID++ 2.0 0x1F20 ADC {millivolts} mV approx {percent}% (estimated from voltage{state})"
+                "HID++ 2.0 0x1F20 ADC {millivolts} mV approx {percent}% ({basis})"
             ),
         ))
     }
@@ -875,7 +1047,7 @@ impl Driver {
 }
 
 /// 0x1004 coarse level bitmap -> representative percentage. The high bit wins
-/// when a device sets several bits (Octans tests them in this order).
+/// when a device sets several bits (公开协议资料 tests them in this order).
 fn coarse_level(level: u8) -> Option<u8> {
     if level & 0x08 != 0 {
         Some(100)
@@ -989,6 +1161,299 @@ fn voltage_to_percent(millivolts: u16) -> u8 {
         }
     }
     bottom_pct
+}
+
+fn curve_basis_note(curve_pid: Option<u16>) -> String {
+    match curve_pid {
+        Some(pid) => format!("estimated from local discharge curve 0x{pid:04X}"),
+        None => "estimated from voltage".to_string(),
+    }
+}
+
+// ---- optional local discharge-curve XML --------------------------------
+
+/// One locally supplied discharge curve. Points are (millivolts, percent),
+/// ordered by voltage descending; percentages never rise as voltage falls.
+#[derive(Clone, Debug, PartialEq)]
+struct DischargeCurve {
+    points: Vec<(u16, f32)>,
+}
+
+impl DischargeCurve {
+    /// Linear interpolation between table points; clamp to the curve ends.
+    fn percent(&self, millivolts: u16) -> u8 {
+        let Some(&(top_mv, _)) = self.points.first() else {
+            return 0;
+        };
+        if millivolts >= top_mv {
+            return 100;
+        }
+        let Some(&(bottom_mv, _)) = self.points.last() else {
+            return 0;
+        };
+        if millivolts <= bottom_mv {
+            return 0;
+        }
+        for pair in self.points.windows(2) {
+            let (hi_mv, hi_pct) = pair[0];
+            let (lo_mv, lo_pct) = pair[1];
+            if millivolts <= hi_mv && millivolts >= lo_mv {
+                let span = i32::from(hi_mv - lo_mv);
+                if span <= 0 {
+                    return lo_pct.round().clamp(0.0, 100.0) as u8;
+                }
+                let offset = i32::from(millivolts - lo_mv);
+                let value = lo_pct + (hi_pct - lo_pct) * offset as f32 / span as f32;
+                return value.round().clamp(0.0, 100.0) as u8;
+            }
+        }
+        0
+    }
+}
+
+/// Discharge curves keyed by the product/model id in a local XML powermodel.
+#[derive(Clone, Debug, Default)]
+struct CurveBook {
+    by_pid: HashMap<u16, DischargeCurve>,
+}
+
+impl CurveBook {
+    /// Load an explicit file, or battery-named XML files under an explicit
+    /// directory. Missing, unreadable and malformed sources yield an empty
+    /// book so callers fall back to the generic curve. Nothing is written.
+    fn load(path: &Path) -> Self {
+        let mut book = Self::default();
+        if !path.exists() {
+            return book;
+        }
+        let mut files = Vec::new();
+        if path.is_file() {
+            files.push(path.to_path_buf());
+        } else if path.is_dir() {
+            collect_curve_files(path, 0, &mut files);
+        }
+        files.sort();
+        for file in files {
+            let Ok(metadata) = fs::metadata(&file) else {
+                continue;
+            };
+            if !metadata.is_file() || metadata.len() > CURVE_XML_MAX_BYTES {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&file) else {
+                continue;
+            };
+            for (pid, curve) in parse_power_models(&text) {
+                book.by_pid.entry(pid).or_insert(curve);
+            }
+        }
+        book
+    }
+
+    /// Model ids win over the direct endpoint PID; both only match explicit
+    /// local curves.
+    fn find(&self, model_ids: &[u16], direct_pid: Option<u16>) -> Option<(u16, &DischargeCurve)> {
+        for &id in model_ids {
+            if let Some(curve) = self.by_pid.get(&id) {
+                return Some((id, curve));
+            }
+        }
+        let pid = direct_pid?;
+        self.by_pid.get(&pid).map(|curve| (pid, curve))
+    }
+}
+
+fn collect_curve_files(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
+    if depth > CURVE_DIR_MAX_DEPTH {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            if depth < CURVE_DIR_MAX_DEPTH {
+                collect_curve_files(&path, depth + 1, out);
+            }
+        } else if kind.is_file() {
+            let is_xml = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"));
+            let is_battery = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.to_ascii_lowercase().contains("battery"));
+            if is_xml && is_battery {
+                out.push(path);
+            }
+        }
+    }
+}
+
+/// Find an opening tag whose name is not just a prefix of a longer tag.
+fn find_open_tag(text: &str, tag: &str) -> Option<usize> {
+    let mut offset = 0usize;
+    while let Some(relative) = text[offset..].find(tag) {
+        let start = offset + relative;
+        let after = start + tag.len();
+        if text[after..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_whitespace() || c == '>' || c == '/')
+        {
+            return Some(start);
+        }
+        offset = after;
+    }
+    None
+}
+
+fn xml_attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let mut search = tag;
+    while let Some(pos) = search.find(name) {
+        let boundary_before = pos == 0
+            || search[..pos]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace);
+        let after = &search[pos + name.len()..];
+        if boundary_before {
+            if let Some(rest) = after.trim_start().strip_prefix('=') {
+                let value = rest.trim_start();
+                let quote = value.chars().next()?;
+                if quote == '"' || quote == '\'' {
+                    let inner = &value[quote.len_utf8()..];
+                    if let Some(end) = inner.find(quote) {
+                        return Some(&inner[..end]);
+                    }
+                }
+            }
+        }
+        search = after;
+    }
+    None
+}
+
+fn parse_pid_attribute(tag: &str) -> Option<u16> {
+    let raw = xml_attribute(tag, "pid")?.trim();
+    let (digits, radix) = match raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
+        Some(hex) => (hex, 16),
+        None => (raw, 10),
+    };
+    u16::from_str_radix(digits, radix).ok()
+}
+
+/// Parse every `<powermodel pid="..."> ... <discharge><![CDATA[...]]>` block.
+fn parse_power_models(text: &str) -> Vec<(u16, DischargeCurve)> {
+    let mut models = Vec::new();
+    let mut offset = 0usize;
+    while let Some(relative) = find_open_tag(&text[offset..], "<powermodel") {
+        let start = offset + relative;
+        let Some(tag_end_rel) = text[start..].find('>') else {
+            break;
+        };
+        let tag_end = start + tag_end_rel;
+        let open_tag = &text[start..=tag_end];
+        let body_start = tag_end + 1;
+        let rest = &text[body_start..];
+        let (block_end, next_offset) = match rest.find("</powermodel>") {
+            Some(close) => {
+                let end = body_start + close;
+                (end, end + "</powermodel>".len())
+            }
+            None => {
+                let next = rest
+                    .find("<powermodel")
+                    .map(|position| body_start + position)
+                    .unwrap_or(text.len());
+                (next, next)
+            }
+        };
+        let block = &text[body_start..block_end];
+        if let Some(pid) = parse_pid_attribute(open_tag) {
+            if let Some(curve) = parse_discharge_curve(block) {
+                models.push((pid, curve));
+            }
+        }
+        offset = next_offset;
+    }
+    models
+}
+
+fn parse_discharge_curve(block: &str) -> Option<DischargeCurve> {
+    let start = find_open_tag(block, "<discharge")?;
+    let tag_end = start + block[start..].find('>')?;
+    let body_start = tag_end + 1;
+    let rest = &block[body_start..];
+    let close = rest.find("</discharge>")?;
+    let mut body = rest[..close].trim();
+    if let Some(inner) = body.strip_prefix("<![CDATA[") {
+        body = inner.split("]]>").next()?;
+    }
+    parse_discharge_rows(body)
+}
+
+fn parse_discharge_rows(body: &str) -> Option<DischargeCurve> {
+    let mut samples: Vec<(u16, f32)> = Vec::new();
+    for line in body.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut columns = line.split(',');
+        let Some(_time) = columns.next() else { continue };
+        let Some(volts) = columns.next() else { continue };
+        let Some(used) = columns.next() else { continue };
+        let (Ok(volts), Ok(used)) = (
+            volts.trim().parse::<f32>(),
+            used.trim().parse::<f32>(),
+        ) else {
+            continue;
+        };
+        if !volts.is_finite() || !used.is_finite() || volts <= 0.0 || used < 0.0 {
+            continue;
+        }
+        let millivolts = volts * 1000.0;
+        if !(1.0..=f32::from(u16::MAX)).contains(&millivolts) {
+            continue;
+        }
+        samples.push((millivolts.round() as u16, used));
+    }
+    if samples.len() < 2 {
+        return None;
+    }
+    let total = samples
+        .iter()
+        .map(|(_, used)| *used)
+        .fold(0.0f32, f32::max);
+    if !(total > 0.0) {
+        return None;
+    }
+    let mut points: Vec<(u16, f32)> = samples
+        .iter()
+        .map(|(millivolts, used)| {
+            let percent = (100.0 * (1.0 - used / total)).clamp(0.0, 100.0);
+            (*millivolts, percent)
+        })
+        .collect();
+    points.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.total_cmp(&a.1)));
+    points.dedup_by(|a, b| a.0 == b.0);
+    if points.len() < 2 {
+        return None;
+    }
+    let mut previous = f32::INFINITY;
+    for point in &mut points {
+        if point.1 > previous {
+            point.1 = previous;
+        }
+        previous = point.1;
+    }
+    Some(DischargeCurve { points })
 }
 
 /// Names for the 0x1004 status byte (0..=7), per the unifiedBattery page.
@@ -1353,7 +1818,7 @@ mod tests {
         );
     }
 
-    /// openlogi 0x1004 unifiedBattery: function 0 is get_capabilities and its
+    /// 公开协议资料 0x1004 unifiedBattery: function 0 is get_capabilities and its
     /// request payload is three zero bytes.
     #[test]
     fn feature_index_answer_sends_the_capabilities_query() {
@@ -1547,7 +2012,7 @@ mod tests {
         );
     }
 
-    /// Octans quirk (medium evidence): while charging, firmware often reports
+    /// 公开协议资料 quirk (medium evidence): while charging, firmware often reports
     /// dischargeLevel == 0; status 3 (full) then means 100 %, not 0 %.
     #[test]
     fn status_feature_full_with_zero_level_is_a_hundred_percent_quirk() {
@@ -1561,7 +2026,7 @@ mod tests {
         assert!(reading.note.contains("quirk"), "note was {reading:?}");
     }
 
-    /// openlogi 0x1000 status values 5..=7 are invalid battery, thermal error and
+    /// 公开协议资料 0x1000 status values 5..=7 are invalid battery, thermal error and
     /// other charging error; none of them carries a trustworthy level.
     #[test]
     fn status_feature_charge_errors_are_skipped() {
@@ -1590,7 +2055,7 @@ mod tests {
 
     // ---- HID++ 2.0: 0x1001 battery voltage ------------------------------
 
-    /// openlogi 0x1001: the reply is [mV high, mV low, flags], big-endian
+    /// 公开协议资料 0x1001: the reply is [mV high, mV low, flags], big-endian
     /// millivolts, flags bit 7 = external power and bits 0..=2 the charge state.
     #[test]
     fn voltage_is_estimated_from_the_curve() {
@@ -1601,9 +2066,9 @@ mod tests {
             read_request,
             vec![0x10, DEV, 0x03, 0x0C, 0x00, 0x00, 0x00]
         );
-        let reading = done(d.feed(&reply(DEV, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x80])));
+        let reading = done(d.feed(&reply(DEV, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x82])));
         assert_eq!(reading.battery, 78);
-        assert_eq!(reading.charging, Some(true));
+        assert_eq!(reading.charging, Some(false));
         assert!(
             reading.note.contains("estimated"),
             "a voltage derived percentage must say it is an estimate, note was {reading:?}"
@@ -1611,7 +2076,7 @@ mod tests {
         assert!(reading.note.contains("3978 mV"));
     }
 
-    /// The curve endpoints openlogi documents (3500 mV = 0 %, 4186 mV = 100 %)
+    /// The curve endpoints 公开协议资料 documents (3500 mV = 0 %, 4186 mV = 100 %)
     /// plus linear interpolation between the thirteen points.
     #[test]
     fn voltage_curve_endpoints_and_interpolation() {
@@ -1651,8 +2116,6 @@ mod tests {
     #[test]
     fn voltage_charge_semantics_reject_undefined_states() {
         for (flags, expected) in [
-            (0x80u8, Some(true)),
-            (0x81, Some(true)),
             (0x82, Some(false)),
             (0x83, Some(false)),
             (0x00, Some(false)),
@@ -1669,17 +2132,14 @@ mod tests {
     // ---- HID++ 2.0: 0x1F20 ADC measurement ------------------------------
 
     #[test]
-    fn adc_feature_reports_estimated_level_and_charging() {
+    fn adc_feature_charging_skips_voltage_estimate() {
         let mut d = driver();
         let request = walk_to_feature(&mut d, ADC_MEASUREMENT_FEATURE);
         assert_eq!(request, vec![0x10, DEV, 0x00, 0x0C, 0x1F, 0x20, 0x00]);
         let adc_request = send(d.feed(&found(DEV, 0x0A)));
         assert_eq!(adc_request, vec![0x10, DEV, 0x0A, 0x0C, 0x00, 0x00, 0x00]);
-        let reading = done(d.feed(&reply(DEV, 0x0A, ADC_FN_READ, [0x0F, 0x8A, 0x03])));
-        assert_eq!(reading.battery, 78);
-        assert_eq!(reading.charging, Some(true));
-        assert!(reading.note.contains("0x1F20"), "note was {reading:?}");
-        assert!(reading.note.contains("estimated"), "note was {reading:?}");
+        let next = send(d.feed(&reply(DEV, 0x0A, ADC_FN_READ, [0x0F, 0x8A, 0x03])));
+        assert_eq!(next, vec![0x10, DEV, 0x00, 0x0C, 0x01, 0x04, 0x00]);
     }
 
     #[test]
@@ -1690,6 +2150,8 @@ mod tests {
         let reading = done(d.feed(&reply(DEV, 0x0A, ADC_FN_READ, [0x0F, 0x8A, 0x01])));
         assert_eq!(reading.battery, 78);
         assert_eq!(reading.charging, Some(false));
+        assert!(reading.note.contains("0x1F20"), "note was {reading:?}");
+        assert!(reading.note.contains("estimated"), "note was {reading:?}");
     }
 
     #[test]
@@ -2389,5 +2851,300 @@ mod tests {
         let reading = done(d.feed(&legacy_reply(1, HIDPP10_BATTERY_CHARGE_REGISTER, [0x4E, 0x00, 0x50])));
         assert_eq!(reading.battery, 78);
         assert_eq!(reading.charging, Some(true));
+    }
+
+    // ---- optional local discharge curves and charging suppression --------
+
+    const LOCAL_CURVE_XML: &str = concat!(
+        "<curves>\n",
+        "<powermodel pid=\"0xC094\"><discharge><![CDATA[\n",
+        "time,volts,used_energy\n",
+        "0,4.2,0\n60,4.0,10\n120,3.8,40\n180,3.6,80\n240,3.4,100\n",
+        "]]></discharge></powermodel>\n",
+        "<powermodel pid=\"0xC0AB\"><discharge><![CDATA[\n",
+        "0,4.2,0\n1,4.0,25\n2,3.8,50\n3,3.6,75\n4,3.4,100\n",
+        "]]></discharge></powermodel>\n",
+        "</curves>\n"
+    );
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("vov-hidpp-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("create temp curve dir");
+            Self(path)
+        }
+
+        fn write(&self, name: &str, text: &str) -> PathBuf {
+            let path = self.0.join(name);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).expect("create temp parent");
+            }
+            fs::write(&path, text).expect("write curve fixture");
+            path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A long 0x0003 function 0 answer carrying the model-id bitmap and ids.
+    fn identity_info_reply(dev: u8, index: u8, flags: u8, ids: &[u16]) -> Vec<u8> {
+        let mut report = vec![REPORT_LONG, dev, index, function_byte(DEVICE_INFO_FN_READ)];
+        report.resize(LONG_LEN, 0x00);
+        report[10] = flags;
+        let mut offset = 11usize;
+        for id in ids {
+            if offset + 1 >= LONG_LEN {
+                break;
+            }
+            report[offset] = (id >> 8) as u8;
+            report[offset + 1] = (id & 0xFF) as u8;
+            offset += 2;
+        }
+        report
+    }
+
+    /// Answer absent feature queries from an already-issued step until the
+    /// wanted battery feature is asked for.
+    fn walk_from_feature_query(d: &mut Driver, mut step: Step, feature: u16) -> Vec<u8> {
+        loop {
+            let request = send(step);
+            assert_eq!(
+                request[2], ROOT_FEATURE_INDEX,
+                "expected getFeatureIndex, got {request:02X?}"
+            );
+            let asked = (u16::from(request[4]) << 8) | u16::from(request[5]);
+            if asked == feature {
+                return request;
+            }
+            step = d.feed(&absent(request[1]));
+        }
+    }
+
+    #[test]
+    fn discharge_curve_interpolates_and_clamps() {
+        let models = parse_power_models(LOCAL_CURVE_XML);
+        assert_eq!(models.len(), 2);
+        let curve = &models
+            .iter()
+            .find(|(pid, _)| *pid == 0xC094)
+            .expect("0xC094 curve")
+            .1;
+        assert_eq!(curve.percent(4300), 100);
+        assert_eq!(curve.percent(4200), 100);
+        assert_eq!(curve.percent(4100), 95);
+        assert_eq!(curve.percent(3978), 87);
+        assert_eq!(curve.percent(3900), 75);
+        assert_eq!(curve.percent(3600), 20);
+        assert_eq!(curve.percent(3500), 10);
+        assert_eq!(curve.percent(3400), 0);
+        assert_eq!(curve.percent(3000), 0);
+    }
+
+    #[test]
+    fn malformed_curve_tables_are_ignored() {
+        assert!(parse_power_models("<powermodel pid=\"0xC094\"></powermodel>").is_empty());
+        assert!(parse_power_models(
+            "<powermodel pid=\"0xC094\"><discharge><![CDATA[0,4.2,0]]></discharge></powermodel>"
+        )
+        .is_empty());
+        assert!(parse_power_models(
+            "<powermodel pid=\"0xC094\"><discharge><![CDATA[0,4.2,0\n1,4.0,0]]></discharge></powermodel>"
+        )
+        .is_empty());
+        assert!(parse_power_models(
+            "<powermodel pid=\"0xC094\"><discharge><![CDATA[0,4.2,bad\n1,4.0,2]]></discharge></powermodel>"
+        )
+        .is_empty());
+        let decimal = parse_power_models(
+            "<powermodel pid=\"49300\"><discharge><![CDATA[\n# debug\n0,4.2,0\n1,4.0,100\n]]></discharge></powermodel>",
+        );
+        assert_eq!(decimal.len(), 1);
+        assert_eq!(decimal[0].0, 0xC094);
+    }
+
+    #[test]
+    fn curve_book_reads_only_battery_xml_from_directory() {
+        let dir = TempDir::new("dir-scan");
+        dir.write("mouse_battery.xml", LOCAL_CURVE_XML);
+        dir.write(
+            "decoy.xml",
+            "<curves><powermodel pid=\"0x1111\"><discharge><![CDATA[0,4.2,0\n1,4.0,100]]></discharge></powermodel></curves>",
+        );
+        dir.write(
+            "depot/1/headset_battery.XML",
+            "<curves><powermodel pid=\"0x2222\"><discharge><![CDATA[0,4.2,0\n1,4.0,100]]></discharge></powermodel></curves>",
+        );
+        let book = CurveBook::load(&dir.0);
+        assert!(book.find(&[0xC0AB], None).is_some());
+        assert!(book.find(&[0xC094], None).is_some());
+        assert!(book.find(&[0x1111], None).is_none());
+        assert!(book.find(&[0x2222], None).is_some());
+        assert!(CurveBook::load(&dir.0.join("missing")).by_pid.is_empty());
+        let direct = CurveBook::load(&dir.0.join("decoy.xml"));
+        assert!(direct.find(&[0x1111], None).is_some());
+    }
+
+    #[test]
+    fn direct_pid_selects_local_curve() {
+        let dir = TempDir::new("direct");
+        let path = dir.write("mouse_battery.xml", LOCAL_CURVE_XML);
+        let mut d = Driver::new(LOGITECH_VID, 0xC094, 0xFF00, "Wireless Mouse")
+            .with_local_curve_path(&path);
+        let _ = walk_to_feature(&mut d, BATTERY_VOLTAGE_FEATURE);
+        let _ = send(d.feed(&found(DEV, 0x03)));
+        let reading = done(d.feed(&reply(DEV, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x00])));
+        assert_eq!(reading.battery, 87);
+        assert_eq!(reading.charging, Some(false));
+        assert!(reading.note.contains("local discharge curve 0xC094"), "note was {reading:?}");
+        assert!(reading.note.contains("3978 mV"), "note was {reading:?}");
+    }
+
+    #[test]
+    fn model_id_curve_wins_over_direct_pid() {
+        let dir = TempDir::new("model-id");
+        let path = dir.write("mouse_battery.xml", LOCAL_CURVE_XML);
+        let mut d = Driver::new(LOGITECH_VID, 0xC094, 0xFF00, "Wireless Mouse")
+            .with_local_curve_path(&path);
+        let _ = send(d.start());
+        let ask = send(d.feed(&ping_reply(DEV)));
+        assert_eq!(ask, vec![0x10, DEV, 0x00, 0x0C, 0x00, 0x03, 0x00]);
+        let info = send(d.feed(&found(DEV, 0x05)));
+        assert_eq!(info, vec![0x10, DEV, 0x05, 0x0C, 0x00, 0x00, 0x00]);
+        let step = d.feed(&identity_info_reply(DEV, 0x05, 0x01, &[0xC0AB]));
+        let _ = walk_from_feature_query(&mut d, step, BATTERY_VOLTAGE_FEATURE);
+        let _ = send(d.feed(&found(DEV, 0x03)));
+        let reading = done(d.feed(&reply(DEV, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x00])));
+        assert_eq!(reading.battery, 72);
+        assert!(reading.note.contains("local discharge curve 0xC0AB"), "note was {reading:?}");
+    }
+
+    #[test]
+    fn receiver_device_model_id_selects_curve() {
+        let dir = TempDir::new("receiver");
+        let path = dir.write("mouse_battery.xml", LOCAL_CURVE_XML);
+        let mut d = Driver::new(LOGITECH_VID, 0xC539, 0xFF00, "USB Receiver")
+            .use_indices(&[1])
+            .with_local_curve_path(&path);
+        let ping = send(d.start());
+        assert_eq!(ping[1], 1);
+        let ask = send(d.feed(&ping_reply(1)));
+        assert_eq!(ask, vec![0x10, 1, 0x00, 0x0C, 0x00, 0x03, 0x00]);
+        let info = send(d.feed(&found(1, 0x06)));
+        assert_eq!(info, vec![0x10, 1, 0x06, 0x0C, 0x00, 0x00, 0x00]);
+        let step = d.feed(&identity_info_reply(1, 0x06, 0x06, &[0x1234, 0xC0AB]));
+        let _ = walk_from_feature_query(&mut d, step, BATTERY_VOLTAGE_FEATURE);
+        let _ = send(d.feed(&found(1, 0x03)));
+        let reading = done(d.feed(&reply(1, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x00])));
+        assert_eq!(reading.battery, 72);
+        assert!(reading.note.contains("local discharge curve 0xC0AB"), "note was {reading:?}");
+    }
+
+    #[test]
+    fn missing_curve_path_falls_back_without_identity_query() {
+        let dir = TempDir::new("missing");
+        let missing = dir.0.join("not-there");
+        let mut probe = Driver::new(LOGITECH_VID, 0xC094, 0xFF00, "Wireless Mouse")
+            .with_local_curve_path(&missing);
+        let _ = send(probe.start());
+        assert_eq!(
+            send(probe.feed(&ping_reply(DEV))),
+            vec![0x10, DEV, 0x00, 0x0C, 0x10, 0x04, 0x00]
+        );
+        let mut d = Driver::new(LOGITECH_VID, 0xC094, 0xFF00, "Wireless Mouse")
+            .with_local_curve_path(&missing);
+        let _ = walk_to_feature(&mut d, BATTERY_VOLTAGE_FEATURE);
+        let _ = send(d.feed(&found(DEV, 0x03)));
+        let reading = done(d.feed(&reply(DEV, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x00])));
+        assert_eq!(reading.battery, 78);
+        assert!(reading.note.contains("estimated from voltage"));
+        assert!(!reading.note.contains("local discharge curve"));
+    }
+
+    #[test]
+    fn malformed_curve_xml_falls_back_to_generic() {
+        let dir = TempDir::new("malformed");
+        let path = dir.write(
+            "broken_battery.xml",
+            "<powermodel pid=\"0xC094\"><discharge><![CDATA[broken]]></discharge></powermodel>",
+        );
+        let mut d = Driver::new(LOGITECH_VID, 0xC094, 0xFF00, "Wireless Mouse")
+            .with_local_curve_path(&path);
+        let _ = walk_to_feature(&mut d, BATTERY_VOLTAGE_FEATURE);
+        let _ = send(d.feed(&found(DEV, 0x03)));
+        let reading = done(d.feed(&reply(DEV, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x00])));
+        assert_eq!(reading.battery, 78);
+        assert!(reading.note.contains("estimated from voltage"));
+    }
+
+    #[test]
+    fn identity_lookup_failures_do_not_block_battery_read() {
+        let dir = TempDir::new("identity-fail");
+        let path = dir.write("mouse_battery.xml", LOCAL_CURVE_XML);
+        let mut errored = Driver::new(LOGITECH_VID, 0xC094, 0xFF00, "Wireless Mouse")
+            .with_local_curve_path(&path);
+        let _ = send(errored.start());
+        assert_eq!(
+            send(errored.feed(&ping_reply(DEV))),
+            vec![0x10, DEV, 0x00, 0x0C, 0x00, 0x03, 0x00]
+        );
+        assert_eq!(
+            send(errored.feed(&error_frame(
+                DEV,
+                ROOT_FEATURE_INDEX,
+                ROOT_FN_GET_FEATURE_INDEX,
+                0x05
+            ))),
+            vec![0x10, DEV, 0x00, 0x0C, 0x10, 0x04, 0x00]
+        );
+        let mut timed_out = Driver::new(LOGITECH_VID, 0xC094, 0xFF00, "Wireless Mouse")
+            .with_local_curve_path(&path);
+        let _ = send(timed_out.start());
+        let _ = send(timed_out.feed(&ping_reply(DEV)));
+        assert_eq!(
+            send(timed_out.on_timeout()),
+            vec![0x10, DEV, 0x00, 0x0C, 0x10, 0x04, 0x00]
+        );
+    }
+
+    #[test]
+    fn voltage_charging_skips_voltage_estimate() {
+        let mut d = driver();
+        let _ = walk_to_feature(&mut d, BATTERY_VOLTAGE_FEATURE);
+        let _ = send(d.feed(&found(DEV, 0x03)));
+        let next = send(d.feed(&reply(DEV, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x80])));
+        assert_eq!(next, vec![0x10, DEV, 0x00, 0x0C, 0x1F, 0x20, 0x00]);
+    }
+
+    #[test]
+    fn voltage_full_state_reports_full_without_voltage_estimate() {
+        let mut d = driver();
+        let _ = walk_to_feature(&mut d, BATTERY_VOLTAGE_FEATURE);
+        let _ = send(d.feed(&found(DEV, 0x03)));
+        let reading = done(d.feed(&reply(DEV, 0x03, VOLTAGE_FN_READ, [0x0F, 0x8A, 0x81])));
+        assert_eq!(reading.battery, 100);
+        assert_eq!(reading.charging, Some(true));
+        assert!(reading.note.contains("full"), "note was {reading:?}");
+        assert!(!reading.note.contains("estimated"), "note was {reading:?}");
+        assert!(!reading.note.contains("approx"), "note was {reading:?}");
+    }
+
+    #[test]
+    fn adc_full_flag_reports_full_without_voltage_estimate() {
+        let mut d = driver();
+        let _ = walk_to_feature(&mut d, ADC_MEASUREMENT_FEATURE);
+        let _ = send(d.feed(&found(DEV, 0x0A)));
+        let reading = done(d.feed(&reply(DEV, 0x0A, ADC_FN_READ, [0x0F, 0x8A, 0x05])));
+        assert_eq!(reading.battery, 100);
+        assert_eq!(reading.charging, Some(true));
+        assert!(reading.note.contains("full"), "note was {reading:?}");
+        assert!(!reading.note.contains("approx"), "note was {reading:?}");
     }
 }

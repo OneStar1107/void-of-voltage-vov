@@ -678,3 +678,36 @@ pub fn vov_panel_hide(app: AppHandle) -> CmdResult<()> {
 pub fn vov_panel_focus_target() -> Option<String> {
     crate::panel::focus_target()
 }
+
+#[tauri::command]
+pub fn vov_alert_snooze(app: AppHandle, device_id: String, minutes: i64) -> CmdResult<i64> {
+    crate::notify::snooze_device(&app, &device_id, minutes)
+}
+
+#[tauri::command]
+pub fn vov_alert_mute(app: AppHandle, device_id: String) -> CmdResult<()> {
+    crate::notify::mute_device_until_charge(&app, &device_id)
+}
+
+#[tauri::command]
+pub fn vov_alert_clear(app: AppHandle, device_id: String) -> CmdResult<()> {
+    crate::notify::clear_device_actions(&app, &device_id)
+}
+
+#[tauri::command]
+pub fn vov_alert_actions(device_id: String) -> crate::notify::AlertActionState {
+    crate::notify::alert_actions(&device_id)
+}
+
+#[tauri::command]
+pub fn vov_history48(state: State<'_, AppState>, device_id: String) -> CmdResult<Vec<vov_core::model::History48Point>> {
+    let store = lock(&state)?;
+    store.history48(&device_id).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn vov_set_low_threshold(state: State<'_, AppState>, device_id: String, threshold: Option<i64>) -> CmdResult<()> {
+    let mut store = lock(&state)?;
+    store.set_low_threshold(&device_id, threshold).map_err(|error| error.to_string())?;
+    store.save().map_err(|error| error.to_string())
+}

@@ -1,9 +1,16 @@
-use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::error::VovError;
 use crate::model::Lang;
 use crate::rules::parse_hhmm;
+
+/// Bounds for a per-device low-battery override. The global options remain the
+/// older 15/20/30 set; an override may be any whole percentage in this range.
+pub const LOW_THRESHOLD_MIN: i64 = 5;
+pub const LOW_THRESHOLD_MAX: i64 = 50;
 
 /// Field names match app/data/prefs.default.json -> defaults exactly.
 /// readOnly and telemetry are product locks: the state layer always forces
@@ -44,6 +51,16 @@ pub struct Prefs {
     pub sleep_backoff: bool,
     pub notify_enabled: bool,
     pub threshold: i64,
+    /// Per-device low-battery threshold override, keyed by device id. Absent in
+    /// old state files and omitted from the serialized defaults while empty, so
+    /// restoring defaults still matches the JSON contract field for field.
+    #[serde(
+        default,
+        rename = "lowThresholds",
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "deserialize_low_thresholds"
+    )]
+    pub low_thresholds: BTreeMap<String, i64>,
     pub full_alert: bool,
     /// Announce the transition into charging, once per device per charge session.
     /// Separate from full_alert on purpose: "it started charging" and
@@ -78,6 +95,36 @@ fn default_charge_alert() -> bool {
     true
 }
 
+/// Drop malformed stored overrides one by one instead of rejecting the whole
+/// preferences object for one bad map entry. Keys are device ids and values are
+/// whole percentages in [LOW_THRESHOLD_MIN, LOW_THRESHOLD_MAX].
+fn sanitize_low_thresholds(raw: Value) -> BTreeMap<String, i64> {
+    let mut out = BTreeMap::new();
+    let Some(entries) = raw.as_object() else {
+        return out;
+    };
+    for (device_id, value) in entries {
+        if device_id.trim().is_empty() {
+            continue;
+        }
+        let Some(threshold) = value.as_i64() else {
+            continue;
+        };
+        if (LOW_THRESHOLD_MIN..=LOW_THRESHOLD_MAX).contains(&threshold) {
+            out.insert(device_id.clone(), threshold);
+        }
+    }
+    out
+}
+
+fn deserialize_low_thresholds<'de, D>(deserializer: D) -> Result<BTreeMap<String, i64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Value::deserialize(deserializer)?;
+    Ok(sanitize_low_thresholds(raw))
+}
+
 impl Prefs {
     pub fn lang(&self) -> Lang {
         Lang::parse(&self.lang)
@@ -85,6 +132,48 @@ impl Prefs {
 
     pub fn threshold(&self) -> i32 {
         self.threshold as i32
+    }
+
+    /// The threshold that applies to one device: its override when present,
+    /// otherwise the global preference. Kept pure so the store, the alert rule
+    /// and tests all read the same answer.
+    pub fn low_threshold_for(&self, device_id: &str) -> i32 {
+        self.low_thresholds
+            .get(device_id)
+            .copied()
+            .unwrap_or(self.threshold)
+            .clamp(0, 100) as i32
+    }
+
+    /// Set or clear a device's threshold override with strict validation. The
+    /// generic preference setter uses the same bounds for the whole map.
+    pub fn set_low_threshold_override(
+        &mut self,
+        device_id: &str,
+        threshold: Option<i64>,
+    ) -> Result<(), VovError> {
+        if device_id.trim().is_empty() {
+            return Err(VovError::InvalidPref {
+                key: "lowThresholds".into(),
+                reason: "device id must not be empty".into(),
+            });
+        }
+        match threshold {
+            Some(value) if (LOW_THRESHOLD_MIN..=LOW_THRESHOLD_MAX).contains(&value) => {
+                self.low_thresholds.insert(device_id.to_string(), value);
+                Ok(())
+            }
+            Some(_) => Err(VovError::InvalidPref {
+                key: "lowThresholds".into(),
+                reason: format!(
+                    "threshold must be an integer from {LOW_THRESHOLD_MIN} to {LOW_THRESHOLD_MAX}"
+                ),
+            }),
+            None => {
+                self.low_thresholds.remove(device_id);
+                Ok(())
+            }
+        }
     }
 
     pub fn from_defaults_json(defaults: &Value) -> Result<Self, VovError> {
@@ -101,7 +190,13 @@ impl Prefs {
         if let Some(stored_object) = stored.and_then(Value::as_object) {
             if let Ok(default_value) = serde_json::to_value(defaults) {
                 if let Some(default_object) = default_value.as_object() {
-                    let merged = merge_typed(default_object, stored_object);
+                    let mut merged = merge_typed(default_object, stored_object);
+                    // The map is omitted from the serialized defaults while it
+                    // is empty, so merge_typed cannot see it there. Carry a
+                    // stored override map over explicitly.
+                    if let Some(value) = stored_object.get("lowThresholds") {
+                        merged.insert("lowThresholds".to_string(), value.clone());
+                    }
                     if let Ok(parsed) = serde_json::from_value::<Prefs>(Value::Object(merged)) {
                         prefs = parsed;
                     }
@@ -187,6 +282,17 @@ impl Prefs {
 
         object.insert("readOnly".to_string(), Value::Bool(true));
         object.insert("telemetry".to_string(), Value::Bool(false));
+        if let Some(value) = object.get("lowThresholds").cloned() {
+            let cleaned = sanitize_low_thresholds(value);
+            if cleaned.is_empty() {
+                object.remove("lowThresholds");
+            } else {
+                object.insert(
+                    "lowThresholds".to_string(),
+                    serde_json::to_value(&cleaned).unwrap_or_else(|_| Value::Object(Map::new())),
+                );
+            }
+        }
 
         if let Ok(parsed) = serde_json::from_value::<Prefs>(Value::Object(object.clone())) {
             *self = parsed;
@@ -222,7 +328,7 @@ impl Prefs {
                 reason: "prefs are not an object".into(),
             });
         };
-        if !current_map.contains_key(key) {
+        if !current_map.contains_key(key) && key != "lowThresholds" {
             return Err(VovError::InvalidPref {
                 key: key.to_string(),
                 reason: "unknown preference".into(),
@@ -291,6 +397,36 @@ impl Prefs {
                         key: key.to_string(),
                         reason: "opacity must be an integer from 20 to 100".into(),
                     });
+                }
+            }
+            "lowThresholds" => {
+                let Some(entries) = value.as_object() else {
+                    return Err(VovError::InvalidPref {
+                        key: key.to_string(),
+                        reason: "threshold overrides must be an object keyed by device id".into(),
+                    });
+                };
+                for (device_id, entry) in entries {
+                    if device_id.trim().is_empty() {
+                        return Err(VovError::InvalidPref {
+                            key: key.to_string(),
+                            reason: "device id must not be empty".into(),
+                        });
+                    }
+                    let valid = entry
+                        .as_i64()
+                        .map(|threshold| {
+                            (LOW_THRESHOLD_MIN..=LOW_THRESHOLD_MAX).contains(&threshold)
+                        })
+                        .unwrap_or(false);
+                    if !valid {
+                        return Err(VovError::InvalidPref {
+                            key: key.to_string(),
+                            reason: format!(
+                                "threshold must be an integer from {LOW_THRESHOLD_MIN} to {LOW_THRESHOLD_MAX}"
+                            ),
+                        });
+                    }
                 }
             }
             _ => {}

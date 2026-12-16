@@ -34,8 +34,8 @@ pub const PASSTHROUGH_WIRED_PID: u16 = 0xC0A9;
 /// `DeviceIndex=1` (not 0xFF), so it is tried first for this PID.
 pub const GPW1_WIRED_PID: u16 = 0xC088;
 
-/// Receiver product ids documented by Solaar's `base_usb.py`, myfinder's
-/// Logitech reader and Octans' `octans_hidpp_is_receiver_pid`. Their paired
+/// Receiver product ids documented by 公开协议资料's `base_usb.py`, 公开协议资料's
+/// Logitech reader and 公开协议资料' `公开协议资料_hidpp_is_receiver_pid`. Their paired
 /// devices live in slots 1..=6; the receiver's own index 0xFF is not a
 /// battery device and must not be walked as one.
 const RECEIVER_PIDS: [u16; 27] = [
@@ -47,7 +47,7 @@ const RECEIVER_INDICES: [u8; 6] = [1, 2, 3, 4, 5, 6];
 const WIRED_INDEX_ONE_INDICES: [u8; 2] = [1, 0xFF];
 
 /// Logitech headset product ids whose battery features live on FF43:0202.
-/// From myfinder's HEADSETS table and Octans `is_headset_pid`; any other PID on
+/// From 公开协议资料's HEADSETS table and 公开协议资料 `is_headset_pid`; any other PID on
 /// that collection (and G535 0x0AC4 on 000C:0001) never receives a request.
 const HEADSET_PIDS: [u16; 13] = [
     0x0A66, 0x0A5C, 0x0A89, 0x0A5B, 0x0A87, 0x0AB5, 0x0AFE, 0x0B1F, 0x0AA7, 0x0AAA, 0x0ABA, 0x0AFB,
@@ -66,7 +66,7 @@ pub enum Mode {
     /// dongles on FF43:0202 keep this mode): 0xFF first, then 1..=6.
     Standard,
     /// Known Unifying/Lightspeed/Bolt/Nano receiver: paired devices live in
-    /// slots 1..=6, only there, as Solaar / myfinder / Octans walk them.
+    /// slots 1..=6, only there, as 公开协议资料 / 公开协议资料 / 公开协议资料 walk them.
     Receiver,
     /// Wired/cable Logitech HID++ endpoint: 0xFF first, then 1..=6 (the
     /// GPW1 wired exception tries 1 first).
@@ -127,7 +127,7 @@ fn group_key(key: &str) -> &str {
     key.split("&0&").next().unwrap_or(key)
 }
 
-/// Known receiver PID or a receiver-like product string. Octans and myfinder
+/// Known receiver PID or a receiver-like product string. 公开协议资料 and 公开协议资料
 /// both use the PID table plus these product keywords to pick the receiver
 /// slot walk instead of treating the dongle as a directly attached device.
 fn is_receiver(pid: u16, product: &str) -> bool {
@@ -145,12 +145,12 @@ fn is_receiver(pid: u16, product: &str) -> bool {
 /// The rules are the ones the reference readers prove in the field:
 /// * FF00:0002 long + FF00:0001 short of one interface win over everything;
 ///   the length gate is on the output report only (the read buffer is 64
-///   bytes regardless of InputReportByteLength; Octans, BatteryHub and
-///   X-Battery all admit by output length and Solaar probes report ids).
+///   bytes regardless of InputReportByteLength; 公开协议资料, 公开协议资料 and
+///   公开协议资料 all admit by output length and 公开协议资料 probes report ids).
 /// * a group with no FF00:0002 but exactly one FF00:0001 becomes a short-only
 ///   endpoint: HID++ 2.0 requests that fit (all battery feature queries do)
 ///   travel as 7-byte 0x10 reports and the legacy registers share the same
-///   collection. Solaar itself accepts HID++ devices with only a short
+///   collection. 公开协议资料 itself accepts HID++ devices with only a short
 ///   interface and sends short reports whenever the data fits;
 /// * PRO X3 SUPERSTRIKE (C54F receiver / C0A9 wired) needs exactly one
 ///   FF43:0302 20-byte collection (and at most one proven FF43:0301 7-byte
@@ -350,7 +350,17 @@ pub fn skipped(collections: &[hid::DeviceInfo], endpoints: &[Endpoint]) -> Vec<(
 /// short-only primary; Bluetooth and the PRO X3 passthrough are HID++
 /// 2.0-only and never probe legacy registers.
 pub fn driver_for(info: &hid::DeviceInfo, mode: Mode, has_legacy: bool) -> hidpp::Driver {
-    let driver = hidpp::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
+    let mut driver = hidpp::Driver::new(info.vid, info.pid, info.usage_page, &info.product);
+    let local_curve = std::env::var_os("VOV_LOGITECH_CURVE_PATH")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA")
+                .map(|base| std::path::PathBuf::from(base).join("LGHUB"))
+                .filter(|path| path.exists())
+        });
+    if let Some(path) = local_curve {
+        driver = driver.with_local_curve_path(path);
+    }
     match mode {
         Mode::Standard => {
             if has_legacy {

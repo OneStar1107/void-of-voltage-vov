@@ -6,6 +6,9 @@
 //! `vov-core::protocols`, not here.
 
 pub mod adapter;
+pub mod brand_io;
+pub mod ajazz_io;
+pub mod apple_ble;
 pub mod atk_hechi_io;
 pub mod atk_hfd_io;
 pub mod atk_holtek_io;
@@ -62,6 +65,7 @@ pub mod steelseries_io;
 pub mod bt_gatt;
 pub mod hid;
 pub mod hidpp_io;
+pub mod jieli_io;
 pub mod logitech_centurion_io;
 pub mod sampler;
 pub mod scan;

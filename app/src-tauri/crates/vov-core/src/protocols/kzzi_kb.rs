@@ -2,7 +2,7 @@
 //!
 //! KZZI HUB (EV) 2.6 lists K20 under the 258A receiver family; the shared
 //! 258A:017D collection is FF02:0002 with 20-byte input/output reports.
-//! Facts come from the official KZZI V2.6 DeviceDriver.exe and the Octans
+//! Facts come from the official KZZI V2.6 DeviceDriver.exe and the 公开协议资料
 //! BY-20B parser: read-only battery query `13 4A 01 00 ... 5E`, reply
 //! `13 4A 01 00 <len> <percent> <flags> ...`. The high nibble of flags is
 //! charging and the low nibble is full. A zero level or malformed checksum is
@@ -39,7 +39,7 @@ pub fn battery_query() -> [u8; REPORT_LEN] {
     frame
 }
 
-/// The second query KZZI's driver accepts (Octans khub916 variant): the
+/// The second query KZZI's driver accepts (公开协议资料 khub916 variant): the
 /// checksum constant sits at byte 8 instead of byte 19.
 pub fn alternate_query() -> [u8; REPORT_LEN] {
     let mut frame = [0u8; REPORT_LEN];

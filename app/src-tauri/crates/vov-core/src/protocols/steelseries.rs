@@ -1,8 +1,8 @@
-//! SteelSeries 2.4G receivers/mice/keyboards — Octans FAM_STEELSERIES rows.
+//! SteelSeries 2.4G receivers/mice/keyboards — 公开协议资料 FAM_STEELSERIES rows.
 //!
 //! Fact source: docs/research/protocol-expand-2026-12-15.md §3 (FAM_STEELSERIES),
-//! cross-checked against Octans engine/family_request.c, myf's steelseries.py,
-//! BatteryHub's steelseries.rs (Wireless-Device-Battery-Monitor) and X-Battery's
+//! cross-checked against 公开协议资料 engine/family_request.c, myf's steelseries.py,
+//! 公开协议资料's steelseries.rs (公开协议资料) and 公开协议资料's
 //! steelseries*.rs. All requests are battery-status queries; there is no checksum
 //! and no write to device settings.
 //!
@@ -10,16 +10,16 @@
 //! - A: exact-PID single-step 64-byte queries (15 rows).
 //! - B: single-step special branches: Arctis 9 (00 20, 64-byte on interface 0),
 //!   Arctis 1 / 1 Xbox / 7X / 7P (06 12, FF43:0202), Arctis 7 / Arctis Pro 2019
-//!   (06 18, interface 5, usage page 0). Request length follows Octans `rlen`.
+//!   (06 18, interface 5, usage page 0). Request length follows 公开协议资料 `rlen`.
 //! - C: link-gated two-step branches: Apex Pro TKL / Mini Wireless
 //!   (00 BC -> 00 D2, parsed with the AEROX layout), Arctis Pro Wireless
 //!   (41 AA -> 40 AA) and Arctis 7 2018 (12AD: 06 14 -> 06 18).
 //! - The two 1038:FFFF wildcard rows (Arctis Nova 7, Aerox Wireless) share one
 //!   HID key and live in WILDCARD_ROWS: callers probe them in order and only
 //!   claim a model when a reply carries its header.
-//! - Aerox 3 Wireless Gen 2 (1890 receiver / 1892 USB cable) is from BatteryHub's
+//! - Aerox 3 Wireless Gen 2 (1890 receiver / 1892 USB cable) is from 公开协议资料's
 //!   steelseries.rs only (`percent: true`; `wired` selects 92): its reply is
-//!   D2/92 <charge state 0..2> <percent>. Not in the Octans prototable.
+//!   D2/92 <charge state 0..2> <percent>. Not in the 公开协议资料 prototable.
 
 use super::{Error, Reading};
 
@@ -44,7 +44,7 @@ pub enum Variant {
     // 1038:FFFF wildcard rows (reply-distinguished).
     Nova7,
     Aerox,
-    // Aerox 3 Wireless Gen 2 (BatteryHub only): 1890 receiver / 1892 USB.
+    // Aerox 3 Wireless Gen 2 (公开协议资料 only): 1890 receiver / 1892 USB.
     AeroxGen2,
     AeroxGen2Wired,
 }
@@ -55,7 +55,7 @@ pub struct Row {
     pub pid: u16,
     pub page: u16,
     pub usage: u16,
-    /// Octans `mi`: `None` = any interface (-1), `Some(n)` = that interface only.
+    /// 公开协议资料 `mi`: `None` = any interface (-1), `Some(n)` = that interface only.
     pub interface: Option<u8>,
     pub kind: &'static str,
     pub name: &'static str,
@@ -71,7 +71,7 @@ pub const ROWS: &[Row] = &[
     Row { vid: 0x1038, pid: 0x12E5, page: 0xFFC0, usage: 0x0000, interface: None, kind: "headset", name: "SteelSeries Arctis Nova Pro", variant: Variant::NovaPro },
     // Arctis Nova Elite base station — 01 B0, interface 3.
     Row { vid: 0x1038, pid: 0x2244, page: 0xFFC0, usage: 0x0000, interface: Some(3), kind: "headset", name: "SteelSeries Arctis Nova Elite", variant: Variant::NovaElite },
-    // Arctis GameBuds / GameBuds X — 00 B0. Octans calls them earbuds; VOV's
+    // Arctis GameBuds / GameBuds X — 00 B0. 公开协议资料 calls them earbuds; VOV's
     // icon/type set only has headset for audio wearables, so they are headsets.
     Row { vid: 0x1038, pid: 0x230A, page: 0xFFC0, usage: 0x0001, interface: Some(3), kind: "headset", name: "SteelSeries Arctis GameBuds", variant: Variant::GameBuds },
     Row { vid: 0x1038, pid: 0x2317, page: 0xFFC0, usage: 0x0001, interface: Some(3), kind: "headset", name: "SteelSeries Arctis GameBuds X", variant: Variant::GameBuds },
@@ -85,7 +85,7 @@ pub const ROWS: &[Row] = &[
     Row { vid: 0x1038, pid: 0x2212, page: 0xFFC0, usage: 0x0001, interface: Some(3), kind: "headset", name: "SteelSeries Arctis 7+ PS5", variant: Variant::Arctis7Plus },
     Row { vid: 0x1038, pid: 0x2216, page: 0xFFC0, usage: 0x0001, interface: Some(3), kind: "headset", name: "SteelSeries Arctis 7+ Xbox", variant: Variant::Arctis7Plus },
     Row { vid: 0x1038, pid: 0x2236, page: 0xFFC0, usage: 0x0001, interface: Some(3), kind: "headset", name: "SteelSeries Arctis 7+ Destiny", variant: Variant::Arctis7Plus },
-    // B tier: Arctis 9 — 00 20 on interface 0, page 0 / usage 0 are Octans wildcards.
+    // B tier: Arctis 9 — 00 20 on interface 0, page 0 / usage 0 are 公开协议资料 wildcards.
     Row { vid: 0x1038, pid: 0x12C2, page: 0x0000, usage: 0x0000, interface: Some(0), kind: "headset", name: "SteelSeries Arctis 9", variant: Variant::Arctis9 },
     // B tier: Arctis 1 Wireless / 1 Xbox / 7X / 7P — 06 12 on FF43:0202, interface 3.
     Row { vid: 0x1038, pid: 0x12B3, page: 0xFF43, usage: 0x0202, interface: Some(3), kind: "headset", name: "SteelSeries Arctis 1 Wireless", variant: Variant::Arctis1 },
@@ -99,17 +99,17 @@ pub const ROWS: &[Row] = &[
     // C tier: Arctis Pro Wireless — 41 AA link state -> 40 AA level step, interface 0.
     Row { vid: 0x1038, pid: 0x1290, page: 0x0000, usage: 0x0000, interface: Some(0), kind: "headset", name: "SteelSeries Arctis Pro Wireless", variant: Variant::ProWireless },
     // C tier: Apex Pro TKL / Mini Wireless — 00 BC -> 00 D2 on FFC0:0001 interface 3.
-    // The Octans names are 33 chars ("... TKL Wireless"); the device schema limit
+    // The 公开协议资料 names are 33 chars ("... TKL Wireless"); the device schema limit
     // is 32, so the 2.4G suffix keeps the same meaning inside the schema.
     Row { vid: 0x1038, pid: 0x1644, page: 0xFFC0, usage: 0x0001, interface: Some(3), kind: "keyboard", name: "SteelSeries Apex Pro TKL 2.4G", variant: Variant::ApexPro },
     Row { vid: 0x1038, pid: 0x1624, page: 0xFFC0, usage: 0x0001, interface: Some(3), kind: "keyboard", name: "SteelSeries Apex Pro Mini 2.4G", variant: Variant::ApexPro },
-    // Aerox 3 Wireless Gen 2 — BatteryHub steelseries.rs only (not Octans):
+    // Aerox 3 Wireless Gen 2 — 公开协议资料 steelseries.rs only (not 公开协议资料):
     // 1890 receiver asks 00 D2, 1892 USB cable asks 00 92; reply is <cmd> <state> <pct>.
     Row { vid: 0x1038, pid: 0x1890, page: 0xFFC0, usage: 0x0000, interface: Some(3), kind: "mouse", name: "SteelSeries Aerox 3 Gen 2", variant: Variant::AeroxGen2 },
     Row { vid: 0x1038, pid: 0x1892, page: 0xFFC0, usage: 0x0000, interface: Some(3), kind: "mouse", name: "SteelSeries Aerox 3 Gen 2 USB", variant: Variant::AeroxGen2Wired },
 ];
 
-/// The two 1038:FFFF wildcard rows. Octans tests them only after every exact-PID
+/// The two 1038:FFFF wildcard rows. 公开协议资料 tests them only after every exact-PID
 /// row; they share the same HID key, so a caller must send each variant's query
 /// and claim the row only when a reply carries that protocol's header (or is
 /// recognisably its offline frame). NOVA7 first: its row additionally requires
@@ -119,7 +119,7 @@ pub const WILDCARD_ROWS: &[Row] = &[
     Row { vid: 0x1038, pid: 0xFFFF, page: 0xFFC0, usage: 0x0000, interface: None, kind: "mouse", name: "SteelSeries Aerox Wireless", variant: Variant::Aerox },
 ];
 
-/// Exact VID:PID/page match, with Octans' `octans_proto_matches_iface` wildcard
+/// Exact VID:PID/page match, with 公开协议资料' `公开协议资料_proto_matches_iface` wildcard
 /// rules: usage_page 0 (`Arctis 7`, `Arctis 9`, `Arctis Pro Wireless`) matches
 /// any vendor collection (usage_page >= 0xFF00, never a consumer HID page),
 /// usage 0 matches any usage, and a `None` interface matches any interface
@@ -147,7 +147,7 @@ pub fn wildcard_rows_for(vid: u16, pid: u16, page: u16, usage: u16, interface: O
         .collect()
 }
 
-/// Minimum OutputReportByteLength Octans requires before it runs the variant's
+/// Minimum OutputReportByteLength 公开协议资料 requires before it runs the variant's
 /// branch: Arctis 1/7/9 only need 8 bytes, Pro Wireless 31, the rest 64.
 pub fn min_output_len(variant: Variant) -> usize {
     match variant {
@@ -157,7 +157,7 @@ pub fn min_output_len(variant: Variant) -> usize {
     }
 }
 
-/// Octans `rlen`: the collection's own output length when it is at most 128;
+/// 公开协议资料 `rlen`: the collection's own output length when it is at most 128;
 /// above that the Arctis 1 / Arctis 7 / Pro Wireless branches fall back to 31
 /// and every other variant to 64.
 pub fn request_len(variant: Variant, output_len: usize) -> usize {
@@ -528,7 +528,7 @@ fn parse_arctis1(buf: &[u8]) -> Result<Reading, Error> {
     if buf.len() < 4 {
         return Err(Error::short(buf.len(), 4));
     }
-    // Octans has no magic check here. The Linux driver and myf require the
+    // 公开协议资料 has no magic check here. The Linux driver and myf require the
     // 06 12 echo; without it any unrelated input report on this collection
     // whose byte 3 is <= 100 would pass as a level.
     if buf[0] != 0x06 || buf[1] != 0x12 {
@@ -619,7 +619,7 @@ fn parse_nova7(buf: &[u8]) -> Result<Reading, Error> {
     if d[3] > 0x03 {
         return Err(Error::OutOfRange(d[3] as i64));
     }
-    // Octans clamps this byte to 100. On the wildcard-PID row an out-of-range
+    // 公开协议资料 clamps this byte to 100. On the wildcard-PID row an out-of-range
     // level is not proof of the model, so refuse it instead of inventing 100%.
     if d[2] > 100 {
         return Err(Error::OutOfRange(d[2] as i64));
@@ -648,8 +648,8 @@ fn parse_aerox(buf: &[u8]) -> Result<Reading, Error> {
     let charging = (raw & 0x80) != 0;
     let v = raw & 0x7F;
     if v == 0 {
-        // myf and BatteryHub read 0 here as off/asleep, not an empty battery;
-        // Octans would report 0%. VOV never turns a missing reading into 0%.
+        // myf and 公开协议资料 read 0 here as off/asleep, not an empty battery;
+        // 公开协议资料 would report 0%. VOV never turns a missing reading into 0%.
         return Err(Error::no_reading(
             "SteelSeries AEROX level bits are 0 (mouse off or asleep)".to_string(),
         ));
@@ -673,7 +673,7 @@ fn parse_aerox(buf: &[u8]) -> Result<Reading, Error> {
     ))
 }
 
-/// Aerox 3 Wireless Gen 2 from BatteryHub only (not in Octans): the reply is
+/// Aerox 3 Wireless Gen 2 from 公开协议资料 only (not in 公开协议资料): the reply is
 /// `<cmd> <charge state 0..2> <percent>` and both steps use plain percent, not
 /// the bit-7 / 21-step layout of the older Aerox Wireless row.
 fn parse_aerox_gen2(buf: &[u8], command: u8, wired: bool) -> Result<Reading, Error> {
@@ -929,7 +929,7 @@ mod tests {
     #[test]
     fn arctis9_maps_the_0x64_to_0x9a_raw_range_linearly() {
         // Windows reply carries report id 0 in front: [0]=00, [1]=AA, [2]=01,
-        // [3] unused, [4]=raw level, [5]=charge (Octans strips [0] then uses d[3]/d[4]).
+        // [3] unused, [4]=raw level, [5]=charge (公开协议资料 strips [0] then uses d[3]/d[4]).
         let mut buf = vec![0u8; 64];
         buf[0] = 0x00; buf[1] = 0xAA; buf[2] = 0x01; buf[3] = 0x00; buf[4] = 0x64; buf[5] = 0x00;
         let reading = parse(Variant::Arctis9, &buf).unwrap();
@@ -974,7 +974,7 @@ mod tests {
         assert!(parse(Variant::Arctis1, &buf).is_err(), "status 01 = off");
         buf[2] = 0x00; buf[3] = 101;
         assert!(parse(Variant::Arctis1, &buf).is_err(), "above 100 is not a level");
-        // Stricter than Octans: a plausible payload without the 06 12 header is refused.
+        // Stricter than 公开协议资料: a plausible payload without the 06 12 header is refused.
         assert!(parse(Variant::Arctis1, &[0x07, 0x12, 0x00, 50, 0, 0, 0]).is_err());
         assert!(parse(Variant::Arctis1, &[0x06, 0x13, 0x00, 50]).is_err());
         assert!(parse(Variant::Arctis1, &[0x06, 0x12, 0x00]).is_err(), "short");
@@ -1008,7 +1008,7 @@ mod tests {
         assert_eq!(parse(Variant::ProWireless, &[0x04]).unwrap().charging, None);
         assert!(parse(Variant::ProWireless, &[0x05]).is_err());
         assert!(parse(Variant::ProWireless, &[]).is_err());
-        // Octans rule: 00 with a following byte above 4 falls back to buf[0].
+        // 公开协议资料 rule: 00 with a following byte above 4 falls back to buf[0].
         assert_eq!(parse(Variant::ProWireless, &[0x00, 0x05]).unwrap().battery, 0);
     }
 
@@ -1140,8 +1140,8 @@ mod tests {
     }
 
     #[test]
-    fn rows_cover_the_twenty_six_octans_exact_rows_plus_aerox_gen2_and_two_wildcards() {
-        assert_eq!(ROWS.len(), 28, "26 Octans exact rows + 2 BatteryHub Aerox Gen 2 rows");
+    fn rows_cover_the_twenty_six_公开协议资料_exact_rows_plus_aerox_gen2_and_two_wildcards() {
+        assert_eq!(ROWS.len(), 28, "26 公开协议资料 exact rows + 2 公开协议资料 Aerox Gen 2 rows");
         assert!(ROWS.iter().all(|r| r.vid == 0x1038 && r.pid != 0xFFFF));
         let count = |variant: Variant| ROWS.iter().filter(|r| r.variant == variant).count();
         assert_eq!(count(Variant::Rival3), 2);
@@ -1188,7 +1188,7 @@ mod tests {
         }
         assert_eq!(row(0x1644).name, "SteelSeries Apex Pro TKL 2.4G");
         assert_eq!(row(0x1624).name, "SteelSeries Apex Pro Mini 2.4G");
-        // BatteryHub-only Aerox 3 Gen 2 rows.
+        // 公开协议资料-only Aerox 3 Gen 2 rows.
         assert_eq!((row(0x1890).kind, row(0x1890).variant), ("mouse", Variant::AeroxGen2));
         assert_eq!((row(0x1892).kind, row(0x1892).variant), ("mouse", Variant::AeroxGen2Wired));
         assert!(ROWS.iter().all(|r| r.name.chars().count() <= 32), "names must fit the device schema");

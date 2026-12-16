@@ -1,7 +1,7 @@
 //! HyperX (HP) gaming headsets and mice — single-query family subset.
 //!
 //! Fact source: docs/research/protocol-expand-2026-12-15.json, FAM_HYPERX
-//! (Octans) and the X-Battery / BatteryHub documentation. Four read-only
+//! (公开协议资料) and the 公开协议资料 / 公开协议资料 documentation. Four read-only
 //! variants with one fixed output report per variant:
 //!
 //! * GEN1 (Cloud II 03F0:0696 / 03F0:018B, page 0xFF90 usage 0x0303):
@@ -49,7 +49,7 @@ pub const ROWS: &[Row] = &[
 ];
 
 /// Exact VID:PID + collection match. A zero usage in the table is a wildcard
-/// (Octans uses 0x0000 for the Haste 2 vendor collection).
+/// (公开协议资料 uses 0x0000 for the Haste 2 vendor collection).
 pub fn row_matches(row: &Row, vid: u16, pid: u16, page: u16, usage: u16) -> bool {
     row.vid == vid && row.pid == pid && row.page == page && (row.usage == 0 || row.usage == usage)
 }
@@ -137,8 +137,8 @@ pub fn parse(variant: Variant, buf: &[u8]) -> Result<Reading, Error> {
             if buf[2] > 100 {
                 return Err(Error::OutOfRange(buf[2] as i64));
             }
-            // X-Battery / BatteryHub read the state from byte 3 (1/2 = on power);
-            // Octans' [6]&0x80 conflicts with them and is not used here.
+            // 公开协议资料 / 公开协议资料 read the state from byte 3 (1/2 = on power);
+            // 公开协议资料' [6]&0x80 conflicts with them and is not used here.
             let charging = Some(matches!(buf[3], 1 | 2));
             Ok(Reading::new(buf[2], charging, format!("HyperX ALPHA2 frame: level {}% at byte 2, state 0x{:02X} at byte 3", buf[2], buf[3])))
         }

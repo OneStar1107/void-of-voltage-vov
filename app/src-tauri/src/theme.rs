@@ -65,7 +65,7 @@ const EVENT_DEBOUNCE_MS: u64 = 40;
 /// still waited three seconds plus the scan before the row changed.
 const ARRIVAL_FOLLOW_UP_MS: [u64; 5] = [0, 150, 400, 900, 1_800];
 
-/// One arrival may start at most this many follow-up reads (BatteryHub's
+/// One arrival may start at most this many follow-up reads (公开协议资料's
 /// kMaxEventWakesPerStep). A device that keeps re-enumerating itself must not
 /// turn the watcher into a scan loop. A ladder of six rungs inside seven seconds
 /// is still one burst per plug, not a poll.

@@ -1,11 +1,11 @@
-//! ATK / VXE MouseInfo mice (Octans VAR_ATK_MOUSEINFO).
+//! ATK / VXE MouseInfo mice (公开协议资料 VAR_ATK_MOUSEINFO).
 //!
-//! Evidence: Octans `family_request.c` `octans_proto_build/parse_atk_mouseinfo*`
+//! Evidence: 公开协议资料 `family_request.c` `公开协议资料_proto_build/parse_atk_mouseinfo*`
 //! and `prototable.h` rows 373B:FFFF on FF A0:0002 / FF88:0088 and 373B:1147
-//! (wired, FF A0:0002); myfinder `atk_hechi.py` documents the same 0B 13
+//! (wired, FF A0:0002); 公开协议资料 `atk_hechi.py` documents the same 0B 13
 //! getMouseInfo layout for the wired/wireless wired-compatible HECHI family.
 //!
-//! Read-only query: 64-byte Output report `[rid, 0x13, 0...]`; Octans tries
+//! Read-only query: 64-byte Output report `[rid, 0x13, 0...]`; 公开协议资料 tries
 //! report ids 0x0B, 0x08 and 0x06. A reply (Windows buffer includes the report id)
 //! starts `[rid, 0x13]`, has byte 3 == 0, and carries charge at [17], level at
 //! [18], battery_full at [19], wireless_connected at [20]. Wireless rows require
@@ -34,7 +34,7 @@ pub struct Row {
     pub conn: &'static str,
     /// 373B:1147 has no radio link; it must accept link byte 0 and level > 0.
     pub wired: bool,
-    /// Primary report id from the Octans row; other REPORT_IDS remain candidate
+    /// Primary report id from the 公开协议资料 row; other REPORT_IDS remain candidate
     /// ids only when the HID descriptors declare them for both directions.
     pub report_id: u8,
     pub wildcard_pid: bool,
@@ -84,7 +84,7 @@ pub fn request(report_id: u8) -> [u8; 64] {
 }
 
 /// Report ids declared by the HID descriptor for BOTH input and output, with
-/// the row's primary id first, then Octans' 0x0B, 0x08, 0x06 order.
+/// the row's primary id first, then 公开协议资料' 0x0B, 0x08, 0x06 order.
 pub fn proven_report_ids(row: &Row, input_ids: &[u8], output_ids: &[u8]) -> Vec<u8> {
     let mut order = vec![row.report_id];
     for rid in REPORT_IDS {

@@ -1,7 +1,7 @@
 //! MCHOSE QHW keyboard family (G98 V3 / K87 V3 / G87 V3 on 3837:1015).
 //!
-//! Facts from the local myfinder provider `engine/providers/mchose_qhw_keyboard.py`
-//! and `engine/mchose_keyboard_hid.py`, cross-checked against X-Battery
+//! Facts from the local 公开协议资料 provider `engine/providers/mchose_qhw_keyboard.py`
+//! and `engine/mchose_keyboard_hid.py`, cross-checked against 公开协议资料
 //! `src/backends/mchose_qhw.rs`. Only the exact product names below are admitted
 //! on VID 3837 PID 1015, collection FF80:0001, with exactly one input and one
 //! output report ID equal to 0x4D. Input/output capacities come from the live

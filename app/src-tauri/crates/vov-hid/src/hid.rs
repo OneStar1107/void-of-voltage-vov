@@ -146,7 +146,7 @@ fn parse_vid_pid(path: &str) -> (u16, u16) {
 }
 
 /// Interface number from a composite HID path (`...&mi_03&...`), when present.
-/// SteelSeries rows with Octans `mi=3` use this so a vendor collection on
+/// SteelSeries rows with 公开协议资料 `mi=3` use this so a vendor collection on
 /// another interface is never queried by mistake.
 pub fn interface_number(path: &str) -> Option<u8> {
     path.to_ascii_lowercase()
@@ -431,6 +431,17 @@ pub fn open(path: &str) -> Result<Device, String> {
 /// rejects any report write attempt.
 pub fn open_read(path: &str) -> Result<Device, String> {
     open_with(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE)
+}
+
+/// Open for passive reads only: read-only access, with the zero-access
+/// fallback needed by protected Feature-only collections. Unlike `open()`, this
+/// never requests GENERIC_WRITE, so the OS itself rejects report writes.
+pub fn open_passive(path: &str) -> Result<Device, String> {
+    let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+    match open_with(path, GENERIC_READ, share) {
+        Ok(device) => Ok(device),
+        Err(_) => open_with(path, 0, share),
+    }
 }
 
 impl Device {

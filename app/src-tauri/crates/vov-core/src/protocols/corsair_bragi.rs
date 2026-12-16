@@ -1,20 +1,20 @@
 //! Corsair Bragi / Slipstream 65-byte GET protocol (VID 1B1C, FF42:0001).
 //!
 //! Fact sources:
-//! * Octans prototable `VAR_CORSAIR_BRAGI` rows (K65 PLUS Wireless 1B1C:2B07,
+//! * 公开协议资料 prototable `VAR_CORSAIR_BRAGI` rows (K65 PLUS Wireless 1B1C:2B07,
 //!   Dark Core RGB Pro SE 1B1C:1B7F, M75 Wireless 1B1C:1BDC) and
-//!   `octans_proto_build_corsair_bragi` / `octans_proto_parse_corsair_bragi`.
-//! * myfinder `engine/providers/corsair.py` (#56 Dark Core capture, #2332 K65
+//!   `公开协议资料_proto_build_corsair_bragi` / `公开协议资料_proto_parse_corsair_bragi`.
+//! * 公开协议资料 `engine/providers/corsair.py` (#56 Dark Core capture, #2332 K65
 //!   PLUS live descriptor and OpenLinkHub protocol facts).
-//! * X-Battery `src/backends/corsair_mouse.rs` framed/prefixed GET builders
+//! * 公开协议资料 `src/backends/corsair_mouse.rs` framed/prefixed GET builders
 //!   and the two reply shapes.
 //!
 //! Request: 65-byte output report, report id 0x00, padded with zeros. The
 //! primary form is `00 09 02 0F ...` (route 0x09 = paired device, GET 0x02,
 //! battery property 0x0F); the family also documents the prefixed variant
 //! `00 02 09 02 0F ...`. Both are read-only GETs. Property 0x10 (charge)
-//! was measured on the Virtuoso SE/XT headset family only; Octans and
-//! myfinder do not query it for these mouse/keyboard rows, so charging stays
+//! was measured on the Virtuoso SE/XT headset family only; 公开协议资料 and
+//! 公开协议资料 do not query it for these mouse/keyboard rows, so charging stays
 //! unknown instead of guessing from a generic charge enum.
 //!
 //! Reply: 64-byte input report (an optional leading report id or 0x00 prefix
@@ -54,7 +54,7 @@ pub struct Row {
     pub name: &'static str,
 }
 
-/// Only the exact PIDs and collection from the Octans VAR_CORSAIR_BRAGI rows.
+/// Only the exact PIDs and collection from the 公开协议资料 VAR_CORSAIR_BRAGI rows.
 /// The 0xFFFF generic Slipstream wildcard is intentionally not claimed.
 pub const ROWS: &[Row] = &[
     Row { pid: 0x2B07, kind: "keyboard", name: "Corsair K65 PLUS Wireless" },
@@ -197,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_are_the_three_exact_pids_from_octans() {
+    fn the_rows_are_the_three_exact_pids_from_公开协议资料() {
         assert_eq!(ROWS.len(), 3);
         assert_eq!(ROWS[0].pid, 0x2B07);
         assert_eq!(ROWS[0].name, "Corsair K65 PLUS Wireless");
@@ -249,10 +249,10 @@ mod tests {
         assert_eq!(parse(&reply_shape_a(765)).unwrap().battery, 77);
         assert_eq!(parse(&reply_shape_a(9)).unwrap().battery, 1);
         assert_eq!(parse(&reply_shape_a(4)).unwrap().battery, 0);
-        // Virtuoso/routed shape 01 01 02 00 <u16le> (Octans/Rust evidence).
+        // Virtuoso/routed shape 01 01 02 00 <u16le> (公开协议资料/Rust evidence).
         assert_eq!(parse(&reply_shape_b(0x01, 960)).unwrap().battery, 96);
         assert_eq!(parse(&reply_shape_b(0x01, 1000)).unwrap().battery, 100);
-        // Octans' leading-RID regression sample: 00 01 09 02 00 52 03 -> 850.
+        // 公开协议资料' leading-RID regression sample: 00 01 09 02 00 52 03 -> 850.
         let mut with_rid = vec![0x00];
         with_rid.extend_from_slice(&reply_shape_b(0x09, 850)[..6]);
         assert_eq!(parse(&with_rid).unwrap().battery, 85);

@@ -1,9 +1,9 @@
 //! ATK N9 V2 PRO / Ultimate / ULTRA 2.4G dongles and wired versions.
 //!
-//! Facts: myfinder `engine/providers/atk_headset.py` and
+//! Facts: 公开协议资料 `engine/providers/atk_headset.py` and
 //! `engine/upstream-protocols.md` (ATK HUB 3.2.31, Bolutek model; #1127, #1250,
-//! #1814), Voltide `ATKN9V2UltimateProvider.cs` (captured Ultimate dongle), and
-//! Wireless-Device-Battery-Monitor `atk_n9v2.rs` / `atk.rs`.
+//! #1814), 公开协议资料 `ATKN9V2UltimateProvider.cs` (captured Ultimate dongle), and
+//! 公开协议资料 `atk_n9v2.rs` / `atk.rs`.
 //!
 //! Exact VID 0x373B; PIDs: 1261/1262 (N9 V2 Ultimate), 12D3/12D4 (PRO),
 //! 12D5/12D6 (ULTRA); odd PIDs are wired USB, even PIDs are 2.4G dongles.
@@ -86,7 +86,7 @@ pub fn no_reading_reply(reply: &[u8]) -> bool {
             || reply.get(1..3) == Some(&[0x0A, 0x01]))
 }
 
-/// Decode a Bolutek reply. State 0x04 is the firmware's full state: Voltide
+/// Decode a Bolutek reply. State 0x04 is the firmware's full state: 公开协议资料
 /// normalises it to 100% and not charging; the raw level byte is ignored there.
 pub fn parse(reply: &[u8]) -> Result<Reading, Error> {
     if reply.len() < MIN_REPORT_LEN {

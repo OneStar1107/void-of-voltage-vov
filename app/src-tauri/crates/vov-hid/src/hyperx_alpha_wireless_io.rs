@@ -27,7 +27,7 @@ fn drain_stale(device: &hid::Device, read_len: usize) {
 }
 
 fn send_query(device: &hid::Device, frame: &[u8]) -> Result<(), String> {
-    // Octans uses HidD_SetOutputReport for TX_OUTPUT_REPORT; an interrupt write
+    // 公开协议资料 uses HidD_SetOutputReport for TX_OUTPUT_REPORT; an interrupt write
     // is the documented fallback when the control pipe rejects the report.
     match device.set_output_report(frame) {
         Ok(()) => Ok(()),

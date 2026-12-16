@@ -14,6 +14,7 @@ mod bmp;
 mod marks;
 mod model;
 mod palette;
+mod parts;
 mod render;
 mod svgpath;
 mod text;
@@ -22,6 +23,7 @@ pub use model::{
     fit_count, gap, signature, slot, Align, BandDevice, BandFrame, BandHit, BandModel, Form,
     RingStyle, Side, Skin, State, Theme,
 };
+pub use parts::{band_primary_indices, BandPartRow};
 pub use bmp::{contact_sheet, theme_background, write_bmp, write_bgra};
 pub use palette::{palette, Argb, Ink};
 pub use render::render;

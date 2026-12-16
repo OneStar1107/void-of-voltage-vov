@@ -11,7 +11,7 @@ use crate::hid;
 /// Battery answers on a 2.4G link can arrive late, and Razer Synapse/RGB
 /// software shares the same feature mailbox and leaves foreign replies behind.
 /// Poll long enough for a real answer, and resend only after repeated foreign
-/// packets (MyFinder razer.py / X-Battery razer.rs).
+/// packets (公开协议资料 razer.py / 公开协议资料 razer.rs).
 const BATTERY_POLL_MS: u64 = 700;
 const CHARGE_POLL_MS: u64 = 260;
 const MAX_SENDS: u32 = 3;
@@ -42,7 +42,7 @@ pub fn report_length(info: &hid::DeviceInfo) -> Option<usize> {
         && info.usage == 0x0002
         && primary_mouse_interface(info)
     {
-        // X-Battery sends/receives the full 91-byte feature buffer for these
+        // 公开协议资料 sends/receives the full 91-byte feature buffer for these
         // reviewed PIDs even though the collection advertises no feature report.
         return Some(91);
     }
@@ -109,8 +109,8 @@ fn transact(device: &hid::Device, flen: usize, tid: u8, cmd: u8, size: u8, budge
 
 /// Ask every candidate transaction id until one returns a battery level.
 /// 0x05/0x03 (unsupported), 0x04 (offline), busy and foreign replies are all
-/// specific to one id: trying the remaining ids is required (Octans and
-/// BatteryHub both walk the list; an offline reply on one id does not prove
+/// specific to one id: trying the remaining ids is required (公开协议资料 and
+/// 公开协议资料 both walk the list; an offline reply on one id does not prove
 /// the next id is unavailable). Only an accepted 0x02 battery frame wins.
 fn battery_with<AskFn>(tids: &[u8], mut ask: AskFn) -> Result<Reading, String>
 where

@@ -1,6 +1,6 @@
 //! AI adaptation assistant backend.
 //!
-//! The flow follows the idea proven by Octans's "AI device setup": pick the
+//! The assistant follows VOV's own evidence-first local workflow: pick the
 //! peripheral, collect read-only diagnostics on this machine, produce a prompt
 //! an Agent can act on, then let the user import the adapter rule the Agent
 //! returns. VOV's rule format is a read-only HID query description (see
@@ -26,6 +26,10 @@ const ADAPT_HEIGHT: f64 = 760.0;
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdaptCollection {
+    /// Stable hashed id of this live HID collection; the page sends it back as
+    /// the single target of a test. Never contains the raw device path.
+    pub key: String,
+    pub interface: Option<u8>,
     pub usage_page: String,
     pub usage: String,
     pub input_len: u16,
@@ -75,6 +79,8 @@ pub fn vov_adapt_candidates(state: State<'_, AppState>) -> Vec<AdaptCandidate> {
             known: Vec::new(),
         });
         entry.collections.push(AdaptCollection {
+            key: rule_runner::collection_id(&info),
+            interface: vov_hid::hid::interface_number(&info.path),
             usage_page: hex16(info.usage_page),
             usage: hex16(info.usage),
             input_len: info.input_len,
@@ -121,16 +127,38 @@ pub fn vov_adapt_candidates(state: State<'_, AppState>) -> Vec<AdaptCandidate> {
 }
 
 fn clean_field(text: &str) -> String {
-    text.chars()
-        .filter(|c| !c.is_control())
-        .take(80)
-        .collect::<String>()
-        .replace('"', "'")
+    let mut out = String::new();
+    let mut pending_space = false;
+    for ch in text.chars() {
+        let unsafe_format = matches!(ch, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{FEFF}')
+            || ('\u{200B}'..='\u{200F}').contains(&ch)
+            || ('\u{202A}'..='\u{202E}').contains(&ch)
+            || ('\u{2060}'..='\u{206F}').contains(&ch)
+            || ('\u{FFF9}'..='\u{FFFB}').contains(&ch);
+        if ch.is_control() || ch.is_whitespace() || unsafe_format {
+            pending_space = !out.is_empty();
+            continue;
+        }
+        let current_len = out.chars().count();
+        if pending_space && current_len < 80 {
+            out.push(' ');
+        }
+        pending_space = false;
+        if out.chars().count() >= 80 {
+            break;
+        }
+        match ch {
+            '"' => out.push('\''),
+            '\\' => out.push_str("\\\\"),
+            _ => out.push(ch),
+        }
+    }
+    out.chars().take(80).collect()
 }
 
 fn render_diagnostics(
     snapshot: &vov_core::Snapshot,
-    scan: &vov_hid::scan::Scan,
+    collections: &[vov_hid::hid::DeviceInfo],
     vidpid: &str,
     brand: &str,
     model: &str,
@@ -151,10 +179,10 @@ fn render_diagnostics(
         clean_field(vidpid)
     ));
 
-    out.push_str("\n== HID collections (live) ==\n");
+    out.push_str("\n== HID collections (live metadata, passive only) ==\n");
     let mut found_any = false;
     let upper = vidpid.to_ascii_uppercase();
-    for info in vov_hid::hid::list() {
+    for info in collections {
         if !upper.is_empty() && info.vidpid() != upper {
             continue;
         }
@@ -171,10 +199,15 @@ fn render_diagnostics(
             .map(|id| format!("{id:02X}"))
             .collect::<Vec<_>>()
             .join(",");
+        let interface = vov_hid::hid::interface_number(&info.path)
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "-".to_string());
         out.push_str(&format!(
-            "vidpid={} product=\"{}\" usage_page={} usage={} input_len={} output_len={} feature_len={} input_ids=[{}] output_ids=[{}]\n",
+            "key={} vidpid={} product=\"{}\" interface={} usage_page={} usage={} input_len={} output_len={} feature_len={} input_ids=[{}] output_ids=[{}]\n",
+            rule_runner::collection_id(info),
             info.vidpid(),
             clean_field(&info.product),
+            interface,
             hex16(info.usage_page),
             hex16(info.usage),
             info.input_len,
@@ -188,37 +221,7 @@ fn render_diagnostics(
         out.push_str("(no HID collection currently exposed for this vidpid)\n");
     }
 
-    out.push_str("\n== VOV scan result for this device ==\n");
-    let mut found_scan = false;
-    for candidate in &scan.devices {
-        if !upper.is_empty() && !candidate.vidpid.eq_ignore_ascii_case(&upper) {
-            continue;
-        }
-        found_scan = true;
-        out.push_str(&format!(
-            "id={} protocol={} kind={} conn={} battery={:?} charge={:?} connected={} trust={} note={}\n",
-            candidate.id,
-            candidate.protocol,
-            candidate.kind,
-            candidate.conn,
-            candidate.battery,
-            candidate.charge_flag,
-            candidate.connected,
-            candidate.trust,
-            clean_field(&candidate.note)
-        ));
-    }
-    if !found_scan {
-        out.push_str("(no scan row was produced for this vidpid: VOV could not identify or read it)\n");
-    }
-    if !scan.errors.is_empty() {
-        out.push_str("\n== VOV scan errors (this pass) ==\n");
-        for error in scan.errors.iter().take(30) {
-            out.push_str(&format!("{}\n", clean_field(error)));
-        }
-    }
-
-    out.push_str("\n== VOV device table rows ==\n");
+    out.push_str("\n== VOV cached device table rows (last scan, no new I/O) ==\n");
     let mut found_row = false;
     for view in &snapshot.devices {
         let d = &view.device;
@@ -240,26 +243,32 @@ fn render_diagnostics(
         ));
     }
     if !found_row {
-        out.push_str("(no row in VOV's device table for this vidpid)\n");
+        out.push_str("(no cached row in VOV's device table for this vidpid; refresh VOV once while the device is connected if you need the last reading)\n");
     }
 
-    out.push_str("\n== Adapter rules already matching this vidpid ==\n");
+    out.push_str("\n== Adapter rules matching a live HID collection ==\n");
     let rules = rule_runner::load_rules();
     let mut matched_rule = false;
-    if let Some((vid, pid)) = parse_vidpid_pair(&upper) {
-        for rule in &rules {
-            if rule.matches_collection(vid, pid, 0, 0)
-                || rule.matches_collection(vid, pid, u16::MAX, 0)
-            {
-                matched_rule = true;
-                out.push_str(&format!(
-                    "rule.id={} name=\"{}\" io={} verified={}\n",
-                    rule.id,
-                    clean_field(&rule.name),
-                    rule.io,
-                    rule.verified
-                ));
+    for rule in &rules {
+        let mut matched = false;
+        for info in collections {
+            if !upper.is_empty() && info.vidpid() != upper {
+                continue;
             }
+            if rule_runner::rule_matches_info(rule, info) {
+                matched = true;
+                break;
+            }
+        }
+        if matched {
+            matched_rule = true;
+            out.push_str(&format!(
+                "rule.id={} name=\"{}\" io={} verified={}\n",
+                rule.id,
+                clean_field(&rule.name),
+                rule.io,
+                rule.verified
+            ));
         }
     }
     if !matched_rule {
@@ -277,7 +286,7 @@ fn parse_vidpid_pair(vidpid: &str) -> Option<(u16, u16)> {
 
 async fn diagnostics_for(
     state: &State<'_, AppState>,
-) -> Result<(vov_core::Snapshot, vov_hid::scan::Scan), String> {
+) -> Result<(vov_core::Snapshot, Vec<vov_hid::hid::DeviceInfo>), String> {
     let snapshot = {
         let store = state
             .store
@@ -285,10 +294,13 @@ async fn diagnostics_for(
             .map_err(|_| "E_STATE_LOCK: state lock poisoned".to_string())?;
         store.snapshot().map_err(|error| error.to_string())?
     };
-    let scan = tauri::async_runtime::spawn_blocking(vov_hid::scan::scan)
+    // Diagnostics must not trigger active device I/O. They use the cached
+    // store snapshot plus live HID *metadata* only; the prompt tells the agent
+    // to refresh VOV separately if it needs a new device-table reading.
+    let collections = tauri::async_runtime::spawn_blocking(vov_hid::hid::list)
         .await
-        .map_err(|error| format!("E_SCAN: {error}"))?;
-    Ok((snapshot, scan))
+        .map_err(|error| format!("E_HID_LIST: {error}"))?;
+    Ok((snapshot, collections))
 }
 
 #[tauri::command]
@@ -299,8 +311,8 @@ pub async fn vov_adapt_diagnostics(
     model: String,
     connection: String,
 ) -> Result<String, String> {
-    let (snapshot, scan) = diagnostics_for(&state).await?;
-    Ok(render_diagnostics(&snapshot, &scan, &vidpid, &brand, &model, &connection))
+    let (snapshot, collections) = diagnostics_for(&state).await?;
+    Ok(render_diagnostics(&snapshot, &collections, &vidpid, &brand, &model, &connection))
 }
 
 fn adapter_schema_text() -> &'static str {
@@ -315,6 +327,11 @@ fn adapter_schema_text() -> &'static str {
       "pid": "5678",
       "usage_page": "0xFF00",
       "usage": "0x0001",
+      "interface": 2,
+      "input_len": 17,
+      "output_len": 17,
+      "feature_len": 0,
+      "product_contains": "optional OS product-name substring",
       "query": "5A 81 00",
       "io": "output",
       "kind": "mouse",
@@ -338,8 +355,8 @@ pub async fn vov_adapt_prompt(
     model: String,
     connection: String,
 ) -> Result<String, String> {
-    let (snapshot, scan) = diagnostics_for(&state).await?;
-    let diagnostics = render_diagnostics(&snapshot, &scan, &vidpid, &brand, &model, &connection);
+    let (snapshot, collections) = diagnostics_for(&state).await?;
+    let diagnostics = render_diagnostics(&snapshot, &collections, &vidpid, &brand, &model, &connection);
     let prompt = format!(
         r#"【角色与目标】
 你是负责 Void Of Voltage（VOV）的 Windows 外设电量协议工程师。请在这台电脑上为下面这台外设做只读适配：交付一条可直接导入 VOV「AI 适配助手」的 JSON 适配规则（adapter rule），让 VOV 能像官方应用一样读出电量与充电状态。
@@ -356,15 +373,18 @@ brand="{brand}" model="{model}" link="{connection}" vidpid="{vidpid}"
 - 所有 offset 都是「整条 HID report 从 0 开始」的偏移（第 0 字节是 report id）。
 
 【工作流程】
-1. 先看下方本机诊断。VOV 已把当前离线采集到的设备表、HID collection（UsagePage/Usage/报告长度）和读取结果附在下面。不要要求我运行 vov-hidprobe.exe，它不是 VOV 免安装版的一部分；也不要让我安装驱动、SDK 或其他开发者工具。若下方信息不足，请在回答里明确说明缺哪一项证据，不要编造偏移、掩码或魔数。
-2. 找证据：优先查官方 Windows 桌面驱动的设备表/协议实现、官方 WebHID 配置、公开抓包、开源实现（GitHub）或厂商文档。核对：VID:PID（2.4G 接收器 / 有线 / 蓝牙各是什么）、UsagePage/Usage、报告长度、请求帧、回包签名（expect）、电量字节与换算、充电位/满电位、休眠/离线标志。不要把键盘按键、媒体键、全零填充或上一帧当成电量。
+1. 先看下方本机诊断。VOV 附了上次缓存的设备表、当前 HID collection 的只读元数据（UsagePage/Usage/接口/报告长度/报告 ID）和规则匹配情况；生成提示词不会主动 I/O 设备。不要要求我运行 vov-hidprobe.exe（不是 VOV 免安装版的一部分），也不要让我安装驱动、SDK 或其他开发工具。若缺证据，明确缺哪一项，不要编造偏移、掩码或魔数；需要最新读数时请在 VOV 里先刷新。
+2. 找证据的优先级：官方 Windows 桌面驱动（静态解包、沿电量 UI 追到 HID 调用，记录版本/文件/函数） > USBPcap/API Hook 抓包或被动输入监听 > 官方 WebHID 配置（仅作交叉核对） > 厂商文档/公开规格 > 第三方开源协议事实（必须标明来源）。先判断是未识别、读错、忙/睡眠/离线，还是重复卡；不要把键盘/媒体键、全零填充或上一帧当电量。
+2.1 动笔前核对 9 点契约：① VID:PID 矩阵（2.4G 接收器/有线/4K-8K 版本/蓝牙各不相同）；② 目标 collection（UsagePage、Usage、MI_xx、真实 input/output/feature 长度与 Report ID）；③ 传输 API（WriteFile+HidD_SetOutputReport 回退 vs Output Report；SetFeature+GetFeature；只读 GetFeature/GetInputReport；被动 ReadFile）；④ Report ID 与精确包长（Windows 有时是 N vs N+1）；⑤ 请求帧与校验（XOR、Compx 0x55-sum、sum mod256、CRC16）；⑥ 严格回包校验（header、echo、transaction、长度）；⑦ 电量解码（直接百分比、档位、0..255 缩放、mV 曲线，未知不能当 0%）；⑧ 全部状态（放电/充电/满电、on_power、休眠、离线、busy）；⑨ 只读安全（确认命令无复位/改配置/配对/灯光副作用）。
+2.2 共享 OEM VID 不能泛匹配：同 VID 不同型号可能完全不兼容协议，错误命令会复位设备或断链（例如 AULA [0x0D,0x01] 发到某些 EVision 键盘会触发 reset）。优先被动/零写入读法；必须同 VID 同型号同 collection 指纹（UsagePage/Usage/接口/报告长度）全部吻合才可用 output/feature。需要先切模式、唤醒握手、加密、多步状态机或分块读取的协议，不要硬写成单条 JSON 规则——直接说明需要 VOV 内置 Rust 协议模块，并列出缺的抓包/文档。
 3. 依据证据写 adapter rule JSON（只能使用下面这些字段，多余字段会被拒绝）：
 {schema}
 
 字段说明：
-- io=output：WriteFile(query) 后 ReadFile 一次；io=feature：HidD_SetFeature(query) 后 HidD_GetFeature 一次；io=get_feature：零写入读 feature 报告；io=get_input：零写入读最近一条 input 报告；io=input：零写入被动读一条 input 报告。除 output/feature 外 query 必须留空。
+ - io=output：WriteFile(query) 后 ReadFile 一次；io=feature：HidD_SetFeature(query) 后 HidD_GetFeature 一次；io=get_feature：零写入读 feature 报告；io=get_input：零写入读最近一条 input 报告；io=input：零写入被动读一条 input 报告。除 output/feature 外 query 必须留空。io=output/feature 属于主动查询：vid 和 pid 必须精确且不能写 *，usage_page 和 usage 必须给精确值；只允许被动读法使用通配。
+ - 可选匹配约束：interface（MI_xx，十进制 0..255）、input_len/output_len/feature_len（HidP_GetCaps 的精确值，0 表示该集合没有此类报告）、product_contains（OS 产品名的子串，忽略大小写）。同 VID:PID 有多条 collection 时必须加足约束，让规则只命中一条目标；输出里可看到每条集合的 key。
 - 诊断里 feature_len 为 90/91..128 但没有输入/输出报告长度的集合，通常是 Windows 保护的 Feature-only 接口（例如雷蛇受保护的鼠标集合）。它们仍然是可用的只读通道：可以用 io=feature 或 io=get_feature，VOV 会用零访问权限句柄只发规则里那一条查询；不要因为不能普通读写就判定为“没有 HID 通道”。input_ids/output_ids 是该集合描述符声明的报告编号，可用来核对报告 ID/长度。
-- 用户导入的适配规则会先于内置协议执行；只要规则在本机实测通过并保存，内置读取器不会挡住它。
+ - 用户导入的适配规则会先于内置协议执行；保存前必须在「AI 适配助手」选中唯一目标端点并点「校验并实测」读到合法电量。未实测的规则不能保存，也不能进入自动扫描。
 - battery.offset 指向一个字节：若 invert=true 先把字节 XOR 0xFF，再 raw = (byte & mask)，percent = round(raw * scale + add)。结果必须落在 0..=100，否则 VOV 拒绝该读数（不会显示 0%）。mask 默认 0xFF，scale 默认 1，add 默认 0，invert 默认 false。
 - charging / full 是单字节掩码比较：invert=true 时先把字节 XOR 0xFF，再 (byte & mask) == (value & mask) 为真。没有可靠充电位就不要写 charging（未知优于乱猜）。
 - expect 中每一项都要匹配才接受回包（offset 同样是整条 report 偏移）。宁可校验失败，也不要误读。
@@ -382,8 +402,8 @@ brand="{brand}" model="{model}" link="{connection}" vidpid="{vidpid}"
 - 蓝牙设备：Windows PnP 没有电量属性时，先查是否暴露 GATT 0x180F/0x2A19；厂商私有 GATT 需要特征 UUID、写帧与通知解析，单条 adapter rule 无法表达。Xbox 布局的第三方手柄在蓝牙下可能没有厂商查询帧，不要编造。
 - 同品牌不同型号的协议不通用（例如觅声阿尔法 / 阿尔法 Pro、不同 PID 的 ATK 鼠标）。协议缺失、驱动 IOCTL、两步会话或需要先按身份表确认子型号时，不要硬造 JSON；直接说明需要 VOV 内置支持，并列出还缺的抓包（官方软件显示的百分比、完整请求帧、完整回包、VID/PID、UsagePage/Usage、输入输出报告长度）。
 
-4. 最终回答必须包含一个 ```json 代码块（{{"version":1,"rules":[...]}} 或单条 rule），然后逐台说明：结论（有证据可测 / 证据不足）、依据来源、尚未验证的点、最短复测步骤（拔线放电、插线充电、100% 满电、休眠/唤醒时各应看到什么）。
-5. 不要把没有实测过的规则写成已验证（verified 保持 false）。我会把 JSON 粘贴进「AI 适配助手」点「校验并实测」。
+4. 最终回答必须包含一个 ```json 代码块（{{"version":1,"rules":[...]}} 或单条 rule），然后逐台说明：结论（有证据可测 / 证据不足 / 需要内置模块）、依据来源、尚未验证的点、最短复测步骤（拔线放电、插线充电、100% 满电、休眠/唤醒时各应看到什么）。
+5. 不要把没有实测过的规则写成已验证（verified 会被 VOV 忽略并强制 false）；校验状态只由 VOV 本机单目标实测写入。我会把 JSON 粘贴进「AI 适配助手」，选定目标端点后点「校验并实测」，成功后才可保存。
 
 【本机诊断 · 只读采集，仅作证据】
 {diagnostics}
@@ -420,7 +440,7 @@ pub struct AdaptTestOutcome {
     pub rules_parsed: usize,
 }
 
-fn run_test(text: &str, vidpid: &str) -> AdaptTestOutcome {
+fn run_test(text: &str, vidpid: &str, target: Option<&str>) -> AdaptTestOutcome {
     let rules = match parse_rules(text) {
         Ok(rules) => rules,
         Err(error) => {
@@ -440,59 +460,37 @@ fn run_test(text: &str, vidpid: &str) -> AdaptTestOutcome {
         parse_vidpid_pair(&upper)
     };
     let mut rows = Vec::new();
+    let mut storage_error: Option<String> = None;
+    let wanted_target = target.map(str::trim).filter(|value| !value.is_empty());
     for rule in &rules {
-        let mut tried = 0;
-        for info in &collections {
-            if let Some((vid, pid)) = filter {
-                if info.vid != vid || info.pid != pid {
-                    continue;
+        let mut matching: Vec<&vov_hid::hid::DeviceInfo> = collections
+            .iter()
+            .filter(|info| {
+                if let Some((vid, pid)) = filter {
+                    if info.vid != vid || info.pid != pid {
+                        return false;
+                    }
                 }
-            }
-            if !rule.matches_collection(info.vid, info.pid, info.usage_page, info.usage) {
-                continue;
-            }
-            if tried >= 4 {
-                break;
-            }
-            tried += 1;
-            let target = format!(
-                "{} {}:{}",
-                info.vidpid(),
-                hex16(info.usage_page),
-                hex16(info.usage)
-            );
-            match rule_runner::query_rule_with_reply(rule, info) {
-                Ok((reading, reply)) => {
-                    let raw: String = reply
-                        .iter()
-                        .take(96)
-                        .map(|byte| format!("{byte:02X}"))
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    rows.push(AdaptTestRow {
-                        rule_id: rule.id.clone(),
-                        rule_name: rule.name.clone(),
-                        target,
-                        ok: true,
-                        battery: Some(reading.battery as i32),
-                        charging: reading.charging,
-                        raw,
-                        note: reading.note,
-                    });
-                }
-                Err(error) => rows.push(AdaptTestRow {
+                rule_runner::rule_matches_info(rule, info)
+            })
+            .collect();
+        if let Some(want) = wanted_target {
+            matching.retain(|info| rule_runner::collection_id(info) == want);
+            if matching.is_empty() {
+                rows.push(AdaptTestRow {
                     rule_id: rule.id.clone(),
                     rule_name: rule.name.clone(),
-                    target,
+                    target: "(selected target does not match rule)".to_string(),
                     ok: false,
                     battery: None,
                     charging: None,
                     raw: String::new(),
-                    note: error,
-                }),
+                    note: "selected HID endpoint is not connected or does not satisfy this rule vid/pid/usage/interface/length filters".to_string(),
+                });
+                continue;
             }
         }
-        if tried == 0 {
+        if matching.is_empty() {
             rows.push(AdaptTestRow {
                 rule_id: rule.id.clone(),
                 rule_name: rule.name.clone(),
@@ -501,21 +499,91 @@ fn run_test(text: &str, vidpid: &str) -> AdaptTestOutcome {
                 battery: None,
                 charging: None,
                 raw: String::new(),
-                note: "no live HID collection matches this rule's vid/pid/usage filters; connect the device (or correct the filters) and test again".to_string(),
+                note: "no live HID collection matches this rule full device filters (vid/pid/usage/interface/length/product); connect the device or correct the rule and test again".to_string(),
             });
+            continue;
+        }
+        if matching.len() > 1 {
+            let targets = matching
+                .iter()
+                .map(|info| format!("{} {} {}:{}", rule_runner::collection_id(info), info.vidpid(), hex16(info.usage_page), hex16(info.usage)))
+                .collect::<Vec<_>>()
+                .join("; ");
+            rows.push(AdaptTestRow {
+                rule_id: rule.id.clone(),
+                rule_name: rule.name.clone(),
+                target: "(multiple HID collections)".to_string(),
+                ok: false,
+                battery: None,
+                charging: None,
+                raw: String::new(),
+                note: format!("E_ADAPT_TARGET: rule matches {} HID collections; choose one target endpoint in the page before testing: {}", matching.len(), targets),
+            });
+            continue;
+        }
+        let info = matching[0];
+        let target_label = format!("{} {} {}:{}", rule_runner::collection_id(info), info.vidpid(), hex16(info.usage_page), hex16(info.usage));
+        match rule_runner::query_rule_with_reply(rule, info) {
+            Ok((reading, reply)) => {
+                let raw: String = reply.iter().take(96).map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ");
+                let battery = Some(reading.battery as i32);
+                let charging = reading.charging;
+                match rule_runner::record_live_test(rule, &reply, &target_label) {
+                    Ok(()) => {
+                        rule_runner::reset_backoff(rule);
+                        rows.push(AdaptTestRow {
+                            rule_id: rule.id.clone(),
+                            rule_name: rule.name.clone(),
+                            target: target_label,
+                            ok: true,
+                            battery,
+                            charging,
+                            raw,
+                            note: format!("{} · 本机实测已记录", reading.note),
+                        });
+                    }
+                    Err(error) => {
+                        let message = format!("E_ADAPT_VERIFY_STORE: {error}");
+                        storage_error = Some(message);
+                        rows.push(AdaptTestRow {
+                            rule_id: rule.id.clone(),
+                            rule_name: rule.name.clone(),
+                            target: target_label,
+                            ok: false,
+                            battery,
+                            charging,
+                            raw,
+                            note: format!("read succeeded but verification receipt could not be saved: {error}"),
+                        });
+                    }
+                }
+            }
+            Err(error) => rows.push(AdaptTestRow {
+                rule_id: rule.id.clone(),
+                rule_name: rule.name.clone(),
+                target: target_label,
+                ok: false,
+                battery: None,
+                charging: None,
+                raw: String::new(),
+                note: error,
+            }),
         }
     }
+    // Saving verifies every rule, so a partial success must not enable the
+    // save/share controls.
+    let all_verified = !rows.is_empty() && rows.iter().all(|row| row.ok);
     AdaptTestOutcome {
-        ok: rows.iter().any(|row| row.ok),
-        error: None,
+        ok: all_verified && storage_error.is_none(),
+        error: storage_error,
         rows,
         rules_parsed: rules.len(),
     }
 }
 
 #[tauri::command]
-pub async fn vov_adapt_test(text: String, vidpid: String) -> AdaptTestOutcome {
-    match tauri::async_runtime::spawn_blocking(move || run_test(&text, &vidpid)).await {
+pub async fn vov_adapt_test(text: String, vidpid: String, target: Option<String>) -> AdaptTestOutcome {
+    match tauri::async_runtime::spawn_blocking(move || run_test(&text, &vidpid, target.as_deref())).await {
         Ok(outcome) => outcome,
         Err(error) => AdaptTestOutcome {
             ok: false,
@@ -547,6 +615,7 @@ fn build_submission(
     connection: &str,
 ) -> Result<(String, String, String, bool), String> {
     let mut rules = parse_rules(text)?;
+    let locally_verified = rules.iter().all(|rule| rule_runner::rule_verified(rule));
     for rule in &mut rules {
         // A submission is a hypothesis until someone else can verify it.
         rule.verified = false;
@@ -565,7 +634,7 @@ fn build_submission(
             "model": clean_field(model),
             "connection": clean_field(connection),
         },
-        "userReportedLiveTest": true,
+        "userReportedLiveTest": locally_verified,
         "rules": rules,
     });
     let json = serde_json::to_string_pretty(&submission)
@@ -676,11 +745,24 @@ pub fn vov_adapt_save(text: String) -> AdaptSaveOutcome {
             }
         }
     };
+    for rule in &parsed {
+        if !rule_runner::rule_verified(rule) {
+            return AdaptSaveOutcome {
+                ok: false,
+                error: Some(format!(
+                    "E_ADAPT_TEST_REQUIRED: 请先在「校验并实测」里选中唯一目标端点并读到合法电量（{}）。未实测规则不能保存或进入自动扫描。",
+                    rule.id
+                )),
+                saved: Vec::new(),
+                list: current_list(),
+            };
+        }
+    }
     let mut user = rule_runner::load_user_rules();
     let mut saved = Vec::new();
     for mut rule in parsed {
-        // An imported rule is never hardware-verified until a live test passes;
-        // the agent's own claim must not mark it verified.
+        // Imported rules never self-certify. Verification receipts live in
+        // adapter-verification.json and are re-applied on every list/scan load.
         rule.verified = false;
         if let Some(existing) = user.iter_mut().find(|item| item.id == rule.id) {
             *existing = rule.clone();
@@ -716,6 +798,7 @@ pub fn vov_adapt_save(text: String) -> AdaptSaveOutcome {
 pub fn vov_adapt_remove(id: String) -> AdaptSaveOutcome {
     let mut user = rule_runner::load_user_rules();
     let before = user.len();
+    let removed: Vec<AdapterRule> = user.iter().filter(|rule| rule.id == id).cloned().collect();
     user.retain(|rule| rule.id != id);
     if user.len() == before {
         return AdaptSaveOutcome {
@@ -726,12 +809,17 @@ pub fn vov_adapt_remove(id: String) -> AdaptSaveOutcome {
         };
     }
     match rule_runner::save_user_rules(&user) {
-        Ok(()) => AdaptSaveOutcome {
-            ok: true,
-            error: None,
-            saved: Vec::new(),
-            list: current_list(),
-        },
+        Ok(()) => {
+            for rule in &removed {
+                rule_runner::forget_verification(rule);
+            }
+            AdaptSaveOutcome {
+                ok: true,
+                error: None,
+                saved: Vec::new(),
+                list: current_list(),
+            }
+        }
         Err(error) => AdaptSaveOutcome {
             ok: false,
             error: Some(error),
@@ -1009,11 +1097,30 @@ mod tests {
     }
 
     #[test]
+    fn prompt_fields_strip_bidi_zero_width_and_backslash() {
+        let cleaned = clean_field("Demo\u{202E}Mouse\u{200B} \u{FEFF}\nPro");
+        assert!(!cleaned.contains('\u{202E}'));
+        assert!(!cleaned.contains('\u{200B}'));
+        assert!(!cleaned.contains('\n'));
+        assert!(!cleaned.contains('"'));
+        assert!(clean_field("a\\b").contains("\\\\"), "backslashes are escaped in quoted prompt fields");
+    }
+
+    #[test]
     fn the_prompt_carries_the_target_and_the_schema() {
         let schema = adapter_schema_text();
         assert!(schema.contains("\"battery\""));
         assert!(schema.contains("\"expect\""));
         assert!(schema.contains("\"io\""));
+    }
+    #[test]
+    fn schema_names_the_single_target_constraints() {
+        let schema = adapter_schema_text();
+        assert!(schema.contains("\"interface\""));
+        assert!(schema.contains("\"input_len\""));
+        assert!(schema.contains("\"output_len\""));
+        assert!(schema.contains("\"feature_len\""));
+        assert!(schema.contains("\"product_contains\""));
     }
     #[test]
     fn a_submission_package_contains_only_the_declarative_rule_and_labels() {

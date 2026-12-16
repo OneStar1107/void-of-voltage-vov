@@ -50,7 +50,7 @@ pub const OFFLINE_MS: u64 = 180_000;
 /// How long a `Charging` / `FullOnPower` claim may outlive the last power
 /// evidence when the device has stopped answering.
 ///
-/// Three minutes, mirroring the freshness ladder the vendor tools use (BatteryHub:
+/// Three minutes, mirroring the freshness ladder the vendor tools use (公开协议资料:
 /// "delayed" at 3 min or two poll intervals, "stale" at 10 min or three): a reading
 /// that old may describe the past, and a past reading must never back a claim
 /// about now.

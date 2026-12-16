@@ -1,7 +1,7 @@
 //! Live execution of the EVO80 2.4G battery query (VIA custom value 7 first,
 //! then a bounded PMO session; the PMO session is always exited).
 //!
-//! Facts from X-Battery / BatteryHub / HaloBattery as recorded in
+//! Facts from 公开协议资料 / 公开协议资料 / 公开协议资料 as recorded in
 //! vov_core::protocols::evo_keyboard.
 
 use std::time::{Duration, Instant};

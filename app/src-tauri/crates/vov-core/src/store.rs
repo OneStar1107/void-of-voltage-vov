@@ -14,8 +14,8 @@ use crate::data::{
 use crate::error::VovError;
 use crate::i18n::I18n;
 use crate::model::{
-    Device, DeviceState, HistoryPoint, Lang, LocalizedText, LogEntry, Notification, PetState,
-    PowerState, Remaining, WidgetState, Wizard,
+    Device, DeviceState, History48Point, HistoryPoint, Lang, LocalizedText, LogEntry, Notification,
+    PetState, PowerState, Remaining, WidgetState, Wizard,
 };
 use crate::power::{self, Signals, Transport, Watch};
 use crate::prefs::Prefs;
@@ -68,6 +68,14 @@ pub struct StateFile {
         skip_serializing_if = "Option::is_none"
     )]
     pub history: Option<Value>,
+    /// Per-device five-minute history for the last 48 hours. Its own key keeps
+    /// the daily records in `rp.history.v1` readable by older builds.
+    #[serde(
+        rename = "rp.history48.v1",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub history48: Option<Value>,
 }
 
 /// One calendar day of measured levels for one device.
@@ -107,6 +115,12 @@ pub const HISTORY_DAYS: usize = 30;
 /// it is flushed at most this often once it has changed.
 pub const HISTORY_SAVE_MS: u64 = 300_000;
 
+/// Resolution of the short history. Five minutes gives 576 buckets for a full
+/// 48-hour window: a useful chart without turning state.json into a log file.
+pub const HISTORY48_BUCKET_MS: u64 = 5 * 60_000;
+pub const HISTORY48_WINDOW_MS: u64 = 48 * 60 * 60 * 1000;
+pub const HISTORY48_MAX_BUCKETS: usize = (HISTORY48_WINDOW_MS / HISTORY48_BUCKET_MS) as usize;
+
 /// The local calendar day a timestamp falls in.
 pub fn local_day_index(timestamp_ms: u64, utc_offset_minutes: i32) -> i64 {
     let local = timestamp_ms as i64 + i64::from(utc_offset_minutes) * 60_000;
@@ -117,6 +131,51 @@ pub fn local_day_index(timestamp_ms: u64, utc_offset_minutes: i32) -> i64 {
 pub fn local_day_start_ms(day: i64, utc_offset_minutes: i32) -> u64 {
     let local = day * 86_400_000 - i64::from(utc_offset_minutes) * 60_000;
     local.max(0) as u64
+}
+
+/// Keep only well-formed buckets, ordered by bucket start, within a 48-hour
+/// window of the newest bucket and under the point cap. Used when loading an
+/// optional history block, so a hand-edited file cannot create unbounded data.
+fn sanitize_history48(raw: BTreeMap<String, Vec<History48Point>>) -> BTreeMap<String, Vec<History48Point>> {
+    let mut out = BTreeMap::new();
+    for (id, points) in raw {
+        if id.trim().is_empty() {
+            continue;
+        }
+        let mut cleaned: Vec<History48Point> = points
+            .into_iter()
+            .filter_map(|mut point| {
+                if point.t == 0 {
+                    return None;
+                }
+                if point.at < point.t {
+                    point.at = point.t;
+                }
+                point.min = point.min.clamp(0, 100);
+                point.max = point.max.clamp(0, 100);
+                point.last = point.last.clamp(0, 100);
+                point.max = point.max.max(point.min).max(point.last);
+                point.min = point.min.min(point.last);
+                if point.samples == 0 {
+                    point.samples = 1;
+                }
+                Some(point)
+            })
+            .collect();
+        cleaned.sort_by_key(|point| point.t);
+        if let Some(newest) = cleaned.last().map(|point| point.t) {
+            let cutoff = newest.saturating_sub(HISTORY48_WINDOW_MS);
+            cleaned.retain(|point| point.t > cutoff);
+        }
+        if cleaned.len() > HISTORY48_MAX_BUCKETS {
+            let drop = cleaned.len() - HISTORY48_MAX_BUCKETS;
+            cleaned.drain(0..drop);
+        }
+        if !cleaned.is_empty() {
+            out.insert(id, cleaned);
+        }
+    }
+    out
 }
 
 
@@ -342,6 +401,9 @@ pub struct StateStore {
     history_dirty: bool,
     /// When the day records were last written, for the flush rate limit.
     history_saved_at: u64,
+    /// Per-device five-minute buckets covering at most the last 48 hours,
+    /// oldest first. Only accepted, strictly newer real measurements enter.
+    history48: BTreeMap<String, Vec<History48Point>>,
     /// The single presence memory per device (misses, answer/measure clocks,
     /// connecting/asleep). Never persisted; Device keeps the persisted flags.
     presence: BTreeMap<String, PresenceMemory>,
@@ -380,6 +442,7 @@ impl StateStore {
             notifs: Vec::new(),
             samples: BTreeMap::new(),
             history: BTreeMap::new(),
+            history48: BTreeMap::new(),
             history_dirty: false,
             history_saved_at: 0,
             watches: BTreeMap::new(),
@@ -535,6 +598,7 @@ impl StateStore {
         self.widget = WidgetState::default();
         self.notifs.clear();
         self.history.clear();
+        self.history48.clear();
         self.history_dirty = false;
         self.history_saved_at = 0;
         self.last_read = 0;
@@ -653,6 +717,18 @@ impl StateStore {
             None => BTreeMap::new(),
         };
 
+        let history48 = match &state.history48 {
+            Some(value) => serde_json::from_value::<BTreeMap<String, Vec<History48Point>>>(
+                value.clone(),
+            )
+            .map(sanitize_history48)
+            .map_err(|error| VovError::StateInvalid {
+                path: self.state_path.clone(),
+                reason: format!("history48: {error}"),
+            })?,
+            None => BTreeMap::new(),
+        };
+
         self.prefs = prefs;
         self.devices = devices;
         self.wizard = wizard;
@@ -660,6 +736,7 @@ impl StateStore {
         self.pet = pet;
         self.widget = widget;
         self.history = history;
+        self.history48 = history48;
         self.history_dirty = false;
         Ok(())
     }
@@ -696,6 +773,14 @@ impl StateStore {
             } else {
                 Some(
                     serde_json::to_value(&self.history)
+                        .map_err(|error| VovError::Serialize(error.to_string()))?,
+                )
+            },
+            history48: if self.history48.is_empty() {
+                None
+            } else {
+                Some(
+                    serde_json::to_value(&self.history48)
                         .map_err(|error| VovError::Serialize(error.to_string()))?,
                 )
             },
@@ -773,7 +858,12 @@ impl StateStore {
 
     pub fn state_of(&self, id: &str) -> Option<DeviceState> {
         self.by_id(id)
-            .map(|device| state_of(device, self.prefs.threshold()))
+            .map(|device| state_of(device, self.low_threshold_for(&device.id)))
+    }
+
+    /// Threshold for one device, including its stored override.
+    fn low_threshold_for(&self, id: &str) -> i32 {
+        self.prefs.low_threshold_for(id)
     }
 
     pub fn fmt_pct(&self, id: &str) -> String {
@@ -816,6 +906,16 @@ impl StateStore {
         self.by_id(id)
             .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
         Ok(self.history_of(id, days))
+    }
+
+    /// The fine-grained, last-48-hour series for one device, oldest first.
+    /// Each point is a five-minute bucket with min/max/last, the newest real
+    /// measurement time (`at`), sample count and observed power verdict. It is
+    /// independent of the daily (`history`) series.
+    pub fn history48(&self, id: &str) -> Result<Vec<History48Point>, VovError> {
+        self.by_id(id)
+            .ok_or_else(|| VovError::DeviceNotFound(id.to_string()))?;
+        Ok(self.history48.get(id).cloned().unwrap_or_default())
     }
 
     /// Like [Self::history_of], but ages are counted back from `today` instead
@@ -924,6 +1024,68 @@ impl StateStore {
         }
     }
 
+    /// Fold one fresh, accepted real measurement into its five-minute bucket.
+    /// A bucket aggregates multiple real readings; a repeated or older event
+    /// timestamp (cache hit / sleep replay / late delivery) is ignored so it
+    /// cannot refresh timestamps, counts or ranges. Returns true when stored
+    /// data moved, which arms the periodic save.
+    fn record_history48(
+        &mut self,
+        id: &str,
+        event_ms: u64,
+        level: i32,
+        power: PowerState,
+    ) -> bool {
+        if event_ms == 0 {
+            return false;
+        }
+        let level = level.clamp(0, 100);
+        let bucket = event_ms - (event_ms % HISTORY48_BUCKET_MS);
+        let list = self.history48.entry(id.to_string()).or_default();
+        if let Some(last) = list.last_mut() {
+            // Not a new measurement: ignore replays, identical timestamps and
+            // anything older than the newest accepted sample.
+            if event_ms <= last.at {
+                return false;
+            }
+            if last.t == bucket {
+                if level < last.min {
+                    last.min = level;
+                }
+                if level > last.max {
+                    last.max = level;
+                }
+                last.last = level;
+                last.at = event_ms;
+                last.power = power;
+                last.samples = last.samples.saturating_add(1);
+                return true;
+            }
+        }
+        list.push(History48Point {
+            t: bucket,
+            at: event_ms,
+            min: level,
+            max: level,
+            last: level,
+            samples: 1,
+            power,
+        });
+        let cutoff = bucket.saturating_sub(HISTORY48_WINDOW_MS);
+        let mut drop_count = 0usize;
+        while drop_count < list.len() && list[drop_count].t <= cutoff {
+            drop_count += 1;
+        }
+        if drop_count > 0 {
+            list.drain(0..drop_count);
+        }
+        if list.len() > HISTORY48_MAX_BUCKETS {
+            let extra = list.len() - HISTORY48_MAX_BUCKETS;
+            list.drain(0..extra);
+        }
+        true
+    }
+
     /// Fold one measured level into its local day. Returns true when the record
     /// actually moved, which is what arms the next flush.
     fn record_day(&mut self, id: &str, now_ms: u64, level: i32) -> bool {
@@ -999,6 +1161,26 @@ impl StateStore {
 
     pub fn reset_prefs(&mut self) -> Result<(), VovError> {
         self.prefs = self.data.prefs_defaults.clone();
+        self.changed()
+    }
+
+    /// Set one device's low-battery override (5..=50), or pass None to remove
+    /// it. Rejecting an unknown device keeps stale ids out of the pref map.
+    pub fn set_low_threshold(&mut self, id: &str, threshold: Option<i64>) -> Result<(), VovError> {
+        if self.by_id(id).is_none() {
+            return Err(VovError::DeviceNotFound(id.to_string()));
+        }
+        if let Some(value) = threshold {
+            let valid = (crate::prefs::LOW_THRESHOLD_MIN..=crate::prefs::LOW_THRESHOLD_MAX)
+                .contains(&value);
+            if !valid {
+                return Err(VovError::InvalidPref {
+                    key: "lowThresholds".into(),
+                    reason: "threshold must be an integer from 5 to 50".into(),
+                });
+            }
+        }
+        self.prefs.set_low_threshold_override(id, threshold)?;
         self.changed()
     }
 
@@ -1209,6 +1391,7 @@ impl StateStore {
         let name = self.devices[index].name.clone();
         self.devices.remove(index);
         self.samples.remove(id);
+        self.history48.remove(id);
         self.watches.remove(id);
         self.push_named_log("forget", "devForget", &name, true)?;
         self.changed()
@@ -1861,6 +2044,15 @@ impl StateStore {
             charge_entry = 0;
         }
 
+        // Fine-grained history uses the same accepted, in-order real verdict
+        // as the daily record, but its own replay guard rejects repeated events.
+        if accepted {
+            if let Some(level_value) = clamped {
+                if self.record_history48(id, event_ms, level_value, next_power) {
+                    self.history_dirty = true;
+                }
+            }
+        }
         let apply_identity = accepted || (missed && !deferred && !stale_verdict);
         let trust_now = if apply_identity {
             next_trust
@@ -1918,6 +2110,13 @@ impl StateStore {
             }
             device.seen = 0;
             self.changed()?;
+        }
+        // The visible row may not have moved on a routine 30 s read, so flush
+        // the short history on the same five-minute budget as the daily one.
+        if self.history_dirty
+            && now_ms.saturating_sub(self.history_saved_at) >= HISTORY_SAVE_MS
+        {
+            self.save()?;
         }
         Ok(Applied {
             changed,
@@ -2150,6 +2349,7 @@ impl StateStore {
         let live: std::collections::BTreeSet<&str> =
             self.devices.iter().map(|device| device.id.as_str()).collect();
         self.samples.retain(|id, _| live.contains(id.as_str()));
+        self.history48.retain(|id, _| live.contains(id.as_str()));
         self.watches.retain(|id, _| live.contains(id.as_str()));
         self.presence.retain(|id, _| live.contains(id.as_str()));
         self.changed()?;
@@ -2217,6 +2417,7 @@ impl StateStore {
             return Ok(false);
         }
         self.samples.remove(id);
+        self.history48.remove(id);
         self.watches.remove(id);
         self.presence.remove(id);
         self.charge_shown.remove(id);
@@ -2292,7 +2493,7 @@ impl StateStore {
             self.prefs.read_only, self.prefs.telemetry
         ));
         for device in self.visible() {
-            let state = state_of(device, self.prefs.threshold());
+            let state = state_of(device, self.low_threshold_for(&device.id));
             let battery = match device.battery {
                 Some(value) => format!("{value}%"),
                 None => "n/a".to_string(),
@@ -2465,7 +2666,7 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
             let today_standby_ms = banked_standby
                 .saturating_add(ongoing_standby)
                 .min(now_ms.saturating_sub(day_start));
-            let state = state_of(device, self.prefs.threshold());
+            let state = state_of(device, self.low_threshold_for(&device.id));
             let unreachable_channel = self.is_unreachable(&device.id);
             // 超过 30 分钟没有任何真实读数：它不是睡着了，是不在这条链路上。
             // 接收器的 FF AA 对「睡了」和「切走了」是同一句话，所以只能按时间
@@ -2616,7 +2817,7 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
                     power: PowerState::Unknown,
                     transport: Transport::from_conn(&device.conn, true),
                     provider: device.provider.as_str(),
-                    low_threshold: self.prefs.threshold().clamp(0, 100) as u8,
+                    low_threshold: self.low_threshold_for(&device.id).clamp(0, 100) as u8,
                 })
                 .view(lang);
             }
@@ -2655,7 +2856,7 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
                 power: device.power,
                 transport: Transport::from_conn(&device.conn, true),
                 provider: device.provider.as_str(),
-                low_threshold: self.prefs.threshold().clamp(0, 100) as u8,
+                low_threshold: self.low_threshold_for(&device.id).clamp(0, 100) as u8,
             })
             .view(lang);
             if unreachable_channel {
@@ -2671,7 +2872,7 @@ fn device_reports_no_level_while_charging(device: &Device) -> bool {
                     power: PowerState::Unknown,
                     transport: Transport::from_conn(&device.conn, true),
                     provider: device.provider.as_str(),
-                    low_threshold: self.prefs.threshold().clamp(0, 100) as u8,
+                    low_threshold: self.low_threshold_for(&device.id).clamp(0, 100) as u8,
                 })
                 .view(lang);
             }
@@ -4469,5 +4670,51 @@ mod history_tests {
         store.set_surface("m1", "widget", true).expect("on");
         assert!(store.by_id("m1").map(|d| d.widget_show).unwrap_or(false));
         assert!(store.set_surface("m1", "screen", true).is_err());
+    }
+
+    #[test]
+    fn short_history_buckets_real_readings_and_ignores_a_replay() {
+        let (mut store, _path) = open_temp();
+        let base = 1_700_000_000_000u64;
+        store.apply_reading("m1", &pass(80, base)).expect("first");
+        store.apply_reading("m1", &pass(70, base + 60_000)).expect("second");
+        // Same event timestamp again (a cache/sleep replay): no new sample,
+        // no refreshed timestamp and no widened range.
+        store.apply_reading("m1", &pass(40, base + 60_000)).expect("replay");
+        store.apply_reading("m1", &pass(90, base + 300_000)).expect("next bucket");
+        let points = store.history48("m1").expect("history48");
+        assert_eq!(points.len(), 2);
+        assert_eq!((points[0].min, points[0].max, points[0].last), (70, 80, 70));
+        assert_eq!(points[0].samples, 2);
+        assert_eq!(points[0].at, base + 60_000);
+        assert_eq!(points[1].last, 90);
+        assert_eq!(points[1].samples, 1);
+        assert!(store.history48("missing").is_err());
+    }
+
+    #[test]
+    fn short_history_is_bounded_to_48h_and_survives_restart() {
+        let (mut store, path) = open_temp();
+        // Aligned to a five-minute bucket boundary so the expected newest
+        // bucket start is exact.
+        let base = 1_700_000_100_000u64;
+        for index in 0..580u64 {
+            store
+                .apply_reading(
+                    "m1",
+                    &pass(50 + (index % 30) as i32, base + index * HISTORY48_BUCKET_MS),
+                )
+                .expect("measured pass");
+        }
+        let before = store.history48("m1").expect("history48");
+        assert_eq!(before.len(), HISTORY48_MAX_BUCKETS);
+        assert_eq!(before.last().map(|p| p.t), Some(base + 579 * HISTORY48_BUCKET_MS));
+        store.save().expect("save");
+        let reopened = StateStore::open_with_data(path, DataBundle::embedded().expect("data"))
+            .expect("reopen");
+        assert_eq!(reopened.history48("m1").expect("history48"), before);
+        let daily = reopened.history("m1", 14).expect("daily history");
+        assert!(!daily.is_empty());
+        assert_eq!(daily.iter().map(|p| p.samples).sum::<u32>(), 580);
     }
 }

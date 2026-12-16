@@ -10,7 +10,7 @@
 //!   command 0x21 returns the percentage and 0x2A the charger flag.
 //!   Battery: reply byte [cmd_off+3], 0..=100; charge: non-zero means on
 //!   the charger. The Barracuda Pro also has a direct USBPcap capture with
-//!   report id 0x01 and offsets two bytes earlier (MyFinder barracuda.py
+//!   report id 0x01 and offsets two bytes earlier (公开协议资料 barracuda.py
 //!   issue #10); both layouts are listed for 0x053A and only a layout the
 //!   collection's report descriptor declares is attempted.
 //! * BSV2 2020 (BlackShark V2 Pro 2020, 0x0528): 64-byte feature report
@@ -25,21 +25,21 @@
 //!   keep the fresh level with charging unknown.
 //!
 //! Fact sources (protocol facts only, independent implementation):
-//! * MyFinder `engine/providers/razer.py`, `blackshark.py`,
+//! * 公开协议资料 `engine/providers/razer.py`, `blackshark.py`,
 //!   `blackshark2020.py`, `barracuda.py` and their offline tests;
-//! * Octans `engine/prototable.h` (Family 3 Razer) and
-//!   `family_request.c` (`octans_proto_build_razer_pa`,
-//!   `octans_proto_parse_razer_pa`, `octans_proto_parse_razer_bsv2_2020`);
-//! * X-Battery `src/backends/readonly_table.rs` (`RazerPaHeadset`,
+//! * 公开协议资料 `engine/prototable.h` (Family 3 Razer) and
+//!   `family_request.c` (`公开协议资料_proto_build_razer_pa`,
+//!   `公开协议资料_proto_parse_razer_pa`, `公开协议资料_proto_parse_razer_bsv2_2020`);
+//! * 公开协议资料 `src/backends/readonly_table.rs` (`RazerPaHeadset`,
 //!   `RazerBsV2_2020`).
 //!
 //! The only frames this module builds are the reversible PA remote on/off
 //! handshake plus the read-only battery/charge queries, and the single
 //! BSV2 battery query. No setting, lighting, audio or persistence command
 //! exists here. BlackShark V3 0x057A is deliberately NOT in the PA table:
-//! MyFinder user diagnostics (#198) and its `razer_blackshark_v3` fixture
+//! 公开协议资料 user diagnostics (#198) and its `razer_blackshark_v3` fixture
 //! show 0x057A/0x0576/0x0579/0x101B use FF14:0001 with a different 60 00
-//! protocol; Octans/X-Battery list 0x057A at FF14:0000, which that
+//! protocol; 公开协议资料/公开协议资料 list 0x057A at FF14:0000, which that
 //! hardware does not expose.
 
 use super::{Error, Reading};
@@ -110,10 +110,10 @@ pub struct PaLayout {
     pub filler: u8,
 }
 
-/// BlackShark V2 Pro 2023 / Barracuda X 2022 / Barracuda Pro as listed by Octans
-/// and X-Battery: report id 0x02, 'P','A' at [5..7], command echo at [12].
+/// BlackShark V2 Pro 2023 / Barracuda X 2022 / Barracuda Pro as listed by 公开协议资料
+/// and 公开协议资料: report id 0x02, 'P','A' at [5..7], command echo at [12].
 pub const PA_RID2: PaLayout = PaLayout { report_id: 0x02, marker: 5, command: 12, filler: 0x00 };
-/// Barracuda Pro As captured from Synapse in MyFinder issue #10: report id
+/// Barracuda Pro As captured from Synapse in 公开协议资料 issue #10: report id
 /// 0x01, 'P','A' at [3..5], command echo at [13].
 pub const PA_RID1: PaLayout = PaLayout { report_id: 0x01, marker: 3, command: 13, filler: 0x08 };
 
@@ -263,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn pa_rid2_query_and_remote_frames_match_octans_and_myfinder() {
+    fn pa_rid2_query_and_remote_frames_match_公开协议资料_and_公开协议资料() {
         let q = pa_query_frame(PA_RID2, PA_CMD_BATTERY);
         assert_eq!(q.len(), 64);
         assert_eq!(&q[..11], &[0x02, 0x80, 0x08, 0, 0, b'P', b'A', 0x08, 0x00, 0x03, 0x21]);
@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn pa_rid1_barracuda_pro_frames_match_myfinder_capture() {
+    fn pa_rid1_barracuda_pro_frames_match_公开协议资料_capture() {
         let q = pa_query_frame(PA_RID1, PA_CMD_BATTERY);
         assert_eq!(&q[..9], &[0x01, 0x80, 0x08, b'P', b'A', 0x08, 0x08, 0x03, 0x21]);
         let on = pa_remote_frame(PA_RID1, true);

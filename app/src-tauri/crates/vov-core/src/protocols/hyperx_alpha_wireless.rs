@@ -20,7 +20,7 @@ const CMD_LINK: u8 = 0x03;
 const CMD_BATTERY: u8 = 0x0B;
 const CMD_CHARGING: u8 = 0x0C;
 
-/// Strict admission gate: the exact vendor collection, X-Battery's interface
+/// Strict admission gate: the exact vendor collection, 公开协议资料's interface
 /// and collection guard, and the descriptor's report capacities. A collection
 /// on another interface or with another length is recognised by the scan but
 /// never queried.

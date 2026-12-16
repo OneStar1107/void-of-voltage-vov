@@ -1,18 +1,18 @@
 //! HyperX Cloud Flight Wireless (original Flight, not Flight S / Flight 2).
 //!
 //! Protocol facts (docs/research/brands-2026-12-15-a.md, upstream notes in
-//! myfinder and BatteryHub's voltage-based Cloud Flight reader): the vendor
+//! 公开协议资料 and 公开协议资料's voltage-based Cloud Flight reader): the vendor
 //! collection is usage 0x0303 on page 0xFF53 (0951:16C4) or 0xFF90 (0951:1723),
 //! with 20-byte input and output reports and report id 0x21. The read-only
 //! query is `21 FF 05` zero-padded to 20 bytes; a valid reply echoes the first
 //! three bytes and carries battery voltage in millivolts, big endian, at bytes
 //! 3..4 (15- or 20-byte reply). The percentage is an estimate from the
-//! HeadsetControl voltage curve, not a device-reported level. Voltage above
+//! 公开协议资料 voltage curve, not a device-reported level. Voltage above
 //! 0x100B mV is treated as external power: no percentage is published then,
 //! because a charging voltage cannot estimate remaining capacity safely.
 //! Below the threshold this module does not claim "not charging" (None).
 //!
-//! 0951:1749 and 03F0:0E90 come from the BatteryHub-derived rows: their usage
+//! 0951:1749 and 03F0:0E90 come from the 公开协议资料-derived rows: their usage
 //! page is unrecorded, so both FF53 and FF90 are accepted for those PIDs.
 //! They have not been verified on hardware.
 
@@ -76,7 +76,7 @@ pub fn request() -> [u8; REPORT_LEN] {
     frame
 }
 
-/// HeadsetControl's Cloud Flight battery-voltage curve. Only meaningful below
+/// 公开协议资料's Cloud Flight battery-voltage curve. Only meaningful below
 /// the charging threshold; above 3648 mV it is a quartic fit, above 3975 mV it
 /// saturates at 100.
 pub fn estimate_percent(mv: u16) -> Option<u8> {
@@ -137,7 +137,7 @@ pub fn parse(buf: &[u8]) -> Result<Reading, Error> {
         percent,
         None,
         format!(
-            "HyperX Cloud Flight voltage estimate: {mv} mV -> {percent}% (HeadsetControl curve; charge not claimed)",
+            "HyperX Cloud Flight voltage estimate: {mv} mV -> {percent}% (公开协议资料 curve; charge not claimed)",
         ),
     ))
 }

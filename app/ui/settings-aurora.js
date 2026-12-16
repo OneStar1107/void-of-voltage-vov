@@ -84,6 +84,224 @@
     msg: null
   };
 
+  var ALERTS = { data: {}, load: {}, busy: {}, err: {}, pending: 0 };
+  var LOW = { draft: {}, busy: {}, msg: {} };
+  var ALERTUI = { open: {} };
+  var HIST = { id: null, points: null, loading: false, error: '', seq: 0 };
+
+  function invokeRaw(command, args) {
+    var t = window.__TAURI__;
+    if (!t || !t.core || typeof t.core.invoke !== 'function') {
+      return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+    }
+    return t.core.invoke(command, args || {});
+  }
+
+  function lowOverride(d) {
+    var map = (RP.prefs && RP.prefs.lowThresholds) || {};
+    return d && Object.prototype.hasOwnProperty.call(map, d.id) ? Number(map[d.id]) : null;
+  }
+  function globalThreshold() {
+    var n = Number((RP.prefs || {}).threshold);
+    return isFinite(n) ? n : 20;
+  }
+  function lowInputOf(id) {
+    var list = document.querySelectorAll('[data-low-input]');
+    for (var i = 0; i < list.length; i++) if (list[i].getAttribute('data-low-input') === id) return list[i];
+    return null;
+  }
+  function alertStatusText(st) {
+    if (!st) return '';
+    if (st.mutedUntilCharge) return L('已静音，充电后恢复', 'Muted until charging');
+    var until = Number(st.snoozeUntil || 0);
+    if (until > Date.now()) return L('稍后提醒至 ' + RP.time(until), 'Snoozed until ' + RP.time(until));
+    return '';
+  }
+  function ensureAlertActions() {
+    RP.devices.forEach(function (d) {
+      var id = d.id;
+      if (ALERTS.load[id] || Object.prototype.hasOwnProperty.call(ALERTS.data, id)) return;
+      ALERTS.load[id] = true;
+      ALERTS.pending += 1;
+      invokeRaw('vov_alert_actions', { deviceId: id }).then(function (st) {
+        delete ALERTS.load[id];
+        ALERTS.data[id] = st || {};
+        ALERTS.pending = Math.max(0, ALERTS.pending - 1);
+        if (!ALERTS.pending) render();
+      }, function () {
+        delete ALERTS.load[id];
+        ALERTS.data[id] = {};
+        ALERTS.pending = Math.max(0, ALERTS.pending - 1);
+        if (!ALERTS.pending) render();
+      });
+    });
+  }
+  function alertAction(id, kind) {
+    var command = kind === 'snooze' ? 'vov_alert_snooze' : kind === 'mute' ? 'vov_alert_mute' : 'vov_alert_clear';
+    var args = kind === 'snooze' ? { deviceId: id, minutes: 30 } : { deviceId: id };
+    ALERTS.busy[id] = true;
+    delete ALERTS.err[id];
+    render();
+    invokeRaw(command, args).then(function () {
+      return invokeRaw('vov_alert_actions', { deviceId: id });
+    }).then(function (st) {
+      ALERTS.busy[id] = false;
+      ALERTS.data[id] = st || {};
+      render();
+    }).catch(function (err) {
+      ALERTS.busy[id] = false;
+      ALERTS.err[id] = L('提醒操作失败：', 'Alert action failed: ') + errText(err);
+      render();
+    });
+  }
+  function lowSave(id) {
+    var input = lowInputOf(id);
+    var raw = String(input ? input.value : (LOW.draft[id] || '')).trim();
+    var value = Number(raw);
+    if (!raw || !Number.isInteger(value) || value < 5 || value > 50) {
+      LOW.msg[id] = { text: L('请输入 5–50 的整数', 'Enter a whole number from 5 to 50'), kind: 'err' };
+      render();
+      return;
+    }
+    LOW.busy[id] = true;
+    delete LOW.msg[id];
+    render();
+    invokeRaw('vov_set_low_threshold', { deviceId: id, threshold: value }).then(function () {
+      LOW.busy[id] = false;
+      delete LOW.draft[id];
+      LOW.msg[id] = { text: L('已保存', 'Saved'), kind: 'ok' };
+      return RP.reload ? RP.reload() : null;
+    }).then(function () { render(); }).catch(function (err) {
+      LOW.busy[id] = false;
+      LOW.msg[id] = { text: L('保存失败：', 'Save failed: ') + errText(err), kind: 'err' };
+      render();
+    });
+  }
+  function lowClear(id) {
+    LOW.busy[id] = true;
+    delete LOW.msg[id];
+    render();
+    invokeRaw('vov_set_low_threshold', { deviceId: id, threshold: null }).then(function () {
+      LOW.busy[id] = false;
+      delete LOW.draft[id];
+      LOW.msg[id] = { text: L('已恢复全局默认值', 'Restored to the global default'), kind: 'ok' };
+      return RP.reload ? RP.reload() : null;
+    }).then(function () { render(); }).catch(function (err) {
+      LOW.busy[id] = false;
+      LOW.msg[id] = { text: L('恢复失败：', 'Restore failed: ') + errText(err), kind: 'err' };
+      render();
+    });
+  }
+
+  function alertToggle(id) {
+    if (LOW.busy[id] || ALERTS.busy[id]) return;
+    var open = !!ALERTUI.open[id] || !!LOW.msg[id] || !!ALERTS.err[id];
+    if (open) {
+      delete ALERTUI.open[id];
+      delete LOW.msg[id];
+      delete ALERTS.err[id];
+    } else {
+      ALERTUI.open[id] = true;
+    }
+    render();
+  }
+  function loadHistory48(id, force) {
+    if (!id) {
+      HIST.id = null; HIST.points = null; HIST.loading = false; HIST.error = ''; HIST.seq += 1;
+      return;
+    }
+    if (!force && HIST.id === id && (HIST.loading || HIST.points !== null || HIST.error)) return;
+    var keep = force && HIST.id === id ? HIST.points : null;
+    HIST.id = id; HIST.points = keep; HIST.loading = true; HIST.error = ''; HIST.seq += 1;
+    var seq = HIST.seq;
+    invokeRaw('vov_history48', { deviceId: id }).then(function (rows) {
+      if (seq !== HIST.seq) return;
+      HIST.loading = false;
+      HIST.points = Array.isArray(rows) ? rows : [];
+      render();
+    }).catch(function (err) {
+      if (seq !== HIST.seq) return;
+      HIST.loading = false;
+      HIST.error = errText(err);
+      render();
+    });
+  }
+  function history48Stamp(ts) {
+    var d = new Date(ts);
+    function pad(v) { return (v < 10 ? '0' : '') + v; }
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function history48Svg(rawPoints, threshold) {
+    var bucket = 5 * 60 * 1000;
+    var points = [];
+    (rawPoints || []).forEach(function (p) {
+      if (!p || !isFinite(Number(p.t)) || !isFinite(Number(p.last))) return;
+      var last = Math.max(0, Math.min(100, Number(p.last)));
+      var min = isFinite(Number(p.min)) ? Number(p.min) : last;
+      var max = isFinite(Number(p.max)) ? Number(p.max) : last;
+      points.push({ t: Number(p.t), min: Math.max(0, Math.min(100, Math.min(min, last))), max: Math.max(0, Math.min(100, Math.max(max, last))), last: last, samples: Number(p.samples) || 0 });
+    });
+    points.sort(function (a, b) { return a.t - b.t; });
+    if (!points.length) return '';
+    var latest = points[points.length - 1];
+    var end = Math.max(Date.now(), latest.t + bucket);
+    var start = end - 48 * 3600 * 1000;
+    if (latest.t < start) { end = latest.t + bucket; start = end - 48 * 3600 * 1000; }
+    if (points[0].t < start) { start = points[0].t; end = Math.max(end, start + 48 * 3600 * 1000); }
+    var W = 640, H = 112, LEFT = 6, R = 634, T = 8, B = 88;
+    function xOf(t) {
+      var r = ((t + bucket / 2) - start) / (end - start);
+      return LEFT + Math.max(0, Math.min(1, r)) * (R - LEFT);
+    }
+    function yOf(v) { return T + (1 - Math.max(0, Math.min(100, v)) / 100) * (B - T); }
+    var bars = [], segs = [], d = '', prevT = null;
+    points.forEach(function (p) {
+      var x = xOf(p.t);
+      var yTop = yOf(p.max), yBot = yOf(p.min);
+      bars.push('<rect class="bar' + (p.last <= threshold ? ' low' : '') + '" x="' + (x - 1).toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="2" height="' + Math.max(1, yBot - yTop).toFixed(1) + '"/>');
+      if (prevT != null && p.t - prevT > bucket * 2) { if (d) segs.push(d); d = ''; }
+      d += (d ? ' L' : 'M') + x.toFixed(1) + ' ' + yOf(p.last).toFixed(1);
+      prevT = p.t;
+    });
+    if (d) segs.push(d);
+    var yy = yOf(threshold).toFixed(1);
+    return '<svg class="a48-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc(L('最近 48 小时电量', 'Battery level, last 48 hours')) + '">' +
+      '<line class="g" x1="' + LEFT + '" y1="' + yOf(100).toFixed(1) + '" x2="' + R + '" y2="' + yOf(100).toFixed(1) + '"/>' +
+      '<line class="g" x1="' + LEFT + '" y1="' + yOf(50).toFixed(1) + '" x2="' + R + '" y2="' + yOf(50).toFixed(1) + '"/>' +
+      '<line class="g" x1="' + LEFT + '" y1="' + yOf(0).toFixed(1) + '" x2="' + R + '" y2="' + yOf(0).toFixed(1) + '"/>' +
+      '<line class="thr" x1="' + LEFT + '" y1="' + yy + '" x2="' + R + '" y2="' + yy + '"/>' +
+      bars.join('') + segs.map(function (s) { return '<path class="ln" d="' + s + '"/>'; }).join('') + '</svg>';
+  }
+  function history48Card(device) {
+    var id = device ? device.id : null;
+    loadHistory48(id, false);
+    var head = '<div class="a48-head"><b>' + esc(L('最近 48 小时', 'Last 48 hours')) + '</b>';
+    if (id) head += '<button type="button" class="abtn" data-act="historyRefresh" data-f="btn:historyRefresh"' + (HIST.loading ? ' disabled' : '') + '>' + esc(L('刷新', 'Refresh')) + '</button>';
+    head += '</div>';
+    if (!device) return head + '<div class="a48-empty">' + esc(L('没有可显示的设备', 'No device to show')) + '</div>';
+    if (HIST.loading && HIST.points === null) return head + '<div class="a48-empty">' + esc(L('加载中…', 'Loading…')) + '</div>';
+    if (HIST.error && HIST.points === null) return head + '<div class="a48-empty">' + esc(L('读取失败：', 'Load failed: ') + HIST.error) + '</div>';
+    var valid = (HIST.points || []).filter(function (p) { return p && isFinite(Number(p.t)) && isFinite(Number(p.last)); });
+    if (!valid.length) return head + '<div class="a48-empty">' + esc(L('还没有 48 小时历史数据', 'No 48-hour history yet')) + '</div>';
+    var ov = lowOverride(device);
+    var threshold = ov == null ? globalThreshold() : ov;
+    var lastPoint = valid.reduce(function (a, b) { return Number(b.t) >= Number(a.t) ? b : a; });
+    var minP = valid.reduce(function (a, b) { return Number(b.t) <= Number(a.t) ? b : a; });
+    var latest = Number(lastPoint.last);
+    var samples = valid.reduce(function (n, p) { return n + (Number(p.samples) || 0); }, 0);
+    var meta = HIST.loading ? L('加载中…', 'Loading…')
+      : L('最新 ' + latest + '% · 共 ' + samples + ' 次读数', 'Latest ' + latest + '% · ' + samples + ' readings');
+    var anchor = HIST.points.length ? Math.max(Date.now(), Number(lastPoint.t) + 5 * 60 * 1000) : Date.now();
+    var start = anchor - 48 * 3600 * 1000;
+    if (Number(lastPoint.t) < start) { anchor = Number(lastPoint.t) + 5 * 60 * 1000; start = anchor - 48 * 3600 * 1000; }
+    var firstT = Number(minP.t);
+    if (firstT < start) { start = firstT; anchor = Math.max(anchor, start + 48 * 3600 * 1000); }
+    return head + '<div class="a48-meta" style="text-align:left">' + esc(meta) + '</div>' +
+      '<div class="a48-box">' + history48Svg(valid, threshold) +
+      '<div class="a48-axis"><span>' + esc(history48Stamp(start)) + '</span><span>' + esc(history48Stamp((start + anchor) / 2)) + '</span><span>' + esc(history48Stamp(anchor)) + '</span></div></div>' +
+      (HIST.error ? '<div class="a-toolmsg err">' + esc(L('刷新失败：', 'Refresh failed: ') + HIST.error) + '</div>' : '');
+  }
+
   /* direct entry: settings-aurora.html?page=look (same idea as the prototype) */
   (function () {
     var m = /[?&]page=([a-z]+)/.exec(window.location.search || '');
@@ -276,20 +494,19 @@
     return RP.widgetScope();
   }
 
-  /* One picture of the band, for the real bar and for both previews:
-       order  RP.visible() - the same snapshot order the panel drags produce;
-       fit    VOVBand.fit() at the band's OWN width/side/theme from
-              vov_taskbar_metrics, never a guessed 543;
-       form   the trayForm preference, so all surfaces share a form.
-     Returns null until the metrics arrive: there is no honest width to lay out
-     in yet, and drawing the wrong number of chips is exactly the bug this
-     replaced. */
+  /* One picture of the band, for the real bar and for both previews. The real
+     metrics width wins whenever it is valid; before it arrives or after an
+     error, fit the same real devices at a readable fallback width without
+     writing that fallback into state.bandWidth. */
+  var BAND_FALLBACK_WIDTH = 360;
   function bandFit(form) {
-    if (!window.VOVBand || !(state.bandWidth > 0)) return null;
+    if (!window.VOVBand) return null;
+    var real = Number(state.bandWidth);
+    var width = isFinite(real) && real > 0 ? real : BAND_FALLBACK_WIDTH;
     return VOVBand.fit(RP.visible(), {
       form: form,
       skin: 'aurora',
-      width: state.bandWidth,
+      width: width,
       side: state.bandSide === 'right' ? 'right' : 'left',
       /* Pinned dark: a settings strip is part of this page, not a mirror of
          Windows' current mode. Only the hosted band follows the taskbar. */
@@ -578,6 +795,46 @@
     });
   }
 
+  function devTools(d) {
+    var id = d.id;
+    var ov = lowOverride(d);
+    var globalT = globalThreshold();
+    var draft = Object.prototype.hasOwnProperty.call(LOW.draft, id) ? LOW.draft[id] : (ov == null ? '' : String(ov));
+    var lowBusy = !!LOW.busy[id];
+    var actBusy = !!ALERTS.busy[id];
+    var stateText = alertStatusText(ALERTS.data[id]);
+    var lowMsg = LOW.msg[id];
+    var alertErr = ALERTS.err[id];
+    var busy = lowBusy || actBusy;
+    var open = !!ALERTUI.open[id] || busy || !!lowMsg || !!alertErr;
+    var summary = ov == null
+      ? L('低电提醒 · 继承全局 ' + globalT + '%', 'Low alert · Global ' + globalT + '%')
+      : L('自定义 ' + ov + '%', 'Custom ' + ov + '%');
+    if (stateText) summary += ' · ' + stateText;
+    var panelId = 'a-alert-panel-' + id;
+    var panel = open
+      ? '<div class="a-expand" id="' + esc(panelId) + '">' +
+      '<div class="a-devlow"><span class="a-lab">' + esc(L('低电阈值', 'Low threshold')) + '</span>' +
+      '<input type="number" min="5" max="50" step="1" inputmode="numeric" data-low-input="' + esc(id) + '" data-f="low:' + esc(id) + '" value="' + esc(draft) +
+      '" placeholder="' + esc(L('全局' + globalT, 'Global ' + globalT)) + '" title="' + esc(L('全局默认 ' + globalT + '%', 'Global default ' + globalT + '%')) +
+      '" aria-label="' + esc(L('低电阈值（留空继承全局 ' + globalT + '%）', 'Low threshold (blank inherits global ' + globalT + '%)') + ' · ' + RP.nameOf(d)) + '"><span>%</span>' +
+      '<button type="button" class="btn" data-act="lowSave" data-v="' + esc(id) + '" data-f="lowsave:' + esc(id) + '"' + (lowBusy ? ' disabled' : '') + '>' + esc(L('保存', 'Save')) + '</button>' +
+      '<button type="button" class="btn" data-act="lowClear" data-v="' + esc(id) + '" data-f="lowclear:' + esc(id) + '"' + (lowBusy ? ' disabled' : '') + '>' + esc(L('恢复全局', 'Restore global')) + '</button></div>' +
+      '<div class="a-devalerts">' +
+      '<button type="button" class="btn" data-act="alertSnooze" data-v="' + esc(id) + '" data-f="snooze:' + esc(id) + '"' + (actBusy ? ' disabled' : '') + '>' + esc(L('稍后 30 分钟', 'Snooze 30 min')) + '</button>' +
+      '<button type="button" class="btn" data-act="alertMute" data-v="' + esc(id) + '" data-f="mute:' + esc(id) + '"' + (actBusy ? ' disabled' : '') + '>' + esc(L('静音到充电', 'Mute until charging')) + '</button>' +
+      '<button type="button" class="btn" data-act="alertClear" data-v="' + esc(id) + '" data-f="clearalert:' + esc(id) + '"' + (actBusy ? ' disabled' : '') + '>' + esc(L('清除提醒状态', 'Clear alert state')) + '</button></div>' +
+      (lowMsg || alertErr ? '<div class="a-toolmsg ' + (alertErr ? 'err' : esc(lowMsg.kind)) + '">' + esc(alertErr || lowMsg.text) + '</div>' : '') +
+      '</div>'
+      : '';
+    return '<div class="sdev-tools" data-devtools="' + esc(id) + '" data-open="' + (open ? 'true' : 'false') + '">' +
+      '<div class="a-sum"><span class="a-summary">' + esc(summary) + '</span>' +
+      '<button type="button" class="btn a-sumbtn" data-act="alertToggle" data-v="' + esc(id) + '" data-f="alerttoggle:' + esc(id) + '" aria-expanded="' + (open ? 'true' : 'false') + '"' +
+      (open ? ' aria-controls="' + esc(panelId) + '"' : '') + (busy ? ' disabled' : '') + '>' + esc(open ? L('收起', 'Collapse') : L('设置', 'Settings')) + '</button></div>' +
+      panel +
+      '</div>';
+  }
+
   function devRow(d) {
     var brand = RP.brandOf(d);
     var pct = RP.fmtPct(d);
@@ -625,7 +882,7 @@
       h += '<span class="snote warn" role="status">' +
         esc(L('再点一次移除按钮，这只会删掉本机记录。', 'Click remove again \u2014 this only deletes the local record.')) + '</span>';
     }
-    return h + noteFor('rename:' + d.id, '') + noteFor('surf:' + d.id, '');
+    return h + devTools(d) + noteFor('rename:' + d.id, '') + noteFor('surf:' + d.id, '');
   }
 
   /* The optimistic order: rows follow the order a drop just wrote until Rust's
@@ -1068,7 +1325,7 @@
     var h = '';
     h += card(t('alertEnable'),
       row('notifyEnabled', t('alertEnable'), tgl('notifyEnabled', t('alertEnable')), '') +
-      row('threshold', t('alertThreshold'),
+      row('threshold', L('默认低电阈值', 'Default low threshold'),
         seg('threshold', 'segnum', prefs.threshold, [[15, '15%'], [20, '20%'], [30, '30%']]),
         '') +
       row('fullAlert', t('alertFull'), tgl('fullAlert', t('alertFull')), '') +
@@ -1202,9 +1459,10 @@
     var honest = L('曲线只画真正测到的采样，采样不足时留空。',
       'The curve only draws samples that were actually measured; too few samples leave it empty.');
     if (!list.length) {
-      return card(t('statsCurve'), statsProgress(null));
+      return card(t('statsCurve'), statsProgress(null)) + card(L('最近 48 小时', 'Last 48 hours'), history48Card(null), '');
     }
     var d = statsDev();
+    var hist48 = history48Card(d);
     var hist = d ? RP.historySlots(d, days) : [];
     var pct = d ? RP.fmtPct(d) : '\u2014';
     var controls = row('statsRange', t('statsRange'),
@@ -1215,10 +1473,10 @@
         }), false), '');
     var recorded = hist.filter(function (x) { return x.recorded; });
     if (d && RP.stateOf(d) === 'wired') {
-      return card(t('statsCurve'), controls + statsWired());
+      return card(t('statsCurve'), controls + statsWired()) + card(L('最近 48 小时', 'Last 48 hours'), hist48, '');
     }
     if (!d || pct === '\u2014' || !recorded.length) {
-      return card(t('statsCurve'), controls + statsProgress(d));
+      return card(t('statsCurve'), controls + statsProgress(d)) + card(L('最近 48 小时', 'Last 48 hours'), hist48, '');
     }
     var sum = 0;
     var low = 100;
@@ -1247,6 +1505,7 @@
       note(recorded.length < days || (totalSamples > 0 && totalSamples < recorded.length * 3) ? coverage : honest,
         recorded.length < days || (totalSamples > 0 && totalSamples < recorded.length * 3) ? coverage : honest,
         recorded.length < days || (totalSamples > 0 && totalSamples < recorded.length * 3)), t('drained'));
+    h += card(L('最近 48 小时', 'Last 48 hours'), hist48, '');
     h += card(t('statsDrain'),
       '<div class="facts">' +
       '<div class="fact"><em>' + esc(t('statsCurve')) + '</em><b>' + esc(t('statsPct', { n: avg })) +
@@ -1668,7 +1927,7 @@
     var notes = [];
     if (state.widgetErr) notes.push(state.widgetErr);
     if (state.bandErr) {
-      notes.push(L('读不到任务栏宽度，带预览先空着：', 'Cannot read the taskbar width, so the band stays empty: ') + state.bandErr);
+      notes.push(L('读不到任务栏宽度，带预览先按回退宽度排版：', 'Cannot read the taskbar width; the band preview uses a fallback width: ') + state.bandErr);
     }
 
     noteEl.innerHTML = notes.map(function (line) { return '<span>' + esc(line) + '</span>'; }).join('');
@@ -1767,6 +2026,7 @@
 
     navEl.innerHTML = navHtml();
     paneHost().innerHTML = pageHtml();
+    ensureAlertActions();
     window.requestAnimationFrame(fitBandSpecimens);
     /* The preview is built once and only its slots are rewritten: it owns the
        widget iframe, which must not be reloaded by every snapshot event. */
@@ -2145,7 +2405,32 @@
         return;
       case 'local':
         if (key === 'statsRange') state.statsRange = Number(value);
-        else state.statsDev = value;
+        else {
+          state.statsDev = value;
+          HIST.id = null; HIST.points = null; HIST.error = ''; HIST.loading = false; HIST.seq += 1;
+        }
+        render();
+        return;
+      case 'lowSave':
+        lowSave(value);
+        return;
+      case 'lowClear':
+        lowClear(value);
+        return;
+      case 'alertSnooze':
+        alertAction(value, 'snooze');
+        return;
+      case 'alertMute':
+        alertAction(value, 'mute');
+        return;
+      case 'alertClear':
+        alertAction(value, 'clear');
+        return;
+      case 'alertToggle':
+        alertToggle(value);
+        return;
+      case 'historyRefresh':
+        if (state.statsDev) loadHistory48(state.statsDev, true);
         render();
         return;
       default:
@@ -2827,6 +3112,12 @@
   document.addEventListener('input', function (event) {
     var el = event.target;
     if (!el || !el.getAttribute) return;
+    if (el.hasAttribute('data-low-input')) {
+      var lowId = el.getAttribute('data-low-input');
+      LOW.draft[lowId] = el.value;
+      delete LOW.msg[lowId];
+      return;
+    }
     if (el.hasAttribute('data-widget-opacity')) {
       var live = Math.max(20, Math.min(100, parseInt(el.value, 10) || 72));
       var label = el.parentNode && el.parentNode.querySelector('[data-wopacity-val]');
@@ -2860,6 +3151,11 @@
 
   document.addEventListener('keydown', function (event) {
     var el = event.target;
+    if (el && el.getAttribute && el.hasAttribute('data-low-input') && event.key === 'Enter') {
+      event.preventDefault();
+      lowSave(el.getAttribute('data-low-input'));
+      return;
+    }
     if (el && el.getAttribute && el.getAttribute('data-act') === 'renameInput') {
       if (event.key === 'Enter') {
         event.preventDefault();
@@ -2902,9 +3198,9 @@
     if (state.page === 'about') loadMetrics(true);
     render();
     RP.settingsPage(state.page);
-    /* The band previews need the bar's real width; without it they stay empty
-       and the preview column says why, instead of drawing 543px worth of chips
-       the band would never show. */
+    /* The band previews use the bar's real width once it arrives. Before that
+       (or on failure) bandFit draws the same real devices at its fallback width;
+       the fallback is never stored as the measured bandWidth. */
     RP.taskbarMetrics().then(function (metrics) {
       var changed = false;
       if (!metrics) {

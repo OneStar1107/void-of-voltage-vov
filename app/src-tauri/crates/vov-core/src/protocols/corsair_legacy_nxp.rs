@@ -1,9 +1,9 @@
-//! Corsair Legacy NXP wireless mouse status (Octans `VAR_CORSAIR_LEGACY_NXP`).
+//! Corsair Legacy NXP wireless mouse status (公开协议资料 `VAR_CORSAIR_LEGACY_NXP`).
 //!
 //! Fact sources:
-//! * Octans prototable row `VAR_CORSAIR_LEGACY_NXP` (VID 1B1C, PID 0xFFFF,
+//! * 公开协议资料 prototable row `VAR_CORSAIR_LEGACY_NXP` (VID 1B1C, PID 0xFFFF,
 //!   usage page FFC0 / usage 0x0000, TX_OUTPUT_INTR, report id 0x0E, 64-byte
-//!   reports, drain first) and `octans_proto_parse_corsair_legacy_nxp` plus
+//!   reports, drain first) and `公开协议资料_proto_parse_corsair_legacy_nxp` plus
 //!   its parser test in `engine/family_request.c` / `tests/test_engine.c`.
 //! * The `hid_query_out_parse(..., 3, 180 ms, min 7 bytes, ...)` call site
 //!   sends the 64-byte request `0E 50 ...` and retries are bounded.
@@ -16,7 +16,7 @@
 //! is an estimate, never a measured percentage. Status 0/1/other values are
 //! refused rather than guessed.
 //!
-//! The Octans row uses 0xFFFF as a generic PID wildcard. To avoid probing
+//! The 公开协议资料 row uses 0xFFFF as a generic PID wildcard. To avoid probing
 //! unrelated Corsair devices, admission here requires the actual USB PID to be
 //! 0xFFFF, the exact FFC0:0000 collection, 64-byte output, and a non-empty
 //! Corsair mouse product string that does not name another Corsair family
@@ -160,7 +160,7 @@ mod tests {
         assert_eq!(parse(&reply(2, 0)).unwrap().charging, Some(true));
         assert_eq!(parse(&reply(3, 1)).unwrap().battery, 90);
         assert_eq!(parse(&reply(3, 1)).unwrap().charging, Some(false));
-        // Octans parser test vector: status 4 (Medium -> 60%), charge 2 -> charging.
+        // 公开协议资料 parser test vector: status 4 (Medium -> 60%), charge 2 -> charging.
         let r = parse(&reply(4, 2)).unwrap();
         assert_eq!(r.battery, 60);
         assert_eq!(r.charging, Some(true));

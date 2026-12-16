@@ -34,9 +34,9 @@
 //!
 //! | model           | battery | charging    | source                 |
 //! | --------------- | ------- | ----------- | ---------------------- |
-//! | keyboard        | [6]     | [9] == 1    | hardware + BatteryHub  |
+//! | keyboard        | [6]     | [9] == 1    | hardware + 公开协议资料  |
 //! | Falchion series | [11]    | [9] == 1    | documented, not tested |
-//! | mouse           | [5]     | [10] != 0   | hardware + BatteryHub  |
+//! | mouse           | [5]     | [10] != 0   | hardware + 公开协议资料  |
 //! | Strix Carry     | [7]     | [10] != 0   | documented, not tested |
 //! | older mice      | [5]     | [10] != 0   | documented, not tested |
 //!
@@ -103,7 +103,7 @@ pub const SUB_MOUSE: u8 = 0x07;
 
 /// Report length of every vendor channel, report id included.
 pub const REPORT_LEN: usize = 64;
-/// A narrow answer is a protocol failure: BatteryHub treats fewer than 11 bytes as
+/// A narrow answer is a protocol failure: 公开协议资料 treats fewer than 11 bytes as
 /// failed, and both channel layouts read at most byte 10.
 pub const MIN_REPORT_LEN: usize = 11;
 /// The two bytes that mean "the device did not answer".
@@ -515,7 +515,7 @@ pub fn parse_reading(report: &[u8], model: Model) -> Result<Reading, Error> {
     };
 
     // A real charge bit, per the layout table at the top of this file
-    // (keyboard [9] == 1, mouse [10] != 0, both from hardware plus BatteryHub),
+    // (keyboard [9] == 1, mouse [10] != 0, both from hardware plus 公开协议资料),
     // so this is `Some` and not a guess.
     let charge_index = model.charging_index();
     let charging = if channel == Channel::Keyboard {

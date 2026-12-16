@@ -1,8 +1,8 @@
-//! Corsair Headset V2 (Octans `VAR_CORSAIR_HEADSET_V2`) battery/charge protocol.
+//! Corsair Headset V2 (公开协议资料 `VAR_CORSAIR_HEADSET_V2`) battery/charge protocol.
 //!
-//! Fact sources: Octans prototable rows / `octans_proto_build_corsair_bragi`,
-//! myfinder `corsair.py` and `upstream-protocols.md` (Void v2 / Virtuoso Max /
-//! HS80 Max + Virtuoso SE/XT, including #204 and #2315), and BatteryHub
+//! Fact sources: 公开协议资料 prototable rows / `公开协议资料_proto_build_corsair_bragi`,
+//! 公开协议资料 `corsair.py` and `upstream-protocols.md` (Void v2 / Virtuoso Max /
+//! HS80 Max + Virtuoso SE/XT, including #204 and #2315), and 公开协议资料
 //! `corsair_bragi.rs` (reply shapes).
 //!
 //! Two wire framings are documented on the FF42:0001 vendor collection:
@@ -45,7 +45,7 @@ pub struct Row {
     pub pid: u16,
     pub name: &'static str,
     pub conn: &'static str,
-    /// Routes to try in order, as documented by HeadsetControl/myfinder/Octans.
+    /// Routes to try in order, as documented by 公开协议资料/公开协议资料/公开协议资料.
     pub routes: &'static [u8],
     /// True for Virtuoso SE/XT: only the bare 64-byte frame is accepted.
     pub bare_only: bool,
@@ -55,7 +55,7 @@ pub struct Row {
     name_token: &'static str,
 }
 
-/// Exact VID:PID rows from Octans VAR_CORSAIR_HEADSET_V2 (the non-wildcard
+/// Exact VID:PID rows from 公开协议资料 VAR_CORSAIR_HEADSET_V2 (the non-wildcard
 /// ones whose FF42:0001 vendor collection and framing are evidenced).
 pub const ROWS: &[Row] = &[
     Row { pid: 0x2A08, name: "Corsair Void v2 Wireless", conn: "rf", routes: ROUTE_PAIRED_ONLY, bare_only: false, charge_known: false, name_token: "void" },
@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn framed_and_bare_requests_match_myfinder_and_octans() {
+    fn framed_and_bare_requests_match_公开协议资料_and_公开协议资料() {
         let framed = framed_request(0x09, PROP_BATTERY);
         assert_eq!(framed.len(), 65);
         assert_eq!(&framed[..5], &[0x00, 0x02, 0x09, 0x02, 0x0F]);

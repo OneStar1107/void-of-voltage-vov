@@ -400,6 +400,59 @@ pub fn bt_localized(vidpid: &str, product: &str) -> Option<(&'static str, &'stat
 /// Bluetooth endpoint of a model that also exists over wired/2.4G. Only the
 /// pairs the pairing table / known PIDs prove; every other model keeps the
 /// name-based fallback of [model_key_of].
+/// Conservative Apple model match for overlaying a paired Bluetooth row.
+/// Exact PnP vid:pid wins; otherwise qualifiers (pro/max/fit/anc), a specified
+/// generation and at least the product family tokens must agree. A generic
+/// "AirPods" name therefore never absorbs an arbitrary Apple advertisement.
+fn apple_name_matches(product: &str, model_name: &str, vidpid: &str, model: u16) -> bool {
+    if vidpid.eq_ignore_ascii_case(&format!("004C:{model:04X}")) {
+        return true;
+    }
+    let product = product.to_ascii_lowercase();
+    let model = model_name.to_ascii_lowercase();
+    if product.is_empty() || model.is_empty() {
+        return false;
+    }
+    let family = (product.contains("airpods") && model.contains("airpods"))
+        || (product.contains("beats") && model.contains("beats"))
+        || (product.contains("powerbeats") && model.contains("powerbeats"));
+    if !family {
+        return false;
+    }
+    for word in ["pro", "max", "fit", "anc"] {
+        if product.contains(word) != model.contains(word) {
+            return false;
+        }
+    }
+    let ordinal_digit = if model.contains("1st") {
+        Some('1')
+    } else if model.contains("2nd") {
+        Some('2')
+    } else if model.contains("3rd") {
+        Some('3')
+    } else if model.contains("4th") {
+        Some('4')
+    } else {
+        None
+    };
+    if let Some(digit) = ordinal_digit {
+        return product.chars().any(|c| c == digit);
+    }
+    let product_tokens: Vec<&str> = product
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .collect();
+    let model_tokens: Vec<&str> = model
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .collect();
+    let shared = product_tokens
+        .iter()
+        .filter(|token| model_tokens.contains(token))
+        .count();
+    shared >= 2
+}
+
 fn bt_model_key(vidpid: &str, product: &str) -> Option<&'static str> {
     let vidpid = vidpid.to_ascii_uppercase();
     let lower = product.to_ascii_lowercase();
@@ -742,11 +795,12 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     return None;
                 };
                 for info in hid::list() {
-                    if info.vid == vid
-                        && info.pid == pid
-                        && info.usage_page == page
-                        && info.usage == usage
-                    {
+                    // Match the full rule constraints, not just the four
+                    // fields embedded in the generated device id. A changed
+                    // rule or a sibling collection with different lengths must
+                    // not inherit this row's quick polling.
+                    let _ = (vid, pid, page, usage);
+                    if crate::adapter::rule_matches_info(rule, &info) {
                         return Some(match crate::adapter::query_rule(rule, &info) {
                             Ok(reading) => QuickReading {
                                 battery: Some(reading.battery as i32),
@@ -1282,7 +1336,7 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
             if info.output_len == 0 {
                 continue;
             }
-            // ASUS ROG standalone 65-byte keyboards (Octans VAR_ROG_KB_1201,
+            // ASUS ROG standalone 65-byte keyboards (公开协议资料 VAR_ROG_KB_1201,
             // ROG Claymore II 0B05:196B on FF00:0001). Must come before the
             // generic ASUS Omni branch below: the Omni driver would send a
             // numbered report id (0x02) to this unnumbered 65-byte channel.
@@ -1911,9 +1965,56 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
         }
         return fallback;
     }
-    if let Some(key) = id.strip_prefix("bt-") {
+    if let Some(rest) = id.strip_prefix("apple-ble-") {
+        let model_hex = rest.get(..4).unwrap_or("");
+        let Ok(model) = u16::from_str_radix(model_hex, 16) else {
+            return None;
+        };
+        let suffix = rest.get(4..).unwrap_or("");
+        let advertisement = crate::apple_ble::snapshot()
+            .into_iter()
+            .find(|(adv, _)| adv.model == model)
+            .map(|(adv, _)| adv)?;
+        let (battery, charge) = if advertisement.single_battery {
+            (advertisement.battery, advertisement.left_charging)
+        } else {
+            match suffix {
+                "-left" => (advertisement.left, advertisement.left_charging),
+                "-right" => (advertisement.right, advertisement.right_charging),
+                "-case" => (advertisement.case_battery, advertisement.case_charging),
+                _ => advertisement.summary(),
+            }
+        };
+        return Some(QuickReading {
+            battery: battery.map(i32::from),
+            charge,
+            connected: true,
+        });
+    }
+    if let Some(raw_key) = id.strip_prefix("bt-") {
+        let (key, part_index) = match raw_key.rsplit_once("-part-") {
+            Some((base, suffix)) => (
+                base,
+                u16::from_str_radix(suffix, 16).ok().map(usize::from),
+            ),
+            None => (raw_key, None),
+        };
         for node in crate::bt::read_all() {
             if node.key == key {
+                if let Some(handle) = part_index {
+                    let Some(address) = u64::from_str_radix(node.address.trim(), 16).ok() else {
+                        return None;
+                    };
+                    let parts = crate::bt_gatt::standard_battery_parts(address);
+                    return parts
+                        .into_iter()
+                        .find(|part| usize::from(part.handle) == handle)
+                        .map(|part| QuickReading {
+                            battery: Some(i32::from(part.level)),
+                            charge: None,
+                            connected: true,
+                        });
+                }
                 let level = node
                     .level
                     .and_then(|level| {
@@ -2025,7 +2126,7 @@ fn mchose_glw_ext_eligible(
 
 /// MCHOSE QHW admission: exact allowlisted product, FF80:0001, sole report ID
 /// 0x4D in both directions, descriptor capacities in range, and one eligible
-/// collection identity in the interface group (myfinder rejects duplicates
+/// collection identity in the interface group (公开协议资料 rejects duplicates
 /// even when the second copy has unusable caps).
 fn mchose_qhw_eligible(info: &hid::DeviceInfo, all: &[hid::DeviceInfo]) -> bool {
     use vov_core::protocols::mchose_qhw;
@@ -3029,12 +3130,35 @@ fn run_adapter_rules(
         let candidates: Vec<&hid::DeviceInfo> = collections
             .iter()
             .filter(|info| !consumed.contains(&info.path))
-            .filter(|info| rule.matches_collection(info.vid, info.pid, info.usage_page, info.usage))
-            .take(4)
+            .filter(|info| crate::adapter::rule_matches_info(rule, info))
             .collect();
-        for info in candidates {
+        let mut candidates = candidates;
+        if candidates.len() > 1 {
+            if let Some(target) = crate::adapter::verified_target_collection(rule) {
+                let narrowed: Vec<&hid::DeviceInfo> = candidates
+                    .into_iter()
+                    .filter(|info| crate::adapter::collection_id(info) == target)
+                    .collect();
+                candidates = narrowed;
+            }
+        }
+        if rule.is_active() && candidates.len() > 1 {
+            errors.push(format!(
+                "adapter {} is active but matches {} HID collections; add interface/length/product constraints until one exact target remains",
+                rule.id,
+                candidates.len()
+            ));
+            continue;
+        }
+        let limit = if rule.is_active() { 1 } else { 4 };
+        for info in candidates.into_iter().take(limit) {
+            let now_ms = vov_core::rules::now_millis().max(0) as u64;
+            if crate::adapter::should_skip_rule(rule, info, now_ms) {
+                continue;
+            }
             match crate::adapter::query_rule(rule, info) {
                 Ok(reading) => {
+                    crate::adapter::note_rule_succeeded(rule, info);
                     let kind = if rule.kind.is_empty() || rule.kind == "unknown" {
                         kind_from_collection(info.usage_page, info.usage, &info.product)
                     } else {
@@ -3060,7 +3184,7 @@ fn run_adapter_rules(
                         conn: rule.conn.clone(),
                         battery: Some(reading.battery as i32),
                         charge_flag: reading.charging,
-                        trust: "documented".to_string(),
+                        trust: (if crate::adapter::rule_verified(rule) { "verified" } else { "documented" }).to_string(),
                         connected: true,
                         sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
                         note: reading.note,
@@ -3069,6 +3193,7 @@ fn run_adapter_rules(
                     break;
                 }
                 Err(error) => {
+                    crate::adapter::note_rule_failed(rule, info, now_ms);
                     errors.push(format!("adapter {} {}: {}", rule.id, info.label(), error));
                 }
             }
@@ -3786,7 +3911,7 @@ pub fn scan() -> Scan {
     }
 
     // 3.58 55-65 / 55-AA headset family (MCHOSE V9 / S9 Pro / R9 / X9 and
-    //      XIBERIA K03S): exact VID:PID rows from the Octans protocol facts.
+    //      XIBERIA K03S): exact VID:PID rows from the 公开协议资料 protocol facts.
     for row in vov_core::protocols::mchose_audio::ROWS {
         let (Ok(vid), Ok(pid)) = (u16::from_str_radix(row.vid, 16), u16::from_str_radix(row.pid, 16)) else {
             continue;
@@ -5173,7 +5298,7 @@ pub fn scan() -> Scan {
     // 3.71 SteelSeries 2.4G receivers/mice/keyboards/headsets (VID 1038):
     //      exact-PID rows across tier A (one 64-byte query), tier B (special
     //      single-step branches with 8/31-byte minimums) and tier C (link-gated
-    //      two-step branches). The same output-length gate Octans applies is
+    //      two-step branches). The same output-length gate 公开协议资料 applies is
     //      kept here; a recognised collection whose query fails still becomes a
     //      candidate with no level ("—").
     for row in vov_core::protocols::steelseries::ROWS {
@@ -5216,7 +5341,7 @@ pub fn scan() -> Scan {
         }
     }
 
-    // 3.71b SteelSeries 1038:FFFF wildcard collections: Octans VAR_SS_NOVA7 and
+    // 3.71b SteelSeries 1038:FFFF wildcard collections: 公开协议资料 VAR_SS_NOVA7 and
     //       VAR_SS_AEROX have the exact same HID key, so the model is proven by
     //       the reply: NOVA7's 00 B0 is asked first when interface 3 matches,
     //       then AEROX's 00 D2. A header-carrying reply (valid or offline) claims
@@ -5359,7 +5484,7 @@ pub fn scan() -> Scan {
     //      (FF00:0002 / FF00:000E, Input BD 01 or fallback 07) keep their
     //      retained read-only handle. Wired R7 partners ask GET_INPUT_REPORT(7)
     //      first (still zero writes). GEN1_BA rows send exactly one read-only
-    //      0xBA battery query on FF00:000E, with the Octans A5 / F7 / FF route.
+    //      0xBA battery query on FF00:000E, with the 公开协议资料 A5 / F7 / FF route.
     //      A PID that has both a passive FF00:0002 row and a GEN1_BA FF00:000E
     //      row (1601 / 185A / 1851) is one device: try the passive collection
     //      first, fall back to the active one, and keep the passive row's id.
@@ -6220,7 +6345,7 @@ pub fn scan() -> Scan {
     }
 
 
-    // 3.81 ASUS ROG standalone 65-byte keyboards (Octans VAR_ROG_KB_1201):
+    // 3.81 ASUS ROG standalone 65-byte keyboards (公开协议资料 VAR_ROG_KB_1201):
     //      ROG Claymore II 0B05:196B on FF00:0001, unnumbered 65/65-byte
     //      reports. Read-only output `00 12 01`; reply `00 12 01 ...` with
     //      level [6] and charge [9] == 1. Exact PID + product guard; never
@@ -6592,7 +6717,7 @@ pub fn scan() -> Scan {
     //      report on FF00:0001. Exact PID/page/usage and descriptor guards;
     //      a recognised row stays with no level when the headset does not
     //      answer or no collection matches. BlackShark V3 057A is
-    //      intentionally absent: MyFinder diagnostics show it runs a
+    //      intentionally absent: 公开协议资料 diagnostics show it runs a
     //      different 60 00 protocol on FF14:0001, never this PA transport.
     for row in vov_core::protocols::razer_audio::ROWS {
         let matching: Vec<&hid::DeviceInfo> = collections
@@ -6691,10 +6816,10 @@ pub fn scan() -> Scan {
     }
 
     // 3.88 Corsair Void family (Void / Void Pro / Void Elite / HS70): exact
-    //      receiver PIDs from BatteryHub / HaloBattery / X-Battery plus the
-    //      FFC5:0001 collection and product guard. Octans' 0xFFFF wildcard row
+    //      receiver PIDs from 公开协议资料 / 公开协议资料 / 公开协议资料 plus the
+    //      FFC5:0001 collection and product guard. 公开协议资料' 0xFFFF wildcard row
     //      is deliberately not probed. Only the read-only padded `C9 64` status
-    //      ask (and Octans' `00 C9 64` fallback) is sent. A recognized row
+    //      ask (and 公开协议资料' `00 C9 64` fallback) is sent. A recognized row
     //      stays in the table with battery None when no usable level answers.
     for row in vov_core::protocols::corsair_void_elite::ROWS {
         for info in &collections {
@@ -6744,7 +6869,7 @@ pub fn scan() -> Scan {
         }
     }
 
-    // 3.89 Corsair Legacy NXP wireless mouse: Octans VAR_CORSAIR_LEGACY_NXP
+    // 3.89 Corsair Legacy NXP wireless mouse: 公开协议资料 VAR_CORSAIR_LEGACY_NXP
     //      row is actual PID 0xFFFF on FFC0:0000 (64-byte output, report id
     //      0x0E). It is admitted only with a non-empty Corsair mouse product
     //      keyword guard, never as an undiscriminating VID wildcard. One
@@ -6879,6 +7004,161 @@ pub fn scan() -> Scan {
         }
     }
 
+    // JIELI TLV wireless audio receiver: a 65-byte query, up to four reads.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || info.vid != vov_core::protocols::jieli::VID
+            || info.usage_page != vov_core::protocols::jieli::USAGE_PAGE
+            || info.usage != vov_core::protocols::jieli::USAGE
+            || info.output_len < 64
+            || info.input_len < 14
+        {
+            continue;
+        }
+        match crate::jieli_io::query(info) {
+            Ok(reading) => {
+                let now = vov_core::rules::now_millis().max(0) as u64;
+                devices.push(Candidate {
+                    id: format!("hid-{:04x}-{:04x}-{:04x}-1", info.vid, info.pid, info.usage_page),
+                    vidpid: info.vidpid(),
+                    product: if info.product.is_empty() {
+                        "Wireless Audio Headset".to_string()
+                    } else {
+                        info.product.clone()
+                    },
+                    name_zh: "无线音频耳机".to_string(),
+                    name_en: "Wireless Audio Headset".to_string(),
+                    instance: info.key.clone(),
+                    protocol: vov_core::protocols::jieli::ID.to_string(),
+                    kind: "headset".to_string(),
+                    model_key: None,
+                    conn: "rf".to_string(),
+                    battery: Some(i32::from(reading.battery)),
+                    charge_flag: reading.charging,
+                    trust: "documented".to_string(),
+                    connected: true,
+                    sampled_at_ms: Some(now),
+                    note: reading.note,
+                });
+                for other in &collections {
+                    if other.vid == info.vid && other.pid == info.pid {
+                        consumed.insert(other.path.clone());
+                    }
+                }
+            }
+            Err(error) => errors.push(format!("{} jieli: {error}", info.label())),
+        }
+    }
+
+    // AJAZZ / EWEADN battery family (four read-only reply layouts).
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let Some(row) = crate::ajazz_io::row_for(info) else {
+            continue;
+        };
+        match crate::ajazz_io::query(info) {
+            Ok(reading) => {
+                let now = vov_core::rules::now_millis().max(0) as u64;
+                let variant = match row.variant {
+                    vov_core::protocols::ajazz::Variant::Ajazz0x10 => "0x10",
+                    vov_core::protocols::ajazz::Variant::Ajazz0x05 => "0x05",
+                    vov_core::protocols::ajazz::Variant::Mkbms => "mkbms",
+                    vov_core::protocols::ajazz::Variant::Eweadn0x30 => "eweadn",
+                };
+                devices.push(Candidate {
+                    id: format!("hid-{:04x}-{:04x}-{:04x}-ajazz-{}", info.vid, info.pid, info.usage_page, variant),
+                    vidpid: info.vidpid(),
+                    product: if info.product.is_empty() {
+                        row.name.to_string()
+                    } else {
+                        info.product.clone()
+                    },
+                    name_zh: row.name.to_string(),
+                    name_en: row.name.to_string(),
+                    instance: info.key.clone(),
+                    protocol: vov_core::protocols::ajazz::ID.to_string(),
+                    kind: row.kind.to_string(),
+                    model_key: None,
+                    conn: row.conn.to_string(),
+                    battery: Some(i32::from(reading.battery)),
+                    charge_flag: reading.charging,
+                    trust: "documented".to_string(),
+                    connected: true,
+                    sampled_at_ms: Some(now),
+                    note: reading.note,
+                });
+                for other in &collections {
+                    if other.key == info.key {
+                        consumed.insert(other.path.clone());
+                    }
+                }
+            }
+            Err(error) => errors.push(format!("{} ajazz: {error}", info.label())),
+        }
+    }
+
+    // Jabra GNP / JBL / Lenovo read-only families.
+    for info in &collections {
+        if consumed.contains(&info.path) {
+            continue;
+        }
+        let mut resolved: Option<Result<Reading, String>> = None;
+        let mut row_name = String::new();
+        let mut row_kind = "headset".to_string();
+        let mut protocol_id = "";
+        if let Some(row) = vov_core::protocols::jabra::row_for(info.vid, info.pid, info.usage_page, info.usage) {
+            row_name = row.name.to_string();
+            row_kind = row.kind.to_string();
+            protocol_id = vov_core::protocols::jabra::ID;
+            resolved = Some(crate::brand_io::jabra_query(info, row));
+        } else if let Some(row) = vov_core::protocols::jbl::row_for(info.vid, info.pid, info.usage_page, info.usage) {
+            row_name = row.name.to_string();
+            row_kind = row.kind.to_string();
+            protocol_id = vov_core::protocols::jbl::ID;
+            resolved = Some(crate::brand_io::jbl_query(info, row));
+        } else if let Some(row) = vov_core::protocols::lenovo::row_for(info.vid, info.pid, info.usage_page, info.usage) {
+            row_name = row.name.to_string();
+            row_kind = row.kind.to_string();
+            protocol_id = vov_core::protocols::lenovo::ID;
+            resolved = Some(crate::brand_io::lenovo_query(info, row));
+        }
+        let Some(answer) = resolved else {
+            continue;
+        };
+        for other in &collections {
+            if other.key == info.key {
+                consumed.insert(other.path.clone());
+            }
+        }
+        match answer {
+            Ok(reading) => {
+                let now = vov_core::rules::now_millis().max(0) as u64;
+                let conn = if row_name.to_ascii_lowercase().contains("wired") { "usb" } else { "rf" };
+                devices.push(Candidate {
+                    id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, protocol_id),
+                    vidpid: info.vidpid(),
+                    product: if info.product.is_empty() { row_name.clone() } else { info.product.clone() },
+                    name_zh: row_name.clone(),
+                    name_en: row_name,
+                    instance: info.key.clone(),
+                    protocol: protocol_id.to_string(),
+                    kind: row_kind,
+                    model_key: None,
+                    conn: conn.to_string(),
+                    battery: Some(i32::from(reading.battery)),
+                    charge_flag: reading.charging,
+                    trust: "documented".to_string(),
+                    connected: true,
+                    sampled_at_ms: Some(now),
+                    note: reading.note,
+                });
+            }
+            Err(error) => errors.push(format!("{} {}: {error}", info.label(), protocol_id)),
+        }
+    }
+
     // 3.6 Adapter rules: built-in plus user-imported (see the AI adaptation
     //     assistant). A rule sends one fixed query to a matching collection.
     //     User rules already ran in step 0 (so built-in readers cannot consume
@@ -6895,7 +7175,20 @@ pub fn scan() -> Scan {
     //    Windows saw a HID or audio profile on it, when it is currently one of
     //    the HID collections below, or when its name is a peripheral name.
     let hid_vidpids: Vec<String> = collections.iter().map(|info| info.vidpid()).collect();
-    for node in crate::bt::read_all() {
+    let bt_nodes = crate::bt::read_all();
+    let has_apple_bt = bt_nodes.iter().any(|node| {
+        let lower = node.name.to_ascii_lowercase();
+        lower.contains("airpods")
+            || lower.contains("beats")
+            || lower.contains("powerbeats")
+            || node
+                .vidpid
+                .as_deref()
+                .map(|value| value.to_ascii_uppercase().starts_with("004C:"))
+                .unwrap_or(false)
+    });
+    crate::apple_ble::set_active(has_apple_bt);
+    for node in &bt_nodes {
         let by_profile = peripheral_profile(&node.services);
         let by_hid = node
             .vidpid
@@ -6988,13 +7281,19 @@ pub fn scan() -> Scan {
         // standard SIG Battery Service. Read 0x180F/0x2A19 directly as a
         // fallback when the PnP property is absent; never override a real PnP
         // value, and never claim a charge bit from this characteristic.
-        let standard_ble = if reading.is_none() && will_connect {
+        // A split keyboard may already expose a Windows PnP aggregate level
+        // while still serving two labeled Battery Level characteristics. Read
+        // the GATT parts for connected keyboards even when PnP is present so
+        // the second half is not hidden by the aggregate row.
+        let standard_parts = if will_connect && (reading.is_none() || kind == "keyboard") {
             u64::from_str_radix(node.address.trim(), 16)
                 .ok()
-                .and_then(crate::bt_gatt::standard_battery)
+                .map(crate::bt_gatt::standard_battery_parts)
+                .unwrap_or_default()
         } else {
-            None
+            Vec::new()
         };
+        let standard_ble = standard_parts.first().map(|part| part.level);
         let reading = reading.or_else(|| standard_ble.map(i32::from));
         let gatt = if will_connect {
             u64::from_str_radix(node.address.trim(), 16)
@@ -7041,6 +7340,14 @@ pub fn scan() -> Scan {
         } else {
             source_battery.map(i32::from)
         };
+        let extra_parts: Vec<crate::bt_gatt::BatteryPart> = standard_parts.into_iter().skip(1).collect();
+        let extra_vidpid = node.vidpid.clone().unwrap_or_default();
+        let extra_product = product.clone();
+        let extra_name_zh = name_zh.clone();
+        let extra_name_en = name_en.clone();
+        let extra_instance = node.instance.clone();
+        let extra_key = node.key.clone();
+        let extra_now = vov_core::rules::now_millis().max(0) as u64;
         devices.push(Candidate {
             id: format!("bt-{}", node.key),
             vidpid: node.vidpid.clone().unwrap_or_default(),
@@ -7072,6 +7379,121 @@ pub fn scan() -> Scan {
                 node.services
             ),
         });
+        for part in extra_parts.into_iter() {
+            let suffix = part
+                .label
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| format!("Battery {:04X}", part.handle));
+            let mut part_zh = extra_name_zh.clone();
+            let mut part_en = extra_name_en.clone();
+            part_zh.push_str(" · ");
+            part_zh.push_str(&suffix);
+            part_en.push_str(" · ");
+            part_en.push_str(&suffix);
+            devices.push(Candidate {
+                id: format!("bt-{}-part-{:04X}", extra_key, part.handle),
+                vidpid: extra_vidpid.clone(),
+                product: extra_product.clone(),
+                name_zh: part_zh,
+                name_en: part_en,
+                instance: extra_instance.clone(),
+                protocol: hid_battery::ID.to_string(),
+                kind: kind.to_string(),
+                model_key: None,
+                conn: "bt".to_string(),
+                battery: Some(i32::from(part.level)),
+                charge_flag: None,
+                trust: "documented".to_string(),
+                connected: true,
+                sampled_at_ms: Some(extra_now),
+                note: format!("Bluetooth SIG Battery Service multi-characteristic ({suffix})"),
+            });
+        }
+    }
+
+    // Apple audio proximity advertisements (AirPods / Beats). These messages
+    // are passive BLE broadcasts with 10% steps. Overlay one uniquely matching
+    // paired Bluetooth row; otherwise expose the advertised unit(s) as rows.
+    if has_apple_bt {
+        crate::apple_ble::allow_initial_burst();
+        let advertisements = crate::apple_ble::snapshot();
+        for (adv, adv_at_ms) in advertisements {
+            let model_name = vov_core::protocols::apple_ble::model_name(adv.model)
+                .unwrap_or("Apple Wireless Audio");
+            let model_upper = format!("{:04X}", adv.model);
+            let matches: Vec<usize> = devices
+                .iter()
+                .enumerate()
+                .filter_map(|(index, device)| {
+                    (device.id.starts_with("bt-")
+                        && apple_name_matches(&device.product, model_name, &device.vidpid, adv.model))
+                        .then_some(index)
+                })
+                .collect();
+            if matches.len() == 1 {
+                let target = &mut devices[matches[0]];
+                let (level, charge) = adv.summary();
+                if let Some(level) = level {
+                    target.battery = Some(i32::from(level));
+                    target.trust = "estimated".to_string();
+                }
+                if let Some(flag) = charge {
+                    target.charge_flag = Some(flag);
+                }
+                target.connected = true;
+                target.sampled_at_ms = Some(adv_at_ms);
+                if !target.note.contains("Apple Continuity") {
+                    target.note.push_str("; Apple Continuity proximity advertisement (10% steps)");
+                }
+                continue;
+            }
+            let parts: Vec<(String, String, String, String, Option<u8>, Option<bool>)> = if adv.single_battery {
+                vec![(
+                    format!("apple-ble-{model_upper}"),
+                    model_name.to_string(),
+                    model_name.to_string(),
+                    format!("apple-ble-{model_upper}"),
+                    adv.battery,
+                    adv.left_charging,
+                )]
+            } else {
+                adv.parts()
+                    .into_iter()
+                    .map(|part| {
+                        let (zh, en) = part.name();
+                        let suffix = part.suffix();
+                        (
+                            format!("apple-ble-{model_upper}-{suffix}"),
+                            format!("{model_name} · {zh}"),
+                            format!("{model_name} · {en}"),
+                            format!("apple-ble-{model_upper}-{suffix}"),
+                            adv.part_level(part),
+                            adv.part_charging(part),
+                        )
+                    })
+                    .collect()
+            };
+            for (id, zh, en, instance, level, charging) in parts {
+                devices.push(Candidate {
+                    id,
+                    vidpid: format!("004C:{model_upper}"),
+                    product: model_name.to_string(),
+                    name_zh: zh,
+                    name_en: en,
+                    instance,
+                    protocol: vov_core::protocols::apple_ble::ID.to_string(),
+                    kind: "headset".to_string(),
+                    model_key: None,
+                    conn: "bt".to_string(),
+                    battery: level.map(i32::from),
+                    charge_flag: charging,
+                    trust: "estimated".to_string(),
+                    connected: true,
+                    sampled_at_ms: Some(adv_at_ms),
+                    note: "Apple Continuity proximity advertisement (passive BLE, 10% steps)".to_string(),
+                });
+            }
+        }
     }
 
     // 3.99 Keychron QMK/Launcher keyboards (Z5 Ultra 8K etc): PID 044D/042E
@@ -8311,7 +8733,7 @@ mod tests {
         assert!(hyperx_cloud3s_unique(&[&primary, &twin]).is_err());
         let mut wrong = primary.clone();
         wrong.usage_page = 0x0000;
-        assert!(hyperx_cloud3s_unique(&[&wrong]).is_err(), "the Octans wildcard page is not admitted");
+        assert!(hyperx_cloud3s_unique(&[&wrong]).is_err(), "the 公开协议资料 wildcard page is not admitted");
         wrong = primary.clone();
         wrong.input_len = 63;
         assert!(hyperx_cloud3s_unique(&[&wrong]).is_err());
@@ -8335,7 +8757,7 @@ mod tests {
 
     #[test]
     fn asus_rog_groups_collapse_the_collections_of_one_claymore_into_one_row() {
-        // The enumeration from BatteryHub issue #1175, as DeviceInfo records:
+        // The enumeration from 公开协议资料 issue #1175, as DeviceInfo records:
         // MI_00 / MI_03 keyboard (8-byte input), MI_01 FF00:0001 65/65 vendor
         // collection, MI_02 mouse-ish collections, a 0xFFC0 21-byte collection.
         let kb0 = hid_info(0x0B05, 0x196B, 0x0001, 0x0006, 8, 1, "ROG CLAYMORE II", r"\\?\hid#vid_0b05&pid_196b&mi_00#a", "k0");

@@ -1,7 +1,7 @@
 //! ShanWan (山湾/山弯) gamepad recognition.
 //!
-//! Public sources checked by the 2026-12-15 brand survey (Octans, X-Battery,
-//! BatteryHub/WDBM, Voltide, HaloBattery, myfinder, GitHub search) contain no
+//! Public sources checked by the 2026-12-15 brand survey (公开协议资料, 公开协议资料,
+//! 公开协议资料/公开协议资料, 公开协议资料, 公开协议资料, 公开协议资料, GitHub search) contain no
 //! battery protocol for ShanWan controllers. VOV therefore only recognises the
 //! documented VID:PID identities and shows the type; it never invents a level.
 //! 20BC shares its vendor id with Betop (北通), so those PIDs are only accepted

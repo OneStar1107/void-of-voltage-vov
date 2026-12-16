@@ -4,8 +4,8 @@
 //! All queries are 64-byte output reports; byte 0 is the report id. Only the
 //! documented status queries are sent (55 65 01, 55 AA 01 00 01 00 01 0B 00,
 //! 55 10 01 and the read-only 55 65 00 00 K03S fallback). Parsers follow the
-//! facts extracted from Octans' prototable / family_request implementations and
-//! MyFinder's XIBERIA K03S notes (see docs/research/new-devices-2026-12-15.md).
+//! facts extracted from 公开协议资料' prototable / family_request implementations and
+//! 公开协议资料's XIBERIA K03S notes (see docs/research/new-devices-2026-12-15.md).
 
 use super::{Error, Reading};
 
@@ -22,12 +22,12 @@ pub enum AudioKind {
     XiberiaK03s,
     /// 36F9:C001 (K03S Wireless 7.1): `55 65 01` BLK reply layout,
     /// `55 65 <percent> <state>` where 0x00/0x03 is external power with no
-    /// percentage (MyFinder issue #1226, user hardware verified).
+    /// percentage (公开协议资料 issue #1226, user hardware verified).
     XiberiaK03sBlk,
 }
 
 /// Exact VID:PID rows whose documented layout belongs to this family.
-/// page/usage None means "any collection of that device" (matches Octans'
+/// page/usage None means "any collection of that device" (matches 公开协议资料'
 /// wildcard rows); the scan then tries the collections that have a 64-byte
 /// output report until one answers with a valid frame.
 #[derive(Clone, Copy, Debug)]
@@ -49,7 +49,7 @@ pub const ROWS: &[AudioRow] = &[
     AudioRow { vid: "36F9", pid: "F016", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA K03S", kind: AudioKind::XiberiaK03s },
     AudioRow { vid: "10D6", pid: "4801", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA K03S", kind: AudioKind::XiberiaK03s },
     AudioRow { vid: "36F9", pid: "C001", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA K03S Wireless 7.1", kind: AudioKind::XiberiaK03sBlk },
-    // Actions-chip 2.4G K03S variant (MyFinder #2363): same FF90:0001 query family.
+    // Actions-chip 2.4G K03S variant (公开协议资料 #2363): same FF90:0001 query family.
     AudioRow { vid: "36F9", pid: "C009", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA K03S", kind: AudioKind::XiberiaK03s },
     AudioRow { vid: "36F9", pid: "F039", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA S21GS", kind: AudioKind::XiberiaK03s },
 ];

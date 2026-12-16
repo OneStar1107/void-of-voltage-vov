@@ -1,8 +1,8 @@
 //! Rapoo 24AE GEN1_BA active battery query — one read-only 0xBA report.
 //!
-//! Facts: Octans `engine/family_request.c` (`octans_proto_build_rapoo_gen1_ba`,
-//! `octans_proto_rapoo_gen1_target`, the VAR_RAPOO_GEN1_BA branch) and
-//! X-Battery `rapoo_legacy.rs` (24AE:1851) / `rapoo_office.rs` (24AE:1870).
+//! Facts: 公开协议资料 `engine/family_request.c` (`公开协议资料_proto_build_rapoo_gen1_ba`,
+//! `公开协议资料_proto_rapoo_gen1_target`, the VAR_RAPOO_GEN1_BA branch) and
+//! 公开协议资料 `rapoo_legacy.rs` (24AE:1851) / `rapoo_office.rs` (24AE:1870).
 //! This module sends only the battery query (`BA <target> AA`, zero padding);
 //! no setting, DPI, polling-rate, pairing or firmware byte is ever sent. The
 //! reply parser lives in vov-core with the rest of the wire layout.
@@ -27,7 +27,7 @@ fn drain_stale(device: &hid::Device, read_len: usize) {
     }
 }
 
-/// WriteFile is the interrupt/output path X-Battery's legacy reader uses;
+/// WriteFile is the interrupt/output path 公开协议资料's legacy reader uses;
 /// HidD_SetOutputReport is the control transfer its office reader uses.
 fn write_query(device: &hid::Device, request: &[u8]) -> Result<(), String> {
     match device.write_report(request) {
@@ -39,7 +39,7 @@ fn write_query(device: &hid::Device, request: &[u8]) -> Result<(), String> {
 }
 
 /// After one query, look for the 0xBA reply on GET_INPUT_REPORT and in the
-/// input queue (where Octans also accepts the BB status push). Non-matching
+/// input queue (where 公开协议资料 also accepts the BB status push). Non-matching
 /// reports are ignored until the bounded window closes.
 fn wait_for_reply(device: &hid::Device, input_len: usize, window: Duration) -> Option<Reading> {
     let deadline = Instant::now() + window;
@@ -63,9 +63,9 @@ fn wait_for_reply(device: &hid::Device, input_len: usize, window: Duration) -> O
 
 /// Query one exact row registered as Family::Gen1Ba (FF00:000E). The request
 /// length is the collection's OutputReportByteLength (32 for 24AE:1870, 33
-/// for the 33-byte rows, 64 where Octans lists 64). If a 32-byte write is
-/// refused, or is accepted but stays silent, the 33-byte Octans form is tried.
-/// A non-wired FF route is retried once as A5, exactly as Octans does.
+/// for the 33-byte rows, 64 where 公开协议资料 lists 64). If a 32-byte write is
+/// refused, or is accepted but stays silent, the 33-byte 公开协议资料 form is tried.
+/// A non-wired FF route is retried once as A5, exactly as 公开协议资料 does.
 pub fn query_gen1(row: &Row, info: &hid::DeviceInfo) -> Result<Reading, String> {
     if row.family != Family::Gen1Ba
         || info.vid != row.vid

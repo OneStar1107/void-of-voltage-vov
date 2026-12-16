@@ -1,22 +1,22 @@
 //! Corsair Void family wireless headsets (Void / Void Pro / Void Elite / HS70
-//! family, Octans `VAR_CORSAIR_VOID_ELITE`): the older FFC5:0001 exchange.
+//! family, 公开协议资料 `VAR_CORSAIR_VOID_ELITE`): the older FFC5:0001 exchange.
 //!
 //! Fact sources:
-//! * Octans prototable row `VAR_CORSAIR_VOID_ELITE` (1B1C:FFFF, FFC5:0001,
+//! * 公开协议资料 prototable row `VAR_CORSAIR_VOID_ELITE` (1B1C:FFFF, FFC5:0001,
 //!   TX_OUTPUT_REPORT, rid 0, rlen 64, rhead 0x64) and the builder/parser/test
 //!   facts in `engine/family_request.c` / `tests/test_engine.c`.
-//! * BatteryHub `src/drivers/corsair.rs` (Void family PID list, request C9 64,
+//! * 公开协议资料 `src/drivers/corsair.rs` (Void family PID list, request C9 64,
 //!   status report 0x64, level bit 7 = mic boom, connection byte B1, state
 //!   0 offline / 1 normal / 2 low / 3 critical / 4 full / 5 charging).
-//! * X-Battery `src/backends/readonly_table.rs` (`CorsairVoidElite`, 0A55).
-//! * HaloBattery `docs/protocols.md` (Void Elite / Void family receiver PIDs
+//! * 公开协议资料 `src/backends/readonly_table.rs` (`CorsairVoidElite`, 0A55).
+//! * 公开协议资料 `docs/protocols.md` (Void Elite / Void family receiver PIDs
 //!   and the verified 0A55/0A51 captures).
 //!
 //! Request: zero-padded output report `C9 64 ...` (a prefixed `00 C9 64 ...`
-//! fallback is documented by Octans). Reply: report 0x64, level at [2] with
-//! bit 7 masked, normal connection at [3] == 0xB1, state at [4]. The Octans
+//! fallback is documented by 公开协议资料). Reply: report 0x64, level at [2] with
+//! bit 7 masked, normal connection at [3] == 0xB1, state at [4]. The 公开协议资料
 //! PID is the 0xFFFF wildcard, so only the exact receiver PIDs evidenced by
-//! BatteryHub / HaloBattery / X-Battery are admitted here, with a product-name
+//! 公开协议资料 / 公开协议资料 / 公开协议资料 are admitted here, with a product-name
 //! guard; no wildcard probe is performed. Nothing sent is anything but the
 //! read-only `C9 64` status request.
 
@@ -41,9 +41,9 @@ pub struct Row {
 }
 
 /// Exact PIDs evidenced for the older Void / Void Pro / Void Elite / HS70
-/// family. BatteryHub lists 0x1B1C as well, but that is this vendor's VID
+/// family. 公开协议资料 lists 0x1B1C as well, but that is this vendor's VID
 /// rather than an evidenced receiver PID, so it is deliberately not claimed.
-/// The Octans row uses 0xFFFF as a wildcard and is not probed blindly.
+/// The 公开协议资料 row uses 0xFFFF as a wildcard and is not probed blindly.
 pub const ROWS: &[Row] = &[
     Row { pid: 0x0A0C, kind: "headset", name: "Corsair Void RGB Wireless", conn: "rf" },
     Row { pid: 0x0A14, kind: "headset", name: "Corsair Void / HS70 Wireless", conn: "rf" },
@@ -92,7 +92,7 @@ fn frame_len(output_len: u16) -> usize {
 }
 
 /// Zero-padded `C9 64 ...` output report using the collection's output length
-/// (clamped to the 64-byte frame documented by Octans / X-Battery).
+/// (clamped to the 64-byte frame documented by 公开协议资料 / 公开协议资料).
 pub fn request(output_len: u16) -> Vec<u8> {
     let mut frame = vec![0u8; frame_len(output_len)];
     frame[0] = 0xC9;
@@ -100,7 +100,7 @@ pub fn request(output_len: u16) -> Vec<u8> {
     frame
 }
 
-/// Octans' report-id-0 fallback form `00 C9 64 ...`, when the output report is
+/// 公开协议资料' report-id-0 fallback form `00 C9 64 ...`, when the output report is
 /// long enough for the extra leading zero. Still the same read-only status ask.
 pub fn prefixed_request(output_len: u16) -> Option<Vec<u8>> {
     let len = frame_len(output_len);
@@ -237,11 +237,11 @@ mod tests {
 
     #[test]
     fn status_reply_decodes_level_state_and_charge_with_mic_bit_masked() {
-        // HaloBattery #768 verified capture on 0A51: 64 00 16 b1 01 -> 22%.
+        // 公开协议资料 #768 verified capture on 0A51: 64 00 16 b1 01 -> 22%.
         let r = parse(&[0x64, 0x00, 0x16, 0xB1, 0x01]).unwrap();
         assert_eq!(r.battery, 22);
         assert_eq!(r.charging, Some(false));
-        // Leading report-id 0x00 before 0x64 (Octans test sample #204).
+        // Leading report-id 0x00 before 0x64 (公开协议资料 test sample #204).
         let r = parse(&[0x00, 0x64, 0x00, 0x4D, 0xB1, 0x04]).unwrap();
         assert_eq!(r.battery, 77);
         assert_eq!(r.charging, Some(true));

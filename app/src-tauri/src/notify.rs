@@ -26,12 +26,13 @@
 //! Delivery is proven, not assumed: show() waits for the tray thread to answer
 //! Shell_NotifyIcon, so a refused toast is reported instead of looking sent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use vov_core::rules;
-use vov_core::{DeviceView, Prefs, Snapshot};
+use vov_core::{DeviceState, DeviceView, Prefs, Snapshot};
 
 use crate::AppState;
 
@@ -73,6 +74,10 @@ struct Policy {
     /// drops offline and comes back on the same cable is not a new charge
     /// session.
     power: HashMap<String, bool>,
+    /// Device ids with a pending "remind me later" deadline for low alerts.
+    snooze_until: HashMap<String, i64>,
+    /// Device ids whose low alerts stay muted until the device is on power.
+    muted_until_charge: HashSet<String>,
 }
 
 fn policy() -> &'static Mutex<Policy> {
@@ -82,8 +87,43 @@ fn policy() -> &'static Mutex<Policy> {
             last: HashMap::new(),
             pending: Vec::new(),
             power: HashMap::new(),
+            snooze_until: HashMap::new(),
+            muted_until_charge: HashSet::new(),
         })
     })
+}
+
+/// On-disk envelope for alert memory. `version` distinguishes it from the old
+/// flat `{"low:<id>": timestamp}` map, which is still accepted when loading.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedPolicy {
+    version: u8,
+    #[serde(default)]
+    last: HashMap<String, i64>,
+    #[serde(default)]
+    snooze_until: HashMap<String, i64>,
+    #[serde(default)]
+    muted_until_charge: HashSet<String>,
+}
+
+impl Default for SavedPolicy {
+    fn default() -> Self {
+        Self {
+            version: 2,
+            last: HashMap::new(),
+            snooze_until: HashMap::new(),
+            muted_until_charge: HashSet::new(),
+        }
+    }
+}
+
+/// The public, serializable view of one device's alert actions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertActionState {
+    pub snooze_until: Option<i64>,
+    pub muted_until_charge: bool,
 }
 
 /// Seed the six-hour memory from the notifications that survived a restart, so
@@ -92,11 +132,24 @@ pub fn seed(snapshot: &Snapshot) {
     let Ok(mut state) = policy().lock() else { return };
     // The notification log itself is not persisted (it is a UI list that dies
     // with the process), so the six-hour memory lives in its own small file.
-    for (key, at) in load_alerts() {
+    let saved = load_policy();
+    for (key, at) in saved.last {
         let entry = state.last.entry(key).or_insert(at);
         if at > *entry {
             *entry = at;
         }
+    }
+    let now = rules::now_millis();
+    for (id, until) in saved.snooze_until {
+        if until > now {
+            let entry = state.snooze_until.entry(id).or_insert(until);
+            if until > *entry {
+                *entry = until;
+            }
+        }
+    }
+    for id in saved.muted_until_charge {
+        state.muted_until_charge.insert(id);
     }
     // A caller that still has notifications in hand (tests, a future persisted
     // log) can seed the same map; the newest timestamp wins. "charge" is not in
@@ -124,22 +177,41 @@ fn alerts_path() -> Option<std::path::PathBuf> {
     )
 }
 
-fn load_alerts() -> HashMap<String, i64> {
+fn load_policy() -> SavedPolicy {
     let Some(path) = alerts_path() else {
-        return HashMap::new();
+        return SavedPolicy::default();
     };
     let Ok(text) = std::fs::read_to_string(path) else {
-        return HashMap::new();
+        return SavedPolicy::default();
     };
-    serde_json::from_str(&text).unwrap_or_default()
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return SavedPolicy::default();
+    };
+    if value.get("version").and_then(serde_json::Value::as_u64) == Some(2) {
+        return serde_json::from_value::<SavedPolicy>(value).unwrap_or_default();
+    }
+    // Legacy flat map: preserve the six-hour memory across upgrade.
+    match serde_json::from_value::<HashMap<String, i64>>(value) {
+        Ok(last) => SavedPolicy {
+            last,
+            ..SavedPolicy::default()
+        },
+        Err(_) => SavedPolicy::default(),
+    }
 }
 
-fn save_alerts(map: &HashMap<String, i64>) {
+fn save_policy(state: &Policy) {
     let Some(path) = alerts_path() else { return };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    if let Ok(text) = serde_json::to_string(map) {
+    let saved = SavedPolicy {
+        version: 2,
+        last: state.last.clone(),
+        snooze_until: state.snooze_until.clone(),
+        muted_until_charge: state.muted_until_charge.clone(),
+    };
+    if let Ok(text) = serde_json::to_string(&saved) {
         let _ = std::fs::write(path, text);
     }
 }
@@ -154,6 +226,46 @@ fn is_due(last: Option<i64>, now: i64, window_ms: i64) -> bool {
         Some(at) => now.saturating_sub(at) >= window_ms,
         None => true,
     }
+}
+
+/// Whether a low-battery alert may fire now. Mute-until-charge always wins;
+/// an active snooze holds it back, while an expired snooze makes exactly this
+/// check due even when the six-hour dedupe window has not elapsed yet.
+fn low_alert_due(
+    last: Option<i64>,
+    snooze_until: Option<i64>,
+    muted_until_charge: bool,
+    now_ms: i64,
+) -> bool {
+    if muted_until_charge {
+        return false;
+    }
+    match snooze_until {
+        Some(until) if now_ms < until => false,
+        Some(_) => true,
+        None => is_due(last, now_ms, DEDUPE_MS),
+    }
+}
+
+/// A low candidate respects the snapshot's special states (unlinked, asleep,
+/// charging) while also evaluating the per-device threshold directly. The
+/// store already builds `view.state` with that override; this fallback keeps
+/// the rule pure and testable for snapshots constructed by a caller.
+fn low_candidate(view: &DeviceView, prefs: &Prefs) -> bool {
+    if view.state == "low" {
+        return true;
+    }
+    if view.state != "ok" {
+        return false;
+    }
+    rules::state_of(&view.device, prefs.low_threshold_for(&view.device.id)) == DeviceState::Low
+}
+
+fn snooze_deadline(now_ms: i64, minutes: i64) -> Result<i64, String> {
+    if !(1..=24 * 60).contains(&minutes) {
+        return Err("E_NOTIFY_SNOOZE_RANGE".to_string());
+    }
+    Ok(now_ms.saturating_add(minutes.saturating_mul(60_000)))
 }
 
 /// Which preference switch owns one alert kind.
@@ -286,12 +398,13 @@ pub fn after_read(app: &AppHandle, snapshot: &Snapshot) {
     let plan = {
         let Ok(mut state) = policy().lock() else { return };
         let mut found: Vec<Alert> = Vec::new();
+        let mut actions_changed = false;
         for view in &snapshot.devices {
             if view.device.hidden {
                 continue;
             }
             let id = &view.device.id;
-            if alert_enabled("low", prefs) && view.state == "low" {
+            if alert_enabled("low", prefs) && low_candidate(view, prefs) {
                 found.push(Alert {
                     kind: "low",
                     device: id.clone(),
@@ -306,6 +419,19 @@ pub fn after_read(app: &AppHandle, snapshot: &Snapshot) {
             // A read that cannot tell the power state leaves the memory alone.
             if let Some(power) = on_power(&view.power) {
                 let previous = state.power.insert(id.clone(), power);
+                if power {
+                    // Reaching power resolves both low-alert actions and re-arms
+                    // the low dedupe window for the next discharge session.
+                    if state.muted_until_charge.remove(id) {
+                        actions_changed = true;
+                    }
+                    if state.snooze_until.remove(id).is_some() {
+                        actions_changed = true;
+                    }
+                    if state.last.remove(&key_of("low", Some(id))).is_some() {
+                        actions_changed = true;
+                    }
+                }
                 if alert_enabled("charge", prefs) && charge_transition(previous, Some(power)) {
                     found.push(Alert {
                         kind: "charge",
@@ -313,6 +439,10 @@ pub fn after_read(app: &AppHandle, snapshot: &Snapshot) {
                     });
                 }
             }
+        }
+
+        if actions_changed {
+            save_policy(&state);
         }
 
         if deferred {
@@ -339,14 +469,30 @@ fn deliver(app: &AppHandle, alert: &Alert) {
         // The charge alert is one per charge session, so it does not consult the
         // six-hour map: the power memory already guarantees one toast per
         // transition.
-        if alert.kind != "charge" {
-            if !is_due(state.last.get(&alert.key()).copied(), now, DEDUPE_MS) {
+        if alert.kind == "low" {
+            let snooze_until = state.snooze_until.get(&alert.device).copied();
+            let muted = state.muted_until_charge.contains(&alert.device);
+            if !low_alert_due(
+                state.last.get(&alert.key()).copied(),
+                snooze_until,
+                muted,
+                now,
+            ) {
                 return;
+            }
+            if snooze_until.is_some() {
+                state.snooze_until.remove(&alert.device);
             }
             state.last.insert(alert.key(), now);
             // Persist the memory before the toast is requested, so a crash
             // between the two does not re-announce the same level next launch.
-            save_alerts(&state.last);
+            save_policy(&state);
+        } else if alert.kind != "charge" {
+            if !is_due(state.last.get(&alert.key()).copied(), now, DEDUPE_MS) {
+                return;
+            }
+            state.last.insert(alert.key(), now);
+            save_policy(&state);
         }
     }
 
@@ -384,6 +530,63 @@ fn deliver(app: &AppHandle, alert: &Alert) {
     if let Some(snapshot) = snapshot {
         let _ = app.emit("vov://state", &snapshot);
         crate::band_host::refresh(app);
+    }
+}
+
+fn device_exists(app: &AppHandle, device_id: &str) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let store = state
+        .store
+        .lock()
+        .map_err(|_| "E_STATE_LOCK".to_string())?;
+    if store.by_id(device_id).is_none() {
+        return Err("E_DEVICE_NOT_FOUND".to_string());
+    }
+    Ok(())
+}
+
+/// Remind again about one device's low battery after `minutes` (1..=1440).
+/// This is an IPC-ready action: the UI can wrap it in a Tauri command.
+pub fn snooze_device(app: &AppHandle, device_id: &str, minutes: i64) -> Result<i64, String> {
+    let deadline = snooze_deadline(rules::now_millis(), minutes)?;
+    device_exists(app, device_id)?;
+    let mut state = policy().lock().map_err(|_| "E_NOTIFY_LOCK".to_string())?;
+    state.muted_until_charge.remove(device_id);
+    state.snooze_until.insert(device_id.to_string(), deadline);
+    save_policy(&state);
+    Ok(deadline)
+}
+
+/// Suppress low-battery alerts for one device until it is observed on power.
+pub fn mute_device_until_charge(app: &AppHandle, device_id: &str) -> Result<(), String> {
+    device_exists(app, device_id)?;
+    let mut state = policy().lock().map_err(|_| "E_NOTIFY_LOCK".to_string())?;
+    state.snooze_until.remove(device_id);
+    state.muted_until_charge.insert(device_id.to_string());
+    save_policy(&state);
+    Ok(())
+}
+
+/// Cancel both snooze and mute-until-charge for a device.
+pub fn clear_device_actions(app: &AppHandle, device_id: &str) -> Result<(), String> {
+    device_exists(app, device_id)?;
+    let mut state = policy().lock().map_err(|_| "E_NOTIFY_LOCK".to_string())?;
+    let changed = state.snooze_until.remove(device_id).is_some()
+        || state.muted_until_charge.remove(device_id);
+    if changed {
+        save_policy(&state);
+    }
+    Ok(())
+}
+
+/// Current per-device low-alert actions for an IPC/snapshot bridge.
+pub fn alert_actions(device_id: &str) -> AlertActionState {
+    let Ok(state) = policy().lock() else {
+        return AlertActionState::default();
+    };
+    AlertActionState {
+        snooze_until: state.snooze_until.get(device_id).copied(),
+        muted_until_charge: state.muted_until_charge.contains(device_id),
     }
 }
 
@@ -673,5 +876,39 @@ mod tests {
         // comes back charging must not look like a new session.
         assert_eq!(on_power("offline"), None);
         assert_eq!(on_power("unknown"), None);
+    }
+
+    #[test]
+    fn per_device_low_threshold_overrides_the_global_value() {
+        let mut prefs = defaults();
+        assert_eq!(prefs.low_threshold_for("d1"), prefs.threshold());
+        prefs
+            .set_low_threshold_override("d1", Some(35))
+            .expect("valid override");
+        assert_eq!(prefs.low_threshold_for("d1"), 35);
+        assert_eq!(prefs.low_threshold_for("d2"), prefs.threshold());
+        assert!(prefs.set_low_threshold_override("d1", Some(51)).is_err());
+        assert!(prefs.set_low_threshold_override("d1", Some(4)).is_err());
+        prefs
+            .set_low_threshold_override("d1", None)
+            .expect("clear override");
+        assert_eq!(prefs.low_threshold_for("d1"), prefs.threshold());
+    }
+
+    #[test]
+    fn snooze_and_mute_hold_low_alerts_until_their_gate_opens() {
+        let now = 1_700_000_000_000i64;
+        let previous = now - 60_000;
+        // Inside the six-hour window a plain repeat is suppressed.
+        assert!(!low_alert_due(Some(previous), None, false, now));
+        // Snooze suppresses until its deadline, then wins over the six-hour map.
+        assert!(!low_alert_due(Some(previous), Some(now + 10 * 60_000), false, now));
+        assert!(low_alert_due(Some(previous), Some(now), false, now));
+        // Mute-until-charge suppresses even an expired snooze / old dedupe.
+        assert!(!low_alert_due(Some(previous), Some(now - 1), true, now));
+        assert!(!low_alert_due(None, None, true, now));
+        assert_eq!(snooze_deadline(now, 20).expect("valid"), now + 20 * 60_000);
+        assert!(snooze_deadline(now, 0).is_err());
+        assert!(snooze_deadline(now, 24 * 60 + 1).is_err());
     }
 }

@@ -1,6 +1,6 @@
 //! SKN Ultra-Link 8K family (also 京造 JZ M5 / VGN Dragonfly 3 Turbo series): 0xFFC1:0001 mice.
 //!
-//! Facts from X-Battery readonly_table.rs (SknUltraLink8k): request B3 06 ... (64B);
+//! Facts from 公开协议资料 readonly_table.rs (SknUltraLink8k): request B3 06 ... (64B);
 //! replies: B4 06 .. byte20 = level (low 7 bits) + charging (bit 7), or
 //! B6 E2 . byte3=online(1) byte4=charging(1) byte5=level 1..100, byte3=0 offline.
 //! The family shares a 2.4G receiver / wired mouse protocol. Other brands on
@@ -33,7 +33,7 @@ pub const ROWS: &[Row] = &[
     Row { vid: 0x391D, pid: 0x1042, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Air Turbo", kind: "mouse", readable: true },
     Row { vid: 0x391D, pid: 0x1043, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly F1 V5 Air Turbo+", kind: "mouse", readable: true },
     Row { vid: 0x391D, pid: 0x1045, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 RT+", kind: "mouse", readable: true },
-    // Wired / direct-mode PIDs of the same VGN mice (X-Battery readonly_table.rs
+    // Wired / direct-mode PIDs of the same VGN mice (公开协议资料 readonly_table.rs
     // 0xFFC1:0001, MI_01/02 64B; same B3 06 query and B4 06 / B6 E2 replies).
     Row { vid: 0x391D, pid: 0x1A20, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo", kind: "mouse", readable: true },
     Row { vid: 0x391D, pid: 0x1A21, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo+", kind: "mouse", readable: true },

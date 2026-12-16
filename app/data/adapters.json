@@ -143,6 +143,314 @@
       "timeout_ms": 500,
       "evidence": "research/named-devices.md: MCHOSE M7 Ultra wired 5253:0031, same RealTek MC feature protocol",
       "verified": false
+    },
+    {
+      "id": "msi-versa-pro-wireless-1fc6",
+      "name": "MSI VERSA PRO Wireless",
+      "brand": "unknown",
+      "vid": "0DB0",
+      "pid": "1FC6",
+      "usage_page": "0x00FF",
+      "usage": "0x0001",
+      "query": "00 0D B0 01 00 00 00 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "io": "output",
+      "kind": "mouse",
+      "conn": "rf",
+      "expect": [
+        {
+          "offset": 0,
+          "mask": "0xFF",
+          "value": "0x00"
+        },
+        {
+          "offset": 7,
+          "mask": "0xFF",
+          "value": "0x05"
+        }
+      ],
+      "battery": {
+        "offset": 9,
+        "mask": "0xFF",
+        "scale": 1,
+        "add": 0
+      },
+      "charging": {
+        "offset": 10,
+        "mask": "0xFF",
+        "value": "0x01"
+      },
+      "timeout_ms": 500,
+      "evidence": "Public protocol facts; single-target hardware test required before enabling automatic reads.",
+      "verified": false
+    },
+    {
+      "id": "msi-versa-9e22",
+      "name": "MSI VERSA 300 Elite Wireless",
+      "brand": "unknown",
+      "vid": "0DB0",
+      "pid": "9E22",
+      "usage_page": "0xFF0D",
+      "usage": "0x00B0",
+      "query": "00 0F 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "io": "output",
+      "kind": "mouse",
+      "conn": "rf",
+      "expect": [
+        {
+          "offset": 0,
+          "mask": "0xFF",
+          "value": "0x00"
+        },
+        {
+          "offset": 1,
+          "mask": "0xFF",
+          "value": "0x0F"
+        },
+        {
+          "offset": 2,
+          "mask": "0xFF",
+          "value": "0x20"
+        }
+      ],
+      "battery": {
+        "offset": 15,
+        "mask": "0x7F",
+        "scale": 1,
+        "add": 0
+      },
+      "charging": {
+        "offset": 15,
+        "mask": "0x80",
+        "value": "0x80"
+      },
+      "timeout_ms": 500,
+      "evidence": "Public protocol facts; single-target hardware test required before enabling automatic reads.",
+      "verified": false
+    },
+    {
+      "id": "msi-versa-0d3c",
+      "name": "MSI Clutch GM31 Lightweight Wireless",
+      "brand": "unknown",
+      "vid": "0DB0",
+      "pid": "0D3C",
+      "usage_page": "0xFF00",
+      "usage": "0x0001",
+      "query": "00 0F 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "io": "output",
+      "kind": "mouse",
+      "conn": "rf",
+      "expect": [
+        {
+          "offset": 0,
+          "mask": "0xFF",
+          "value": "0x00"
+        },
+        {
+          "offset": 1,
+          "mask": "0xFF",
+          "value": "0x0F"
+        },
+        {
+          "offset": 2,
+          "mask": "0xFF",
+          "value": "0x20"
+        }
+      ],
+      "battery": {
+        "offset": 15,
+        "mask": "0x7F",
+        "scale": 1,
+        "add": 0
+      },
+      "charging": {
+        "offset": 15,
+        "mask": "0x80",
+        "value": "0x80"
+      },
+      "timeout_ms": 500,
+      "evidence": "Public protocol facts; single-target hardware test required before enabling automatic reads.",
+      "verified": false,
+      "interface": 1
+    },
+    {
+      "id": "msi-versa-0d3b",
+      "name": "MSI Clutch GM31 Lightweight Wireless (USB)",
+      "brand": "unknown",
+      "vid": "0DB0",
+      "pid": "0D3B",
+      "usage_page": "0xFF00",
+      "usage": "0x0001",
+      "query": "00 0F 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "io": "output",
+      "kind": "mouse",
+      "conn": "usb",
+      "expect": [
+        {
+          "offset": 0,
+          "mask": "0xFF",
+          "value": "0x00"
+        },
+        {
+          "offset": 1,
+          "mask": "0xFF",
+          "value": "0x0F"
+        },
+        {
+          "offset": 2,
+          "mask": "0xFF",
+          "value": "0x20"
+        }
+      ],
+      "battery": {
+        "offset": 15,
+        "mask": "0x7F",
+        "scale": 1,
+        "add": 0
+      },
+      "charging": {
+        "offset": 15,
+        "mask": "0x80",
+        "value": "0x80"
+      },
+      "timeout_ms": 500,
+      "evidence": "Public protocol facts; single-target hardware test required before enabling automatic reads.",
+      "verified": false,
+      "interface": 1
+    },
+    {
+      "id": "aula-a7pro-24g",
+      "name": "AULA A7Pro",
+      "brand": "aula",
+      "vid": "38A6",
+      "pid": "0001",
+      "usage_page": "0xFF90",
+      "usage": "0x0001",
+      "product_contains": "AULA-A7Pro",
+      "query": "55 65 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "io": "output",
+      "kind": "headset",
+      "conn": "rf",
+      "expect": [
+        {
+          "offset": 0,
+          "mask": "0xFF",
+          "value": "0x55"
+        },
+        {
+          "offset": 1,
+          "mask": "0xFF",
+          "value": "0x65"
+        }
+      ],
+      "battery": {
+        "offset": 2,
+        "mask": "0xFF",
+        "scale": 1,
+        "add": 0
+      },
+      "charging": {
+        "offset": 3,
+        "mask": "0xFF",
+        "value": "0x00"
+      },
+      "timeout_ms": 500,
+      "evidence": "Public protocol facts; single-target hardware test required before enabling automatic reads.",
+      "verified": false
+    },
+    {
+      "id": "fenglingdu-a7s-bykc",
+      "name": "Fenglingdu A7S (2.4G)",
+      "brand": "unknown",
+      "vid": "32C2",
+      "pid": "0027",
+      "usage_page": "0xFF0F",
+      "usage": "0x0001",
+      "query": "0E 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "io": "output",
+      "kind": "mouse",
+      "conn": "rf",
+      "expect": [
+        {
+          "offset": 0,
+          "mask": "0xFF",
+          "value": "0x0E"
+        },
+        {
+          "offset": 1,
+          "mask": "0xFF",
+          "value": "0x20"
+        },
+        {
+          "offset": 9,
+          "mask": "0x80",
+          "value": "0x80"
+        }
+      ],
+      "battery": {
+        "offset": 8,
+        "mask": "0x7F",
+        "scale": 1,
+        "add": 0
+      },
+      "charging": {
+        "offset": 8,
+        "mask": "0x80",
+        "value": "0x80"
+      },
+      "timeout_ms": 500,
+      "evidence": "Public protocol facts; single-target hardware test required before enabling automatic reads.",
+      "verified": false
+    },
+    {
+      "id": "aula-g9-passive",
+      "name": "AULA G9 Wireless Headset",
+      "brand": "aula",
+      "vid": "38A6",
+      "pid": "0030",
+      "usage_page": "0xFFAB",
+      "usage": "0x0000",
+      "interface": 3,
+      "input_len": 64,
+      "query": "",
+      "io": "input",
+      "kind": "headset",
+      "conn": "rf",
+      "expect": [
+        {
+          "offset": 0,
+          "mask": "0xFF",
+          "value": "0xAB"
+        },
+        {
+          "offset": 1,
+          "mask": "0xFF",
+          "value": "0x47"
+        },
+        {
+          "offset": 2,
+          "mask": "0xFF",
+          "value": "0x4D"
+        }
+      ],
+      "battery": {
+        "offset": 6,
+        "mask": "0xFF",
+        "scale": 1,
+        "add": 0
+      },
+      "charging": {
+        "offset": 8,
+        "mask": "0xFF",
+        "value": "0x01"
+      },
+      "full": {
+        "offset": 8,
+        "mask": "0xFF",
+        "value": "0x03"
+      },
+      "timeout_ms": 1500,
+      "evidence": "Public protocol facts; single-target hardware test required before enabling automatic reads.",
+      "verified": false
     }
   ]
 }

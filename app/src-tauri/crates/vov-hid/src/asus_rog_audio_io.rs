@@ -21,7 +21,7 @@ use vov_core::protocols::{Error, Reading};
 
 use crate::hid;
 
-/// Battery reply window. BatteryHub waits up to 1200 ms after a reconnect;
+/// Battery reply window. 公开协议资料 waits up to 1200 ms after a reconnect;
 /// 900 ms keeps a sleeping headset from stalling a scan while covering that.
 const BATTERY_WINDOW_MS: u64 = 900;
 /// Charging is an optional second query; its window is shorter.
@@ -31,9 +31,9 @@ const MAX_READS: usize = 12;
 /// Stale reports discarded before a GearLink query, bounded.
 const DRAIN_READS: usize = 8;
 /// Strix Go feature-read attempts: the dongle sometimes still hands back its
-/// stale copy while another process asks at the same time (BatteryHub).
+/// stale copy while another process asks at the same time (公开协议资料).
 const STRIX_TRIES: usize = 4;
-/// Wait between SET_FEATURE and GET_FEATURE for the Strix Go (BatteryHub 30 ms).
+/// Wait between SET_FEATURE and GET_FEATURE for the Strix Go (公开协议资料 30 ms).
 const STRIX_WAIT_MS: u64 = 30;
 
 fn drain_stale(device: &hid::Device, read_len: usize) {

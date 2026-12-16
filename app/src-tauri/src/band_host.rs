@@ -44,7 +44,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use vov_band::{
-    signature, Align, BandHit, BandModel, Form, RingStyle, Side, Skin, State, Theme,
+    band_primary_indices, signature, Align, BandHit, BandModel, BandPartRow, Form, RingStyle, Side,
+    Skin, State, Theme,
 };
 use vov_core::Snapshot;
 
@@ -1556,11 +1557,26 @@ fn build_model(snapshot: &Snapshot, width_dip: f64, height_dip: f64, scale: f64)
     } else {
         RingStyle::Continuous
     };
+    // One physical device = one taskbar slot: filter hidden / chipShow rows,
+    // group multi-part rows by vidpid + kind (same rule as app/ui/rp.js
+    // bandScope), then map the primary row of every group below.
+    let rows: Vec<BandPartRow> = snapshot
+        .devices
+        .iter()
+        .map(|view| BandPartRow {
+            id: view.device.id.clone(),
+            vidpid: view.device.vidpid.clone(),
+            kind: view.device.device_type.clone(),
+            pct: view.device.battery.map(|battery| battery as f64),
+            wired: view.state == "wired",
+            wired_only: view.device.wired_only,
+            hidden: view.device.hidden,
+            chip_show: view.device.chip_show,
+        })
+        .collect();
     let mut devices = Vec::new();
-    for view in &snapshot.devices {
-        if view.device.hidden || !view.device.chip_show {
-            continue;
-        }
+    for index in band_primary_indices(&rows) {
+        let view = &snapshot.devices[index];
         let wired = view.state == "wired";
         let Some(battery) = view.device.battery else {
             if !wired {

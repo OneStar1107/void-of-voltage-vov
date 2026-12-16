@@ -1,9 +1,9 @@
 //! Sony INZONE H5 / H9 II / Buds USB receivers — Sony HCI BATTERY_INFO GET.
 //!
-//! Fact sources: myfinder `engine/providers/sony_inzone.py` and its public
-//! capture tests `engine/tests/test_sony_inzone.py`; myfinder
+//! Fact sources: 公开协议资料 `engine/providers/sony_inzone.py` and its public
+//! capture tests `engine/tests/test_sony_inzone.py`; 公开协议资料
 //! `engine/upstream-protocols.md` ("Sony INZONE H5, H9 II and Buds USB
-//! receivers"); X-Battery `src/backends/inzone.rs`. Protocol facts only; the
+//! receivers"); 公开协议资料 `src/backends/inzone.rs`. Protocol facts only; the
 //! implementation below is original and shares no upstream code.
 //!
 //! All three receivers answer on a Sony vendor collection (`FF04`, 64-byte
@@ -118,7 +118,7 @@ pub fn unit_name(model: Model, part: Part) -> (&'static str, &'static str) {
 /// Exact receiver and collection gate: model PID, `FF04`, the evidenced
 /// top-level usage, H9 II interface 5 and 64-byte input/output reports.
 ///
-/// H5 usage 1 is what Windows reports (#813 in myfinder); HeadsetControl also
+/// H5 usage 1 is what Windows reports (#813 in 公开协议资料); 公开协议资料 also
 /// lists `FF04:0002` for the same receiver, so both usages are admitted. The
 /// caller still has to require exactly one eligible collection per receiver.
 pub fn model_for_collection(
@@ -286,7 +286,7 @@ mod tests {
     use super::*;
     use crate::protocols::parse_hex;
 
-    // Public captures copied as byte facts from myfinder's test_sony_inzone.py.
+    // Public captures copied as byte facts from 公开协议资料's test_sony_inzone.py.
     const BUDS_BOTH: &str = "02 12 04 FF 0F 00 96 C3 14 04 10 01 00 00 64 00 64 FF 61 AA";
     const BUDS_ONE: &str = "02 12 04 FF 0F 00 96 C3 14 04 10 01 00 00 FF 00 64 FF 61 45";
     const H5_CHARGING: &str = "02 0E 04 FF 0B 00 96 C3 14 04 A0 01 00 01 64 77";
@@ -479,7 +479,7 @@ mod tests {
         assert_eq!(model_for_collection(VID, PID_BUDS, PAGE, 1, None, 64, 65), None);
         assert_eq!(model_for_collection(0x054C + 1, PID_BUDS, PAGE, 1, None, 64, 64), None);
         // First-generation H9/H7 (0E53, virtual serial) and the wildcard
-        // Octans row (FFFF) are deliberately not claimed by this HID table.
+        // 公开协议资料 row (FFFF) are deliberately not claimed by this HID table.
         assert_eq!(model_for_collection(VID, 0x0E53, PAGE, 1, None, 64, 64), None);
         assert_eq!(model_for_collection(VID, 0xFFFF, PAGE, 1, None, 64, 64), None);
     }

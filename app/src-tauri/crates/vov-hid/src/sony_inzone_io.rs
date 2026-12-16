@@ -11,8 +11,8 @@ use vov_core::protocols::sony_inzone as sony;
 
 use crate::hid;
 
-/// How long to listen for the matching BATTERY_INFO reply. myfinder waits up
-/// to 1000 ms per GET, X-Battery 800 ms; receivers answer from the 2.4G link,
+/// How long to listen for the matching BATTERY_INFO reply. 公开协议资料 waits up
+/// to 1000 ms per GET, 公开协议资料 800 ms; receivers answer from the 2.4G link,
 /// so a silent headset must not stall the scan longer than that.
 const REPLY_WINDOW_MS: u64 = 800;
 const MAX_READS: usize = 32;

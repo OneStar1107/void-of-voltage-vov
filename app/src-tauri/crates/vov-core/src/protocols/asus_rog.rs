@@ -1,4 +1,4 @@
-//! ASUS ROG standalone 65-byte keyboards (Octans `VAR_ROG_KB_1201`).
+//! ASUS ROG standalone 65-byte keyboards (公开协议资料 `VAR_ROG_KB_1201`).
 //!
 //! Read-only: this module only builds the single battery query `00 12 01`
 //! and decodes its answer. It carries no lighting, DPI, polling-rate, macro
@@ -6,32 +6,32 @@
 //!
 //! # Evidence for ROG Claymore II (0B05:196B)
 //!
-//! * Octans `engine/prototable.h` (ROG Claymore II row): 0x0B05:0x196B,
+//! * 公开协议资料 `engine/prototable.h` (ROG Claymore II row): 0x0B05:0x196B,
 //!   usage page 0xFF00, report id 0x00, 65-byte output,
-//!   `VAR_ROG_KB_1201` (TX_OUTPUT_INTR). `octans_proto_build_rog_kb(0x00, ...)`
-//!   writes `00 12 01` zero-padded; `octans_proto_parse_rog_kb` takes the
+//!   `VAR_ROG_KB_1201` (TX_OUTPUT_INTR). `公开协议资料_proto_build_rog_kb(0x00, ...)`
+//!   writes `00 12 01` zero-padded; `公开协议资料_proto_parse_rog_kb` takes the
 //!   level from byte 6 and charging from byte 9 == 1 (report id at byte 0).
-//! * myfinder `engine/families/builtin/asus_rog_keyboard.json`: 196B on
+//! * 公开协议资料 `engine/families/builtin/asus_rog_keyboard.json`: 196B on
 //!   FF00:0001, unnumbered 65-byte input and output reports; request
 //!   `00 12 01`; 64-byte reply starting `12 01`, level at [5], charging
 //!   [8] == 0x01, asleep [5] in {0x00, 0xFF}.
-//! * BatteryHub `src/drivers/rog_azoth.rs` row
+//! * 公开协议资料 `src/drivers/rog_azoth.rs` row
 //!   `(0x196B, 0, 1, "ROG Claymore II", "claymore2", false, 6)`: interface 1's
 //!   FF00 collection, request `[0x00, 0x12, 0x01]`, reply checked at
 //!   [1]=0x12 [2]=0x01, level [6], charging [9] == 1, FF AA at [1..2] asleep.
-//! * BatteryHub issue #1175 (sincerelytear, 2026-12-07) is the Claymore II
+//! * 公开协议资料 issue #1175 (sincerelytear, 2026-12-07) is the Claymore II
 //!   capture behind that row: the dongle enumerates as
 //!   `USB\VID_0B05&PID_196B "ROG CLAYMORE II"` with MI_01 as the FF00 vendor
 //!   collection (Input 65 / Output 65), and the answer to `00 12 01` was
 //!   `00 12 01 00 00 00 2D 02 01 00 19 ...` — 0x2D = 45 %, byte 9 = 0.
-//! * X-Battery `src/backends/readonly_table.rs` `AsusRogKb { pct_off: 5 }`
+//! * 公开协议资料 `src/backends/readonly_table.rs` `AsusRogKb { pct_off: 5 }`
 //!   for 196B: strips the leading 0x00 of a 65-byte reply, then checks
 //!   `12 01`, level at [5], charging [8] == 1; 0x00 / 0xFF = offline.
 //!
 //! The same table carries the other standalone ROG keyboards already listed by
-//! Octans (`VAR_ROG_KB_1201` rows for 1A85/1A83/1B3F/1CEF/1AAE/1B78/1A07 and
-//! the Falchion family 193E/193C/1B04), myfinder `asus_rog_keyboard.json` (level
-//! @5) / `asus_rog_falchion.json` (level @10) and BatteryHub `rog_azoth.rs`.
+//! 公开协议资料 (`VAR_ROG_KB_1201` rows for 1A85/1A83/1B3F/1CEF/1AAE/1B78/1A07 and
+//! the Falchion family 193E/193C/1B04), 公开协议资料 `asus_rog_keyboard.json` (level
+//! @5) / `asus_rog_falchion.json` (level @10) and 公开协议资料 `rog_azoth.rs`.
 //! The Falchion family moves only the level byte (body [10]); the charge byte
 //! stays [8]. Rows already handled through `asus_omni` (receiver 1ACE, wired
 //! keyboard 1C24, wired mouse 1A70; 1C25 stays out because it is the receiver's
@@ -87,9 +87,9 @@ pub struct Row {
 /// Rows with an explicit, verifiable source.
 ///
 /// The first row (ROG Claymore II, 0x196B) is the one with a real owner capture
-/// (BatteryHub issue #1175). The other standalone ROG keyboards come from the
-/// Octans `VAR_ROG_KB_1201` rows, myfinder's `asus_rog_keyboard.json` /
-/// `asus_rog_falchion.json` and BatteryHub's `rog_azoth.rs` model table.
+/// (公开协议资料 issue #1175). The other standalone ROG keyboards come from the
+/// 公开协议资料 `VAR_ROG_KB_1201` rows, 公开协议资料's `asus_rog_keyboard.json` /
+/// `asus_rog_falchion.json` and 公开协议资料's `rog_azoth.rs` model table.
 /// 0x1ACE, 0x1C24 and 0x1A70 stay with `asus_omni`; this table must never
 /// claim them. The 0xFFFF wildcard rows and the shared 0x1AD0 receiver (a
 /// keyboard answer is needed to tell it apart) are deliberately not claimed.
@@ -103,7 +103,7 @@ pub const ROWS: &[Row] = &[
         level_at: KEYBOARD_LEVEL_AT,
         model_key: "claymore",
     },
-    // Octans: ROG Azoth (2.4G dongle 1A85, wired 1A83). The name matches
+    // 公开协议资料: ROG Azoth (2.4G dongle 1A85, wired 1A83). The name matches
     // bt_localized("azoth") = ("ROG 夜魔", "ROG Azoth") so the Bluetooth copy
     // folds onto the same row.
     Row {
@@ -206,7 +206,7 @@ pub fn row_for(pid: u16) -> Option<&'static Row> {
 /// Product-name guard: an empty string is accepted (a descriptor read can
 /// fail), as are strings carrying the ASUS/ROG brand, a receiver marker, or
 /// this row's model keyword. `ROG CLAYMORE II` is the product string reported
-/// in BatteryHub issue #1175. A conflicting non-empty name is rejected.
+/// in 公开协议资料 issue #1175. A conflicting non-empty name is rejected.
 fn product_matches(row: &Row, product: &str) -> bool {
     let trimmed = product.trim();
     if trimmed.is_empty() {
@@ -319,7 +319,7 @@ mod tests {
     use super::*;
     use crate::protocols::parse_hex;
 
-    /// The exact prefix from BatteryHub issue #1175 (Claymore II owner):
+    /// The exact prefix from 公开协议资料 issue #1175 (Claymore II owner):
     /// 65 bytes, report id 0x00, 45 %, byte 9 = 0x00 not charging.
     const CLAYMORE_ISSUE_1175: &str =
         "00 12 01 00 00 00 2D 02 01 00 19 2D A9 0E 00 00";
@@ -335,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn the_claymore_ii_row_is_the_exact_octans_and_issue_pid() {
+    fn the_claymore_ii_row_is_the_exact_公开协议资料_and_issue_pid() {
         let row = claymore();
         assert_eq!(row.pid, 0x196B);
         assert_eq!(row.kind, "keyboard");

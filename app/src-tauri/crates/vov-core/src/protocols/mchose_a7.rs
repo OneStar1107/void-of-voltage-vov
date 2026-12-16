@@ -1,9 +1,9 @@
 //! MCHOSE A7 family: legacy V2 inverted Feature 0x11 mice and A7 V3 Report 0x4D.
 //!
-//! Facts from myfinder `engine/providers/mchose.py` (A7 V2 Ultra 3837:100b,
-//! 5253 family, V3 3837:1018/1014 codec), myfinder tests with real
-//! `11 F9 ...` hardware bytes, X-Battery `src/backends/mchose_mouse.rs` and
-//! `mchose_modern.rs`, and Octans prototable MCHOSE M7/L7/A7 rows. No vendor
+//! Facts from 公开协议资料 `engine/providers/mchose.py` (A7 V2 Ultra 3837:100b,
+//! 5253 family, V3 3837:1018/1014 codec), 公开协议资料 tests with real
+//! `11 F9 ...` hardware bytes, 公开协议资料 `src/backends/mchose_mouse.rs` and
+//! `mchose_modern.rs`, and 公开协议资料 prototable MCHOSE M7/L7/A7 rows. No vendor
 //! code is copied; only the documented read-only request layouts are implemented.
 //!
 //! Legacy V2: collection FF01:0001; report 0x11, 20 inverted payload bytes
@@ -173,8 +173,8 @@ pub const V2_LONG_LEN: usize = 65;
 pub const V2_ATTEMPTS: usize = 4;
 
 /// Exact VID/PID + collection + product guard for the A7/M7/L7 V2 family.
-/// Model strings are from myfinder hardware reports (A7 V2 Ultra/Ultra+/Pro),
-/// X-Battery's A7 Pro shared-1021 guard, and Octans' M7/L7/A7 rows.
+/// Model strings are from 公开协议资料 hardware reports (A7 V2 Ultra/Ultra+/Pro),
+/// 公开协议资料's A7 Pro shared-1021 guard, and 公开协议资料' M7/L7/A7 rows.
 pub fn v2_identifies(vid: u16, pid: u16, page: u16, usage: u16, product: &str) -> bool {
     if page != PAGE || usage != USAGE {
         return false;
@@ -228,7 +228,7 @@ pub fn path_hardware(path: &str) -> Option<String> {
 
 /// Feature-capacity gate: feature buffer must be 21 or 65 bytes. 5253:1021 is
 /// shared, so only exact `MCHOSE A7 Pro` on `vid_5253&pid_1021&mi_02&col02`
-/// with 65-byte input/output may be opened (X-Battery mchose_mouse.rs).
+/// with 65-byte input/output may be opened (公开协议资料 mchose_mouse.rs).
 #[allow(clippy::too_many_arguments)]
 pub fn v2_is_candidate(
     vid: u16,
@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn v2_parse_matches_real_a7_v2_capture_and_checks_link_mode() {
-        // Real-capture-shaped reply from myfinder test_mchose: 41%, not charging.
+        // Real-capture-shaped reply from 公开协议资料 test_mchose: 41%, not charging.
         let capture = [0x11u8, 0xF9, 0xC8, 0xC7, 0xDE, 0xBF, 0xFD, 0xFA, 0xF8, 0xFF, 0xF6, 0xD6, 0xFF];
         let mut reply = capture.to_vec();
         reply.resize(21, 0);

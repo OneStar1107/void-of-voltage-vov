@@ -1,7 +1,7 @@
 //! HyperX Pulsefire Haste Wireless (03F0:028E dongle, 03F0:048E cable).
 //!
 //! Protocol facts (brands-2026-12-15-a.md does not cover this mouse; the facts
-//! are from the WDBM hyperx_haste.rs notes citing OpenMouse's mouse-protocol
+//! are from the 公开协议资料 hyperx_haste.rs notes citing 公开协议资料's mouse-protocol
 //! documentation): vendor collection FF00:0001, 65-byte reports with report id
 //! 0x00 (report id is counted in the Windows report length). The read-only
 //! query is `00 51` zero-padded to 65 bytes; the reply starts 00 51, carries the

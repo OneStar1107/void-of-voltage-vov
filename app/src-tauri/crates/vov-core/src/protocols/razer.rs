@@ -1,6 +1,6 @@
 //! Razer 90-byte feature-report battery protocol (VID 0x1532).
 //!
-//! Facts (BatteryHub WDBM razer.rs, OpenRazer, X-Battery, Octans FAM_RAZER90):
+//! Facts (公开协议资料 公开协议资料 razer.rs, 公开协议资料, 公开协议资料, 公开协议资料 FAM_RAZER90):
 //! a transaction is a 90-byte payload inside the feature report:
 //! [0] status [1] tx id [2..3] remaining [4] protocol [5] size [6] class
 //! [7] command [8..87] args [88] xor of 2..87 [89] reserved.
@@ -17,12 +17,12 @@ pub const BATTERY_CLASS: u8 = 0x07;
 pub const BATTERY_CMD: u8 = 0x80;
 pub const CHARGE_CMD: u8 = 0x84;
 
-/// Mouse transaction ids tried in order (BatteryHub razer.rs / OpenRazer).
+/// Mouse transaction ids tried in order (公开协议资料 razer.rs / 公开协议资料).
 pub const MOUSE_TIDS: [u8; 5] = [0x1F, 0x3F, 0xFF, 0x08, 0x9F];
 
 /// Razer models whose battery capability lives on the primary mouse control
 /// collection even though it advertises no feature reports (`FeatureReportByteLength` 0).
-/// X-Battery's `battery_protocol` table: these PIDs still answer the same 91-byte
+/// 公开协议资料's `battery_protocol` table: these PIDs still answer the same 91-byte
 /// feature exchange on the zero-access handle (send/read the 91-byte buffer).
 pub fn battery_only_pid(pid: u16) -> bool {
     matches!(
@@ -35,7 +35,7 @@ pub fn battery_only_pid(pid: u16) -> bool {
 }
 
 /// Locally reviewed Razer mice whose HID product string is a generic receiver
-/// name. OpenRazer / myfinder model tables carry both the wired and wireless
+/// name. 公开协议资料 / 公开协议资料 model tables carry both the wired and wireless
 /// ids under the same product name.
 pub fn model_name(pid: u16) -> Option<(&'static str, &'static str)> {
     match pid {
@@ -50,7 +50,7 @@ pub fn model_name(pid: u16) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// PIDs whose battery transaction id differs (BatteryHub keyboard table).
+/// PIDs whose battery transaction id differs (公开协议资料 keyboard table).
 pub fn keyboard_tid(pid: u16) -> Option<u8> {
     match pid {
         0x025C | 0x0271 | 0x0290 | 0x0296 | 0x02BA | 0x02C9 | 0x02D2 | 0x02D5 => Some(0x9F),

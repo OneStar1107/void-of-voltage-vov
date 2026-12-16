@@ -1,6 +1,6 @@
 //! HyperX Cloud III S Wireless (03F0:02CC / 03F0:06BE) battery query.
 //!
-//! Protocol facts (brands-2026-12-15-a.md, myfinder hyperx_cloud3s.py and the
+//! Protocol facts (brands-2026-12-15-a.md, 公开协议资料 hyperx_cloud3s.py and the
 //! HyperHeadset captures it cites): usage page 0x01C0, usage 0x0001, 64-byte
 //! input and output reports, report id 0x0C. The read-only battery query is
 //! `0C 02 03 01 00 06` zero-padded to 64 bytes; byte 3 = 01 asks for a value
@@ -8,7 +8,7 @@
 //! the command in byte 5 and the percentage in byte 6 (0xFF / >100 = no value,
 //! e.g. headset off); bytes 7..8 are millivolts big endian. Charging is only
 //! pushed (`0D 02 03 00 0A VV`) and is not queried here, so a battery reading
-//! leaves the charge state unknown. Octans' additional 0x48 charging query is
+//! leaves the charge state unknown. 公开协议资料' additional 0x48 charging query is
 //! unverified elsewhere and is deliberately not implemented.
 
 use super::{Error, Reading};

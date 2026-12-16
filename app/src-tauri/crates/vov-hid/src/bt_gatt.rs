@@ -328,55 +328,135 @@ fn read_value_bytes(
     Some(bytes)
 }
 
-/// Standard Bluetooth SIG Battery Service (0x180F / 0x2A19). Windows does not
-/// republish this property for every BLE HID peripheral (Xbox-layout pads and
-/// several third-party controllers are common examples), so read the Battery
-/// Level characteristic directly when the PnP property is absent. Read-only:
-/// only the characteristic value is fetched, with the uncached mode.
-pub fn standard_battery(address: u64) -> Option<u8> {
+const USER_DESCRIPTION: &str = "00002901-0000-1000-8000-00805f9b34fb";
+
+fn read_user_description(
+    characteristic: &windows::Devices::Bluetooth::GenericAttributeProfile::GattCharacteristic,
+) -> Option<String> {
+    let descriptors = characteristic
+        .GetDescriptorsWithCacheModeAsync(BluetoothCacheMode::Uncached)
+        .ok()
+        .and_then(|op| wait(op).ok())?
+        .Descriptors()
+        .ok()?;
+    for index in 0..descriptors.Size().unwrap_or(0) {
+        let Ok(descriptor) = descriptors.GetAt(index) else {
+            continue;
+        };
+        if uuid_of(descriptor.Uuid()) != USER_DESCRIPTION {
+            continue;
+        }
+        let Some(read) = descriptor
+            .ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached)
+            .ok()
+            .and_then(|op| wait(op).ok())
+        else {
+            continue;
+        };
+        let Some(bytes) = read_value_bytes(&read) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&bytes)
+            .trim_matches(char::from(0))
+            .trim()
+            .to_string();
+        if !text.is_empty() {
+            return Some(text.chars().take(40).collect());
+        }
+    }
+    None
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+/// One stable Battery Level characteristic on a connected BLE device.
+pub struct BatteryPart {
+    pub handle: u16,
+    pub label: Option<String>,
+    pub level: u8,
+}
+
+/// Read every standard Battery Level characteristic in the Battery Service.
+/// A split keyboard may expose one characteristic per half and label them
+/// through the 0x2901 descriptor; a normal device returns one pair.
+pub fn standard_battery_parts(address: u64) -> Vec<BatteryPart> {
     use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
     let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
-    let device = BluetoothLEDevice::FromBluetoothAddressAsync(address)
+    let Some(device) = BluetoothLEDevice::FromBluetoothAddressAsync(address)
         .ok()
-        .and_then(|op| wait(op).ok())?;
-    if device.ConnectionStatus().ok()? != BluetoothConnectionStatus::Connected {
-        return None;
+        .and_then(|op| wait(op).ok())
+    else {
+        return Vec::new();
+    };
+    if device.ConnectionStatus().ok() != Some(BluetoothConnectionStatus::Connected) {
+        return Vec::new();
     }
-    let services = device
+    let Some(services) = device
         .GetGattServicesAsync()
         .ok()
-        .and_then(|op| wait(op).ok())?;
-    let list = services.Services().ok()?;
+        .and_then(|op| wait(op).ok())
+    else {
+        return Vec::new();
+    };
+    let Ok(list) = services.Services() else {
+        return Vec::new();
+    };
+    let mut parts: std::collections::BTreeMap<u16, BatteryPart> = std::collections::BTreeMap::new();
     for index in 0..list.Size().unwrap_or(0) {
-        let Ok(service) = list.GetAt(index) else { continue };
+        let Ok(service) = list.GetAt(index) else {
+            continue;
+        };
         if uuid_of(service.Uuid()) != BATTERY_SERVICE {
             continue;
         }
         let _ = service
             .OpenAsync(GattSharingMode::SharedReadAndWrite)
             .and_then(|op| wait(op));
-        let chars = service
+        let Some(chars) = service
             .GetCharacteristicsWithCacheModeAsync(BluetoothCacheMode::Uncached)
             .ok()
             .and_then(|op| wait(op).ok())
-            .and_then(|result| result.Characteristics().ok())?;
+            .and_then(|result| result.Characteristics().ok())
+        else {
+            continue;
+        };
         for cindex in 0..chars.Size().unwrap_or(0) {
-            let Ok(characteristic) = chars.GetAt(cindex) else { continue };
+            let Ok(characteristic) = chars.GetAt(cindex) else {
+                continue;
+            };
             if uuid_of(characteristic.Uuid()) != BATTERY_LEVEL {
                 continue;
             }
-            let read = characteristic
+            let Some(read) = characteristic
                 .ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached)
                 .ok()
-                .and_then(|op| wait(op).ok())?;
-            let bytes = read_value_bytes(&read)?;
-            let level = *bytes.first()?;
-            if (1..=100).contains(&level) {
-                return Some(level);
+                .and_then(|op| wait(op).ok())
+            else {
+                continue;
+            };
+            let Some(bytes) = read_value_bytes(&read) else {
+                continue;
+            };
+            let handle = characteristic.AttributeHandle().unwrap_or(0);
+            if let Some(level) = bytes.first().copied() {
+                if (1..=100).contains(&level) && handle != 0 {
+                    parts.entry(handle).or_insert_with(|| BatteryPart {
+                        handle,
+                        label: read_user_description(&characteristic),
+                        level,
+                    });
+                }
             }
         }
     }
-    None
+    parts.into_values().collect()
+}
+
+/// Standard Bluetooth SIG Battery Service first Battery Level value.
+pub fn standard_battery(address: u64) -> Option<u8> {
+    standard_battery_parts(address)
+        .into_iter()
+        .next()
+        .map(|part| part.level)
 }
 
 /// Diagnostics: `%LOCALAPPDATA%\VOV\bt-gatt.log`.

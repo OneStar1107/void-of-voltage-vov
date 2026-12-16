@@ -311,7 +311,7 @@ const BRAND_NAMES: &[(&str, &str)] = &[
     ("谷粒", "gulikit"),
     ("八位堂", "8bitdo"),
     ("魔派", "mobapad"),
-    ("怒喵", "unknown"),
+    ("怒喵", "angrymiao"),
     ("外星人", "alienware"),
     ("赛睿", "steelseries"),
     ("海盗船", "corsair"),
@@ -320,6 +320,126 @@ const BRAND_NAMES: &[(&str, &str)] = &[
     ("樱桃", "cherry"),
     ("卓威", "zowie"),
     ("冰豹", "roccat"),
+    // Newer protocol families and consumer audio names. Model families sit
+    // before short brand fragments, and the whole block stays after the
+    // original table so a shared product string keeps its existing precedence.
+    ("attack shark", "attackshark"),
+    ("attackshark", "attackshark"),
+    ("g-wolves", "gwolves"),
+    ("gwolves", "gwolves"),
+    ("endgame gear", "endgamegear"),
+    ("endgamegear", "endgamegear"),
+    ("1stplayer", "firstplayer"),
+    ("firstplayer", "firstplayer"),
+    ("rose technics", "rose"),
+    ("rose first angel", "rose"),
+    ("弱水时砂", "rose"),
+    ("airpods", "apple"),
+    ("powerbeats", "beats"),
+    ("beats", "beats"),
+    ("apple", "apple"),
+    ("cloud ii", "hyperx"),
+    ("cloud iii", "hyperx"),
+    ("cloud alpha", "hyperx"),
+    ("cloud flight", "hyperx"),
+    ("pulsefire", "hyperx"),
+    ("hp ", "hp"),
+    ("hewlett", "hp"),
+    ("惠普", "hp"),
+    ("aula", "aula"),
+    ("狼蛛", "aula"),
+    ("evision", "evision"),
+    ("skn", "skn"),
+    ("京造", "jingzao"),
+    ("jingzao", "jingzao"),
+    ("jamesdonkey", "jamesdonkey"),
+    ("贱驴", "jamesdonkey"),
+    ("misiom", "misiom"),
+    ("觅声", "misiom"),
+    ("pmo ", "pmo"),
+    ("wobkey", "wob"),
+    ("wob ", "wob"),
+    ("rainy75", "wob"),
+    ("zen65", "wob"),
+    ("ticktype", "ticktype"),
+    ("塔塔次方", "ticktype"),
+    ("evo80", "ticktype"),
+    ("evo75", "ticktype"),
+    ("evo 80", "ticktype"),
+    ("evo 75", "ticktype"),
+    ("glorious", "glorious"),
+    ("thunderobot", "thunderobot"),
+    ("雷神", "thunderobot"),
+    ("kysona", "kysona"),
+    ("chimera v2", "kysona"),
+    ("scyrox", "scyrox"),
+    ("赛洛斯", "scyrox"),
+    ("angry miao", "angrymiao"),
+    ("am infinity", "angrymiao"),
+    ("vk m", "valkyrie"),
+    ("shanwan", "shanwan"),
+    ("shan wan", "shanwan"),
+    ("山湾", "shanwan"),
+    ("山弯", "shanwan"),
+    ("eweadn", "qianxingzhe"),
+    ("metapanda", "metapanda"),
+    ("jabra", "jabra"),
+    ("捷波朗", "jabra"),
+    ("skullcandy", "skullcandy"),
+    ("jbl", "jbl"),
+    ("akg", "akg"),
+    ("audeze", "audeze"),
+    ("lenovo", "lenovo"),
+    ("联想", "lenovo"),
+    ("legion", "lenovo"),
+    ("xiaomi", "xiaomi"),
+    ("小米", "xiaomi"),
+    ("lofree", "lofree"),
+    ("洛斐", "lofree"),
+    ("akko", "akko"),
+    ("艾酷", "akko"),
+    ("monsgeek", "monsgeek"),
+    ("魔极客", "monsgeek"),
+    ("lamzu", "lamzu"),
+    ("兰族", "lamzu"),
+    ("wlmouse", "wlmouse"),
+    ("影魔", "wlmouse"),
+    ("nzxt", "nzxt"),
+    ("redragon", "redragon"),
+    ("红龙", "redragon"),
+    ("inphic", "inphic"),
+    ("英菲克", "inphic"),
+    ("i-rocks", "irocks"),
+    ("irocks", "irocks"),
+    ("艾芮克", "irocks"),
+    ("valkyrie", "valkyrie"),
+    ("瓦尔基里", "valkyrie"),
+    ("colorful", "colorful"),
+    ("七彩虹", "colorful"),
+    ("ganss", "ganss"),
+    ("高斯", "ganss"),
+    ("xinmeng", "xinmeng"),
+    ("新盟", "xinmeng"),
+    ("weikav", "weikav"),
+    ("维咖", "weikav"),
+    ("monka", "monka"),
+    ("魔咖", "monka"),
+    ("首席玩家", "firstplayer"),
+    ("durgod", "durgod"),
+    ("杜伽", "durgod"),
+    ("nuphy", "nuphy"),
+    ("royalaxe", "royalaxe"),
+    ("御斧", "royalaxe"),
+    ("togar", "togar"),
+    ("图阁", "togar"),
+    ("waizowl", "waizowl"),
+    ("唯硕", "waizowl"),
+    ("leobog", "leobog"),
+    ("凌豹", "leobog"),
+    ("fantech", "fantech"),
+    ("zebronics", "zebronics"),
+    ("vaxee", "vaxee"),
+    ("zygen", "zygen"),
 ];
 
 /// Vendor ids where one brand owns the whole product line. A name fragment wins
@@ -351,7 +471,9 @@ const BRAND_VIDS: &[(&str, &str)] = &[
     ("2DC8", "8bitdo"),
     ("0F0D", "hori"),
     ("373B", "atk"),
-    ("3537", "atk"),
+    // 3537 is GameSir's vendor id; the one VXE R1 exception is pinned in
+    // BRAND_PIDS below so it does not turn every GameSir name into ATK.
+    ("3537", "gamesir"),
     ("391D", "vgn"),
     ("9981", "vgn"),
     ("3837", "mchose"),
@@ -385,12 +507,54 @@ const BRAND_VIDS: &[(&str, &str)] = &[
     ("20F8", "ikf"),
     ("4C4A", "ikf"),
     ("10D6", "siberia"),
+    ("004C", "apple"),
+    ("0B0E", "jabra"),
+    ("34F0", "skullcandy"),
+    ("3329", "audeze"),
+    ("17EF", "lenovo"),
+    ("2717", "xiaomi"),
+    ("388D", "lofree"),
+    ("37B0", "lamzu"),
+    ("36A7", "wlmouse"),
+    ("33E4", "gwolves"),
+    ("3367", "endgamegear"),
+    ("1E71", "nzxt"),
+    ("14A5", "irocks"),
+    ("3973", "thunderobot"),
+    ("38FF", "rose"),
+    ("39A5", "misiom"),
+    ("3206", "misiom"),
+    ("3A95", "misiom"),
+    ("34B7", "jamesdonkey"),
+    ("2563", "shanwan"),
+    ("25F0", "shanwan"),
+];
+
+/// Exact vendor/product pairs whose shared vendor id cannot identify the brand
+/// on its own. Checked after the product-name table and before the vendor table.
+const BRAND_PIDS: &[(&str, &str)] = &[
+    // VXE R1 Wireless uses the same 3537 vendor id as GameSir controllers.
+    ("3537:2106", "atk"),
+    // 362D is shared by SKN, 京造 and Darmoshark; these rows come from the
+    // SKN Ultra-Link table and keep a generic receiver string on the right mark.
+    ("362D:D028", "skn"),
+    ("362D:D101", "skn"),
+    ("362D:1313", "skn"),
+    ("362D:1329", "skn"),
+    ("362D:132B", "skn"),
+    ("362D:D107", "jingzao"),
 ];
 
 fn brand_for(vidpid: &str, product: &str) -> String {
     let lower = product.to_ascii_lowercase();
     for (needle, brand) in BRAND_NAMES {
         if lower.contains(needle) {
+            return (*brand).to_string();
+        }
+    }
+    let pair = vidpid.to_ascii_uppercase();
+    for (known, brand) in BRAND_PIDS {
+        if pair == *known {
             return (*brand).to_string();
         }
     }
@@ -405,6 +569,39 @@ fn brand_for(vidpid: &str, product: &str) -> String {
         }
     }
     "unknown".to_string()
+}
+
+/// Brand for one discovered endpoint. The endpoint's own product string wins;
+/// when it names no brand, the localized model row supplies a second chance
+/// (receivers often expose only a generic name while the protocol resolved the
+/// actual model). The fallback never overrides a brand the product named.
+fn candidate_brand(candidate: &vov_hid::scan::Candidate) -> String {
+    let brand = brand_for(&candidate.vidpid, &candidate.product);
+    if brand != "unknown" {
+        return brand;
+    }
+    brand_for(&candidate.vidpid, &candidate.name_en)
+}
+
+/// Localized display name for a row created by the wizard. The model names
+/// resolved by discovery are kept; the raw product string is only the fallback
+/// for endpoints whose scan had no localized name.
+fn candidate_names(candidate: &vov_hid::scan::Candidate) -> LocalizedText {
+    let fallback = candidate.product.trim();
+    let zh = candidate.name_zh.trim();
+    let en = candidate.name_en.trim();
+    LocalizedText {
+        zh: if zh.is_empty() {
+            fallback.to_string()
+        } else {
+            candidate.name_zh.clone()
+        },
+        en: if en.is_empty() {
+            fallback.to_string()
+        } else {
+            candidate.name_en.clone()
+        },
+    }
 }
 
 /// Display/log label only; never used for logic (capabilities live in the sampler).
@@ -475,6 +672,7 @@ fn provider_label(protocol: &str) -> String {
         "sony-inzone" => "Sony INZONE · HCI 64-byte Report 0x02".to_string(),
         "shanwan" => "ShanWan 手柄 · 仅识别（无公开电量协议）".to_string(),
         "sony-gamepad" => "Sony DualSense / DualShock · 被动输入报告（不发送命令）".to_string(),
+        vov_core::protocols::apple_ble::ID => "Apple Continuity · passive BLE proximity (10% steps)".to_string(),
         "eightbitdo" => "8BitDo Ultimate · D-Input 被动 / 310B 只读查询".to_string(),
         other if other.starts_with("adapter:") => {
             format!("适配规则 · {}", &other["adapter:".len()..])
@@ -501,6 +699,13 @@ fn known_for(store: &StateStore, candidate: &vov_hid::scan::Candidate) -> Option
     // fold right and case into whichever row was inserted first.
     if candidate.protocol == vov_core::protocols::sony_inzone::ID
         && candidate.id.split('-').count() > 5
+    {
+        return None;
+    }
+    // Apple Continuity components and multi-characteristic Bluetooth battery
+    // rows are separate physical units; never borrow another unit's row.
+    if candidate.protocol == vov_core::protocols::apple_ble::ID
+        || (candidate.id.starts_with("bt-") && candidate.id.contains("-part"))
     {
         return None;
     }
@@ -610,7 +815,7 @@ fn view(store: &StateStore, scan: vov_hid::scan::Scan) -> ScanView {
             product: candidate.product.clone(),
             name_zh: candidate.name_zh.clone(),
             name_en: candidate.name_en.clone(),
-            brand: brand_for(&candidate.vidpid, &candidate.product),
+            brand: candidate_brand(&candidate),
             kind: candidate.kind.clone(),
             protocol: candidate.protocol.clone(),
             conn: candidate.conn.clone(),
@@ -760,11 +965,8 @@ pub async fn vov_wizard_finish(
             let id = format!("probe-{}", slug(&candidate.id));
             let device = Device {
                 id: id.clone(),
-                name: LocalizedText {
-                    zh: candidate.product.clone(),
-                    en: candidate.product.clone(),
-                },
-                brand: brand_for(&candidate.vidpid, &candidate.product),
+                name: candidate_names(&candidate),
+                brand: candidate_brand(&candidate),
                 device_type: if candidate.kind == "unknown" {
                     "receiver".to_string()
                 } else {
@@ -1428,7 +1630,7 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
                 // A row created before its brand was known (FlyDigi before
                 // 0.8.0) must adopt the brand now; a refresh otherwise only
                 // touches the reading.
-                let expected = brand_for(&candidate.vidpid, &candidate.product);
+                let expected = candidate_brand(candidate);
                 if let Ok(true) = store.adopt_brand(&id, &expected) {
                     applied += 1;
                 }
@@ -1462,11 +1664,8 @@ pub fn discover(app: &AppHandle) -> CmdResult<Snapshot> {
             None => {
                 let device = Device {
                     id: candidate.id.clone(),
-                    name: LocalizedText {
-                        zh: candidate.name_zh.clone(),
-                        en: candidate.name_en.clone(),
-                    },
-                    brand: brand_for(&candidate.vidpid, &candidate.product),
+                    name: candidate_names(candidate),
+                    brand: candidate_brand(candidate),
                     device_type: if candidate.kind == "unknown" {
                         "receiver".to_string()
                     } else {
@@ -1705,6 +1904,26 @@ mod tests {
             assert!(
                 data.brands.contains_key(*brand),
                 "vendor {vid} maps to {brand}, which brands.json does not contain"
+            );
+        }
+        for (pair, brand) in BRAND_PIDS {
+            assert!(
+                data.brands.contains_key(*brand),
+                "exact pair {pair} maps to {brand}, which brands.json does not contain"
+            );
+        }
+        for (key, brand) in &data.brands {
+            assert!(!brand.zh.trim().is_empty(), "brand {key} has no zh name");
+            assert!(!brand.en.trim().is_empty(), "brand {key} has no en name");
+            assert!(
+                brand.abbr.chars().count() >= 1 && brand.abbr.chars().count() <= 3,
+                "brand {key} abbreviation {:?} is outside 1..=3 characters",
+                brand.abbr
+            );
+            assert!(
+                brand.color.starts_with('#') && brand.color.len() == 7,
+                "brand {key} color {:?} is not #RRGGBB",
+                brand.color
             );
         }
         let vids = [
@@ -2077,6 +2296,76 @@ fn the_asus_rog_headset_and_mouse_provider_labels_are_their_own() {
     }
 
     #[test]
+    fn apple_and_bluetooth_part_rows_keep_their_own_ids() {
+        use vov_core::DataBundle;
+        let dir = std::env::temp_dir().join(format!("vov-probe-parts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("state.json");
+        let mut store = StateStore::open_with_data(path, DataBundle::embedded().expect("data"))
+            .expect("open store");
+        let candidate = |id: &str, vidpid: &str, protocol: &str, zh: &str, en: &str| vov_hid::scan::Candidate {
+            id: id.to_string(),
+            vidpid: vidpid.to_string(),
+            product: en.to_string(),
+            name_zh: zh.to_string(),
+            name_en: en.to_string(),
+            instance: "part-unit".to_string(),
+            protocol: protocol.to_string(),
+            kind: "headset".to_string(),
+            model_key: None,
+            conn: "bt".to_string(),
+            battery: None,
+            charge_flag: None,
+            trust: "estimated".to_string(),
+            connected: true,
+            sampled_at_ms: None,
+            note: String::new(),
+        };
+        let left = candidate("apple-ble-2014-left", "004C:2014", vov_core::protocols::apple_ble::ID, "AirPods Pro · 左耳", "AirPods Pro · Left");
+        let right = candidate("apple-ble-2014-right", "004C:2014", vov_core::protocols::apple_ble::ID, "AirPods Pro · 右耳", "AirPods Pro · Right");
+        let case = candidate("apple-ble-2014-case", "004C:2014", vov_core::protocols::apple_ble::ID, "AirPods Pro · 充电盒", "AirPods Pro · Case");
+        assert_eq!(known_for(&store, &left), None);
+        let row: Device = serde_json::from_value(json!({
+            "id": left.id,
+            "name": { "zh": left.name_zh, "en": left.name_en },
+            "brand": "apple",
+            "type": "headset",
+            "conn": "bt",
+            "bt": "BLE",
+            "battery": 80,
+            "trust": "estimated",
+            "provider": provider_label(&left.protocol),
+            "vidpid": "004C:2014"
+        }))
+        .expect("device row");
+        store.upsert_device(row).expect("insert left part");
+        assert_eq!(known_for(&store, &left).as_deref(), Some(left.id.as_str()));
+        assert_eq!(known_for(&store, &right), None, "right ear must not borrow the left row");
+        assert_eq!(known_for(&store, &case), None, "case must not borrow the left row");
+        assert_eq!(provider_label(vov_core::protocols::apple_ble::ID), "Apple Continuity · passive BLE proximity (10% steps)");
+
+        let base = candidate("bt-keyboard", "1234:5678", "hid-battery", "Split Keyboard", "Split Keyboard");
+        let extra = candidate("bt-keyboard-part2", "1234:5678", "hid-battery", "Split Keyboard · Right", "Split Keyboard · Right");
+        let base_row: Device = serde_json::from_value(json!({
+            "id": base.id,
+            "name": { "zh": base.name_zh, "en": base.name_en },
+            "brand": "unknown",
+            "type": "headset",
+            "conn": "bt",
+            "bt": "BLE",
+            "battery": 90,
+            "trust": "documented",
+            "provider": provider_label(&base.protocol),
+            "vidpid": "1234:5678"
+        }))
+        .expect("base keyboard row");
+        store.upsert_device(base_row).expect("insert split keyboard");
+        assert_eq!(known_for(&store, &base).as_deref(), Some(base.id.as_str()));
+        assert_eq!(known_for(&store, &extra), None, "extra GATT part must not borrow the base keyboard row");
+    }
+
+    #[test]
 fn xinput_tier_rows_are_swept_when_gone_but_wizard_estimates_are_left_alone() {
         let row = |trust: &str, battery_at: u64| -> Device {
             let mut device: Device = serde_json::from_value(json!({
@@ -2126,4 +2415,128 @@ fn sony_controller_provider_label_and_brand_are_explicit() {
         assert!(label.contains("8BitDo") && label.contains("被动") && label.contains("只读查询"), "{label}");
         assert_eq!(brand_for("2DC8:6012", "8BitDo Ultimate 2 Wireless"), "8bitdo");
         assert_eq!(brand_for("2DC8:310B", "8BitDo Ultimate 2 (2.4G)"), "8bitdo");
-    }}
+    }
+
+    #[test]
+    fn new_brand_families_resolve_from_their_product_names_and_vendor_ids() {
+        // Apple audio advertisers and Beats model names.
+        assert_eq!(brand_for("004C:0001", "test"), "apple");
+        assert_eq!(brand_for("0000:0000", "AirPods Pro (2nd generation)"), "apple");
+        assert_eq!(brand_for("0000:0000", "Beats Studio Pro"), "beats");
+        assert_eq!(brand_for("0000:0000", "Powerbeats Pro"), "beats");
+        // Keyboards that previously fell through to unknown or a shared VID.
+        assert_eq!(brand_for("0000:0000", "AULA F75"), "aula");
+        assert_eq!(brand_for("0000:0000", "狼蛛 F99"), "aula");
+        assert_eq!(brand_for("320F:5088", "EVision 无线键盘"), "evision");
+        assert_eq!(brand_for("0000:0000", "SKN 青龙 4.0 Ultra"), "skn");
+        assert_eq!(brand_for("362D:D028", "USB Receiver"), "skn");
+        assert_eq!(brand_for("362D:1313", "USB Receiver"), "skn");
+        assert_eq!(brand_for("362D:D107", "2.4G Receiver"), "jingzao");
+        assert_eq!(brand_for("0000:0000", "京造 JZ M5"), "jingzao");
+        assert_eq!(brand_for("0000:0000", "Keychron / JamesDonkey 无线键盘"), "keychron");
+        assert_eq!(brand_for("34B7:0001", "test"), "jamesdonkey");
+        assert_eq!(brand_for("0000:0000", "PMO Wave75"), "pmo");
+        assert_eq!(brand_for("0000:0000", "TickType EVO80"), "ticktype");
+        assert_eq!(brand_for("0000:0000", "evo 75"), "ticktype");
+        assert_eq!(brand_for("0000:0000", "WOB Rainy75 V2"), "wob");
+        // Headsets, mice and keyboards with their own vendor ids or names.
+        assert_eq!(brand_for("39A5:3D21", "test"), "misiom");
+        assert_eq!(brand_for("3206:7015", "test"), "misiom");
+        assert_eq!(brand_for("3A95:3EE3", "test"), "misiom");
+        assert_eq!(brand_for("0000:0000", "觅声 白羊座 Pro"), "misiom");
+        assert_eq!(brand_for("38FF:0001", "test"), "rose");
+        assert_eq!(brand_for("0000:0000", "弱水时砂 炽天使"), "rose");
+        assert_eq!(brand_for("258A:2022", "Glorious Model O Wireless"), "glorious");
+        assert_eq!(brand_for("3973:0210", "test"), "thunderobot");
+        assert_eq!(brand_for("3554:F512", "Chimera V2"), "kysona");
+        assert_eq!(brand_for("3554:F5F4", "Scyrox Wireless Mouse"), "scyrox");
+        assert_eq!(brand_for("0000:0000", "怒喵 Infinity"), "angrymiao");
+        assert_eq!(brand_for("3151:5007", "AM Infinity 8K"), "angrymiao");
+        assert_eq!(brand_for("248A:5C2F", "VK M3 Lite"), "valkyrie");
+        assert_eq!(brand_for("249A:0001", "LEOBOG GM2 Wireless Mouse"), "leobog");
+        assert_eq!(brand_for("2563:0523", "test"), "shanwan");
+        assert_eq!(brand_for("0000:0000", "ShanWan Q34B"), "shanwan");
+        assert_eq!(brand_for("0000:0000", "前行者 EWEADN A5"), "qianxingzhe");
+        assert_eq!(brand_for("0000:0000", "Metapanda M6 8K"), "metapanda");
+        assert_eq!(brand_for("0000:0000", "HyperX Cloud III"), "hyperx");
+        assert_eq!(brand_for("0000:0000", "Cloud II"), "hyperx");
+        assert_eq!(brand_for("0000:0000", "HP X1000"), "hp");
+        // Vendor ids that belong to one mainstream product line.
+        assert_eq!(brand_for("0B0E:24C7", "test"), "jabra");
+        assert_eq!(brand_for("34F0:3210", "test"), "skullcandy");
+        assert_eq!(brand_for("3329:4B19", "test"), "audeze");
+        assert_eq!(brand_for("17EF:61DA", "test"), "lenovo");
+        assert_eq!(brand_for("2717:5110", "test"), "xiaomi");
+        assert_eq!(brand_for("388D:0024", "test"), "lofree");
+        assert_eq!(brand_for("37B0:0001", "test"), "lamzu");
+        assert_eq!(brand_for("36A7:0001", "test"), "wlmouse");
+        assert_eq!(brand_for("33E4:0001", "test"), "gwolves");
+        assert_eq!(brand_for("3367:1961", "test"), "endgamegear");
+        assert_eq!(brand_for("1E71:2101", "test"), "nzxt");
+        assert_eq!(brand_for("14A5:0001", "test"), "irocks");
+    }
+
+    #[test]
+    fn gamesir_vendor_id_is_not_claimed_by_atk() {
+        // 3537 is shared: GameSir controllers own the vendor fallback, while the
+        // single VXE R1 PID stays on ATK even when the product string is generic.
+        assert_eq!(brand_for("3537:100B", "GameSir Cyclone 2"), "gamesir");
+        assert_eq!(brand_for("3537:100B", "USB Receiver"), "gamesir");
+        assert_eq!(brand_for("3537:6701", "test"), "gamesir");
+        assert_eq!(brand_for("3537:2106", "USB Receiver"), "atk");
+        assert_eq!(brand_for("3537:2106", "VXE R1 Wireless"), "atk");
+    }
+
+    fn brand_test_candidate(
+        vidpid: &str,
+        product: &str,
+        name_zh: &str,
+        name_en: &str,
+    ) -> vov_hid::scan::Candidate {
+        vov_hid::scan::Candidate {
+            id: "hid-test".to_string(),
+            vidpid: vidpid.to_string(),
+            product: product.to_string(),
+            name_zh: name_zh.to_string(),
+            name_en: name_en.to_string(),
+            instance: "test".to_string(),
+            protocol: "test".to_string(),
+            kind: "headset".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery: None,
+            charge_flag: None,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: None,
+            note: String::new(),
+        }
+    }
+
+    #[test]
+    fn candidate_brand_and_wizard_names_keep_the_resolved_model() {
+        // A generic endpoint string must not hide the brand the protocol row
+        // resolved; the display row also keeps the localized model names.
+        let candidate = brand_test_candidate(
+            "1234:0001",
+            "USB Receiver",
+            "觅声 白羊座 Pro",
+            "Misiom Aries Pro",
+        );
+        assert_eq!(brand_for(&candidate.vidpid, &candidate.product), "unknown");
+        assert_eq!(candidate_brand(&candidate), "misiom");
+        let names = candidate_names(&candidate);
+        assert_eq!(names.zh, "觅声 白羊座 Pro");
+        assert_eq!(names.en, "Misiom Aries Pro");
+
+        // A brand already named by the product string is never overridden.
+        let named = brand_test_candidate("1234:0001", "AULA F75", "AULA F75", "AULA F75");
+        assert_eq!(candidate_brand(&named), "aula");
+
+        // With no localized name, the wizard falls back to the raw product.
+        let bare = brand_test_candidate("1234:0001", "Raw Product", "", "");
+        let fallback = candidate_names(&bare);
+        assert_eq!(fallback.zh, "Raw Product");
+        assert_eq!(fallback.en, "Raw Product");
+    }
+}

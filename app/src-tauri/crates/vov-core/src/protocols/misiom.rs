@@ -1,6 +1,6 @@
 //! Misiom (觅声) wireless headsets via the official XMOS/JXi audio control driver.
 //!
-//! Protocol facts independently re-implemented from the public Octans / myfinder
+//! Protocol facts independently re-implemented from the public 公开协议资料 / 公开协议资料
 //! notes on the O HUB 1.1.1 desktop driver: the installed Misiom audio driver
 //! exposes a control interface reached with DeviceIoControl IOCTL 0x002214D3.
 //! A 128-byte request has LE32 values 0x17,0x43,0x17,0x87 at offsets 0/4/8/12

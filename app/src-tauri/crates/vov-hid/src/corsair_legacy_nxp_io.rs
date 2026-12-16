@@ -1,6 +1,6 @@
 //! Live execution of the Corsair Legacy NXP wireless mouse status request.
 //!
-//! Only the single read-only 64-byte `0E 50 ...` ask is sent. Octans bounds
+//! Only the single read-only 64-byte `0E 50 ...` ask is sent. 公开协议资料 bounds
 //! the query to three tries of 180 ms; here each try waits up to 350 ms for
 //! Windows HID latency. No write property, reset, lighting, polling or
 //! firmware command is ever issued.

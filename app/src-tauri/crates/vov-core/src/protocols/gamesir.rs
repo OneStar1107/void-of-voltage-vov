@@ -1,7 +1,7 @@
 //! GameSir (盖世小鸡) controller battery protocols.
 //!
 //! Read-only status queries, re-implemented from public facts in
-//! myfinder-device-battery engine/providers/gamesir.py and VigilWatt GameSirCodec:
+//! 公开协议资料 engine/providers/gamesir.py and 公开协议资料 GameSirCodec:
 //! * 3537:1098 / 10BD on FF7A:0001: 65-byte unnumbered report 00 01 01 ...;
 //!   reply byte 18 = 1..100% or 0xFF (charging, level unknown).
 //! * 3537:100E / 103E / 1050 on FFA0:0001: output report 0x07 32B [07 03 0A 01];

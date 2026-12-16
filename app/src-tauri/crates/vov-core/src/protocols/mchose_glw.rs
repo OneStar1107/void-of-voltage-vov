@@ -2,7 +2,7 @@
 //!
 //! Facts from the local myf provider `engine/providers/mchose_glw_keyboard.py`
 //! and `engine/research/batch2-protocols.md` section 1 (M HUB / CZ SDK static
-//! evidence), cross-checked against X-Battery `src/backends/mchose_glw.rs`.
+//! evidence), cross-checked against 公开协议资料 `src/backends/mchose_glw.rs`.
 //! Only the exact product `MCHOSE G87 V2 2.4G` on VID 3837 PID 3033, collection
 //! `0001:0000`, and 65-byte input/output (64-byte payload with the report-ID 0
 //! slot) is admitted. The PID is shared with the K99 V3, K87S, G75 V2 and other

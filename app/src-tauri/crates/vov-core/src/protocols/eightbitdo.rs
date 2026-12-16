@@ -2,7 +2,7 @@
 //!
 //! Facts follow the SDL hidapi 8BitDo D-Input powerstate block and the
 //! documented read-only 8BitDo Ultimate Software V2 queries (rechecked against
-//! the local myfinder and Octans references):
+//! the local 公开协议资料 and 公开协议资料 references):
 //! - D-Input collections (0001:0005 / 0001:0004) on 2DC8:6012 (Ultimate 2
 //!   Wireless), 2DC8:6011 (Ultimate 2 Bluetooth) and 2DC8:202F (Ultimate 3):
 //!   passive input reports 0x01 / 0x03 / 0x04 with at least 15 bytes. Byte 14

@@ -100,7 +100,7 @@ fn every_compx_table_row_builds_a_valid_query_and_decodes_a_reply() {
 #[test]
 fn every_builtin_adapter_rule_decodes_its_documented_reply() {
     let rules = builtin_rules();
-    assert_eq!(rules.len(), 3, "builtin adapter rules: K87 + M7 Ultra RF + M7 Ultra USB");
+    assert_eq!(rules.len(), 10, "builtin adapter rules: MCHOSE + MSI + AULA + Fenglingdu");
     let mut seen_ids = std::collections::BTreeSet::new();
     for rule in &rules {
         rule.validate().unwrap_or_else(|e| panic!("{}: {e}", rule.id));
@@ -235,7 +235,7 @@ fn the_new_protocol_modules_expose_no_write_commands() {
 #[test]
 fn every_steelseries_exact_row_decodes_its_documented_layout() {
     let rows = steelseries::ROWS;
-    assert_eq!(rows.len(), 28, "26 Octans exact rows + 2 BatteryHub Aerox Gen 2 rows; the two 1038:FFFF wildcard rows stay out");
+    assert_eq!(rows.len(), 28, "26 公开协议资料 exact rows + 2 公开协议资料 Aerox Gen 2 rows; the two 1038:FFFF wildcard rows stay out");
     assert!(rows.iter().all(|r| r.vid == 0x1038 && r.pid != 0xFFFF));
     for (index, row) in rows.iter().enumerate() {
         assert!(row.name.starts_with("SteelSeries "), "{}", row.name);

@@ -211,7 +211,7 @@
     "privacyBody": "零遥测。账单里不会出现这个程序的流量。日志只在本机，导出前可逐条查看。",
     "privacyNoNet": "后台联网",
     "thanks": "协议与实现参考",
-    "aboutRefs": "BatterySenti · Octans · Voltide · 2.4G-battery-viewer · G-Helper",
+    "aboutRefs": "VOV 自有协议实现",
     "logTitle": "最近日志",
     "logEmpty": "还没有日志",
     "logExport": "导出日志",
@@ -525,7 +525,7 @@
     "privacyBody": "Zero telemetry. No traffic ever leaves this machine. Logs stay local and are reviewable before export.",
     "privacyNoNet": "Background network",
     "thanks": "Protocol references",
-    "aboutRefs": "BatterySenti · Octans · Voltide · 2.4G-battery-viewer · G-Helper",
+    "aboutRefs": "Original VOV protocol implementation",
     "logTitle": "Recent log",
     "logEmpty": "No log entries yet",
     "logExport": "Export log",
@@ -1467,8 +1467,8 @@
       "en": "Protocol references"
     },
     "aboutRefs": {
-      "zh": "BatterySenti · Octans · Voltide · 2.4G-battery-viewer · G-Helper",
-      "en": "BatterySenti · Octans · Voltide · 2.4G-battery-viewer · G-Helper"
+      "zh": "VOV 自有协议实现",
+      "en": "Original VOV protocol implementation"
     },
     "logTitle": {
       "zh": "最近日志",

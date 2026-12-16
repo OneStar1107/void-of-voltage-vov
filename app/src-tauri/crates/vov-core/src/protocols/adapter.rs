@@ -194,6 +194,9 @@ impl FlagMatch {
         if mask.len() != 1 || value.len() != 1 {
             return Err(Error::no_reading("flag mask/value must be one byte"));
         }
+        if mask[0] == 0 {
+            return Err(Error::no_reading("flag mask 00 matches nothing"));
+        }
         Ok((byte & mask[0]) == (value[0] & mask[0]))
     }
 }
@@ -219,6 +222,19 @@ pub struct AdapterRule {
     pub usage_page: Option<u16>,
     #[serde(default, deserialize_with = "de_opt_u16")]
     pub usage: Option<u16>,
+    /// Optional USB interface number (`MI_xx`, 0-based). None = any.
+    #[serde(default)]
+    pub interface: Option<u8>,
+    /// Optional exact HID report lengths from HidP_GetCaps. None = any.
+    #[serde(default)]
+    pub input_len: Option<u16>,
+    #[serde(default)]
+    pub output_len: Option<u16>,
+    #[serde(default)]
+    pub feature_len: Option<u16>,
+    /// Optional case-insensitive substring of the OS product string.
+    #[serde(default)]
+    pub product_contains: Option<String>,
     /// Output report to send (hex, report id first), or a feature report for io=feature.
     /// Empty for io=get_feature/get_input/input.
     #[serde(default)]
@@ -257,6 +273,12 @@ fn default_conn() -> String {
 }
 
 impl AdapterRule {
+    /// Output/Feature writes are active queries to the device, even when the
+    /// protocol meaning is "read battery". Treat them as the risky class.
+    pub fn is_active(&self) -> bool {
+        matches!(self.io.as_str(), "output" | "feature")
+    }
+
     pub fn timeout(&self) -> u32 {
         self.timeout_ms.unwrap_or(500).min(MAX_TIMEOUT_MS)
     }
@@ -296,6 +318,25 @@ impl AdapterRule {
                 self.io,
                 ALLOWED_IO.join(", ")
             ));
+        }
+        if self.is_active() {
+            if self.vid == "*" || self.pid == "*" {
+                return Err(format!(
+                    "io '{}' is an active query and must use an exact vid and pid; wildcards are only allowed for passive readers",
+                    self.io
+                ));
+            }
+            if self.usage_page.is_none() || self.usage.is_none() {
+                return Err(format!(
+                    "io '{}' is an active query and must pin both usage_page and usage collection filters",
+                    self.io
+                ));
+            }
+        }
+        if let Some(product) = &self.product_contains {
+            if product.trim().is_empty() {
+                return Err("product_contains must not be empty when present".to_string());
+            }
         }
         if matches!(self.kind.as_str(), "" | "unknown") {
             // allowed: scan falls back to the collection's own usage
@@ -337,11 +378,16 @@ impl AdapterRule {
             if mask.len() != 1 || value.len() != 1 {
                 return Err(format!("expect[{index}] mask/value must be one byte"));
             }
+            if mask[0] == 0 {
+                return Err(format!("expect[{index}].mask must be non-zero"));
+            }
         }
         if self.battery.offset as usize >= MAX_REPLY_BYTES {
             return Err("battery.offset is too large".to_string());
         }
-        self.battery.mask_byte()?;
+        if self.battery.mask_byte()? == 0 {
+            return Err("battery.mask must be non-zero".to_string());
+        }
         let scale = self.battery.scale.unwrap_or(1.0);
         if !scale.is_finite() || scale <= 0.0 {
             return Err("battery.scale must be a positive finite number".to_string());
@@ -356,6 +402,9 @@ impl AdapterRule {
             if flag.offset as usize >= MAX_REPLY_BYTES {
                 return Err("charging.offset is too large".to_string());
             }
+            if parse_hex_bytes(&flag.mask).ok().and_then(|bytes| bytes.first().copied()) == Some(0) {
+                return Err("charging.mask must be non-zero".to_string());
+            }
         }
         if let Some(flag) = &self.full {
             for (label, text) in [("mask", &flag.mask), ("value", &flag.value)] {
@@ -366,6 +415,9 @@ impl AdapterRule {
             }
             if flag.offset as usize >= MAX_REPLY_BYTES {
                 return Err("full.offset is too large".to_string());
+            }
+            if parse_hex_bytes(&flag.mask).ok().and_then(|bytes| bytes.first().copied()) == Some(0) {
+                return Err("full.mask must be non-zero".to_string());
             }
         }
         Ok(())
@@ -378,12 +430,32 @@ impl AdapterRule {
         self.kind = self.kind.trim().to_ascii_lowercase();
         self.conn = self.conn.trim().to_ascii_lowercase();
         self.id = self.id.trim().to_ascii_lowercase();
+        if let Some(product) = self.product_contains.take() {
+            let trimmed = product.trim();
+            if !trimmed.is_empty() {
+                self.product_contains = Some(trimmed.to_string());
+            }
+        }
         self.validate()?;
         Ok(self)
     }
 
-    /// Announcement-only shortcut: the id already encodes vid/pid/usage.
-    pub fn matches_collection(&self, vid: u16, pid: u16, usage_page: u16, usage: u16) -> bool {
+    /// Full matcher used by the live scanner and by the adapter test command.
+    /// Optional constraints are strictly checked when present: a missing OS
+    /// descriptor value never satisfies an explicit length/interface guard.
+    #[allow(clippy::too_many_arguments)]
+    pub fn matches_device(
+        &self,
+        vid: u16,
+        pid: u16,
+        usage_page: u16,
+        usage: u16,
+        interface: Option<u8>,
+        input_len: Option<u16>,
+        output_len: Option<u16>,
+        feature_len: Option<u16>,
+        product: &str,
+    ) -> bool {
         let vid_ok = self.vid == "*" || normalize_u16(&self.vid).ok() == Some(vid);
         let pid_ok = self.pid == "*" || normalize_u16(&self.pid).ok() == Some(pid);
         if !vid_ok || !pid_ok {
@@ -399,7 +471,39 @@ impl AdapterRule {
                 return false;
             }
         }
+        if let Some(want) = self.interface {
+            if interface != Some(want) {
+                return false;
+            }
+        }
+        if let Some(want) = self.input_len {
+            if input_len != Some(want) {
+                return false;
+            }
+        }
+        if let Some(want) = self.output_len {
+            if output_len != Some(want) {
+                return false;
+            }
+        }
+        if let Some(want) = self.feature_len {
+            if feature_len != Some(want) {
+                return false;
+            }
+        }
+        if let Some(needle) = &self.product_contains {
+            if !product.to_lowercase().contains(&needle.to_lowercase()) {
+                return false;
+            }
+        }
         true
+    }
+
+    /// Announcement-only shortcut for callers that only know the four basic
+    /// fields. Live code must use `matches_device` so interface/length/product
+    /// guards are not silently skipped.
+    pub fn matches_collection(&self, vid: u16, pid: u16, usage_page: u16, usage: u16) -> bool {
+        self.matches_device(vid, pid, usage_page, usage, None, None, None, None, "")
     }
 
     /// Decode one reply. Never guesses: a failed signature or an out-of-range
@@ -545,7 +649,10 @@ pub fn parse_rules(text: &str) -> Result<Vec<AdapterRule>, String> {
                 Ok(raw) => {
                     let mut rules: Vec<AdapterRule> = Vec::new();
                     for rule in raw {
-                        let rule = rule.normalized()?;
+                    let mut rule = rule.normalized()?;
+                    // Never trust a rule's claimed verification; only a live
+                    // local test receipt written by VOV can mark it verified.
+                    rule.verified = false;
                         if rules.iter().any(|other| other.id == rule.id) {
                             return Err(format!("duplicate rule id '{}'", rule.id));
                         }
@@ -658,6 +765,56 @@ mod tests {
         rule.pid = "*".into();
         assert!(rule.matches_collection(0x1234, 0x0001, 0xFF00, 0x0001));
     }
+
+    #[test]
+    fn active_queries_reject_wildcards_and_missing_usage_filters() {
+        let mut wildcard = sample();
+        wildcard.pid = "*".into();
+        assert!(wildcard.validate().is_err(), "active wildcard rule must be rejected");
+
+        let mut no_usage = sample();
+        no_usage.usage_page = None;
+        assert!(no_usage.validate().is_err(), "active rule without usage_page must be rejected");
+
+        let mut passive = sample();
+        passive.pid = "*".into();
+        passive.io = "get_input".into();
+        passive.query = String::new();
+        assert!(passive.validate().is_ok(), "passive wildcard readers remain possible when constrained elsewhere");
+    }
+
+    #[test]
+    fn device_constraints_select_one_exact_collection() {
+        let mut rule = sample();
+        rule.interface = Some(2);
+        rule.input_len = Some(17);
+        rule.output_len = Some(17);
+        rule.feature_len = Some(0);
+        rule.product_contains = Some("mouse".into());
+        rule.validate().unwrap();
+        assert!(rule.matches_device(
+            0x1234, 0x5678, 0xFF00, 0x0001, Some(2), Some(17), Some(17), Some(0), "Demo Wireless Mouse"
+        ));
+        assert!(!rule.matches_device(
+            0x1234, 0x5678, 0xFF00, 0x0001, Some(3), Some(17), Some(17), Some(0), "Demo Wireless Mouse"
+        ));
+        assert!(!rule.matches_device(
+            0x1234, 0x5678, 0xFF00, 0x0001, Some(2), Some(18), Some(17), Some(0), "Demo Wireless Mouse"
+        ));
+        assert!(!rule.matches_device(
+            0x1234, 0x5678, 0xFF00, 0x0001, Some(2), Some(17), Some(17), Some(0), "Other Device"
+        ));
+    }
+
+    #[test]
+    fn parsing_ignores_an_agent_claimed_verified_flag() {
+        let mut rule = sample();
+        rule.verified = true;
+        let json = serde_json::to_string(&rule).unwrap();
+        let parsed = parse_rules(&json).unwrap();
+        assert!(!parsed[0].verified, "external rule text must not self-certify verification");
+    }
+
     #[test]
     fn fenced_json_blocks_are_accepted() {
         let rule = sample();
@@ -672,7 +829,7 @@ mod tests {
 
     #[test]
     fn trailing_commas_and_surrounding_prose_are_tolerated() {
-        let text = "Agent 的回答：\n{\"version\":1,\"rules\":[{ \"id\":\"demo-mouse\", \"name\":\"Demo Mouse\", \"vid\":\"1234\", \"pid\":\"5678\", \"query\":\"01\", \"io\":\"output\", \"kind\":\"mouse\", \"conn\":\"rf\", \"battery\":{\"offset\":1,}, },],}";
+        let text = "Agent 的回答：\n{\"version\":1,\"rules\":[{ \"id\":\"demo-mouse\", \"name\":\"Demo Mouse\", \"vid\":\"1234\", \"pid\":\"5678\", \"usage_page\":\"0xFF00\", \"usage\":\"0x0001\", \"query\":\"01\", \"io\":\"output\", \"kind\":\"mouse\", \"conn\":\"rf\", \"battery\":{\"offset\":1,}, },],}";
         let rules = parse_rules(text).unwrap();
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].battery.offset, 1);

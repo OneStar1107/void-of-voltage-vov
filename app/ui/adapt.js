@@ -31,15 +31,30 @@
   function connLabel(conn) {
     return conn === 'usb' ? 'USB' : conn === 'bt' ? '蓝牙' : '2.4G / 无线';
   }
+  function fillTargets() {
+    var select = $('testTarget');
+    if (!select) return;
+    var previous = select.value || '';
+    var c = selected();
+    var collections = c && c.collections ? c.collections : [];
+    select.innerHTML = '<option value="">自动（仅当规则只匹配一个端点）</option>' + collections.map(function (col) {
+      var label = col.usagePage + ':' + col.usage + ' · in/out/feat ' +
+        col.inputLen + '/' + col.outputLen + '/' + col.featureLen +
+        (col.interface != null ? ' · MI_' + col.interface : '');
+      return '<option value="' + esc(col.key) + '">' + esc(label) + '</option>';
+    }).join('');
+    if (previous && collections.some(function (col) { return col.key === previous; })) select.value = previous;
+  }
   function pickCandidate() {
     var c = selected();
-    if (!c) return;
+    if (!c) { fillTargets(); return; }
     var known = c.known && c.known[0];
     if (known && known.brand && known.brand !== 'unknown') $('brand').value = known.brand;
     if (c.product) $('model').value = c.product;
     if (known && (known.conn === 'rf' || known.conn === 'usb' || known.conn === 'bt')) {
       $('connection').value = known.conn;
     }
+    fillTargets();
   }
   function loadCandidates() {
     return invoke('vov_adapt_candidates').then(function (list) {
@@ -129,8 +144,9 @@
     var c = selected();
     var vidpid = c ? c.vidpid : '';
     $('testRule').disabled = true;
-    $('testResult').innerHTML = '<div class="res">正在向匹配的 HID collection 发送规则里的那一条查询…</div>';
-    invoke('vov_adapt_test', { text: text, vidpid: vidpid }).then(function (outcome) {
+    var testTarget = $('testTarget') ? $('testTarget').value : '';
+    $('testResult').innerHTML = '<div class="res">正在向选定的唯一 HID collection 发送规则里的那一条查询…</div>';
+    invoke('vov_adapt_test', { text: text, vidpid: vidpid, target: testTarget }).then(function (outcome) {
       lastOutcome = outcome;
       var html = '';
       if (outcome.error) html += '<div class="res bad"><span class="tag">格式错误</span>' + esc(outcome.error) + '</div>';
@@ -146,9 +162,9 @@
       $('shareRule').disabled = !outcome.ok;
       $('copyRulePackage').disabled = !outcome.ok;
       if (outcome.ok) {
-        status('实测成功：至少一条规则读到了真实电量。可以「保存规则」，也可以「提交给 VOV」分享给开发者。', 'ok');
+        status('单目标实测成功：已记录本机实测回执，现在可以「保存规则」；也可以「提交给 VOV」分享给开发者。', 'ok');
       } else {
-        status('没有读到有效电量。检查设备是否已连接、规则里的 vid/pid/usage 过滤是否正确。', 'bad');
+        status('未通过全部实测：确认设备已连接，检查规则里的 vid/pid、usage_page、usage、interface、三个报告长度、product_contains，并在「测试目标端点」选择正确端点后重试。', 'bad');
       }
     }).catch(function (error) {
       status('实测调用失败：' + error, 'bad');

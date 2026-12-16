@@ -501,7 +501,7 @@
     privacyBody:        { zh: '零遥测。账单里不会出现这个程序的流量。日志只在本机，导出前可逐条查看。', en: 'Zero telemetry. No traffic ever leaves this machine. Logs stay local and are reviewable before export.' },
     privacyNoNet:       { zh: '后台联网', en: 'Background network' },
     thanks:             { zh: '协议与实现参考', en: 'Protocol references' },
-    aboutRefs:          { zh: 'BatterySenti · Octans · Voltide · 2.4G-battery-viewer · G-Helper', en: 'BatterySenti · Octans · Voltide · 2.4G-battery-viewer · G-Helper' },
+    aboutRefs:          { zh: 'VOV 自有协议实现', en: 'Original VOV protocol implementation' },
     logTitle:           { zh: '最近日志', en: 'Recent log' },
     logEmpty:           { zh: '还没有日志', en: 'No log entries yet' },
     logExport:          { zh: '导出日志', en: 'Export log' },

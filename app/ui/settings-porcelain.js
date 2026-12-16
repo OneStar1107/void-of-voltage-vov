@@ -53,6 +53,218 @@
   };
   var MSG = {};
   var ruleSeen = {};
+  var ALERTS = { data: {}, load: {}, busy: {}, err: {}, pending: 0 };
+  var LOW = { draft: {}, busy: {}, msg: {} };
+  var ALERTUI = { open: {} };
+  var HIST = { id: null, points: null, loading: false, error: '', seq: 0 };
+
+  function invokeRaw(command, args) {
+    var t = window.__TAURI__;
+    if (!t || !t.core || typeof t.core.invoke !== 'function') {
+      return Promise.reject(new Error('E_TAURI: invoke is unavailable'));
+    }
+    return t.core.invoke(command, args || {});
+  }
+  function lowOverride(dev) {
+    var map = (RP.prefs && RP.prefs.lowThresholds) || {};
+    return dev && Object.prototype.hasOwnProperty.call(map, dev.id) ? Number(map[dev.id]) : null;
+  }
+  function globalThreshold() {
+    var n = Number((RP.prefs || {}).threshold);
+    return isFinite(n) ? n : 20;
+  }
+  function lowInputOf(id) {
+    var list = document.querySelectorAll('[data-low-input]');
+    for (var i = 0; i < list.length; i++) if (list[i].getAttribute('data-low-input') === id) return list[i];
+    return null;
+  }
+  function alertStatusText(st) {
+    if (!st) return '';
+    if (st.mutedUntilCharge) return L('已静音，充电后恢复', 'Muted until charging');
+    var until = Number(st.snoozeUntil || 0);
+    if (until > Date.now()) return L('稍后提醒至 ' + RP.time(until), 'Snoozed until ' + RP.time(until));
+    return '';
+  }
+  function ensureAlertActions() {
+    RP.devices.forEach(function (d) {
+      var id = d.id;
+      if (ALERTS.load[id] || Object.prototype.hasOwnProperty.call(ALERTS.data, id)) return;
+      ALERTS.load[id] = true;
+      ALERTS.pending += 1;
+      invokeRaw('vov_alert_actions', { deviceId: id }).then(function (st) {
+        delete ALERTS.load[id];
+        ALERTS.data[id] = st || {};
+        ALERTS.pending = Math.max(0, ALERTS.pending - 1);
+        if (!ALERTS.pending) render();
+      }, function () {
+        delete ALERTS.load[id];
+        ALERTS.data[id] = {};
+        ALERTS.pending = Math.max(0, ALERTS.pending - 1);
+        if (!ALERTS.pending) render();
+      });
+    });
+  }
+  function alertAction(id, kind) {
+    var command = kind === 'snooze' ? 'vov_alert_snooze' : kind === 'mute' ? 'vov_alert_mute' : 'vov_alert_clear';
+    var args = kind === 'snooze' ? { deviceId: id, minutes: 30 } : { deviceId: id };
+    ALERTS.busy[id] = true;
+    delete ALERTS.err[id];
+    render();
+    invokeRaw(command, args).then(function () {
+      return invokeRaw('vov_alert_actions', { deviceId: id });
+    }).then(function (st) {
+      ALERTS.busy[id] = false;
+      ALERTS.data[id] = st || {};
+      render();
+    }).catch(function (e) {
+      ALERTS.busy[id] = false;
+      ALERTS.err[id] = L('提醒操作失败：', 'Alert action failed: ') + errText(e);
+      render();
+    });
+  }
+  function lowSave(id) {
+    var input = lowInputOf(id);
+    var raw = String(input ? input.value : (LOW.draft[id] || '')).trim();
+    var value = Number(raw);
+    if (!raw || !Number.isInteger(value) || value < 5 || value > 50) {
+      LOW.msg[id] = { text: L('请输入 5–50 的整数', 'Enter a whole number from 5 to 50'), kind: 'err' };
+      render();
+      return;
+    }
+    LOW.busy[id] = true;
+    delete LOW.msg[id];
+    render();
+    invokeRaw('vov_set_low_threshold', { deviceId: id, threshold: value }).then(function () {
+      LOW.busy[id] = false;
+      delete LOW.draft[id];
+      LOW.msg[id] = { text: L('已保存', 'Saved'), kind: 'ok' };
+      return RP.reload ? RP.reload() : null;
+    }).then(function () { render(); }).catch(function (e) {
+      LOW.busy[id] = false;
+      LOW.msg[id] = { text: L('保存失败：', 'Save failed: ') + errText(e), kind: 'err' };
+      render();
+    });
+  }
+  function lowClear(id) {
+    LOW.busy[id] = true;
+    delete LOW.msg[id];
+    render();
+    invokeRaw('vov_set_low_threshold', { deviceId: id, threshold: null }).then(function () {
+      LOW.busy[id] = false;
+      delete LOW.draft[id];
+      LOW.msg[id] = { text: L('已恢复全局默认值', 'Restored to the global default'), kind: 'ok' };
+      return RP.reload ? RP.reload() : null;
+    }).then(function () { render(); }).catch(function (e) {
+      LOW.busy[id] = false;
+      LOW.msg[id] = { text: L('恢复失败：', 'Restore failed: ') + errText(e), kind: 'err' };
+      render();
+    });
+  }
+  function alertToggle(id) {
+    if (LOW.busy[id] || ALERTS.busy[id]) return;
+    var open = !!ALERTUI.open[id] || !!LOW.msg[id] || !!ALERTS.err[id];
+    if (open) {
+      delete ALERTUI.open[id];
+      delete LOW.msg[id];
+      delete ALERTS.err[id];
+    } else {
+      ALERTUI.open[id] = true;
+    }
+    render();
+  }
+  function loadHistory48(id, force) {
+    if (!id) {
+      HIST.id = null; HIST.points = null; HIST.loading = false; HIST.error = ''; HIST.seq += 1;
+      return;
+    }
+    if (!force && HIST.id === id && (HIST.loading || HIST.points !== null || HIST.error)) return;
+    var keep = force && HIST.id === id ? HIST.points : null;
+    HIST.id = id; HIST.points = keep; HIST.loading = true; HIST.error = ''; HIST.seq += 1;
+    var seq = HIST.seq;
+    invokeRaw('vov_history48', { deviceId: id }).then(function (rows) {
+      if (seq !== HIST.seq) return;
+      HIST.loading = false;
+      HIST.points = Array.isArray(rows) ? rows : [];
+      render();
+    }).catch(function (e) {
+      if (seq !== HIST.seq) return;
+      HIST.loading = false;
+      HIST.error = errText(e);
+      render();
+    });
+  }
+  function history48Stamp(ts) {
+    var d = new Date(ts);
+    function pad(v) { return (v < 10 ? '0' : '') + v; }
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function history48Svg(rawPoints, threshold) {
+    var bucket = 5 * 60 * 1000;
+    var points = [];
+    (rawPoints || []).forEach(function (p) {
+      if (!p || !isFinite(Number(p.t)) || !isFinite(Number(p.last))) return;
+      var last = Math.max(0, Math.min(100, Number(p.last)));
+      var min = isFinite(Number(p.min)) ? Number(p.min) : last;
+      var max = isFinite(Number(p.max)) ? Number(p.max) : last;
+      points.push({ t: Number(p.t), min: Math.max(0, Math.min(100, Math.min(min, last))), max: Math.max(0, Math.min(100, Math.max(max, last))), last: last, samples: Number(p.samples) || 0 });
+    });
+    points.sort(function (a, b) { return a.t - b.t; });
+    if (!points.length) return '';
+    var latest = points[points.length - 1];
+    var end = Math.max(Date.now(), latest.t + bucket);
+    var start = end - 48 * 3600 * 1000;
+    if (latest.t < start) { end = latest.t + bucket; start = end - 48 * 3600 * 1000; }
+    if (points[0].t < start) { start = points[0].t; end = Math.max(end, start + 48 * 3600 * 1000); }
+    var W = 640, H = 112, LEFT = 6, R = 634, T = 8, B = 88;
+    function xOf(t) { var r = ((t + bucket / 2) - start) / (end - start); return LEFT + Math.max(0, Math.min(1, r)) * (R - LEFT); }
+    function yOf(v) { return T + (1 - Math.max(0, Math.min(100, v)) / 100) * (B - T); }
+    var bars = [], segs = [], d = '', prevT = null;
+    points.forEach(function (p) {
+      var x = xOf(p.t);
+      var yTop = yOf(p.max), yBot = yOf(p.min);
+      bars.push('<rect class="bar' + (p.last <= threshold ? ' low' : '') + '" x="' + (x - 1).toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="2" height="' + Math.max(1, yBot - yTop).toFixed(1) + '"/>');
+      if (prevT != null && p.t - prevT > bucket * 2) { if (d) segs.push(d); d = ''; }
+      d += (d ? ' L' : 'M') + x.toFixed(1) + ' ' + yOf(p.last).toFixed(1);
+      prevT = p.t;
+    });
+    if (d) segs.push(d);
+    var yy = yOf(threshold).toFixed(1);
+    return '<svg class="p48-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc(L('最近 48 小时电量', 'Battery level, last 48 hours')) + '">' +
+      '<line class="g" x1="' + LEFT + '" y1="' + yOf(100).toFixed(1) + '" x2="' + R + '" y2="' + yOf(100).toFixed(1) + '"/>' +
+      '<line class="g" x1="' + LEFT + '" y1="' + yOf(50).toFixed(1) + '" x2="' + R + '" y2="' + yOf(50).toFixed(1) + '"/>' +
+      '<line class="g" x1="' + LEFT + '" y1="' + yOf(0).toFixed(1) + '" x2="' + R + '" y2="' + yOf(0).toFixed(1) + '"/>' +
+      '<line class="thr" x1="' + LEFT + '" y1="' + yy + '" x2="' + R + '" y2="' + yy + '"/>' +
+      bars.join('') + segs.map(function (s) { return '<path class="ln" d="' + s + '"/>'; }).join('') + '</svg>';
+  }
+  function history48Html(dev) {
+    var id = dev ? dev.id : null;
+    loadHistory48(id, false);
+    var head = '<div class="p48-head"><b>' + esc(L('最近 48 小时', 'Last 48 hours')) + '</b>';
+    if (id) head += '<button type="button" data-act="historyRefresh" data-k="h48"' + (HIST.loading ? ' disabled' : '') + '>' + esc(L('刷新', 'Refresh')) + '</button>';
+    head += '</div>';
+    if (!dev) return head + '<div class="p48-empty">' + esc(L('没有可显示的设备', 'No device to show')) + '</div>';
+    if (HIST.loading && HIST.points === null) return head + '<div class="p48-empty">' + esc(L('加载中…', 'Loading…')) + '</div>';
+    if (HIST.error && HIST.points === null) return head + '<div class="p48-empty">' + esc(L('读取失败：', 'Load failed: ') + HIST.error) + '</div>';
+    var valid = (HIST.points || []).filter(function (p) { return p && isFinite(Number(p.t)) && isFinite(Number(p.last)); });
+    if (!valid.length) return head + '<div class="p48-empty">' + esc(L('还没有 48 小时历史数据', 'No 48-hour history yet')) + '</div>';
+    var ov = lowOverride(dev);
+    var threshold = ov == null ? globalThreshold() : ov;
+    var lastPoint = valid.reduce(function (a, b) { return Number(b.t) >= Number(a.t) ? b : a; });
+    var minP = valid.reduce(function (a, b) { return Number(b.t) <= Number(a.t) ? b : a; });
+    var latest = Number(lastPoint.last);
+    var samples = valid.reduce(function (n, p) { return n + (Number(p.samples) || 0); }, 0);
+    var meta = HIST.loading ? L('加载中…', 'Loading…')
+      : L('最新 ' + latest + '% · 共 ' + samples + ' 次读数', 'Latest ' + latest + '% · ' + samples + ' readings');
+    var anchor = HIST.points.length ? Math.max(Date.now(), Number(lastPoint.t) + 5 * 60 * 1000) : Date.now();
+    var start = anchor - 48 * 3600 * 1000;
+    if (Number(lastPoint.t) < start) { anchor = Number(lastPoint.t) + 5 * 60 * 1000; start = anchor - 48 * 3600 * 1000; }
+    var firstT = Number(minP.t);
+    if (firstT < start) { start = firstT; anchor = Math.max(anchor, start + 48 * 3600 * 1000); }
+    return head + '<div class="p48-meta">' + esc(meta) + '</div>' +
+      '<div class="p48-box">' + history48Svg(valid, threshold) +
+      '<div class="p48-axis"><span>' + esc(history48Stamp(start)) + '</span><span>' + esc(history48Stamp((start + anchor) / 2)) + '</span><span>' + esc(history48Stamp(anchor)) + '</span></div></div>' +
+      (HIST.error ? '<div class="p-toolmsg err">' + esc(L('刷新失败：', 'Refresh failed: ') + HIST.error) + '</div>' : '');
+  }
 
   /* ---------------- helpers ---------------- */
   function L(zh, en) { return RP.lang === 'en' ? en : zh; }
@@ -97,18 +309,20 @@
      part of this skin's own page and never follows Windows' light/dark mode. */
   function bandThemeOf() { return 'dark'; }
 
-  /* The band, fitted by the one pure rule the real band calls, with the same CSS
-     px width, side, theme and device list. No width fallback: before
-     vov_taskbar_metrics answers there is no row, only an em dash if it failed. */
+  /* The band, fitted by the one pure rule the real band calls. Real metrics win
+     whenever valid; before they arrive or on failure, draw the same real devices
+     at a fallback width without storing it in ui.bandMetrics. */
+  var BAND_FALLBACK_WIDTH = 360;
   function bandHtml(form) {
     var metrics = ui.bandMetrics;
-    var width = metrics ? Number(metrics.bandWidth) : NaN;
-    if (!window.VOVBand || !isFinite(width) || width <= 0) return '';
+    var real = metrics ? Number(metrics.bandWidth) : NaN;
+    var width = isFinite(real) && real > 0 ? real : BAND_FALLBACK_WIDTH;
+    if (!window.VOVBand) return '';
     return VOVBand.fit(bandDevices(), {
       form: form,
       skin: 'porcelain',
       width: width,
-      side: metrics.side,
+      side: metrics && metrics.side === 'right' ? 'right' : 'left',
       theme: bandThemeOf(),
       open: false,
       watermark: true
@@ -721,6 +935,46 @@
   }
 
   /* ---------------- 01 devices ---------------- */
+  function ledgerTools(dev) {
+    var id = dev.id;
+    var ov = lowOverride(dev);
+    var globalT = globalThreshold();
+    var draft = Object.prototype.hasOwnProperty.call(LOW.draft, id) ? LOW.draft[id] : (ov == null ? '' : String(ov));
+    var lowBusy = !!LOW.busy[id];
+    var actBusy = !!ALERTS.busy[id];
+    var stateText = alertStatusText(ALERTS.data[id]);
+    var lowMsg = LOW.msg[id];
+    var alertErr = ALERTS.err[id];
+    var busy = lowBusy || actBusy;
+    var open = !!ALERTUI.open[id] || busy || !!lowMsg || !!alertErr;
+    var summary = ov == null
+      ? L('低电提醒 · 继承全局 ' + globalT + '%', 'Low alert · Global ' + globalT + '%')
+      : L('自定义 ' + ov + '%', 'Custom ' + ov + '%');
+    if (stateText) summary += ' · ' + stateText;
+    var panelId = 'p-alert-panel-' + id;
+    var panel = open
+      ? '<div class="p-expand" id="' + esc(panelId) + '">' +
+      '<div class="p-low"><span class="p-lab">' + esc(L('低电阈值', 'Low threshold')) + '</span>' +
+      '<input type="number" min="5" max="50" step="1" inputmode="numeric" data-low-input="' + esc(id) + '" data-k="lt:' + esc(id) + '" value="' + esc(draft) +
+      '" placeholder="' + esc(L('全局' + globalT, 'Global ' + globalT)) + '" title="' + esc(L('全局默认 ' + globalT + '%', 'Global default ' + globalT + '%')) +
+      '" aria-label="' + esc(L('低电阈值（留空继承全局 ' + globalT + '%）', 'Low threshold (blank inherits global ' + globalT + '%)') + ' · ' + RP.nameOf(dev)) + '"><span>%</span>' +
+      '<button type="button" class="p-btn" data-act="lowSave" data-v="' + esc(id) + '" data-k="ls:' + esc(id) + '"' + (lowBusy ? ' disabled' : '') + '>' + esc(L('保存', 'Save')) + '</button>' +
+      '<button type="button" class="p-btn" data-act="lowClear" data-v="' + esc(id) + '" data-k="lc:' + esc(id) + '"' + (lowBusy ? ' disabled' : '') + '>' + esc(L('恢复全局', 'Restore global')) + '</button></div>' +
+      '<div class="p-alerts">' +
+      '<button type="button" class="p-btn" data-act="alertSnooze" data-v="' + esc(id) + '" data-k="as:' + esc(id) + '"' + (actBusy ? ' disabled' : '') + '>' + esc(L('稍后 30 分钟', 'Snooze 30 min')) + '</button>' +
+      '<button type="button" class="p-btn" data-act="alertMute" data-v="' + esc(id) + '" data-k="am:' + esc(id) + '"' + (actBusy ? ' disabled' : '') + '>' + esc(L('静音到充电', 'Mute until charging')) + '</button>' +
+      '<button type="button" class="p-btn" data-act="alertClear" data-v="' + esc(id) + '" data-k="ac:' + esc(id) + '"' + (actBusy ? ' disabled' : '') + '>' + esc(L('清除提醒状态', 'Clear alert state')) + '</button></div>' +
+      (lowMsg || alertErr ? '<div class="p-toolmsg ' + (alertErr ? 'err' : esc(lowMsg.kind)) + '">' + esc(alertErr || lowMsg.text) + '</div>' : '') +
+      '</div>'
+      : '';
+    return '<div class="l-extra" data-devtools="' + esc(id) + '" data-open="' + (open ? 'true' : 'false') + '">' +
+      '<div class="p-sum"><span class="p-summary">' + esc(summary) + '</span>' +
+      '<button type="button" class="p-btn p-sumbtn" data-act="alertToggle" data-v="' + esc(id) + '" data-k="at:' + esc(id) + '" aria-expanded="' + (open ? 'true' : 'false') + '"' +
+      (open ? ' aria-controls="' + esc(panelId) + '"' : '') + (busy ? ' disabled' : '') + '>' + esc(open ? L('收起', 'Collapse') : L('设置', 'Settings')) + '</button></div>' +
+      panel +
+      '</div>';
+  }
+
   function ledgerRow(dev, isHidden) {
     var s = RP.stateOf(dev), low = s === 'low', ren = ui.renaming === dev.id;
     var cls = 'l-row' + (low ? ' low' : '') + (s === 'asleep' ? ' asleep' : '') + (s === 'unknown' ? ' unk' : '') + (s === 'wired' ? ' wired' : '');
@@ -748,7 +1002,7 @@
       '<div class="l-num">' + pctCell(dev) + boltMark(dev) + plugMark(dev) + '</div>' +
       '<div class="l-st">' + esc(stateText) + '</div>' +
       surfaceCell(dev, 'tray') + surfaceCell(dev, 'chip') + surfaceCell(dev, 'widget') +
-      '<div class="l-tools">' + hideSw + forget + '</div></div>';
+      '<div class="l-tools">' + hideSw + forget + '</div></div>' + ledgerTools(dev);
   }
   function secDevices() {
     var online = [], asleep = [], hidden = [];
@@ -881,13 +1135,14 @@
   /* ---------------- 04 alert ---------------- */
   function secAlert() {
     var th = get('threshold');
+    var alertThresholdLabel = L('默认低电阈值', 'Default low threshold');
     var below = RP.visible().filter(function (d) { return d.battery != null && d.battery <= th; }).length;
     var from = get('dndFrom') || '23:00', to = get('dndTo') || '08:00';
     var h = chapter('04', 'navAlert', 'ALERTS');
     h += '<p class="lead">' + esc(T('alertOnce')) + '</p><div class="cx">';
     h += cl(lab('alertEnable'), sw('notifyEnabled', T('alertEnable')));
-    h += cl(lab('alertThreshold'),
-      seg('threshold', th, [[15, '15%'], [20, '20%'], [30, '30%']], T('alertThreshold')) +
+    h += cl('<span>' + esc(alertThresholdLabel) + '</span>',
+      seg('threshold', th, [[15, '15%'], [20, '20%'], [30, '30%']], alertThresholdLabel) +
       mini(L('当前 ' + below + ' 台低于阈值', below + ' device(s) at or below now')));
     h += cl(lab('alertFull'), sw('fullAlert', T('alertFull')));
     h += cl('<span>' + esc(L('开始充电时提醒', 'Notify when charging starts')) + '</span>',
@@ -977,6 +1232,7 @@
     var days = ui.statsDays === 14 ? 14 : 7;
     var dev = statDev();
     ui.statsDev = dev ? dev.id : null;
+    var hist48 = history48Html(dev);
     var hist = dev ? RP.historySlots(dev, days) : [];
     var recorded = hist.filter(function (o) { return o.recorded; });
     var usable = !!(dev && RP.stateOf(dev) !== 'wired' && recorded.length);
@@ -1029,6 +1285,7 @@
         '<p class="mini" style="margin-top:10px">' + esc(T('statsEmpty')) + ' · ' + esc(T('statsEmptyHint')) + '</p>' +
         statsProgress(dev);
     }
+    h += '<div class="p48">' + hist48 + '</div>';
     h += '<div class="facts">' +
       '<div><em>' + esc(T('avg')) + '</em><b>' + (usable ? avg + '<small>%</small>' +
         (highAll > lowAll ? ' <i class="mini">' + lowAll + '\u2013' + highAll + '%</i>' : '') : '\u2014') + '</b></div>' +
@@ -1131,6 +1388,7 @@
     ui.focusKey = ae && ae.getAttribute ? ae.getAttribute('data-k') : null;
     var doc = document.getElementById('doc');
     if (doc) doc.innerHTML = renderDoc();
+    ensureAlertActions();
     renderMargin();
     if (scroller) scroller.scrollTop = keepTop;
     // #doc was just rebuilt: re-anchor the persistent widget frame over its slot,
@@ -2209,7 +2467,21 @@
         setMsg('widgetReset', L('已回到默认位置', 'Back at the default corner'), 'ok');
         break;
       }
-      case 'statsDev': ui.statsDev = value; render(); break;
+      case 'statsDev':
+        ui.statsDev = value;
+        HIST.id = null; HIST.points = null; HIST.error = ''; HIST.loading = false; HIST.seq += 1;
+        render();
+        break;
+      case 'lowSave': lowSave(value); break;
+      case 'lowClear': lowClear(value); break;
+      case 'alertSnooze': alertAction(value, 'snooze'); break;
+      case 'alertMute': alertAction(value, 'mute'); break;
+      case 'alertClear': alertAction(value, 'clear'); break;
+      case 'alertToggle': alertToggle(value); break;
+      case 'historyRefresh':
+        if (ui.statsDev) loadHistory48(ui.statsDev, true);
+        render();
+        break;
       default: break;
     }
   }
@@ -2433,6 +2705,12 @@
   document.addEventListener('input', function (e) {
     var t = e.target;
     if (!t || !t.getAttribute) return;
+    if (t.hasAttribute('data-low-input')) {
+      var lowId = t.getAttribute('data-low-input');
+      LOW.draft[lowId] = t.value;
+      delete LOW.msg[lowId];
+      return;
+    }
     if (t.getAttribute('data-change') === 'widgetOpacity') {
       var live = Math.max(20, Math.min(100, parseInt(t.value, 10) || 72));
       var label = t.parentNode && t.parentNode.querySelector('[data-wopacity-val]');
@@ -2452,6 +2730,11 @@
 
   document.addEventListener('keydown', function (e) {
     var t = e.target;
+    if (t && t.getAttribute && t.hasAttribute('data-low-input') && e.key === 'Enter') {
+      e.preventDefault();
+      lowSave(t.getAttribute('data-low-input'));
+      return;
+    }
     if (t && t.id === 'renameInput') {
       if (e.key === 'Enter') { e.preventDefault(); doRenameCommit(); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); doRenameCancel(); return; }
@@ -2505,10 +2788,9 @@
       ui.cur = deep[1];
       updateCurrent();
     }, 100);
-    // The plate lays its slots out in the width the real band got from Rust
-    // (outer size / scale factor) and in the theme Windows actually gives it.
-    // Until this answers the plate draws no slots; if it fails it shows an em
-    // dash. A guessed width here is exactly how the two used to disagree.
+    // The plate uses the real band width once Rust answers; until then (or on
+    // failure) bandHtml draws the same real devices at its fallback width. The
+    // fallback is never stored as the measured ui.bandMetrics.
     RP.taskbarMetrics().then(function (metrics) {
       if (!metrics) { ui.bandMetricsError = true; render(); return; }
       ui.bandMetrics = metrics;

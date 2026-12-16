@@ -11,6 +11,41 @@
 <link rel="stylesheet" href="vov-skin-cards.css">
 <link rel="stylesheet" href="settings-porcelain.css">
 <link rel="stylesheet" href="scroll-porcelain.css">
+<style>
+/* per-device alert controls + 48h history */
+.l-extra{border-bottom:1px solid var(--line);background:#FCFCFA;color:var(--mut);font-size:11.5px;cursor:default}
+.p-sum{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:31px;padding:5px 0 6px 38px}
+.p-summary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 11.5px/1.5 var(--sans);color:var(--mut2)}
+.p-expand{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 0 10px 38px;border-top:1px solid var(--line);background:#FCFCFA}
+.p-sum .p-sumbtn{padding:2px 8px}
+.p-low,.p-alerts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.p-lab{color:var(--mut);font:400 12px/1.4 var(--sans)}
+.l-extra input[type=number]{width:84px;height:26px;padding:0 6px;border:1px solid #8A8A85;border-radius:2px;background:#fff;color:var(--ink);font:400 12px/1.4 var(--sans);text-align:right;user-select:text}
+.l-extra input[type=number]:focus{outline:1.5px solid var(--ink);outline-offset:2px}
+.l-extra .p-btn{padding:3px 8px;border:1px solid #8A8A85;border-radius:2px;background:#fff;color:var(--ink);font:400 11.5px/1.35 var(--sans);white-space:nowrap;transition:border-color var(--t)}
+.l-extra .p-btn:hover{border-color:var(--ink)}
+.l-extra .p-btn[disabled]{opacity:.45;cursor:not-allowed}
+.p-state{color:var(--mut2);font:400 11.5px/1.5 var(--sans)}
+.p-toolmsg{flex-basis:100%;font:400 11.5px/1.6 var(--sans);color:var(--mut)}
+.p-toolmsg.err{color:var(--red)}
+.p-toolmsg.ok{color:var(--ink)}
+.p48{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+.p48-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.p48-head b{font:600 11.5px/1.5 var(--sans);letter-spacing:.02em}
+.p48-meta{flex:1;min-width:0;font:400 11px/1.5 var(--sans);color:var(--mut2)}
+.p48-head button{font:400 11.5px/1.4 var(--sans);color:var(--mut);border-bottom:1px solid var(--line2);padding:1px 0}
+.p48-head button:hover{color:var(--ink);border-color:var(--ink)}
+.p48-head button[disabled]{opacity:.45;cursor:not-allowed}
+.p48-box{margin-top:8px;border:1px solid var(--line);background:#fff;padding:9px 10px 6px}
+.p48-svg{display:block;width:100%;height:112px;overflow:visible;border-bottom:1px solid var(--line2)}
+.p48-svg .g{stroke:var(--line);stroke-width:1}
+.p48-svg .thr{stroke:#9A6B1F;stroke-width:1;stroke-dasharray:3 4;opacity:.8}
+.p48-svg .bar{fill:rgba(20,20,20,.2)}
+.p48-svg .bar.low{fill:rgba(192,58,38,.34)}
+.p48-svg .ln{fill:none;stroke:var(--ink);stroke-width:1.3;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+.p48-axis{display:flex;justify-content:space-between;gap:8px;margin-top:4px;font:400 10.5px/1.4 var(--sans);color:var(--mut2)}
+.p48-empty{min-height:92px;display:flex;align-items:center;justify-content:center;border:1px dashed var(--line2);margin-top:8px;color:var(--mut);font:400 12px/1.6 var(--sans);text-align:center;padding:10px;background:#fff}
+</style>
 </head>
 <body>
 <div class="shell">

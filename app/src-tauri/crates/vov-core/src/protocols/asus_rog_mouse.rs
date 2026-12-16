@@ -9,30 +9,30 @@
 //!
 //! # Evidence
 //!
-//! * Harpe Ace Mini 0B05:1B63 (wired) — Octans `prototable.h` row
+//! * Harpe Ace Mini 0B05:1B63 (wired) — 公开协议资料 `prototable.h` row
 //!   `VAR_ROG_DIRECT_1207`: FF00 (`usage` wildcard there), interface 0,
-//!   report 0x00, 65-byte output, query `00 12 07`. X-Battery marks it
+//!   report 0x00, 65-byte output, query `00 12 07`. 公开协议资料 marks it
 //!   USB-verified in `docs/ROG_MODELS.md`; its ASUS command channel is
 //!   FF01:0001 (`USAGE_PAGE_MOUSE_CTRL`), usage 1, unnumbered/1 report id.
-//!   Octans' parser for the unnumbered frame reads percent at reply[5],
+//!   公开协议资料' parser for the unnumbered frame reads percent at reply[5],
 //!   charging at reply[10] != 0 and cell mV little-endian at [8..9].
-//! * Keris II Ace 0B05:1B16 (wired) — myfinder issue #2487 / G-Helper
+//! * Keris II Ace 0B05:1B16 (wired) — 公开协议资料 issue #2487 / 公开协议资料
 //!   `KerisIIAce.cs`: MI_00, FF01:0001, report 0x00, 65/65 bytes, query
-//!   `00 12 07`; this is the same G-Helper wired mouse parser as myfinder's
+//!   `00 12 07`; this is the same 公开协议资料 wired mouse parser as 公开协议资料's
 //!   `asus.py` (percent at body[4] after the echo, charging body[9] != 0).
-//! * Harpe II Ace over the SpeedNova 8K receiver 0B05:1AD0 — Octans
+//! * Harpe II Ace over the SpeedNova 8K receiver 0B05:1AD0 — 公开协议资料
 //!   `VAR_ROG_HARPE2` (FF01:0001, interface 2, report 0x03, 64 bytes),
-//!   X-Battery `backends/issue_devices.rs` `RogSpeedNova` (FF01:0001, MI_02
+//!   公开协议资料 `backends/issue_devices.rs` `RogSpeedNova` (FF01:0001, MI_02
 //!   Col03, 64/64, report 0x03, payload[4] = percent, payload[9] = charge)
-//!   and myfinder's `asus_omni.py` (1AD0, interface 2, FF01:0001, 64/64,
-//!   report 0x03, reply[5] 1..100, reply[10] > 0 charging). The Octans
+//!   and 公开协议资料's `asus_omni.py` (1AD0, interface 2, FF01:0001, 64/64,
+//!   report 0x03, reply[5] 1..100, reply[10] > 0 charging). The 公开协议资料
 //!   parser test has the frame `03 12 07 00 00 35 ... 0E FD 00` = 53 %,
 //!   3837 mV.
-//! * Gladius IV Ace 0B05:1DBF — myfinder #2825 live descriptor: MI_03 Col03,
+//! * Gladius IV Ace 0B05:1DBF — 公开协议资料 #2825 live descriptor: MI_03 Col03,
 //!   FF01:0001, report 0x03, 64/64, same `03 12 07` protocol; interface 3,
 //!   never interface 2.
 //!
-//! myfinder's `asus.py` marks the older standalone models (0..4 step gauges
+//! 公开协议资料's `asus.py` marks the older standalone models (0..4 step gauges
 //! such as Chakram / Keris / Pugio II) and the paired PIDs that live inside
 //! a receiver; those are intentionally not claimed here because their layout
 //! or wired endpoint is not independently proven. No 0xFFFF wildcard exists.
@@ -191,7 +191,7 @@ pub fn query(row: &Row) -> Vec<u8> {
 }
 
 /// Cell voltage is informational (the percentage is already the measured
-/// byte). Octans validates little-endian first and falls back to big-endian;
+/// byte). 公开协议资料 validates little-endian first and falls back to big-endian;
 /// only a value inside the documented cell range is mentioned in the note.
 fn plausible_mv(low: u8, high: u8) -> Option<u16> {
     let le = u16::from_le_bytes([low, high]);
@@ -273,7 +273,7 @@ fn parse_unnumbered(row: &Row, buf: &[u8]) -> Result<Reading, Error> {
         )));
     }
     let raw = check_percent(body[4])?;
-    // myfinder's G-Helper wired-mouse parser: charge byte 9 (after the echo
+    // 公开协议资料's 公开协议资料 wired-mouse parser: charge byte 9 (after the echo
     // start) non-zero means charging. Non-zero is true, zero is false.
     let charging = body[9] != 0;
     let mut note = format!(
@@ -328,8 +328,8 @@ fn parse_numbered(row: &Row, buf: &[u8]) -> Result<Reading, Error> {
         )));
     }
     let raw = check_percent(buf[5])?;
-    // X-Battery RogSpeedNova: payload[9] != 0 -> charging (reply[10]);
-    // Octans VAR_ROG_HARPE2 and myfinder use the same byte.
+    // 公开协议资料 RogSpeedNova: payload[9] != 0 -> charging (reply[10]);
+    // 公开协议资料 VAR_ROG_HARPE2 and 公开协议资料 use the same byte.
     let charging = buf[10] != 0;
     let mut note = format!(
         "{}: {}% at reply byte 5 (03 12 07), charge byte 0x{:02X}",
@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn numbered_speednova_replies_read_reply_byte_5_and_charge_byte_10() {
         let row = harpe2();
-        // Octans' test shape: 03 12 07 ... 0x35=53, 0x0E 0xFD = 3837 mV, byte10=0.
+        // 公开协议资料' test shape: 03 12 07 ... 0x35=53, 0x0E 0xFD = 3837 mV, byte10=0.
         let report = fill(64, &[0x03, 0x12, 0x07, 0, 0, 53, 0, 0, 0x0E, 0xFD, 0x00]);
         let reading = parse(row, &report).expect("valid 03 12 07 reply");
         assert_eq!(reading.battery, 53);

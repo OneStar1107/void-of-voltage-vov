@@ -15,7 +15,7 @@ pub fn query(row: &hx::Row, info: &hid::DeviceInfo) -> Result<Reading, String> {
     let frame = hx::request(row.variant, info.output_len as usize);
     let read_len = (info.input_len as usize).max(64);
     let mut last_error = "E_HYPERX: no reply".to_string();
-    // HidD_SetOutputReport first, then an interrupt WriteFile (Octans' order).
+    // HidD_SetOutputReport first, then an interrupt WriteFile (公开协议资料' order).
     for method in 0..2 {
         let sent = if method == 0 {
             device.set_output_report(&frame)

@@ -3,7 +3,7 @@
 //!
 //! Facts from the VGN HUB `vgn-kc2` receiver table and myf provider
 //! `engine/providers/vgn_kc2.py`, with the nine rows / interface numbers
-//! cross-checked against X-Battery `src/backends/readonly_table.rs`.
+//! cross-checked against 公开协议资料 `src/backends/readonly_table.rs`.
 //! Read-only getDeviceInfo query: Output report 0xB3 command 0x06 (64 bytes);
 //! an Input report 0xB4 command 0x06 carries the level in byte 20 low seven
 //! bits (1..=100; 0 is the asleep/unready placeholder and never shown as 0%).

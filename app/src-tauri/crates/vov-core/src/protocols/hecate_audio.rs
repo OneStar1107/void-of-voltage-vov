@@ -1,17 +1,17 @@
 //! HECATE (Edifier gaming) headset family battery/charge protocol.
 //!
 //! Fact sources (protocol facts only, independent implementation):
-//! * Octans `engine/prototable.h` rows + `engine/family_request.c`
-//!   `octans_proto_build_hecate_headset` / `parse_hecate_headset` /
+//! * 公开协议资料 `engine/prototable.h` rows + `engine/family_request.c`
+//!   `公开协议资料_proto_build_hecate_headset` / `parse_hecate_headset` /
 //!   `parse_hecate_g5_max` / `parse_hecate_tws` and their engine tests;
-//! * MyFinder `engine/providers/hecate_g5max.py`, `edifier_audio.py`,
+//! * 公开协议资料 `engine/providers/hecate_g5max.py`, `edifier_audio.py`,
 //!   `engine/families/builtin/xiberia*.json` for the same wire layout.
 //!
 //! Wire facts: the exact 35BB PID row answers on usage page 0xFF02, usage
 //! 0x0002 with a 64-byte report. Wireless receivers use report id 0xD0 and
 //! wired cables report id 0xE0. The only query emitted is the read-only
 //! status+battery request `[report id, 35 BB 01 00]` zero-padded to 64 bytes.
-//! The `ED 01` LED-channel wake packet from Octans is never sent here (MyFinder
+//! The `ED 01` LED-channel wake packet from 公开协议资料 is never sent here (公开协议资料
 //! documents audio crackle when it is repeated, and VOV is read-only anyway).
 //!
 //! Reply layouts:
@@ -19,7 +19,7 @@
 //!   percentage at 6 and (when plen>=4) charge code at 7 (0 discharging,
 //!   1 charging, 2 full); cmd 1 has percentage at 5 and charge code at 6.
 //!   A wireless reply with link != 1 is the headset-off/dock state, not a level.
-//! * HECATE G5 MAX (35BB:A00B) native 1.2.0 status reply (Octans #62) packs a
+//! * HECATE G5 MAX (35BB:A00B) native 1.2.0 status reply (公开协议资料 #62) packs a
 //!   two-bit connection mask at byte 5 and the charge bit in bit 7 of the
 //!   battery byte (level at 6 if bit0 is set, else 7). Both the documented
 //!   standard shape and the native packed shape are accepted for A00B.
@@ -60,7 +60,7 @@ pub struct Row {
     pub variant: Variant,
 }
 
-/// Exact VID:PID rows from Octans `VAR_INDEP_HECATE_HEADSET` /
+/// Exact VID:PID rows from 公开协议资料 `VAR_INDEP_HECATE_HEADSET` /
 /// `VAR_INDEP_HECATE_TWS`. Wired and wireless PIDs of one model share the same
 /// display name so `merge_transports` can fold them into one logical device.
 pub const ROWS: &[Row] = &[
@@ -439,7 +439,7 @@ mod tests {
     #[test]
     fn g5_max_native_packed_replies_and_documented_shape_both_decode() {
         let r = row(0xA00B);
-        // Octans #62 native capture: link mask 5 -> battery byte 6 = 0x80|73.
+        // 公开协议资料 #62 native capture: link mask 5 -> battery byte 6 = 0x80|73.
         let mut buf = vec![0u8; 64];
         buf[..8].copy_from_slice(&[0xD0, 0x35, 0xBB, 0x08, 0x00, 0x05, 0x80 | 73, 0]);
         let got = parse(r, &buf).unwrap();
@@ -459,14 +459,14 @@ mod tests {
         buf[5] = 1;
         buf[6] = 78;
         assert!(parse(r, &buf).is_err());
-        // Octans 7-byte frames: discharging and packed charging.
+        // 公开协议资料 7-byte frames: discharging and packed charging.
         let dis = [0xD0u8, 0x35, 0xBB, 0x02, 0x00, 0x01, 93];
         let got = parse(r, &dis).unwrap();
         assert_eq!((got.battery, got.charging), (93, Some(false)));
         let chg = [0xD0u8, 0x35, 0xBB, 0x02, 0x00, 0x01, 0x80 | 93];
         let got = parse(r, &chg).unwrap();
         assert_eq!((got.battery, got.charging), (93, Some(true)));
-        // Documented standard-shaped frame (MyFinder official-app facts).
+        // Documented standard-shaped frame (公开协议资料 official-app facts).
         let got = parse(r, &standard_reply(0xD0, 78, 1)).unwrap();
         assert_eq!((got.battery, got.charging), (78, Some(true)));
         // Non-A00B rows keep the strict standard parser: link=5 is offline.
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn tws_rows_use_report_d0_and_the_lower_connected_bud() {
-        // Octans test frames: mask 03 both buds, 80% and 65% -> 65 discharging.
+        // 公开协议资料 test frames: mask 03 both buds, 80% and 65% -> 65 discharging.
         let both = [0xD0u8, 0x35, 0xBB, 0x08, 0x00, 0x03, 80, 65, 90];
         let got = parse(row(0xA217), &both).unwrap();
         assert_eq!((got.battery, got.charging), (65, Some(false)));

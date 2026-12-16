@@ -8,8 +8,8 @@
 //! 2.4G battery reply; it is still recognised by name/type and its Bluetooth
 //! mode is read through the Windows battery property.
 //!
-//! Sources (facts only): X-Battery src/backends/wireless_keyboards.rs, HaloBattery
-//! docs/protocols.md URX/EVO75 section, myfinder issues #1834/#3035.
+//! Sources (facts only): 公开协议资料 src/backends/wireless_keyboards.rs, 公开协议资料
+//! docs/protocols.md URX/EVO75 section, 公开协议资料 issues #1834/#3035.
 
 pub const ID: &str = "evo-keyboard";
 pub const VID: u16 = 0x36B0;

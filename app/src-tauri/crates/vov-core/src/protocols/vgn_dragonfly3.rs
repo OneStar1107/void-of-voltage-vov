@@ -1,7 +1,7 @@
 //! VGN Dragonfly 3 SE / Pro receivers (391D:1A01 / 1A03, FF01:0010).
 //!
-//! Facts from the local myfinder provider `engine/providers/vgn_dragonfly3.py`
-//! and X-Battery `src/backends/vgn_dragonfly3.rs`. Only the unnumbered 65-byte
+//! Facts from the local 公开协议资料 provider `engine/providers/vgn_dragonfly3.py`
+//! and 公开协议资料 `src/backends/vgn_dragonfly3.rs`. Only the unnumbered 65-byte
 //! input/output collection with a single report ID 0 in both directions is
 //! admitted. The only query sent is `00 55 30` padded to 65 bytes. Replies are
 //! correlated by command byte 0x30 at payload byte 1; the protocol defines no

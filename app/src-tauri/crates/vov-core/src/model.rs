@@ -435,3 +435,27 @@ pub struct HistoryPoint {
     #[serde(default)]
     pub samples: u32,
 }
+
+/// One five-minute bucket in the short, high-resolution history. The bucket
+/// start is absolute UTC milliseconds, so it stays stable across restarts and
+/// across changes to the machine's UTC offset. [History48Point::last] is the
+/// newest real level in the bucket and [History48Point::at] is when that
+/// measurement happened; [History48Point::samples] counts real measurements,
+/// never cache hits or replayed samples.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct History48Point {
+    pub t: u64,
+    #[serde(default)]
+    pub at: u64,
+    #[serde(default)]
+    pub min: i32,
+    #[serde(default)]
+    pub max: i32,
+    #[serde(default)]
+    pub last: i32,
+    #[serde(default)]
+    pub samples: u32,
+    #[serde(default)]
+    pub power: PowerState,
+}

@@ -1,7 +1,7 @@
 //! ATK / VXE 0xFF05 V2 (64-byte) mice — e.g. ATK A9 PLUS 2.0 / 3.0.
 //!
-//! Facts from docs and open implementations (X-Battery atk_nano.rs, BatteryHub
-//! atk.rs, HaloBattery atk_bitmouse.py, mouse-battery): VID 0x373B, collection
+//! Facts from docs and open implementations (公开协议资料 atk_nano.rs, 公开协议资料
+//! atk.rs, 公开协议资料 atk_bitmouse.py, mouse-battery): VID 0x373B, collection
 //! 0xFF05:0001, 64-byte output report 0x08 with the 0x72 V2 marker.
 //!
 //! Frame: [08][sum bytes2..63][72][02][00][target][cmd][01][data...]

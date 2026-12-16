@@ -208,7 +208,99 @@
     }, true);
   } catch (error) { /* no document (widget/band frames share RP) */ }
 
+
   function map() { return snapshot && snapshot.i18n ? snapshot.i18n : {}; }
+
+  /* ---------- physical-device grouping ----------
+     Apple Continuity advertisements, Sony INZONE Buds and Bluetooth SIG
+     multi-characteristic rows describe one physical device with several
+     battery rows (…-left / …-right / …-case / …-part-XXXX). The panel and the
+     settings ledger still read RP.visible() / RP.devices and keep every row.
+     Surfaces with one small slot per device (taskbar band, desktop widget and
+     their previews/counts) go through primaryParts() so a physical device only
+     ever consumes one slot.
+
+     Rule: rows whose id ends in a part suffix group by vidpid + kind (type).
+     A Bluetooth multi-characteristic row without a suffix (bt-<key>) joins the
+     same group when it is the literal base of a suffixed bt-<key>-part-XXXX
+     row — that is the primary characteristic row of that same device, not a
+     reason to merge two unrelated keyboards. Within a group the row with the
+     lowest numeric battery wins; ties keep table order. With no readable
+     battery, the first wired row wins, then the first member. Output keeps the
+     group's first appearance in the input table, so device order does not move
+     when left/right swaps which one has the lower reading. */
+  var PART_SUFFIX = /-(left|right|case|part(?:-[0-9a-f]+|[0-9a-f]+))$/i;
+  function partKind(device) {
+    if (!device) return '';
+    var kind = device.type != null ? device.type : (device.kind != null ? device.kind : device.deviceType);
+    return kind == null ? '' : String(kind).trim().toLowerCase();
+  }
+  function partRowKey(device) {
+    if (!device) return '';
+    var vidpid = device.vidpid == null ? '' : String(device.vidpid).trim().toUpperCase();
+    var kind = partKind(device);
+    return vidpid && kind ? vidpid + '|' + kind : '';
+  }
+  function partInfo(device) {
+    if (!device || device.id == null) return null;
+    var id = String(device.id);
+    var match = PART_SUFFIX.exec(id);
+    var rowKey = partRowKey(device);
+    if (!match || !rowKey) return null;
+    return { rowKey: rowKey, base: id.slice(0, match.index), suffix: match[1].toLowerCase() };
+  }
+  function numericBattery(device) {
+    if (!device) return null;
+    var raw = device.battery;
+    if (raw == null || raw === '') return null;
+    var value = Number(raw);
+    return isFinite(value) ? value : null;
+  }
+  function pickPrimaryPart(members) {
+    var best = null;
+    var bestLevel = Infinity;
+    for (var i = 0; i < members.length; i += 1) {
+      var level = numericBattery(members[i]);
+      if (level != null && level < bestLevel) { best = members[i]; bestLevel = level; }
+    }
+    if (best) return best;
+    for (var j = 0; j < members.length; j += 1) {
+      var row = members[j];
+      if (row && (row.state === 'wired' || row.wiredOnly)) return row;
+    }
+    return members[0] || null;
+  }
+  function groupParts(list) {
+    var rows = Array.isArray(list) ? list : [];
+    var partBases = {};
+    rows.forEach(function (device) {
+      var info = partInfo(device);
+      if (info) partBases[info.rowKey + '\u0000' + info.base] = true;
+    });
+    var order = [];
+    var groups = {};
+    rows.forEach(function (device, index) {
+      if (!device) return;
+      var info = partInfo(device);
+      var rowKey = info ? info.rowKey : partRowKey(device);
+      var key = '';
+      if (info) key = rowKey;
+      else if (rowKey && device.id != null && partBases[rowKey + '\u0000' + String(device.id)]) key = rowKey;
+      if (!key) key = 'single:' + rowKey + '\u0000' + (device.id != null ? String(device.id) : '#' + index);
+      var group = groups[key];
+      if (!group) {
+        group = { key: key, members: [], primary: null };
+        groups[key] = group;
+        order.push(group);
+      }
+      group.members.push(device);
+    });
+    order.forEach(function (group) { group.primary = pickPrimaryPart(group.members); });
+    return order;
+  }
+  function primaryParts(list) {
+    return groupParts(list).map(function (group) { return group.primary; }).filter(Boolean);
+  }
 
   var RP = {
     ready: null,
@@ -257,6 +349,88 @@
     pinned: function () { return RP.devices.filter(function (d) { return d.pinned && !d.hidden; }); },
     loose: function () { return RP.devices.filter(function (d) { return !d.pinned && !d.hidden; }); },
     visible: function () { return RP.devices.filter(function (d) { return !d.hidden; }); },
+    /* One physical device = one slot for taskbar/widget surfaces. */
+    partGroup: function (device) {
+      if (Array.isArray(device)) return groupParts(device);
+      var info = partInfo(device);
+      return info ? info.rowKey : null;
+    },
+    partGroups: groupParts,
+    primaryParts: primaryParts,
+    selfTestPartGrouping: function () {
+      var checks = 0;
+      var failures = [];
+      function same(name, actual, expected) {
+        checks += 1;
+        if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+          failures.push(name + ': expected ' + JSON.stringify(expected) + ', got ' + JSON.stringify(actual));
+        }
+      }
+      function ids(list) { return (list || []).map(function (d) { return d && d.id; }); }
+
+      var apple = [
+        { id: 'apple-ble-2014-left', vidpid: '004C:2014', type: 'headset', battery: 90, state: 'ok' },
+        { id: 'apple-ble-2014-right', vidpid: '004C:2014', type: 'headset', battery: 60, state: 'ok' },
+        { id: 'apple-ble-2014-case', vidpid: '004C:2014', type: 'headset', battery: 80, state: 'ok' }
+      ];
+      same('apple key', RP.partGroup(apple[0]), '004C:2014|headset');
+      same('apple lowest battery', ids(RP.primaryParts(apple)), ['apple-ble-2014-right']);
+      same('apple groups', RP.partGroups(apple).length, 1);
+
+      var sonyNoBattery = [
+        { id: 'hid-054c-0ec2-ff04-1-left', vidpid: '054C:0EC2', type: 'headset', battery: null, state: 'unknown' },
+        { id: 'hid-054c-0ec2-ff04-1-right', vidpid: '054C:0EC2', type: 'headset', battery: null, state: 'unknown' },
+        { id: 'hid-054c-0ec2-ff04-1-case', vidpid: '054C:0EC2', type: 'headset', battery: null, state: 'unknown' }
+      ];
+      same('sony first part fallback', ids(RP.primaryParts(sonyNoBattery)), ['hid-054c-0ec2-ff04-1-left']);
+
+      var bleMulti = [
+        { id: 'bt-KEY-A', vidpid: '1234:5678', type: 'keyboard', battery: 90, state: 'ok' },
+        { id: 'bt-KEY-A-part-0001', vidpid: '1234:5678', type: 'keyboard', battery: 70, state: 'ok' },
+        { id: 'bt-KEY-A-part-0002', vidpid: '1234:5678', type: 'keyboard', battery: null, state: 'unknown' }
+      ];
+      same('bt base joins its part rows', ids(RP.primaryParts(bleMulti)), ['bt-KEY-A-part-0001']);
+      same('bt partN suffix', RP.partGroup({ id: 'bt-other-part02', vidpid: '1234:5678', type: 'keyboard' }), '1234:5678|keyboard');
+
+      var mixed = [
+        { id: 'a-left', vidpid: '1111:2222', type: 'headset', battery: 70 },
+        { id: 'b-left', vidpid: '3333:4444', type: 'headset', battery: 60 },
+        { id: 'c-left', vidpid: '1111:2222', type: 'gamepad', battery: 50 },
+        { id: 'plain', vidpid: '1111:2222', type: 'headset', battery: 40 }
+      ];
+      same('vidpid+kind separates groups', ids(RP.primaryParts(mixed)), ['a-left', 'b-left', 'c-left', 'plain']);
+
+      var ordered = [
+        { id: 'mouse', vidpid: '2222:3333', type: 'mouse', battery: 50 },
+        { id: 'apple-ble-2015-left', vidpid: '004C:2015', type: 'headset', battery: 80 },
+        { id: 'apple-ble-2015-right', vidpid: '004C:2015', type: 'headset', battery: 70 },
+        { id: 'apple-ble-2015-case', vidpid: '004C:2015', type: 'headset', battery: 60 }
+      ];
+      same('group keeps table position', ids(RP.primaryParts(ordered)), ['mouse', 'apple-ble-2015-case']);
+      ordered[1].battery = 10;
+      same('group position stable when primary flips', ids(RP.primaryParts(ordered)), ['mouse', 'apple-ble-2015-left']);
+      same('idempotent', ids(RP.primaryParts(RP.primaryParts(ordered))), ids(RP.primaryParts(ordered)));
+
+      var bandRows = [
+        { id: 'ble-key', vidpid: '1234:5678', type: 'keyboard', battery: 90, chipShow: true },
+        { id: 'ble-key-left', vidpid: '1234:5678', type: 'keyboard', battery: 60, chipShow: false },
+        { id: 'ble-key-right', vidpid: '1234:5678', type: 'keyboard', battery: 80, hidden: true },
+        { id: 'ble-key-case', vidpid: '1234:5678', type: 'keyboard', battery: 70, chipShow: true }
+      ];
+      same('band honours chipShow/hidden before grouping', ids(RP.bandScope(bandRows)), ['ble-key-case']);
+      same('band all off is empty', ids(RP.bandScope(bandRows.map(function (d) { d.chipShow = false; return d; }))), []);
+
+      var widgetRows = [
+        { id: 'sony-left', vidpid: '054C:0EC2', type: 'headset', battery: 80, widgetShow: true },
+        { id: 'sony-right', vidpid: '054C:0EC2', type: 'headset', battery: 60, widgetShow: false },
+        { id: 'sony-case', vidpid: '054C:0EC2', type: 'headset', battery: 90, widgetShow: true }
+      ];
+      same('widget honours widgetShow before grouping', ids(RP.widgetScope(widgetRows)), ['sony-left']);
+      same('widget slots count groups', RP.widgetSlots(apple, 4).length, 1);
+      same('widget all off is empty', ids(RP.widgetScope(widgetRows.map(function (d) { d.widgetShow = false; return d; }))), []);
+
+      return { ok: failures.length === 0, checks: checks, failures: failures };
+    },
     /* The panel's list order, one rule for all three skins: devices locked to the
        top come first, the newest lock above the previous one, then every other
        device in the table order the rest of the app uses. "Unlimited" is the
@@ -281,18 +455,24 @@
          · chipShow —— 单台设备在任务栏那一列上的开关。
          以前这里只查 chipShow，于是用户点了「隐藏」，设备仍占着一个芯片位，
          设置页却已经把它归到「未在任务栏显示」，两边对不上。 */
-      return (list || RP.visible()).filter(function (d) {
+      /* Filter rows by the existing per-device switches first, then one primary
+         row per physical-device group. This keeps a switched-off/hidden part off
+         the slab while another allowed part of the same device can still fill
+         the single slot. */
+      var eligible = (list || RP.devices).filter(function (d) {
         return d && !d.hidden && d.chipShow !== false;
       });
+      return primaryParts(eligible);
     },
     /* The widget's own whitelist plus the featured filter; the four-slot cap is
        the form's shape, so callers slice with slots() below. The level test is
        here because a device with no level has nothing honest to draw. */
     widgetScope: function (list) {
-      var out = (list || RP.visible()).filter(function (d) {
+      var out = (list || RP.devices).filter(function (d) {
         return d && !d.hidden && d.widgetShow !== false && (d.battery != null || d.state === 'wired');
       });
-      return RP.prefs.widgetFilter === 'featured' ? out.filter(function (d) { return d.pinned; }) : out;
+      if (RP.prefs.widgetFilter === 'featured') out = out.filter(function (d) { return d.pinned; });
+      return primaryParts(out);
     },
     /* The list the widget actually paints: every form draws up to four slots. */
     widgetSlots: function (list, cap) {

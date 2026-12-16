@@ -66,6 +66,19 @@ pub fn capabilities_for(device: &Device) -> Capabilities {
     let vid = vidpid.split(':').next().unwrap_or("").to_string();
     let kind = device.device_type.as_str();
     if device.conn == "bt" {
+        // Apple proximity rows and extra Bluetooth battery characteristics are
+        // served by their own probe_id paths, not by the PnP-node StandardBle
+        // route (whose key lookup would miss and mark them unreachable).
+        if device.id.starts_with("apple-ble-")
+            || (device.id.starts_with("bt-") && device.id.contains("-part"))
+        {
+            return Capabilities {
+                adapter: AdapterKind::Generic,
+                wake_poll: true,
+                activity_wake: false,
+                ..Capabilities::default()
+            };
+        }
         if vid == "0B05" && (kind == "keyboard" || kind == "mouse") {
             return Capabilities {
                 adapter: AdapterKind::AsusBle,
@@ -477,6 +490,13 @@ mod tests {
         let standard_ble = capabilities_for(&device("bt-X", "37D7:1001", "bt", "gamepad", "x"));
         assert_eq!(standard_ble.adapter, AdapterKind::StandardBle);
         assert!(!standard_ble.bluetooth_gatt && !standard_ble.charge_capable);
+
+        let apple = capabilities_for(&device("apple-ble-2014-left", "004C:2014", "bt", "headset", "Apple Continuity"));
+        assert_eq!(apple.adapter, AdapterKind::Generic, "Apple proximity rows use probe_id, not PnP node lookup");
+        assert!(apple.wake_poll);
+        let bt_part = capabilities_for(&device("bt-keyboard-part2", "1234:5678", "bt", "keyboard", "x"));
+        assert_eq!(bt_part.adapter, AdapterKind::Generic, "extra GATT parts use their own probe_id path");
+        assert!(bt_part.wake_poll);
 
         let omni = capabilities_for(&device("hid-0b05-1ace-ff00-1", "0B05:1ACE", "rf", "mouse", "x"));
         assert_eq!(omni.adapter, AdapterKind::AsusOmni);

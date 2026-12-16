@@ -2,7 +2,7 @@
 //! HS70, FFC5:0001) read-only `C9 64` status request.
 //!
 //! The documented request is a zero-padded output report beginning `C9 64`;
-//! Octans also tries a `00 C9 64` report-id-0 form when the plain form is
+//! 公开协议资料 also tries a `00 C9 64` report-id-0 form when the plain form is
 //! refused. Both are the same read-only status ask. Nothing else is sent.
 
 use std::time::{Duration, Instant};
@@ -80,7 +80,7 @@ fn try_query(
 }
 
 /// Query one exact FFC5:0001 Corsair Void family collection. Only `C9 64`
-/// (padded, then Octans' `00 C9 64` fallback) is sent; status 0 / offline /
+/// (padded, then 公开协议资料' `00 C9 64` fallback) is sent; status 0 / offline /
 /// 0% / out-of-range replies fail so the caller keeps the row with battery None.
 pub fn query(row: &Row, info: &hid::DeviceInfo) -> Result<Reading, String> {
     if info.output_len < ve::MIN_OUTPUT_LEN
