@@ -391,6 +391,66 @@
       "brand_name": "ATK/VXE",
       "kind": "mouse",
       "conn": "usb"
+    },
+    {
+      "vid": "373B",
+      "pid": "11F0",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK F1 LEVIATAN 2.0",
+      "brand_name": "ATK",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "373B",
+      "pid": "1278",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK A9 Air 大师版+ 利维坦联名款",
+      "brand_name": "ATK",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "373B",
+      "pid": "1293",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK A9 Air 大师版+ 利维坦联名款（有线）",
+      "brand_name": "ATK",
+      "kind": "mouse",
+      "conn": "usb"
+    },
+    {
+      "vid": "373B",
+      "pid": "11F0",
+      "usage_page": "0xFF04",
+      "usage": "0x0002",
+      "name": "ATK F1 LEVIATAN 2.0",
+      "brand_name": "ATK",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "373B",
+      "pid": "129D",
+      "usage_page": "0xFF02",
+      "usage": "0x0002",
+      "name": "ATK F1 V3 LEVIATAN +",
+      "brand_name": "ATK",
+      "kind": "mouse",
+      "conn": "rf"
+    },
+    {
+      "vid": "373B",
+      "pid": "129D",
+      "usage_page": "0xFF04",
+      "usage": "0x0002",
+      "name": "ATK F1 V3 LEVIATAN +",
+      "brand_name": "ATK",
+      "kind": "mouse",
+      "conn": "rf"
     }
   ]
 }

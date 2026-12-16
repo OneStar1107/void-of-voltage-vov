@@ -25,14 +25,24 @@ pub fn parse(buf: &[u8]) -> Result<Reading, Error> {
     if buf[0] == 0x04 && buf[1] == 0xFE && buf[2] == 0x66 {
         return Err(Error::unexpected("Flydigi state heartbeat, not a telemetry frame"));
     }
-    if buf[15] != 0xEC || buf[3] == 0 {
+    // Two layouts exist for the same reply: with a leading report id byte
+    // (echo 0xEC at byte 15, level at byte 11) and without it (echo at byte 14,
+    // level at byte 10). Vader 3 Pro firmware on some USB/2.4G collections uses
+    // the unnumbered form; rejecting it made an otherwise valid pad disappear.
+    let (raw, model_ok) = if buf[15] == 0xEC {
+        (buf[11], buf[3] != 0)
+    } else if buf.len() >= 15 && buf[14] == 0xEC && buf[0] != 0x04 {
+        (buf[10], true)
+    } else {
+        return Err(Error::unexpected("not a Flydigi V1 0xEC telemetry frame"));
+    };
+    if !model_ok {
         return Err(Error::unexpected("not a Flydigi V1 0xEC telemetry frame"));
     }
-    let raw = buf[11];
     if raw == 0 {
         return Err(Error::no_reading("Flydigi V1 raw 0 means no telemetry (never 0%)"));
     }
-    let direwolf = buf[3] == 0x19 && buf[12] == 2;
+    let direwolf = buf[15] == 0xEC && buf[3] == 0x19 && buf[12] == 2;
     if direwolf && raw == 0 {
         return Err(Error::no_reading("Direwolf V1 info packet has no battery telemetry"));
     }
@@ -114,5 +124,15 @@ mod tests {
         let mut hb = reply(0x03);
         hb[0] = 0x04; hb[1] = 0xFE; hb[2] = 0x66;
         assert!(parse(&hb).is_err());
+    }
+
+    #[test]
+    fn unnumbered_reply_echo_at_byte_14_and_level_at_byte_10() {
+        let mut buf = vec![0u8; 32];
+        buf[14] = 0xEC;
+        buf[10] = 0x04; // discharging, 80%
+        let r = parse(&buf).unwrap();
+        assert_eq!(r.battery, 80);
+        assert_eq!(r.charging, Some(false));
     }
 }

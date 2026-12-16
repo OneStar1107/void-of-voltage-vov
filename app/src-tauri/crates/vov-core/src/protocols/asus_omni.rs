@@ -66,6 +66,10 @@ pub const ID: &str = "asus-omni";
 pub const VID_ASUS: u16 = 0x0B05;
 /// ROG OMNI RECEIVER.
 pub const PID_OMNI_RECEIVER: u16 = 0x1ACE;
+/// ROG SPEEDNOVA 8K receiver. Its keyboard channel uses the same numbered
+/// `02 12 01` exchange on FF00:0001 as the OMNI receiver; the mouse channel is
+/// handled by the dedicated ROG mouse reader.
+pub const PID_SPEEDNOVA_8K: u16 = 0x1AD0;
 /// 有线直连的 Azoth X 键盘（插 USB 线时它自己出现，不再经接收器）。
 /// 实测（2026-12-14）：0xFF00 / usage 1 / 65 字节，**report id 0x00**，
 /// 其余字节与接收器的键盘通道完全一致（`00 12 01 00 00 00 42 …`）。
@@ -343,7 +347,7 @@ pub fn matches(vid: u16, pid: u16, product: &str, usage_page: u16) -> bool {
     if Channel::from_usage_page(usage_page).is_none() {
         return false;
     }
-    pid == PID_OMNI_RECEIVER
+    (pid == PID_OMNI_RECEIVER || (pid == PID_SPEEDNOVA_8K && usage_page == PAGE_KEYBOARD))
         || pid == PID_WIRED_KEYBOARD
         || pid == PID_WIRED_MOUSE
         || product.to_ascii_lowercase().contains("omni")

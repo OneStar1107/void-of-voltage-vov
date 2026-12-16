@@ -27,7 +27,7 @@ pub const MOUSE_TIDS: [u8; 5] = [0x1F, 0x3F, 0xFF, 0x08, 0x9F];
 pub fn battery_only_pid(pid: u16) -> bool {
     matches!(
         pid,
-        0x00B3 | 0x00B4 | 0x00B9 | 0x00BF | 0x00C5 | 0x00C8 | 0x00CD
+        0x009C | 0x00B3 | 0x00B4 | 0x00B9 | 0x00BF | 0x00C5 | 0x00C8 | 0x00CD
             | 0x00D1 | 0x00D4 | 0x00D7 | 0x00DB | 0x00DF | 0x00E0 | 0x00E3
             | 0x00E6 | 0x00F0
     )
@@ -167,6 +167,7 @@ mod tests {
         for pid in [0x00B3, 0x00B4, 0x00BF, 0x00C5, 0x00D7, 0x00E3, 0x00E6, 0x00F0] {
             assert!(battery_only_pid(pid), "{pid:04X} must keep the battery-only path");
         }
+        assert!(battery_only_pid(0x009C), "DeathAdder V2 X HyperSpeed receiver");
         for pid in [0x00A5, 0x00B6, 0x00B7, 0x00C0, 0x00C1, 0x0001] {
             assert!(!battery_only_pid(pid), "{pid:04X} is not in the battery-only table");
         }

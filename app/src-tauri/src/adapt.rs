@@ -355,6 +355,17 @@ brand="{brand}" model="{model}" link="{connection}" vidpid="{vidpid}"
 - 每条规则每次只发一条 query；不要设计循环、写入或改配置的命令。最多 64 条用户规则。
 - 如果没有 HID collection（设备只在蓝牙下出现、或没插上），请明确说明并给出该设备蓝牙模式的最小诊断步骤，或先给一个未验证的候选规则并标注需要什么证据。
 
+【常见只读协议核对表（只是线索，必须和本机 VID/PID/UsagePage/报告长度对得上才可使用）】
+- 标准 HID Battery Strength（Usage Page 0x0006 / Usage 0x0020）VOV 已自动读取，不需要重复写规则。
+- CompX/ATK/VXE 17 字节鼠标：FF02:0002 或 FF04:0002，output 17B，查询 08 04 00 ... 00 49，回包 byte6=电量、byte7=充电(0/1/2)、byte8..9=毫伏，末字节校验和为 0x55 - 前16字节和。
+- ATK 非 NearLink FF05:0001 64B：Report 0x08，72 02 00 target 07 01，回包在 report id 后 72 00 .. 00 07 len payload，payload[0]=电量；充电用 cmd 0x0F。
+- 雷蛇 90 字节 Feature：class 0x07 cmd 0x80 查电量（args[1] 按 0..255→0..100 缩放）、cmd 0x84 查充电；feature_len 为 90/91..128，部分电池型鼠标 feature_len=0 需内置支持。AA 电池型号充电位可能固定 0，不要当成“未充电”。
+- Keychron/VGN/SKN Ultra-Link 键盘：FFC1:0001 64B，Feature 或 Output B3 06 00...，回包 B4 06 ... byte20 低 7 位电量、高位充电；B6 E2 也可能出现。
+- GameSir FF7A:0001 65B：00 01 01 00...，回包 byte18=电量、0xFF=充电但电量未知；只适用于 USB/2.4G，不要套到蓝牙 Xbox 模式。
+- 飞智 V1 手柄：04B4/04B5:2410..2415 的厂商集合（如 FFA0:0001），05 EC，回包 byte15=0xEC、byte11 为档位；无 report id 的固件整体左移 1 字节（byte14=0xEC、byte10=档位）。
+- 蓝牙设备：Windows PnP 没有电量属性时，先查是否暴露 GATT 0x180F/0x2A19；厂商私有 GATT 需要特征 UUID、写帧与通知解析，单条 adapter rule 无法表达。Xbox 布局的第三方手柄在蓝牙下可能没有厂商查询帧，不要编造。
+- 同品牌不同型号的协议不通用（例如觅声阿尔法 / 阿尔法 Pro、不同 PID 的 ATK 鼠标）。协议缺失、驱动 IOCTL、两步会话或需要先按身份表确认子型号时，不要硬造 JSON；直接说明需要 VOV 内置支持，并列出还缺的抓包（官方软件显示的百分比、完整请求帧、完整回包、VID/PID、UsagePage/Usage、输入输出报告长度）。
+
 4. 最终回答必须包含一个 ```json 代码块（{{"version":1,"rules":[...]}} 或单条 rule），然后逐台说明：结论（有证据可测 / 证据不足）、依据来源、尚未验证的点、最短复测步骤（拔线放电、插线充电、100% 满电、休眠/唤醒时各应看到什么）。
 5. 不要把没有实测过的规则写成已验证（verified 保持 false）。我会把 JSON 粘贴进「AI 适配助手」点「校验并实测」。
 

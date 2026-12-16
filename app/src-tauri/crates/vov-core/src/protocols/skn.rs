@@ -13,6 +13,15 @@ pub const ID: &str = "skn-ultralink";
 pub struct Row { pub vid: u16, pub pid: u16, pub page: u16, pub usage: u16, pub name: &'static str, pub kind: &'static str, pub readable: bool }
 
 pub const ROWS: &[Row] = &[
+    // Keychron Wireless Keyboard (Launcher class d): Ultra-Link 8K / Nape Pro /
+    // JamesDonkey receivers and wired boards share the 64-byte FFC1:0001
+    // B3 06 -> B4 06 exchange. D028/D031 are the documented receivers; the
+    // 0xFFFF row keeps newer 8K keyboards (Z5 Ultra series) on the same query
+    // when their exact receiver PID is not listed yet.
+    Row { vid: 0x3434, pid: 0xD028, page: 0xFFC1, usage: 0x0001, name: "Keychron Ultra-Link 8K 键盘", kind: "keyboard", readable: true },
+    Row { vid: 0x3434, pid: 0xD031, page: 0xFFC1, usage: 0x0001, name: "Keychron / JamesDonkey 无线键盘", kind: "keyboard", readable: true },
+    Row { vid: 0x3434, pid: 0xD026, page: 0xFFC1, usage: 0x0001, name: "Keychron Nape Pro", kind: "keyboard", readable: true },
+    Row { vid: 0x3434, pid: 0xFFFF, page: 0xFFC1, usage: 0x0001, name: "Keychron 无线键盘", kind: "keyboard", readable: true },
     Row { vid: 0x362D, pid: 0xD028, page: 0xFFC1, usage: 0x0001, name: "SKN 青龙 4.0 Ultra", kind: "keyboard", readable: true },
     Row { vid: 0x362D, pid: 0xD107, page: 0xFFC1, usage: 0x0001, name: "京造 JZ M5", kind: "mouse", readable: true },
     Row { vid: 0x391D, pid: 0x1023, page: 0xFFC1, usage: 0x0001, name: "VGN Dragonfly 3 Turbo", kind: "mouse", readable: true },
@@ -44,7 +53,9 @@ pub const ROWS: &[Row] = &[
 ];
 
 pub fn row_for(vid: u16, pid: u16, page: u16, usage: u16) -> Option<&'static Row> {
-    ROWS.iter().find(|r| r.vid == vid && r.pid == pid && r.page == page && r.usage == usage)
+    ROWS.iter()
+        .find(|r| r.vid == vid && r.pid == pid && r.page == page && r.usage == usage)
+        .or_else(|| ROWS.iter().find(|r| r.vid == vid && r.pid == 0xFFFF && r.page == page && r.usage == usage))
 }
 
 pub fn request() -> [u8; 64] {
@@ -112,7 +123,10 @@ mod tests {
 
     #[test]
     fn rows_are_exact_to_the_receiver_family() {
-        assert_eq!(ROWS.len(), 24);
+        assert_eq!(ROWS.len(), 28);
+        assert_eq!(row_for(0x3434, 0xD028, 0xFFC1, 0x0001).unwrap().kind, "keyboard");
+        assert_eq!(row_for(0x3434, 0xD0FF, 0xFFC1, 0x0001).unwrap().name, "Keychron 无线键盘");
+        assert!(row_for(0x3434, 0xD0FF, 0xFF60, 0x0061).is_none());
         assert_eq!(row_for(0x362D, 0xD028, 0xFFC1, 0x0001).unwrap().name, "SKN 青龙 4.0 Ultra");
         assert_eq!(row_for(0x362D, 0xD028, 0xFFC1, 0x0001).unwrap().kind, "keyboard");
         assert!(!row_for(0x362D, 0xD101, 0xFF60, 0x0061).unwrap().readable);

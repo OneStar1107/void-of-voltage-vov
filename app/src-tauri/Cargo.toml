@@ -1,6 +1,6 @@
 [package]
 name = "vov"
-version = "0.11.9"
+version = "0.12.0"
 edition = "2021"
 description = "Void Of Voltage - read-only peripheral battery for Windows (M1 data layer)"
 license = "GPL-3.0-only"
@@ -12,7 +12,7 @@ build = "build.rs"
 # while the release the user asked for is 0.9.1.4. Both build scripts read this
 # value, and it is what the About page and the updater compare.
 [package.metadata]
-release-version = "0.11.9"
+release-version = "0.12.0"
 
 [workspace]
 members = ["crates/vov-core", "crates/vov-hid", "crates/vov-hidprobe", "crates/vov-band"]

@@ -300,6 +300,16 @@ fn asus_names(pid: Option<u16>, page: u16) -> (String, String) {
             "ROG 龙鳞 Ace".to_string(),
             "ROG Harpe Ace Aim Lab Edition".to_string(),
         ),
+        Some(0x1C10) | Some(0x1C11) | Some(0x1C12) | Some(0x1EC3) => (
+            "ROG 夜魔 98 HE / LITE".to_string(),
+            "ROG Azoth 96 HE / LITE".to_string(),
+        ),
+        Some(0x1DA0) => ("ROG 夜魔 II".to_string(), "ROG Azoth II".to_string()),
+        Some(0x1B42) => ("ROG 夜魔 Extreme".to_string(), "ROG Azoth Extreme".to_string()),
+        Some(0x1CF1) => (
+            "ROG 夜魔 Extreme SE".to_string(),
+            "ROG Azoth Extreme SE".to_string(),
+        ),
         _ => match kind_for_page(page) {
             "mouse" => ("ROG 鼠标".to_string(), "ROG Mouse".to_string()),
             _ => ("ROG 键盘".to_string(), "ROG Keyboard".to_string()),
@@ -349,6 +359,9 @@ pub fn bt_localized(vidpid: &str, product: &str) -> Option<(&'static str, &'stat
     }
     if lower.contains("evo75") {
         return Some(("塔塔次方 EVO75", "TickType EVO75", "keyboard"));
+    }
+    if lower.contains("gamesir") {
+        return Some(("盖世小鸡 手柄", "GameSir Controller", "gamepad"));
     }
     if vidpid == "37D7:1002" || lower.contains("flydigi") {
         return Some(("飞智 BS2 Pro", "FlyDigi BS2 Pro", "gamepad"));
@@ -1378,7 +1391,6 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                 }
             }
             let evo_model = if info.vid == vov_core::protocols::evo_keyboard::VID
-                && info.pid == vov_core::protocols::evo_keyboard::PID
                 && info.usage_page == vov_core::protocols::evo_keyboard::PAGE
                 && info.usage == vov_core::protocols::evo_keyboard::USAGE
                 && info.input_len >= vov_core::protocols::evo_keyboard::REPORT_LEN
@@ -1388,18 +1400,19 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
             } else {
                 None
             };
-            if evo_model == Some("EVO80") {
+            if evo_model == Some("EVO80") || evo_model == Some("EVO75") {
                 return Some(match crate::evo_io::query(&info) {
                     Ok(reading) => QuickReading {
                         battery: Some(reading.battery as i32),
                         charge: reading.charging,
                         connected: true,
                     },
-                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                    Err(_) => QuickReading {
+                        battery: None,
+                        charge: None,
+                        connected: evo_model == Some("EVO75"),
+                    },
                 });
-            }
-            if evo_model == Some("EVO75") {
-                return None;
             }
             if let Some(rb) = vov_core::protocols::pmo_keyboard::admit(
                 info.vid, info.pid, info.usage_page, info.usage, info.input_len, info.output_len,
@@ -1637,6 +1650,23 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     },
                     Err(_) => QuickReading { battery: None, charge: None, connected: false },
                 });
+            }
+            if info.vid == vov_core::protocols::gamesir::VID
+                && vov_core::protocols::gamesir::known_pid(info.pid)
+            {
+                match crate::gamesir_io::query(&info) {
+                    Ok((reading, _, _)) => {
+                        return Some(QuickReading {
+                            battery: if reading.on_power { None } else { Some(reading.battery as i32) },
+                            charge: reading.charging,
+                            connected: true,
+                        });
+                    }
+                    Err(_) => {
+                        fallback = Some(QuickReading { battery: None, charge: None, connected: false });
+                        continue;
+                    }
+                }
             }
             let is_flydigi_v1 = (info.vid == 0x04B4 || info.vid == 0x04B5)
                 && (0x2410..=0x2415).contains(&info.pid)
@@ -2456,15 +2486,11 @@ fn xinput_candidates(pads: &[crate::xinput::Pad], existing: &[Candidate]) -> Vec
     let now = vov_core::rules::now_millis().max(0) as u64;
     let mut out = Vec::new();
     for pad in pads {
-        // XInput also carries third-party pads. Only Microsoft's Xbox pads are
-        // handled here; a known non-Microsoft vendor still belongs to its own
-        // vendor reader. Without the optional identity query the pad is
-        // assumed to be the Xbox family this path exists for.
-        if let Some((vid, _)) = pad.identity {
-            if vid != crate::xinput::XBOX_VID {
-                continue;
-            }
-        }
+        // XInput also carries third-party pads (FlyDigi, GameSir, 8BitDo, ...).
+        // Dropping every non-Microsoft VID made a controller vanish completely
+        // whenever its vendor HID mode was not active. Keep them as recognised
+        // gamepads with an honest dash when XInput exposes no percentage; a
+        // precise HID reader with a reading still wins through the dedup below.
         let (vid, pid) = pad.identity.unwrap_or((crate::xinput::XBOX_VID, 0));
         let vidpid = format!("{vid:04X}:{pid:04X}");
         if pad.identity.is_some()
@@ -2525,12 +2551,21 @@ fn xinput_candidates(pads: &[crate::xinput::Pad], existing: &[Candidate]) -> Vec
                 ),
             ),
         };
+        let (name_zh, name_en) = match vid {
+            crate::xinput::XBOX_VID => ("Xbox 无线手柄".to_string(), "Xbox Wireless Controller".to_string()),
+            0x04B4 | 0x04B5 => ("飞智 手柄".to_string(), "FlyDigi Controller".to_string()),
+            0x3537 => ("盖世小鸡 手柄".to_string(), "GameSir Controller".to_string()),
+            0x2DC8 => ("八位堂 手柄".to_string(), "8BitDo Controller".to_string()),
+            0x20BC | 0x20DD => ("北通 手柄".to_string(), "BETOP Controller".to_string()),
+            0x0F0D => ("HORI 手柄".to_string(), "HORI Controller".to_string()),
+            _ => ("游戏手柄".to_string(), "Game Controller".to_string()),
+        };
         out.push(Candidate {
             id: format!("xinput-{vid:04x}-{pid:04x}-slot{}", pad.slot),
             vidpid,
-            product: "Xbox Controller".to_string(),
-            name_zh: "Xbox 无线手柄".to_string(),
-            name_en: "Xbox Wireless Controller".to_string(),
+            product: name_en.clone(),
+            name_zh,
+            name_en,
             instance: format!("xinput-slot-{}", pad.slot),
             protocol: "xinput".to_string(),
             kind: "gamepad".to_string(),
@@ -3000,7 +3035,7 @@ pub fn scan() -> Scan {
     let mut pairing_tables: Vec<(String, Vec<asus_omni::PairedSlot>)> = Vec::new();
     for info in &collections {
         if info.vid != asus_omni::VID_ASUS
-            || info.pid != asus_omni::PID_OMNI_RECEIVER
+            || !matches!(info.pid, asus_omni::PID_OMNI_RECEIVER | asus_omni::PID_SPEEDNOVA_8K)
             || info.output_len == 0
         {
             continue;
@@ -3019,12 +3054,17 @@ pub fn scan() -> Scan {
         let wired = info.pid == asus_omni::PID_WIRED_KEYBOARD
             || info.pid == asus_omni::PID_WIRED_MOUSE;
         if info.vid != asus_omni::VID_ASUS
-            || (info.pid != asus_omni::PID_OMNI_RECEIVER && !wired)
+            || (!matches!(info.pid, asus_omni::PID_OMNI_RECEIVER | asus_omni::PID_SPEEDNOVA_8K) && !wired)
             || info.output_len == 0
         {
             continue;
         }
         if info.usage_page != asus_omni::PAGE_KEYBOARD && info.usage_page != asus_omni::PAGE_MOUSE {
+            continue;
+        }
+        // 0B05:1AD0's mouse channel belongs to asus_rog_mouse; only its
+        // keyboard channel is read here so one mouse never becomes two rows.
+        if info.pid == asus_omni::PID_SPEEDNOVA_8K && info.usage_page == asus_omni::PAGE_MOUSE {
             continue;
         }
         // The slot of *this* receiver, matched by the receiver part of the
@@ -3091,7 +3131,14 @@ pub fn scan() -> Scan {
                 // 而不是当成只证明接收器存在的 2.4G。
                 conn: if wired { "usb".to_string() } else { "rf".to_string() },
                 battery: Some(reading.battery as i32),
-                charge_flag: reading.charging,
+                // ROG Azoth 96 HE / Lite: the receiver's level byte is verified,
+                // but its charge byte was not verified for the 1C10/1C11/1C12
+                // family. Keep charge unknown instead of publishing a false state.
+                charge_flag: if matches!(paired_pid, Some(0x1C10) | Some(0x1C11) | Some(0x1C12) | Some(0x1EC3)) {
+                    None
+                } else {
+                    reading.charging
+                },
                 trust: "verified".to_string(),
                 connected: true,
                 sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
@@ -3723,6 +3770,14 @@ pub fn scan() -> Scan {
             }
             match crate::mchose_audio_io::query(row.kind, info) {
                 Ok(reading) => {
+                    let product_lower = info.product.to_ascii_lowercase();
+                    let display_name = if row.pid == "C001"
+                        && (product_lower.contains("k02s") || product_lower.contains("k02s pro"))
+                    {
+                        "西伯利亚 K02S Pro"
+                    } else {
+                        row.name
+                    };
                     devices.push(Candidate {
                         id: format!(
                             "hid-{:04x}-{:04x}-{:04x}-{}",
@@ -3734,8 +3789,8 @@ pub fn scan() -> Scan {
                         } else {
                             info.product.clone()
                         },
-                        name_zh: row.name.to_string(),
-                        name_en: row.name.to_string(),
+                        name_zh: display_name.to_string(),
+                        name_en: display_name.to_string(),
                         instance: info.key.clone(),
                         protocol: "mchose-audio".to_string(),
                         kind: "headset".to_string(),
@@ -3751,9 +3806,115 @@ pub fn scan() -> Scan {
                     consumed.insert(info.path.clone());
                     break;
                 }
-                Err(error) => errors.push(format!("audio {}: {error}", info.label())),
+                Err(error) => {
+                    errors.push(format!("audio {}: {error}", info.label()));
+                    // Recognised headset whose status query went unanswered (or
+                    // whose firmware uses another frame): keep the row visible
+                    // with an honest dash instead of making the device vanish.
+                    let vidpid = info.vidpid();
+                    if !devices.iter().any(|d| d.vidpid == vidpid && d.protocol == "mchose-audio") {
+                        let product_lower = info.product.to_ascii_lowercase();
+                        let display_name = if row.pid == "C001"
+                            && (product_lower.contains("k02s") || product_lower.contains("k02s pro"))
+                        {
+                            "西伯利亚 K02S Pro"
+                        } else {
+                            row.name
+                        };
+                        devices.push(Candidate {
+                            id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage),
+                            vidpid,
+                            product: if info.product.is_empty() { display_name.to_string() } else { info.product.clone() },
+                            name_zh: display_name.to_string(),
+                            name_en: display_name.to_string(),
+                            instance: info.key.clone(),
+                            protocol: "mchose-audio".to_string(),
+                            kind: "headset".to_string(),
+                            model_key: None,
+                            conn: "rf".to_string(),
+                            battery: None,
+                            charge_flag: None,
+                            trust: "documented".to_string(),
+                            connected: true,
+                            sampled_at_ms: None,
+                            note: format!("headset recognised; status query did not answer: {error}"),
+                        });
+                    }
+                },
             }
         }
+    }
+
+    // 3.58 GameSir (盖世小鸡) controllers: FF7A status pads, FFA0 status,
+    //      FFF0 input report 0x12. Read-only status queries only.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || info.vid != vov_core::protocols::gamesir::VID
+            || !vov_core::protocols::gamesir::known_pid(info.pid)
+        {
+            continue;
+        }
+        let vidpid = info.vidpid();
+        if devices.iter().any(|d| {
+            d.vidpid == vidpid
+                && (d.protocol == vov_core::protocols::gamesir::ID
+                    || (d.kind == "gamepad" && d.battery.is_some()))
+        }) {
+            consumed.insert(info.path.clone());
+            continue;
+        }
+        let (zh, en, battery, charge_flag, connected, note) = match crate::gamesir_io::query(info) {
+            Ok((reading, zh, en)) => (
+                zh.to_string(),
+                en.to_string(),
+                if reading.on_power { None } else { Some(reading.battery as i32) },
+                reading.charging,
+                true,
+                reading.note,
+            ),
+            Err(error) => {
+                let (a, b) = vov_core::protocols::gamesir::status_pad_models();
+                let named = a
+                    .iter()
+                    .chain(b.iter())
+                    .find(|(pid, _, _)| *pid == info.pid)
+                    .map(|(_, zh, en)| (*zh, *en));
+                let named = named.or_else(|| {
+                    vov_core::protocols::gamesir::REPORT12
+                        .iter()
+                        .find(|(pid, _, _, _)| *pid == info.pid)
+                        .map(|(_, zh, en, _)| (*zh, *en))
+                });
+                let (zh, en) = named.unwrap_or(("盖世小鸡 手柄", "GameSir Controller"));
+                (
+                    zh.to_string(),
+                    en.to_string(),
+                    None,
+                    None,
+                    false,
+                    format!("GameSir controller recognised; battery query did not answer: {error}"),
+                )
+            }
+        };
+        devices.push(Candidate {
+            id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage),
+            vidpid,
+            product: en.clone(),
+            name_zh: zh,
+            name_en: en,
+            instance: info.key.clone(),
+            protocol: vov_core::protocols::gamesir::ID.to_string(),
+            kind: "gamepad".to_string(),
+            model_key: None,
+            conn: "rf".to_string(),
+            battery,
+            charge_flag,
+            trust: "documented".to_string(),
+            connected,
+            sampled_at_ms: battery.map(|_| vov_core::rules::now_millis().max(0) as u64),
+            note,
+        });
+        consumed.insert(info.path.clone());
     }
 
     // 3.59 Flydigi V1 controllers (Vader 3/4 Pro, Apex 3/4, Direwolf 2):
@@ -3863,8 +4024,8 @@ pub fn scan() -> Scan {
         }
     }
 
-    // 3.61 TickType EVO80 / EVO75 2.4G receivers (36B0:3002, FF60:0061, 33B).
-    //      Both models are recognised by the exact receiver product string. The
+    // 3.61 TickType EVO80 / EVO75 2.4G receivers (36B0, FF60:0061, 33B+).
+    //      Both models are recognised by the receiver product string. The
     //      EVO80 asks VIA custom value 7 then falls back to a bounded PMO
     //      session; the EVO75 has no publicly confirmed 2.4G battery reply, so
     //      it is listed as a keyboard with no invented level (Bluetooth mode
@@ -3872,7 +4033,6 @@ pub fn scan() -> Scan {
     for info in &collections {
         if consumed.contains(&info.path)
             || info.vid != vov_core::protocols::evo_keyboard::VID
-            || info.pid != vov_core::protocols::evo_keyboard::PID
             || info.usage_page != vov_core::protocols::evo_keyboard::PAGE
             || info.usage != vov_core::protocols::evo_keyboard::USAGE
             || info.input_len < vov_core::protocols::evo_keyboard::REPORT_LEN
@@ -3883,24 +4043,16 @@ pub fn scan() -> Scan {
         let Some(model) = vov_core::protocols::evo_keyboard::model_of(&info.product) else {
             continue;
         };
-        let (battery, charge_flag, note) = if model == "EVO80" {
-            match crate::evo_io::query(info) {
-                Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
-                Err(error) => {
-                    errors.push(format!("evo80 {}: {error}", info.label()));
-                    (
-                        None,
-                        None,
-                        format!("EVO80 recognised; 2.4G battery query did not answer: {error}"),
-                    )
-                }
+        let (battery, charge_flag, note) = match crate::evo_io::query(info) {
+            Ok(reading) => (Some(reading.battery as i32), reading.charging, reading.note),
+            Err(error) => {
+                errors.push(format!("{} {}: {error}", model.to_ascii_lowercase(), info.label()));
+                (
+                    None,
+                    None,
+                    format!("{model} recognised; 2.4G VIA/PMO battery query did not answer: {error}"),
+                )
             }
-        } else {
-            (
-                None,
-                None,
-                "EVO75 recognised on its 2.4G receiver; no publicly confirmed 2.4G battery channel — Bluetooth mode uses the Windows battery property".to_string(),
-            )
         };
         devices.push(Candidate {
             id: format!(
@@ -6772,6 +6924,19 @@ pub fn scan() -> Scan {
         // 厂商 FFF2 帧同时带充电位与设备自己的电量（byte5/byte10）。实测它报 77，
         // 同时间 Windows 蓝牙属性报 78、官方应用显示 77——官方读的就是这份厂商帧。
         // 拿到合法电量时以它为准，取不到才退回 Windows 属性。
+        // Some BLE HID peripherals (Xbox-layout third-party pads in particular)
+        // never get a Windows battery property even though they expose the
+        // standard SIG Battery Service. Read 0x180F/0x2A19 directly as a
+        // fallback when the PnP property is absent; never override a real PnP
+        // value, and never claim a charge bit from this characteristic.
+        let standard_ble = if reading.is_none() && will_connect {
+            u64::from_str_radix(node.address.trim(), 16)
+                .ok()
+                .and_then(crate::bt_gatt::standard_battery)
+        } else {
+            None
+        };
+        let reading = reading.or_else(|| standard_ble.map(i32::from));
         let gatt = if will_connect {
             u64::from_str_radix(node.address.trim(), 16)
                 .ok()
@@ -6848,6 +7013,55 @@ pub fn scan() -> Scan {
                 node.services
             ),
         });
+    }
+
+    // 3.99 Keychron QMK/Launcher keyboards (Z5 Ultra 8K etc): PID 044D/042E
+    //      expose FF60:0061 for configuration; no public wired/2.4G battery
+    //      query exists, so recognise the model and keep it visible with an
+    //      honest dash instead of dropping it. Bluetooth uses system battery.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || info.vid != 0x3434
+            || info.usage_page != 0xFF60
+            || info.usage != 0x0061
+        {
+            continue;
+        }
+        let vidpid = info.vidpid();
+        if devices.iter().any(|d| d.vidpid.eq_ignore_ascii_case(&vidpid) && d.kind == "keyboard") {
+            consumed.insert(info.path.clone());
+            continue;
+        }
+        let (zh, en) = match info.pid {
+            0x044D => ("Keychron Z5-75 Ultra 8K", "Keychron Z5-75 Ultra 8K"),
+            0x042E => ("Keychron Z5-98 Ultra 8K", "Keychron Z5-98 Ultra 8K"),
+            _ => ("Keychron 无线键盘", "Keychron Wireless Keyboard"),
+        };
+        let lower = info.product.to_ascii_lowercase();
+        let conn = if lower.contains("2.4g") || lower.contains("wireless") || lower.contains("dongle") {
+            "rf"
+        } else {
+            "usb"
+        };
+        devices.push(Candidate {
+            id: format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage),
+            vidpid,
+            product: if info.product.is_empty() { en.to_string() } else { info.product.clone() },
+            name_zh: zh.to_string(),
+            name_en: en.to_string(),
+            instance: info.key.clone(),
+            protocol: "keychron-qmk".to_string(),
+            kind: "keyboard".to_string(),
+            model_key: None,
+            conn: conn.to_string(),
+            battery: None,
+            charge_flag: None,
+            trust: "documented".to_string(),
+            connected: true,
+            sampled_at_ms: None,
+            note: "Keychron QMK/Launcher keyboard recognised; no public wired/2.4G battery query (Bluetooth uses the system battery property)".to_string(),
+        });
+        consumed.insert(info.path.clone());
     }
 
     // 4a. Generic USB HID wired-only keyboards and mice. Walk collections that
@@ -8647,9 +8861,12 @@ mod xinput_tests {
     }
 
     #[test]
-    fn third_party_xinput_pads_and_duplicates_of_precise_hid_readers_are_skipped() {
+    fn third_party_xinput_pads_stay_visible_and_precise_hid_readers_win() {
         let third = vec![pad(0, 0x2DC8, 0x310B, BATTERY_TYPE_ALKALINE, 2)];
-        assert!(xinput_candidates(&third, &[]).is_empty());
+        let found = xinput_candidates(&third, &[]);
+        assert_eq!(found.len(), 1, "third-party XInput pad stays listed");
+        assert_eq!(found[0].name_en, "8BitDo Controller");
+        assert_eq!(found[0].battery, Some(65));
         let pads = vec![pad(0, 0x045E, 0x0B12, BATTERY_TYPE_ALKALINE, 2)];
         let mut precise = candidate(
             "Xbox 无线手柄",

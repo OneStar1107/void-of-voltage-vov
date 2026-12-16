@@ -25,6 +25,8 @@ use windows::Devices::Bluetooth::GenericAttributeProfile::{GattSession, GattShar
 
 const ASUS_SERVICE: &str = "0000fff0-0000-1000-8000-00805f9b34fb";
 const ASUS_CHARGE: &str = "0000fff2-0000-1000-8000-00805f9b34fb";
+const BATTERY_SERVICE: &str = "0000180f-0000-1000-8000-00805f9b34fb";
+const BATTERY_LEVEL: &str = "00002a19-0000-1000-8000-00805f9b34fb";
 const PROVIDER: &str = "ASUS BLE · GATT FFF0/FFF2";
 const TRUST: &str = "documented";
 
@@ -324,6 +326,57 @@ fn read_value_bytes(
     let reader = windows::Storage::Streams::DataReader::FromBuffer(&buffer).ok()?;
     reader.ReadBytes(&mut bytes).ok()?;
     Some(bytes)
+}
+
+/// Standard Bluetooth SIG Battery Service (0x180F / 0x2A19). Windows does not
+/// republish this property for every BLE HID peripheral (Xbox-layout pads and
+/// several third-party controllers are common examples), so read the Battery
+/// Level characteristic directly when the PnP property is absent. Read-only:
+/// only the characteristic value is fetched, with the uncached mode.
+pub fn standard_battery(address: u64) -> Option<u8> {
+    use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+    let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+    let device = BluetoothLEDevice::FromBluetoothAddressAsync(address)
+        .ok()
+        .and_then(|op| wait(op).ok())?;
+    if device.ConnectionStatus().ok()? != BluetoothConnectionStatus::Connected {
+        return None;
+    }
+    let services = device
+        .GetGattServicesAsync()
+        .ok()
+        .and_then(|op| wait(op).ok())?;
+    let list = services.Services().ok()?;
+    for index in 0..list.Size().unwrap_or(0) {
+        let Ok(service) = list.GetAt(index) else { continue };
+        if uuid_of(service.Uuid()) != BATTERY_SERVICE {
+            continue;
+        }
+        let _ = service
+            .OpenAsync(GattSharingMode::SharedReadAndWrite)
+            .and_then(|op| wait(op));
+        let chars = service
+            .GetCharacteristicsWithCacheModeAsync(BluetoothCacheMode::Uncached)
+            .ok()
+            .and_then(|op| wait(op).ok())
+            .and_then(|result| result.Characteristics().ok())?;
+        for cindex in 0..chars.Size().unwrap_or(0) {
+            let Ok(characteristic) = chars.GetAt(cindex) else { continue };
+            if uuid_of(characteristic.Uuid()) != BATTERY_LEVEL {
+                continue;
+            }
+            let read = characteristic
+                .ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached)
+                .ok()
+                .and_then(|op| wait(op).ok())?;
+            let bytes = read_value_bytes(&read)?;
+            let level = *bytes.first()?;
+            if (1..=100).contains(&level) {
+                return Some(level);
+            }
+        }
+    }
+    None
 }
 
 /// Diagnostics: `%LOCALAPPDATA%\VOV\bt-gatt.log`.

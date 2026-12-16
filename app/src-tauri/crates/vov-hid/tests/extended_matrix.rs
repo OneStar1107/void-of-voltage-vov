@@ -46,7 +46,7 @@ fn race_report(race_frame: &[u8]) -> Vec<u8> {
 #[test]
 fn every_compx_table_row_builds_a_valid_query_and_decodes_a_reply() {
     let devices = compx::devices();
-    assert_eq!(devices.len(), 39, "Compx exact table row count");
+    assert_eq!(devices.len(), 45, "Compx exact table row count");
     assert!(
         devices.iter().any(|d| d.pid.eq_ignore_ascii_case("10C9"))
             && devices.iter().any(|d| d.pid.eq_ignore_ascii_case("1135")),
@@ -64,7 +64,11 @@ fn every_compx_table_row_builds_a_valid_query_and_decodes_a_reply() {
         assert!(u16::from_str_radix(&device.pid, 16).is_ok(), "{} pid hex", device.name);
         assert!(vov_core::protocols::adapter::parse_u16(&device.usage_page).is_ok(), "{} page", device.name);
         assert!(vov_core::protocols::adapter::parse_u16(&device.usage).is_ok(), "{} usage", device.name);
-        assert!(seen.insert((device.vid.clone(), device.pid.clone())), "duplicate vid:pid for {}", device.name);
+        assert!(
+            seen.insert((device.vid.clone(), device.pid.clone(), device.usage_page.clone(), device.usage.clone())),
+            "duplicate vid:pid+collection for {}",
+            device.name
+        );
         assert!(!device.name.is_empty(), "row {index} has no name");
         assert!(matches!(device.kind.as_str(), "mouse" | "keyboard" | "headset" | "gamepad"), "{} kind {}", device.name, device.kind);
         assert!(matches!(device.conn.as_str(), "rf" | "usb"), "{} conn {}", device.name, device.conn);

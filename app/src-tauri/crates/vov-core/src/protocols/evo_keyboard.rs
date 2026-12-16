@@ -20,10 +20,10 @@ pub const REPORT_LEN: u16 = 33;
 
 /// Recognised model from the receiver's product string (exact names only).
 pub fn model_of(product: &str) -> Option<&'static str> {
-    let text = product.trim();
-    if text.eq_ignore_ascii_case("EVO80 2.4G") || text.eq_ignore_ascii_case("EVO80") {
+    let text = product.trim().to_ascii_lowercase();
+    if text.contains("evo80") || text.contains("evo 80") {
         Some("EVO80")
-    } else if text.eq_ignore_ascii_case("EVO75 2.4G") || text.eq_ignore_ascii_case("EVO75") {
+    } else if text.contains("evo75") || text.contains("evo 75") {
         Some("EVO75")
     } else {
         None
@@ -106,10 +106,10 @@ mod tests {
 
     #[test]
     fn only_exact_evo_receiver_names_are_claimed() {
-        for name in ["EVO80 2.4G", "EVO80", "EVO75 2.4G", "EVO75"] {
+        for name in ["EVO80 2.4G", "EVO80", "EVO75 2.4G", "EVO75", "TickType EVO75 Wireless", "EVO80 PRO"] {
             assert!(model_of(name).is_some(), "{name}");
         }
-        for name in ["", "EVO80 PRO", "URX Core75 Wireless", "EVO 80", "WAVE75-2.4G"] {
+        for name in ["", "URX Core75 Wireless", "WAVE75-2.4G", "Keychron K8"] {
             assert!(model_of(name).is_none(), "{name}");
         }
     }

@@ -169,10 +169,16 @@ pub fn query(info: &hid::DeviceInfo) -> Result<(Reading, String, &'static str), 
         Some(t) => vec![t],
         None => razer::MOUSE_TIDS.to_vec(),
     };
-    let reading = battery_with(&tids, |tid, cmd| {
+    let mut reading = battery_with(&tids, |tid, cmd| {
         let budget = if cmd == razer::BATTERY_CMD { BATTERY_POLL_MS } else { CHARGE_POLL_MS };
         transact(&device, flen, tid, cmd, 2, budget)
     })?;
+    // DeathAdder V2 X HyperSpeed is an AA-battery mouse: the vendor driver
+    // hard-codes its charging state to "not supported" (0). A 0 there is not
+    // evidence of discharging, so keep the charging bit unknown.
+    if info.pid == 0x009C {
+        reading.charging = None;
+    }
     Ok((reading, clean_name(&info.product), kind_for(info)))
 }
 

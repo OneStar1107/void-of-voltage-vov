@@ -43,7 +43,6 @@ fn transact(
 /// Query an EVO80 receiver collection (33-byte in/out, FF60:0061).
 pub fn query(info: &hid::DeviceInfo) -> Result<Reading, String> {
     if info.vid != evo::VID
-        || info.pid != evo::PID
         || info.usage_page != evo::PAGE
         || info.usage != evo::USAGE
         || info.input_len < evo::REPORT_LEN

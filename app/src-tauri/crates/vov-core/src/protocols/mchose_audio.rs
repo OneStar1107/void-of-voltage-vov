@@ -51,6 +51,7 @@ pub const ROWS: &[AudioRow] = &[
     AudioRow { vid: "36F9", pid: "C001", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA K03S Wireless 7.1", kind: AudioKind::XiberiaK03sBlk },
     // Actions-chip 2.4G K03S variant (MyFinder #2363): same FF90:0001 query family.
     AudioRow { vid: "36F9", pid: "C009", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA K03S", kind: AudioKind::XiberiaK03s },
+    AudioRow { vid: "36F9", pid: "F039", page: Some(0xFF90), usage: Some(0x0001), name: "XIBERIA S21GS", kind: AudioKind::XiberiaK03s },
 ];
 
 pub fn build_query(kind: AudioKind) -> Vec<u8> {

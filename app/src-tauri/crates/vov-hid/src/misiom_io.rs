@@ -137,6 +137,29 @@ mod win {
             }
             out.push(Found { vid, pid, zh: row.zh, en: row.en, key: key.clone(), reading });
         }
+        // Discovery must not depend on the vendor control driver being present.
+        // When the O HUB / XMOS control interface is missing (not installed, old
+        // firmware, or a different USB composite layout), the headset still
+        // enumerates as HID with its VID:PID. Keep it visible as a recognised
+        // headset with an honest dash instead of dropping it from the list.
+        for info in crate::hid::list() {
+            let Some(row) = misiom::row_for(info.vid, info.pid) else { continue };
+            if out.iter().any(|found| found.vid == info.vid && found.pid == info.pid) {
+                continue;
+            }
+            let key = info.key.clone();
+            if out.iter().any(|found| found.key == key) {
+                continue;
+            }
+            out.push(Found {
+                vid: info.vid,
+                pid: info.pid,
+                zh: row.zh,
+                en: row.en,
+                key,
+                reading: Err("E_MISIOM: control-driver interface unavailable; headset recognised with level unknown".to_string()),
+            });
+        }
         out
     }
 }
