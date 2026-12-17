@@ -377,7 +377,7 @@ mod tests {
             ]
         );
         for skin in [Skin::Void, Skin::Aurora, Skin::Porcelain] {
-            assert_eq!(fit_count(primaries.len(), Form::Chip, skin, 544.0), 4);
+            assert_eq!(fit_count(primaries.len(), Form::Chip, skin, 544.0), 6);
         }
     }
 }

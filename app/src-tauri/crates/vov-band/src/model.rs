@@ -266,8 +266,9 @@ pub fn gap(skin: Skin) -> f64 {
 
 /// The band row's own horizontal padding in DIPs (taskbar.css: padding: 0 6px).
 pub const BAND_PAD: f64 = 12.0;
-/// The product cap: the taskbar and the desktop widget never show more than four.
-pub const DEVICE_CAP: usize = 4;
+/// The band ceiling: up to six devices; the width loop below still fits fewer
+/// whenever the measured strip is too narrow for six slots.
+pub const DEVICE_CAP: usize = 6;
 const FIT_EPSILON: f64 = 0.5;
 
 /// How many items fit a band of width DIPs. Pure: the same arguments give the
@@ -347,8 +348,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cap_is_four_and_the_width_loop_drops_one_at_a_time() {
-        assert_eq!(fit_count(9, Form::Chip, Skin::Void, 4000.0), 4);
+    fn the_cap_is_six_and_the_width_loop_drops_one_at_a_time() {
+        assert_eq!(fit_count(9, Form::Chip, Skin::Void, 4000.0), 6);
         // 4 x 74 + 3 x 3 = 305; the room is width - 12.
         assert_eq!(fit_count(4, Form::Chip, Skin::Void, 12.0 + 305.0), 4);
         assert_eq!(fit_count(4, Form::Chip, Skin::Void, 12.0 + 304.0), 3);
@@ -371,12 +372,13 @@ mod tests {
 
     #[test]
     fn the_reserved_right_strip_holds_what_the_new_slots_promise() {
-        // The right strip still reserves 420 DIP (WIDTH_RIGHT_DIP). Four VOID
-        // capsules are 4*92 + 3*3 + 12 = 389 <= 420; four AURORA capsules are
-        // 4*112 + 3*6 + 12 = 478, so that strip draws three of them until the
-        // host widens the reservation.
+        // The right strip reserves up to 480 DIP (WIDTH_RIGHT_DIP), clamped to
+        // the measured free area. Four VOID capsules are 4*92 + 3*3 + 12 = 389;
+        // four AURORA capsules are 4*112 + 3*6 + 12 = 478 <= 480.
         assert_eq!(fit_count(4, Form::Capsule, Skin::Void, 420.0), 4);
         assert_eq!(fit_count(4, Form::Capsule, Skin::Aurora, 420.0), 3);
+        assert_eq!(fit_count(4, Form::Capsule, Skin::Aurora, 480.0), 4);
+        assert_eq!(fit_count(6, Form::Chip, Skin::Void, 543.0), 6);
         // The default width still carries four of every flat form.
         assert_eq!(fit_count(4, Form::Capsule, Skin::Aurora, 544.0), 4);
         assert_eq!(fit_count(4, Form::Ring, Skin::Aurora, 544.0), 4);

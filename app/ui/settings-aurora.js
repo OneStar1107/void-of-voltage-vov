@@ -392,6 +392,14 @@
     state.msg = { act: act, k: null, vars: null, zh: zh, en: en, kind: kind || '', retry: retry || '' };
     render();
   }
+  var rescanClearTimer = 0;
+  function scheduleRescanClear() {
+    if (rescanClearTimer) clearTimeout(rescanClearTimer);
+    rescanClearTimer = setTimeout(function () {
+      rescanClearTimer = 0;
+      if (state.msg && state.msg.act === 'rescan') { state.msg = null; render(); }
+    }, 3000);
+  }
   function sayKey(act, key, vars, kind, retry) {
     state.msg = { act: act, k: key, vars: vars || null, zh: '', en: '', kind: kind || '', retry: retry || '' };
     render();
@@ -923,10 +931,8 @@
     h += card(t('devAsleep', { n: asleep.length }), asleep.map(devRow).join('') ||
       '<div class="empty">' + esc(t('allAsleepHint')) + '</div>');
     if (hidden.length) h += card(t('hiddenSection'), hidden.map(devRow).join(''));
-    h += card(t('devDetected'),
-      row('rescan', t('addDevice'), btn('rescan', t('rescan')), ''), '');
     h += card(t('noBatteryCta'),
-      '<div class="cta">' + btn('wizard', t('adaptNow'), 'solid') + btn('adapt-ai', L('AI 适配助手', 'AI adapter'), '') + '</div>' +
+      '<div class="cta"><div class="ct">' + noteFor('rescan', '') + '</div>' + btn('rescan', L('重新扫描', 'Rescan'), '') + btn('adapt-hub', L('新设备适配…', 'New device setup…'), 'solid') + btn('wizard', L('手动抓包 / 估算', 'Manual capture / estimate'), '') + '</div>' +
       noteFor('wizard', ''));
     return h;
   }
@@ -2229,9 +2235,11 @@
           var found = (WIZ.scan && WIZ.scan.devices) ? WIZ.scan.devices.length : 0;
           if (found) sayKey('rescan', 'wizScanFound', { n: found }, 'good');
           else sayKey('rescan', 'wizScanNone', null, 'warn');
+          scheduleRescanClear();
         }).catch(function (error) {
           var reason = t('wizScanFail', { reason: errText(error) });
           say('rescan', reason, reason, 'warn', 'rescan');
+          scheduleRescanClear();
         });
         return;
       case 'msgretry':
@@ -2262,6 +2270,10 @@
         return;
       case 'adapt-ai':
         RP.showAdapt();
+        return;
+      case 'adapt-hub':
+        if (window.VOVHelp && VOVHelp.adaptHub) VOVHelp.adaptHub.open();
+        else RP.showAdapt();
         return;
       case 'wizClose':
         closeWizard();

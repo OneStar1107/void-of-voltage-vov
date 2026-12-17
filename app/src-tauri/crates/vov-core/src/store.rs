@@ -2472,43 +2472,28 @@ impl StateStore {
 
     pub fn diag_text(&self) -> Result<String, VovError> {
         let lang = self.prefs.lang();
-        let app = self.data.i18n.t(lang, "appName", &[])?;
-        let mut lines = Vec::new();
-        lines.push(format!(
-            "{} v{} \u{00b7} diagnostics",
-            app,
-            env!("CARGO_PKG_VERSION")
-        ));
-        lines.push(format!(
-            "devices: {} (pinned {})",
-            self.visible().len(),
-            self.pinned().len()
-        ));
-        lines.push(format!(
-            "refresh: {} min; threshold: {}%",
-            self.prefs.refresh_min, self.prefs.threshold
-        ));
-        lines.push(format!(
-            "read-only: {}; telemetry: {}; serials: omitted; addresses: omitted",
-            self.prefs.read_only, self.prefs.telemetry
-        ));
-        for device in self.visible() {
-            let state = state_of(device, self.low_threshold_for(&device.id));
-            let battery = match device.battery {
-                Some(value) => format!("{value}%"),
-                None => "n/a".to_string(),
-            };
-            lines.push(format!(
-                "- {} / {} / {} / {} / trust={} / provider={}",
-                device.brand,
-                device.device_type,
-                battery,
-                state.as_str(),
-                device.trust,
-                device.provider
-            ));
-        }
-        Ok(lines.join("\n"))
+        let devices: Vec<crate::diag::DiagDevice> = self
+            .visible()
+            .into_iter()
+            .map(|device| {
+                let state = state_of(device, self.low_threshold_for(&device.id));
+                crate::diag::DiagDevice {
+                    id: device.id.clone(),
+                    name: device.name.get(lang).to_string(),
+                    vidpid: device.vidpid.clone(),
+                    kind: device.device_type.clone(),
+                    conn: device.conn.clone(),
+                    provider: device.provider.clone(),
+                    battery: device.battery,
+                    power: state.as_str().to_string(),
+                    hidden: device.hidden,
+                }
+            })
+            .collect();
+        // The domain store has no HID enumerator; the Tauri snapshot command
+        // fills the live interface count, while this cached snapshot (embedded
+        // in the UI state) reports the same schema with interfaces=0.
+        Ok(crate::diag::snapshot_report(&devices, 0, None, 0).text)
     }
 
     pub fn export_log(&mut self) -> Result<PathBuf, VovError> {

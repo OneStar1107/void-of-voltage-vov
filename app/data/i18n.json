@@ -216,7 +216,7 @@
     "logTitle": "最近日志",
     "logEmpty": "还没有日志",
     "logExport": "导出日志",
-    "wizTitle": "读不到电量？自己适配",
+    "wizTitle": "读不到电量？手动适配",
     "wizSub": "三条路任选一条，适配后和设备一样显示。做到哪一步都会记住。",
     "wizStep1": "选设备",
     "wizStep2": "选方式",
@@ -530,7 +530,7 @@
     "logTitle": "Recent log",
     "logEmpty": "No log entries yet",
     "logExport": "Export log",
-    "wizTitle": "Can’t read it? Adapt it yourself",
+    "wizTitle": "Can’t read it? Manual adaptation",
     "wizSub": "Pick one route. It shows up like any other device afterwards. Every step is remembered.",
     "wizStep1": "Choose device",
     "wizStep2": "Choose route",
@@ -1487,8 +1487,8 @@
       "en": "Export log"
     },
     "wizTitle": {
-      "zh": "读不到电量？自己适配",
-      "en": "Can’t read it? Adapt it yourself"
+      "zh": "读不到电量？手动适配",
+      "en": "Can’t read it? Manual adaptation"
     },
     "wizSub": {
       "zh": "三条路任选一条，适配后和设备一样显示。做到哪一步都会记住。",

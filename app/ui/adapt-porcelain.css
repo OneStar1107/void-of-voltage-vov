@@ -89,3 +89,17 @@ input:focus, select:focus, textarea:focus { border-color: var(--ink); }
 .status.bad { color: var(--red); }
 @media (max-width: 780px) { .wrap { grid-template-columns: 128px minmax(0, 1fr); } .doc { padding: 16px 18px 36px; } .brand > span { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+/* compact adapt window (2/3 size) */
+@media (max-width: 760px) {
+  .doc { padding: 14px 16px 30px; }
+  textarea { min-height: 110px; }
+}
+@media (max-width: 700px) {
+  .wrap { grid-template-columns: 108px minmax(0, 1fr); }
+  .grid2 { grid-template-columns: 1fr; }
+}
+
+/* step labels never wrap to an orphan last character */
+.steps a,#steps a,.steps span,.idxrail a,.idxrail a span,#marginNav a,#marginNav a span,.margin a,.margin a span{white-space:nowrap!important}
+@media (max-width:760px){.idxrail a span,.idxrail a b{white-space:nowrap!important}}

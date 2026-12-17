@@ -3712,11 +3712,25 @@ pub fn scan() -> Scan {
         let conn = crate::hidpp_io::connection(endpoint.mode);
         match crate::hidpp_io::converse(&mut driver, long, short, 700) {
             Ok(reading) => {
-                let product = if long.product.is_empty() {
-                    "Logitech".to_string()
-                } else {
-                    long.product.clone()
-                };
+                // Behind a receiver Windows only names the dongle ("USB Receiver").
+                // HID++ 0x0005 names the paired device itself, so the panel and the
+                // taskbar chip show the mouse/keyboard that is actually reporting.
+                let product = driver
+                    .device_name()
+                    .map(str::to_string)
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| {
+                        if long.product.is_empty() {
+                            "Logitech".to_string()
+                        } else {
+                            long.product.clone()
+                        }
+                    });
+                let kind = match driver.device_kind() {
+                    Some(kind) => kind,
+                    None => kind_from_collection(long.usage_page, long.usage, &long.product),
+                }
+                .to_string();
                 devices.push(Candidate {
                     id,
                     vidpid: long.vidpid(),
@@ -3725,7 +3739,7 @@ pub fn scan() -> Scan {
                     name_en: product,
                     instance: long.key.clone(),
                     protocol: hidpp::ID.to_string(),
-                    kind: kind_from_collection(long.usage_page, long.usage, &long.product).to_string(),
+                    kind,
                     model_key: None,
                     conn: conn.to_string(),
                     battery: Some(reading.battery as i32),
@@ -3873,6 +3887,65 @@ pub fn scan() -> Scan {
     }
 
     scan_lap!("standard-hid");
+    // Xiaomi Gaming Mouse 2 (2717:5110 wired / 2717:5111 2.4G receiver): vendor FFEF Feature 0x05.
+    // Xiaomi Mi Mouse 4 Pro (2717:50FC 2.4G receiver): MI_02 FF03:0000, 33-byte unnumbered
+    // Input/Output (32-byte payload + Windows Report-ID 0 slot).
+    for info in &collections {
+        let mouse4pro = vov_core::protocols::xiaomi::mouse4pro_is_candidate(
+            info.vid,
+            info.pid,
+            info.usage_page,
+            info.usage,
+            hid::interface_number(&info.path),
+            info.input_len,
+            info.output_len,
+            &info.input_report_ids,
+            &info.output_report_ids,
+        );
+        let gaming2 = info.vid == vov_core::protocols::xiaomi::VID
+            && vov_core::protocols::xiaomi::is_gaming2(info.pid)
+            && info.usage_page == vov_core::protocols::xiaomi::PAGE
+            && (info.usage == 0x0001 || info.usage == 0x0000)
+            && info.feature_len >= 64;
+        if !mouse4pro && !gaming2 { continue; }
+        let vidpid = info.vidpid();
+        if devices.iter().any(|device| device.vidpid == vidpid && device.connected) { continue; }
+        let id = format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage);
+        let product = if info.product.is_empty() {
+            if mouse4pro { vov_core::protocols::xiaomi::NAME_EN_MOUSE4PRO.to_string() } else { vov_core::protocols::xiaomi::NAME_EN.to_string() }
+        } else {
+            info.product.clone()
+        };
+        let (name_zh, name_en) = if mouse4pro {
+            (vov_core::protocols::xiaomi::NAME_ZH_MOUSE4PRO.to_string(), vov_core::protocols::xiaomi::NAME_EN_MOUSE4PRO.to_string())
+        } else {
+            (vov_core::protocols::xiaomi::NAME_ZH.to_string(), vov_core::protocols::xiaomi::NAME_EN.to_string())
+        };
+        let conn = if mouse4pro || info.pid == vov_core::protocols::xiaomi::PID_GAMING2_RF { "rf" } else { "usb" };
+        let reading = if mouse4pro { crate::xiaomi_io::query_mouse4pro(info) } else { crate::xiaomi_io::query_gaming2(info) };
+        let recognised = if mouse4pro { "Xiaomi Mi Mouse 4 Pro" } else { "Xiaomi Gaming Mouse 2" };
+        match reading {
+            Ok(reading) => devices.push(Candidate {
+                id, vidpid: vidpid.clone(), product: product.clone(), name_zh, name_en,
+                instance: info.key.clone(), protocol: vov_core::protocols::xiaomi::ID.to_string(), kind: "mouse".to_string(),
+                model_key: None, conn: conn.to_string(), battery: Some(reading.battery as i32), charge_flag: reading.charging,
+                trust: "documented".to_string(), connected: true, sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64), note: reading.note,
+            }),
+            Err(error) => {
+                errors.push(format!("{} {}: {error}", vidpid, info.label()));
+                if !devices.iter().any(|device| device.vidpid == vidpid) {
+                    devices.push(Candidate {
+                        id, vidpid: vidpid.clone(), product: product.clone(), name_zh, name_en,
+                        instance: info.key.clone(), protocol: "xiaomi-unread".to_string(), kind: "mouse".to_string(),
+                        model_key: None, conn: conn.to_string(), battery: None, charge_flag: None, trust: "documented".to_string(), connected: true,
+                        sampled_at_ms: None, note: format!("{recognised} recognised; battery read failed: {error}"),
+                    });
+                }
+            }
+        }
+        break;
+    }
+
     // 3.55 CompX 17-byte protocol (exact VID:PID table in app/data/compx.json).
     //     Read-only query 08 04, answer 08/09 04 + level at byte 6 + charge flag.
     for entry in vov_core::protocols::compx::devices() {
@@ -4004,6 +4077,52 @@ pub fn scan() -> Scan {
                 Err(error) => errors.push(format!("evision {}: {error}", info.label())),
             }
         }
+    }
+
+    // 3.56b Xiaomi MK84 keyboard (official web G-HUB route K001): EVision
+    // controller 320F:00AA/00AB, vendor FF1C:0092, Report ID 4, 63/31-byte
+    // payload, read-only 00 00 16 battery query. Not hardware-verified.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || !vov_core::protocols::xiaomi_kbd::is_candidate(
+                info.vid, info.pid, info.usage_page, info.usage,
+                info.input_len, info.output_len,
+                &info.input_report_ids, &info.output_report_ids,
+            )
+        { continue; }
+        let vidpid = info.vidpid();
+        if devices.iter().any(|device| device.vidpid == vidpid && device.connected) { continue; }
+        let id = format!("hid-{:04x}-{:04x}-{:04x}-{}", info.vid, info.pid, info.usage_page, info.usage);
+        let product = if info.product.is_empty() { vov_core::protocols::xiaomi_kbd::NAME_EN.to_string() } else { info.product.clone() };
+        let name_zh = vov_core::protocols::xiaomi_kbd::NAME_ZH.to_string();
+        let name_en = vov_core::protocols::xiaomi_kbd::NAME_EN.to_string();
+        match crate::xiaomi_io::query_mk84(info) {
+            Ok(reading) => {
+                devices.push(Candidate {
+                    id, vidpid: vidpid.clone(), product, name_zh, name_en,
+                    instance: info.key.clone(), protocol: vov_core::protocols::xiaomi_kbd::ID.to_string(),
+                    kind: "keyboard".to_string(), model_key: None, conn: "usb".to_string(),
+                    battery: Some(reading.battery as i32), charge_flag: reading.charging,
+                    trust: "documented".to_string(), connected: true,
+                    sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64), note: reading.note,
+                });
+                consumed.insert(info.path.clone());
+                break;
+            }
+            Err(error) => {
+                errors.push(format!("{} {}: {error}", vidpid, info.label()));
+                if !devices.iter().any(|device| device.vidpid == vidpid) {
+                    devices.push(Candidate {
+                        id, vidpid: vidpid.clone(), product, name_zh, name_en,
+                        instance: info.key.clone(), protocol: "xiaomi-mk84-unread".to_string(),
+                        kind: "keyboard".to_string(), model_key: None, conn: "usb".to_string(),
+                        battery: None, charge_flag: None, trust: "documented".to_string(), connected: true,
+                        sampled_at_ms: None, note: format!("Xiaomi MK84 recognised; battery read failed: {error}"),
+                    });
+                }
+            }
+        }
+        break;
     }
 
     // 3.57 Airoha RACE GET_BATTERY (Angry Miao Infinity .100R2, vendor-bundle

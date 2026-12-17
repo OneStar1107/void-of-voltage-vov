@@ -522,17 +522,13 @@
   /* How many items fit a band of "width" CSS px. Pure: the same arguments give
      the same answer everywhere, and it reads no window state — the caller owns
      the width.
-     The taskbar shows at most four devices, in every skin and on both sides —
-     the same ceiling the desktop widget draws, so the two surfaces never
-     disagree about how many devices a desk has. That is a product decision, not
-     a width one, so it is enforced here as a hard ceiling before the width loop
-     gets a say. Four AURORA capsules are 4 * 112 + 3 * 6 + 12 = 478 CSS px; the
-     right strip still reserves 420 (WIDTH_RIGHT_DIP in band_host.rs), so that
-     side draws three until the host widens it. The loop below still drops a
-     plate that does not fit at the
-     measured width, so the cap is a ceiling, never a promise to draw four
-     overlapping chips. */
-  var DEVICE_CAP = 4;
+     The taskbar shows up to six devices, in every skin and on both sides. The
+     ceiling keeps the row from crowding the tray on very busy desks; the loop
+     below still drops plates that do not fit the measured width, so the cap is
+     a ceiling, never a promise to draw six overlapping chips. Four AURORA
+     capsules are 4 * 112 + 3 * 6 + 12 = 478 CSS px and the right strip reserves
+     up to 480 (WIDTH_RIGHT_DIP in band_host.rs), clamped to the free area. */
+  var DEVICE_CAP = 6;
   function slotLimit(count, form, skin, width, side) {
     if (!count) return 0;
     var item = slot(form, skin);

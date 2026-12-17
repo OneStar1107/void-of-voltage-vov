@@ -1024,11 +1024,8 @@
     }
     h += '<span class="msg" data-msg="rename" role="status"></span>' +
       '<span class="msg" data-msg="surface" role="status"></span>';
-    h += '<div class="cta"><div class="ct"><b>' + esc(T('noBatteryCta')) + '</b></div>' +
-      button('wizard', null, T('ctxWizard'), 'solid') + button('adapt-ai', null, 'AI 适配助手', '') + '</div>';
-    h += cl(lab('devDetected'),
-      button('rescan', null, T('rescan')) + mini(T('devicesN', { n: RP.visible().length })),
-      { msg: 'rescan' });
+    h += '<div class="cta"><div class="ct"><b>' + esc(T('noBatteryCta')) + '</b><span class="msg" data-msg="rescan" role="status"></span></div>' +
+      button('rescan', null, '重新扫描', '') + button('adapt-hub', null, '新设备适配…', 'solid') + button('wizard', null, '手动抓包 / 估算', '') + '</div>';
     h += '</div></section>';
     return h;
   }
@@ -2148,13 +2145,23 @@
     if (key === 'threshold' || key === 'refreshMin') { commit(key, value, key); render(); return; }
     commit(key, value, key);
   }
+  var rescanClearTimer = 0;
+  function scheduleRescanClear() {
+    if (rescanClearTimer) clearTimeout(rescanClearTimer);
+    rescanClearTimer = setTimeout(function () {
+      rescanClearTimer = 0;
+      setMsg('rescan', '', '');
+    }, 3000);
+  }
   function doRescan() {
     setMsg('rescan', T('scanRunning', { n: 0 }), '');
     wizScanOnce().then(function () {
       var found = (WIZ.scan && WIZ.scan.devices) ? WIZ.scan.devices.length : 0;
       setMsg('rescan', found ? T('wizScanFound', { n: found }) : T('wizScanNone'), found ? 'ok' : 'bad');
+      scheduleRescanClear();
     }, function (error) {
       setMsg('rescan', T('wizScanFail', { reason: errText(error) }), 'bad', 'rescan');
+      scheduleRescanClear();
     });
   }
   function doWizard() {
@@ -2434,6 +2441,7 @@
         break;
       case 'wizard': doWizard(); break;
       case 'adapt-ai': RP.showAdapt(); break;
+      case 'adapt-hub': if (window.VOVHelp && VOVHelp.adaptHub) VOVHelp.adaptHub.open(); else RP.showAdapt(); break;
       case 'wizClose': closeWizard(); break;
       case 'wizNext': wizMove(1); break;
       case 'wizBack': wizMove(-1); break;

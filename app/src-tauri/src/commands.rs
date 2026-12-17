@@ -3,6 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
+use vov_core::diag::{DiagHints, DiagSession, TicketRecord, TicketResult};
 use vov_core::{HistoryPoint, Lang, Snapshot, StateStore};
 
 use crate::AppState;
@@ -518,12 +519,81 @@ pub fn vov_log_text(state: State<'_, AppState>, lang: Option<String>) -> CmdResu
     Ok(store.log_text_lang(Lang::parse(lang.as_deref().unwrap_or("zh"))))
 }
 
+/// Legacy diagnostic text command kept as an alias of the unified snapshot.
 #[tauri::command]
 pub fn vov_diag_text(state: State<'_, AppState>) -> CmdResult<String> {
-    let store = lock(&state)?;
-    store
-        .diag_text()
+    crate::diag::snapshot(&state, None)
+        .map(|session| session.report)
         .map_err(|error| format!("E_DIAG: {error}"))
+}
+
+#[tauri::command]
+pub fn vov_diag_snapshot(
+    state: State<'_, AppState>,
+    hints: Option<DiagHints>,
+) -> CmdResult<DiagSession> {
+    crate::diag::snapshot(&state, hints)
+}
+
+#[tauri::command]
+pub fn vov_diag_begin(
+    state: State<'_, AppState>,
+    hints: Option<DiagHints>,
+) -> CmdResult<DiagSession> {
+    crate::diag::begin(&state, hints)
+}
+
+#[tauri::command]
+pub fn vov_diag_stage(
+    state: State<'_, AppState>,
+    session_id: String,
+    stage: String,
+    skipped: bool,
+    ref_pct: Option<u8>,
+) -> CmdResult<DiagSession> {
+    crate::diag::stage(&state, &session_id, &stage, skipped, ref_pct)
+}
+
+#[tauri::command]
+pub fn vov_diag_finish(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> CmdResult<DiagSession> {
+    crate::diag::finish(&state, &session_id)
+}
+
+#[tauri::command]
+pub fn vov_diag_cancel(session_id: String) -> CmdResult<()> {
+    crate::diag::cancel(&session_id)
+}
+
+#[tauri::command]
+pub fn vov_diag_save(
+    state: State<'_, AppState>,
+    text: String,
+    file_name: String,
+) -> CmdResult<String> {
+    crate::diag::save(&state, &text, &file_name)
+}
+
+#[tauri::command]
+pub fn vov_ticket_record(
+    state: State<'_, AppState>,
+    kind: String,
+    title: String,
+    channel: String,
+) -> CmdResult<TicketResult> {
+    crate::tickets::record(&state, &kind, &title, &channel)
+}
+
+#[tauri::command]
+pub fn vov_ticket_records(state: State<'_, AppState>) -> CmdResult<Vec<TicketRecord>> {
+    crate::tickets::records(&state)
+}
+
+#[tauri::command]
+pub fn vov_ticket_open(url: String) -> CmdResult<()> {
+    crate::tickets::open(&url)
 }
 
 #[tauri::command]

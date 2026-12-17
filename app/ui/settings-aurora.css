@@ -1249,3 +1249,28 @@ html.reduce .vovwiz .wstep { transition: none; }
 .aop-range::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: var(--line2); }
 .aop-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: #fff; border: 1px solid var(--line2); box-shadow: 0 2px 5px rgba(29, 29, 31, .18); }
 .aop-val { flex: 0 0 40px; text-align: right; font: 500 12px/1 var(--mono); color: var(--mut); font-variant-numeric: tabular-nums; }
+
+/* CTA row wrap fix: label on its own line, buttons wrap beside rescan message */
+.cta{flex-wrap:wrap;row-gap:8px}
+.cta .ct{flex:1 0 100%;min-width:0}
+.cta .msg,.cta .note,.cta [data-msg]{flex-basis:100%;min-width:0}
+
+/* CTA buttons right aligned + rescan message placement */
+.cta{justify-content:flex-end}
+.cta .ct{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.cta .ct .msg,.cta .ct [data-msg]{flex:0 1 auto;min-width:0;text-align:right;font-size:11.5px}
+
+/* CTA final: title+status left column, buttons right on same row */
+.cta{flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;gap:10px!important}
+.cta .ct{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;gap:2px!important;flex:1 1 auto!important;min-width:0!important}
+.cta .ct .msg,.cta .ct [data-msg]{flex:0 1 auto!important;text-align:left!important;min-width:0!important}
+.cta .ct + .btn{margin-left:auto!important}
+
+/* CTA final: heading + rescan status inline on the left, buttons right aligned */
+.cta .ct{flex-direction:row!important;align-items:center!important;gap:8px!important}
+.cta .ct .msg,.cta .ct [data-msg]{text-align:left!important;flex:0 1 auto!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+
+.cta .ct{justify-content:flex-start!important}
+
+/* CTA buttons exact same height */
+.cta .btn,.cta button{height:30px!important;min-height:30px!important;padding-top:0!important;padding-bottom:0!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;line-height:1!important}

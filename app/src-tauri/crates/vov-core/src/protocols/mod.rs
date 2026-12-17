@@ -238,3 +238,6 @@ pub fn parse_hex(text: &str) -> Result<Vec<u8>, Error> {
     }
     Ok(bytes)
 }
+
+pub mod xiaomi;
+pub mod xiaomi_kbd;

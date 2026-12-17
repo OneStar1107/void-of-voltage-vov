@@ -60,7 +60,7 @@ use vov_core::Snapshot;
 /// is written down in docs/taskbar-band-contract.md.
 pub(crate) const HEIGHT_DIP: f64 = 32.0;
 /// The right-hand strip is sized for four plates (device cap 4).
-pub(crate) const WIDTH_RIGHT_DIP: f64 = 420.0;
+pub(crate) const WIDTH_RIGHT_DIP: f64 = 480.0;
 pub(crate) const WIDTH_LEFT_DIP: f64 = 543.0;
 /// Distance between the taskbar's own edges and its content strip, in DIPs.
 pub(crate) const TASKBAR_INSET_DIP: f64 = 8.0;

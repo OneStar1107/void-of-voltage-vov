@@ -5,6 +5,7 @@ mod autostart;
 mod band_host;
 mod boot;
 mod commands;
+mod diag;
 mod dock;
 mod displays;
 mod elevation;
@@ -23,6 +24,7 @@ mod tooltip;
 mod panel;
 mod pet;
 mod taskbar;
+mod tickets;
 mod crashlog;
 mod hangguard;
 mod uiop;
@@ -639,6 +641,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::vov_history,
             commands::vov_log_text,
             commands::vov_diag_text,
+            commands::vov_diag_snapshot,
+            commands::vov_diag_begin,
+            commands::vov_diag_stage,
+            commands::vov_diag_finish,
+            commands::vov_diag_cancel,
+            commands::vov_diag_save,
+            commands::vov_ticket_record,
+            commands::vov_ticket_records,
+            commands::vov_ticket_open,
             commands::vov_export_log,
                     commands::vov_panel_focus_target,
             commands::vov_panel_hide,

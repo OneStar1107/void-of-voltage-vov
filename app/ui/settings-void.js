@@ -1127,7 +1127,7 @@
 
     var num = unknown
       ? '<div class="dnum unk"><span class="dash" aria-hidden="true">\u2014</span>' +
-        '<button type="button" class="adapt" data-act="wizard" data-v="' + esc(device.id) + '">' +
+        '<button type="button" class="adapt" data-act="adapt-hub" data-v="' + esc(device.id) + '" onclick="event.stopPropagation();if(window.VOVHelp&&window.VOVHelp.adaptHub){window.VOVHelp.adaptHub.open();}else if(window.RP){window.RP.showAdapt();}">' +
         esc(t('adaptNow')) + '</button></div>'
       : '<div class="dnum">' + (state === 'charging' ? bolt() : '') + esc(pctOf(device)) + (state === 'wired' ? '' : '<i>%</i>') + '</div>';
 
@@ -1159,9 +1159,10 @@
         ? '<div class="dgrp">' + esc(t('devAsleep', { n: asleep.length })) + '</div>' +
           asleep.map(function (device) { return deviceRow(device, false); }).join('')
         : '') +
-      '<div class="cta"><div class="ct"><b>' + esc(t('noBatteryCta')) + '</b></div>' +
-      '<button type="button" class="btn solid" data-act="wizard">' + esc(t('ctxWizard')) + '</button>' +
-      '<button type="button" class="btn" data-act="adapt-ai">' + esc(L('AI 适配助手', 'AI adapter')) + '</button>' +
+      '<div class="cta"><div class="ct"><b>' + esc(t('noBatteryCta')) + '</b>' + msgHtml('rescan') + '</div>' +
+      '<button type="button" class="btn" data-act="rescan">' + esc(L('重新扫描', 'Rescan')) + '</button>' +
+      '<button type="button" class="btn solid" data-act="adapt-hub" onclick="event.stopPropagation();if(window.VOVHelp&&window.VOVHelp.adaptHub){window.VOVHelp.adaptHub.open();}else if(window.RP){window.RP.showAdapt();}">' + esc(L('新设备适配…', 'New device setup…')) + '</button>' +
+      '<button type="button" class="btn" data-act="wizard">' + esc(L('手动抓包 / 估算', 'Manual capture / estimate')) + '</button>' +
       '</div></div>';
 
     var hiddenBlock = '';
@@ -1174,10 +1175,6 @@
       secHead('01', 'navDevices', 'DEVICES / F17') +
       '<p class="sub">' + esc(t('devicesN', { n: RP.devices.length })) + '</p>' +
       list + hiddenBlock +
-      grp(L('检测', 'Discovery'),
-        row(t('devDetected'),
-          '<button type="button" class="btn" data-act="rescan">' + esc(t('rescan')) + '</button>' +
-          msgHtml('rescan'))) +
       '</section>';
   }
 
@@ -1883,6 +1880,15 @@
     }
   }
 
+  var rescanClearTimer = 0;
+  function scheduleRescanClear() {
+    if (rescanClearTimer) clearTimeout(rescanClearTimer);
+    rescanClearTimer = setTimeout(function () {
+      rescanClearTimer = 0;
+      setMsg('rescan', '', '');
+      render();
+    }, 3000);
+  }
   function doRescan() {
     setMsg('rescan', t('scanRunning', { n: 0 }), '');
     render();
@@ -1890,9 +1896,11 @@
       var found = (WIZ.scan && WIZ.scan.devices) ? WIZ.scan.devices.length : 0;
       setMsg('rescan', found ? t('wizScanFound', { n: found }) : t('wizScanNone'), found ? 'ok' : 'warn');
       render();
+      scheduleRescanClear();
     }).catch(function (error) {
       setMsg('rescan', t('wizScanFail', { reason: errText(error) }), 'err', 'rescan');
       render();
+      scheduleRescanClear();
     });
   }
 
@@ -2160,6 +2168,10 @@
         break;
       case 'adapt-ai':
         RP.showAdapt();
+        break;
+      case 'adapt-hub':
+        if (window.VOVHelp && VOVHelp.adaptHub) VOVHelp.adaptHub.open();
+        else RP.showAdapt();
         break;
       case 'wizClose':
         closeWizard();

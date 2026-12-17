@@ -7,6 +7,10 @@
 <title>VOV · AI 适配助手 · VOID</title>
 <link rel="stylesheet" href="adapt-void.css">
 <link rel="stylesheet" href="scroll-void.css">
+<link rel="stylesheet" href="diag-ui.css">
+<link rel="stylesheet" href="ticket-ui.css">
+<script src="diag-ui.js" defer></script>
+<script src="ticket-ui.js" defer></script>
 <script src="adapt.js" defer></script>
 </head>
 <body data-skin="void">
@@ -77,7 +81,7 @@
         <span class="hint" id="testHint"></span>
         <button type="button" class="btn" id="testRule">校验并实测</button>
         <button type="button" class="btn solid" id="saveRule">保存规则</button>
-        <button type="button" class="btn" id="shareRule" disabled>提交给 VOV</button>
+        <button type="button" class="btn" id="shareRule" disabled>提交适配工单</button>
         <button type="button" class="btn" id="copyRulePackage" disabled>复制提交包</button>
       </div>
       <div id="testResult" class="result" role="status" aria-live="polite"></div>

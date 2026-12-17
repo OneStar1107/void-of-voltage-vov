@@ -76,3 +76,54 @@
 7. 设置 06 页可关闭启动更新检查；设置 08 页的版本、内存、CPU 读数与系统观察一致。
 
 判定只有三档：**通过 / 不通过 / 不覆盖**；上面「本轮未重拍 / 未验证」的项目属于不覆盖，不代表通过。
+
+## 2026-12-17 · 诊断与工单（T1–T5）
+
+工作区基于 0.12.4（未改版本号、未 commit/push）。
+
+### 自动检查
+
+| 检查 | 结果 |
+| --- | --- |
+| `node --check`（diag-ui.js / ticket-ui.js / help-launch.js / adapt.js） | 通过 |
+| `node tools/linkage-check.mjs` | 26 checks, 26 passed, 0 failed |
+| `cargo test --workspace`（TMP/TEMP 指向 E: 盘） | 全绿：vov-core 687+39、vov-band 36、vov-hid 148+168+3+3+7、应用库 148（含 diag/tickets/adapt）均为 0 failed |
+| `cargo build`（debug） | 通过（既有项目告警不变） |
+
+### 已做的集成核对
+
+- 三套皮肤设置页均加载 diag-ui / ticket-ui / help-launch；未写 `git commit`。
+- 审核并修复：引导流程只由 `vov_diag_finish` 追加一次 finish 阶段；记录官方电量参考值改为标注 baseline 事件，不再追加第二条 baseline。
+
+### 未验证 / 待真机
+
+- 未在本机真实 Tauri 桌面里点完整诊断状态机与工单三分支（本机已有运行中的旧 VOV、C 盘剩余 0 字节；链接需 TMP/TEMP 指向 E: 盘）。
+- 诊断 UI 的完整引导 E2E 未跑；工单 UI 只做了 headless Chrome + mock 运行时 57/57 项自测。
+- 三皮肤真实截图、高 DPI、屏幕阅读器、真实打开 GitHub/邮件未验证。
+- 罗技 G502 真机仍未验证（前一轮工作区改动保留）。
+## 2026-12-17 · 0.12.5 小米外设扩展
+
+### 自动检查
+
+| 检查 | 结果 |
+| --- | --- |
+| `node tools/version-guard.mjs` | 5 checks, 5 passed, 0 failed（0.12.4 → 0.12.5，只动补丁段） |
+| `node tools/linkage-check.mjs` | 26 checks, 26 passed, 0 failed |
+| `cargo test --workspace`（TEMP/TMP 指向 E: 盘） | 全绿：vov-core 702+39、vov-band 36、vov-hid 169+3+3+7、应用库 148，共 1107 条，0 failed |
+| `cargo build --release`（TEMP/TMP 指向 E: 盘） | 通过（2m26s，target/release/vov.exe 15,751,168 字节） |
+
+### 小米外设
+
+- **Xiaomi Mi Mouse 4 Pro**（2717:50FC, MI_02, FF03:0000, 32 字节无编号报告 + Windows Report-ID 0 槽 = 33 字节）：新增 `query_mouse4pro`、`parse_battery4pro`、`mouse4pro_is_candidate` 与扫描接入；只在严格命中 VID/PID、MI_02、FF03:0000、in/out 长度 33、报告 ID 仅 0 时打开设备。协议依据 `.local/repos/myfinder-device-battery/engine/providers/xiaomi_mouse.py`（PR #91）。纯 `vov-core` 单测 7 条（含 level 1..100 全量、level 0/超范围、回显、错误前缀/非零报告 ID 拒绝、错误 collection 不打开设备）。
+- **Xiaomi Gaming Mouse 2 有线前缀修正**：2026-12-17 抓取的官方 web G-HUB 脚本按 productId 传前缀：2717:5110（有线）→ payload[0]=0x00，2717:5111（2.4G）→ payload[0]=0x01；回复 byte1 同前缀。`feature_request(pid)` / `parse_reply(pid, reply)` 现在按 pid 生成并严格匹配对应前缀（此前固定 0x01，可能拒收有线回复）。
+- **Xiaomi MK84 键盘**（320F:00AA / 00AB, FF1C:0092, Report ID 4, payload 63/31 字节）：新增 `xiaomi_kbd` 模块、`query_mk84` 与 scan 接入。查询 `00 00 16` 补零后末字节校验（官方 `calculateChecksum`，本帧 0xE6）；回复 payload[2]=0x16、payload[4]=chargeState（2 充电，0/1 未充电）、payload[5]=batteryLevel（1..100）。协议依据官方 web G-HUB bundle 静态取证（`Tf={model:"K001",name:"Xiaomi MK84"}`、WebHID filter `320F:00AA/00AB FF1C:0092`、class 包长 63/31、`processStandardReport` case 22）。
+- **品牌表回归修复**：工作区里 `app/data/brands.json` 被按当时只有 77 个品牌的 `design/prototypes/core.js` 重新生成，丢掉了 0.12.2 追加的 56 个品牌（apple、beats、aula、xiaomi 等），导致 `extended_matrix` 报 `aula-a7pro-24g -> unknown brand aula`。已把这 56 个品牌补回 `core.js` 的 `BRANDS` 源表并重新 `node tools/extract-data.mjs`，`brands.json` 恢复 133 个品牌且与 HEAD 一致。
+
+### 未验证 / 待真机
+
+- 本机没有小米电竞鼠标 2、Mi Mouse 4 Pro、MK84：三条小米读取路径都只有合成字节单测，未做真机读取。
+- Mi Mouse 4 Pro：Windows 真机的 33 字节 WriteFile/ReadFile 时序待硬件确认；协议不报告充电状态（`charging = None`）；未做 USB physical parent 校验（`hid::DeviceInfo` 不暴露该字段）；Windows 未提供报告 caps 时按无编号放行。
+- Xiaomi Gaming Mouse 2 有线的 0x00 前缀依据官方 G-HUB 静态脚本修正，尚未在有线真机复测（0.12.4 时期的实现对 5110 也发 0x01）。
+- MK84：商业名与 320F VID（EVision 通用控制器）来自官方 G-HUB 路由 `name:"Xiaomi MK84"`，无独立零售页交叉印证；Windows 报告长度、充电状态语义、离线 0% 行为未真机验证。
+- 本轮调研过、但无公开协议字节未接入（需真实设备抓包或 AI 适配助手诊断报告逐款适配）：小米无线鼠标 Lite 2/3（2717:503A）、小米键鼠套装 2/3（2717:5055 / 50D2）、小米机械键盘 MK71 Pro、Xiaomi Mouse X1、小米/Redmi Buds 系列（经典蓝牙 RFCOMM 0xFD2D + SAFER+ 或私有 BLE GATT / Fast Pair 广播，VOV 没有对应传输层）。
+- 标准 BLE Battery Service `0x180F/0x2A19` 在 VOV 已有通用读取路径，不重复新增；但 `bt.rs` 的 `keep_node` 要求有 PnP 电量 / HOGP 0x1812 / Xbox，且入口只枚举 `BTHLE\`，纯 BLE 音频设备（只有 0x180F）不会进入候选——本轮未改这条通用入口。

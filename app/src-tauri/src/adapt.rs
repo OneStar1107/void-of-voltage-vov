@@ -20,8 +20,8 @@ use vov_hid::adapter as rule_runner;
 use crate::AppState;
 
 pub(crate) const ADAPT_LABEL: &str = "adapt";
-const ADAPT_WIDTH: f64 = 980.0;
-const ADAPT_HEIGHT: f64 = 760.0;
+const ADAPT_WIDTH: f64 = 820.0;
+const ADAPT_HEIGHT: f64 = 590.0;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -164,117 +164,24 @@ fn render_diagnostics(
     model: &str,
     connection: &str,
 ) -> String {
-    let mut out = String::new();
-    out.push_str("#VOV-DIAG v1\n");
-    out.push_str(&format!(
-        "app=VOV {} os=windows time={}\n",
-        snapshot.app.version,
-        chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
-    ));
-    out.push_str(&format!(
-        "target: brand=\"{}\" model=\"{}\" link=\"{}\" vidpid=\"{}\"\n",
-        clean_field(brand),
-        clean_field(model),
-        clean_field(connection),
-        clean_field(vidpid)
-    ));
-
-    out.push_str("\n== HID collections (live metadata, passive only) ==\n");
-    let mut found_any = false;
-    let upper = vidpid.to_ascii_uppercase();
-    for info in collections {
-        if !upper.is_empty() && info.vidpid() != upper {
-            continue;
-        }
-        found_any = true;
-        let input_ids = info
-            .input_report_ids
-            .iter()
-            .map(|id| format!("{id:02X}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        let output_ids = info
-            .output_report_ids
-            .iter()
-            .map(|id| format!("{id:02X}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        let interface = vov_hid::hid::interface_number(&info.path)
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "-".to_string());
-        out.push_str(&format!(
-            "key={} vidpid={} product=\"{}\" interface={} usage_page={} usage={} input_len={} output_len={} feature_len={} input_ids=[{}] output_ids=[{}]\n",
-            rule_runner::collection_id(info),
-            info.vidpid(),
-            clean_field(&info.product),
-            interface,
-            hex16(info.usage_page),
-            hex16(info.usage),
-            info.input_len,
-            info.output_len,
-            info.feature_len,
-            input_ids,
-            output_ids
-        ));
-    }
-    if !found_any {
-        out.push_str("(no HID collection currently exposed for this vidpid)\n");
-    }
-
-    out.push_str("\n== VOV cached device table rows (last scan, no new I/O) ==\n");
-    let mut found_row = false;
-    for view in &snapshot.devices {
-        let d = &view.device;
-        if !upper.is_empty() && !d.vidpid.eq_ignore_ascii_case(&upper) {
-            continue;
-        }
-        found_row = true;
-        out.push_str(&format!(
-            "id={} name=\"{}\" brand={} type={} conn={} protocol=\"{}\" state={} battery={:?} power={:?}\n",
-            d.id,
-            clean_field(&d.name.zh),
-            d.brand,
-            d.device_type,
-            d.conn,
-            clean_field(&d.provider),
-            view.state_key,
-            d.battery,
-            d.power
-        ));
-    }
-    if !found_row {
-        out.push_str("(no cached row in VOV's device table for this vidpid; refresh VOV once while the device is connected if you need the last reading)\n");
-    }
-
-    out.push_str("\n== Adapter rules matching a live HID collection ==\n");
-    let rules = rule_runner::load_rules();
-    let mut matched_rule = false;
-    for rule in &rules {
-        let mut matched = false;
-        for info in collections {
-            if !upper.is_empty() && info.vidpid() != upper {
-                continue;
-            }
-            if rule_runner::rule_matches_info(rule, info) {
-                matched = true;
-                break;
-            }
-        }
-        if matched {
-            matched_rule = true;
-            out.push_str(&format!(
-                "rule.id={} name=\"{}\" io={} verified={}\n",
-                rule.id,
-                clean_field(&rule.name),
-                rule.io,
-                rule.verified
-            ));
-        }
-    }
-    if !matched_rule {
-        out.push_str("(none)\n");
-    }
-    out
+    let devices = crate::diag::devices_from_snapshot(snapshot);
+    let upper = vidpid.trim().to_ascii_uppercase();
+    let kind = devices
+        .iter()
+        .find(|device| {
+            !device.hidden && (upper.is_empty() || device.vidpid.eq_ignore_ascii_case(&upper))
+        })
+        .map(|device| device.kind.clone());
+    let hints = vov_core::diag::DiagHints {
+        brand: Some(brand.to_string()),
+        model: Some(model.to_string()),
+        conn: Some(connection.to_string()),
+        kind,
+    };
+    // The report is built by the same pure generator as the diagnostics
+    // panel: cached device rows only, plus HID metadata count. No device I/O,
+    // no raw interface paths, keys or product strings are emitted.
+    crate::diag::render_snapshot(&devices, collections.len(), Some(&hints), 0).text
 }
 
 fn parse_vidpid_pair(vidpid: &str) -> Option<(u16, u16)> {
@@ -602,11 +509,30 @@ pub struct AdaptShareOutcome {
     pub json: String,
     pub issue_url: String,
     pub needs_paste: bool,
+    pub ref_id: Option<String>,
 }
 
 /// Build a de-identified submission package from tested rule text. Only the
 /// declarative rule objects + the device labels the user typed + app version
 /// are included: no paths, user names, serial numbers or other devices.
+const ISSUE_URL_MAX_BYTES: usize = 6000;
+const ADAPT_ISSUE_LABEL: &str = "adapter-submission";
+
+fn issue_url_for(title: &str, body: &str) -> Result<String, String> {
+    let mut url = tauri::Url::parse(crate::tickets::ISSUE_NEW_URL)
+        .map_err(|error| error.to_string())?;
+    url.query_pairs_mut()
+        .append_pair("title", title)
+        .append_pair("labels", ADAPT_ISSUE_LABEL)
+        .append_pair("body", body);
+    Ok(url.to_string())
+}
+
+/// Build a de-identified submission package from tested rule text. Only the
+/// declarative rule objects + the device labels the user typed + app version
+/// are included: no paths, user names, serial numbers or other devices.
+/// The returned URL is empty when the package cannot fit the 6000-byte prefill
+/// limit; the caller then returns `needs_paste=true` and must not open it.
 fn build_submission(
     text: &str,
     vidpid: &str,
@@ -646,35 +572,25 @@ fn build_submission(
         vidpid.trim().to_ascii_uppercase()
     );
     let title: String = title.chars().take(120).collect();
-    let base = "https://github.com/Ysto1oarX/VOV/issues/new";
     let fence = "```";
     let with_body = format!(
         "由 VOV AI 适配助手实测通过后导出（只读规则，不含路径/用户名/序列号）。检查后点 Submit 即可。\n\n{}json\n{}\n{}\n",
         fence, json, fence
     );
-    let mut url = tauri::Url::parse(base).map_err(|error| error.to_string())?;
-    url.query_pairs_mut()
-        .append_pair("title", &title)
-        .append_pair("labels", "adapter-submission")
-        .append_pair("body", &with_body);
-    if url.as_str().len() <= 7500 {
-        return Ok((json, url.to_string(), title, false));
+    let url = issue_url_for(&title, &with_body)?;
+    if url.len() <= ISSUE_URL_MAX_BYTES {
+        return Ok((json, url, title, false));
     }
-    // URL too long for a pre-filled body: copy the package to the clipboard
-    // from the page and open a short issue template instead.
-    let short = format!("由 VOV AI 适配助手导出。提交包已复制到剪贴板，请把它粘贴到下面（保留 json 代码块）：\n\n{}json\n\n{}\n", fence, fence);
-    let mut url = tauri::Url::parse(base).map_err(|error| error.to_string())?;
-    url.query_pairs_mut()
-        .append_pair("title", &title)
-        .append_pair("labels", "adapter-submission")
-        .append_pair("body", &short);
-    Ok((json, url.to_string(), title, true))
+    // Too large to prefill safely: return the package for the page to copy and
+    // never open a browser. The caller reports needsPaste=true.
+    Ok((json, String::new(), title, true))
 }
 
-/// Explicit, user-initiated share: opens the repository's new-issue page with
-/// the tested rule pre-filled. No background upload / telemetry is involved.
+/// Explicit, user-initiated share: records a local adapt ticket, then opens the
+/// VOV repository new-issue page when there is no background upload/telemetry.
 #[tauri::command]
 pub fn vov_adapt_share(
+    state: State<'_, AppState>,
     text: String,
     vidpid: String,
     brand: String,
@@ -685,21 +601,25 @@ pub fn vov_adapt_share(
     let open_browser = open.unwrap_or(true);
     match build_submission(&text, &vidpid, &brand, &model, &connection) {
         Err(error) => AdaptShareOutcome {
-            ok: false, error: Some(error), json: String::new(), issue_url: String::new(), needs_paste: false,
+            ok: false, error: Some(error), json: String::new(), issue_url: String::new(), needs_paste: false, ref_id: None,
         },
-        Ok((json, issue_url, _title, needs_paste)) => {
-            if !open_browser {
-                return AdaptShareOutcome { ok: true, error: None, json, issue_url, needs_paste };
+        Ok((json, issue_url, title, needs_paste)) => {
+            let ref_id = match crate::tickets::record(&state, "adapt", &title, "github") {
+                Ok(result) => Some(result.ref_id),
+                Err(error) => {
+                    eprintln!("E_TICKET: adapt ticket history was not recorded: {error}");
+                    None
+                }
+            };
+            if !open_browser || needs_paste {
+                return AdaptShareOutcome { ok: true, error: None, json, issue_url, needs_paste, ref_id };
             }
-            match std::process::Command::new("rundll32.exe")
-                .args(["url.dll,FileProtocolHandler", &issue_url])
-                .spawn()
-            {
-                Ok(_) => AdaptShareOutcome { ok: true, error: None, json, issue_url, needs_paste },
+            match crate::tickets::open(&issue_url) {
+                Ok(()) => AdaptShareOutcome { ok: true, error: None, json, issue_url, needs_paste, ref_id },
                 Err(error) => AdaptShareOutcome {
                     ok: false,
                     error: Some(format!("无法打开浏览器（{error}）；提交包已生成，可以手动复制到 GitHub Issue。")),
-                    json, issue_url, needs_paste,
+                    json, issue_url, needs_paste, ref_id,
                 },
             }
         }
@@ -927,7 +847,7 @@ fn create_hidden_adapt(app: &AppHandle, doc: &'static str, skin: &'static str) {
     )
     .title(format!("Void Of Voltage · AI 适配助手 · {skin}"))
     .inner_size(ADAPT_WIDTH, ADAPT_HEIGHT)
-    .min_inner_size(760.0, 560.0)
+    .min_inner_size(620.0, 470.0)
     .decorations(false)
     .resizable(true)
     .skip_taskbar(true)
@@ -1133,6 +1053,25 @@ mod tests {
         assert!(url.starts_with("https://github.com/Ysto1oarX/VOV/issues/new?"));
         assert!(!json.contains("C:\\\\"), "submission must not carry local paths");
         assert!(!json.contains("serial"), "submission must not carry serial numbers");
+    }
+
+    #[test]
+    fn oversized_submission_needs_paste_and_has_no_openable_url() {
+        let evidence = "x".repeat(6000);
+        let text = format!(
+            r#"{{"id":"demo-mouse","name":"Demo Mouse","brand":"","vid":"1234","pid":"5678","usage_page":"0xFF00","usage":"0x0001","query":"13 4A 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5E","io":"output","kind":"mouse","conn":"rf","expect":[{{"offset":0,"mask":"0xFF","value":"0x13"}}],"battery":{{"offset":5,"mask":"0xFF","scale":1,"add":0}},"evidence":"{}"}}"#,
+            evidence
+        );
+        let (json, url, _title, needs_paste) =
+            build_submission(&text, "1234:5678", "demo", "Demo Mouse", "rf").unwrap();
+        assert!(needs_paste);
+        assert!(url.is_empty(), "an oversized package must not produce an openable URL");
+        assert!(json.len() > ISSUE_URL_MAX_BYTES);
+        let small = r#"{"id":"demo-mouse","name":"Demo Mouse","brand":"","vid":"1234","pid":"5678","usage_page":"0xFF00","usage":"0x0001","query":"13 4A 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5E","io":"output","kind":"mouse","conn":"rf","expect":[{"offset":0,"mask":"0xFF","value":"0x13"}],"battery":{"offset":5,"mask":"0xFF","scale":1,"add":0}}"#;
+        let (_, small_url, _, small_needs) =
+            build_submission(small, "1234:5678", "demo", "Demo Mouse", "rf").unwrap();
+        assert!(!small_needs);
+        assert!(small_url.len() <= ISSUE_URL_MAX_BYTES);
     }
 
 }

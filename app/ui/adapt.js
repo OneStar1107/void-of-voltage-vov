@@ -1,11 +1,29 @@
 (function () {
   'use strict';
-  var tauri = window.__TAURI__;
-  var invoke = tauri && tauri.core && tauri.core.invoke;
+  var tauri = window.__TAURI__ || (window.parent && window.parent !== window ? window.parent.__TAURI__ : undefined);
+  var embedInvoke = (window.parent && window.parent !== window && window.parent.__vovAdaptInvoke) || null;
+  var invoke = embedInvoke || (tauri && tauri.core && tauri.core.invoke);
   var $ = function (id) { return document.getElementById(id); };
   var candidates = [];
   var lastOutcome = null;
 
+  function closeAdaptWindow() {
+    if (window.parent && window.parent !== window) {
+      try { window.parent.postMessage({ type: 'vov-adapt-close' }, '*'); } catch (e) {}
+    } else {
+      invoke('vov_adapt_close').catch(function () {});
+    }
+  }
+  function shareBtnText() {
+    var en = /^en/i.test(document.documentElement.lang || '') || (window.RP && window.RP.lang === 'en');
+    return en ? 'Submit adaptation ticket' : '提交适配工单';
+  }
+  function syncShareCopy() {
+    var btn = $('shareRule');
+    if (!btn) return;
+    btn.textContent = shareBtnText();
+    btn.setAttribute('aria-label', shareBtnText());
+  }
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
@@ -162,7 +180,7 @@
       $('shareRule').disabled = !outcome.ok;
       $('copyRulePackage').disabled = !outcome.ok;
       if (outcome.ok) {
-        status('单目标实测成功：已记录本机实测回执，现在可以「保存规则」；也可以「提交给 VOV」分享给开发者。', 'ok');
+        status('单目标实测成功：已记录本机实测回执，现在可以「保存规则」；也可以点「提交适配工单」分享给开发者。', 'ok');
       } else {
         status('未通过全部实测：确认设备已连接，检查规则里的 vid/pid、usage_page、usage、interface、三个报告长度、product_contains，并在「测试目标端点」选择正确端点后重试。', 'bad');
       }
@@ -217,17 +235,30 @@
       vidpid: c ? c.vidpid : '',
       brand: ($('brand').value || '').trim(),
       model: ($('model').value || '').trim(),
-      connection: $('connection').value || 'rf'
+      connection: $('connection').value || 'rf',
+      open: true
     };
+    if (window.VOVHelp && VOVHelp.ticket && typeof VOVHelp.ticket.open === 'function') {
+      VOVHelp.ticket.open({
+        kind: 'adapt',
+        brand: payload.brand,
+        model: payload.model,
+        conn: payload.connection,
+        ruleText: text
+      });
+      status('已打开工单 · 新设备适配，并预填品牌、型号、连接方式和已写好的规则；补齐诊断后即可提交。', 'ok');
+      return;
+    }
     $('shareRule').disabled = true;
     invoke('vov_adapt_share', payload).then(function (out) {
       if (out && out.json && navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(out.json).catch(function () {});
       }
       if (out && out.ok) {
-        status(out.needsPaste
-          ? '提交包已复制，GitHub 新建 Issue 页面已打开：粘贴提交包后点 Submit。没有 GitHub 账号可以改发 hyx110702@163.com。'
-          : 'GitHub 新建 Issue 页面已打开（提交包已预填）：检查后点 Submit 即可。没有 GitHub 账号可以点「复制提交包」发到 hyx110702@163.com。', 'ok');
+        var refNote = out.refId ? '（参考号 ' + out.refId + '）' : '';
+        status((out.needsPaste
+          ? '适配工单已生成' + refNote + '，提交包已复制；内容较长，未自动打开 GitHub，请手动打开 https://github.com/Ysto1oarX/VOV/issues/new 并粘贴提交包后点 Submit。没有 GitHub 账号可以改发 hyx110702@163.com。'
+          : '适配工单已生成' + refNote + '，GitHub 新建 Issue 页面已打开（提交包已预填）：检查后点 Submit 即可。没有 GitHub 账号可以点「复制提交包」发到 hyx110702@163.com。'), 'ok');
       } else {
         status((out && out.error) || '提交失败：请重试或复制规则文本。', 'bad');
       }
@@ -255,6 +286,7 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    syncShareCopy();
     wireScrollbar();
     if (!invoke) { status('当前页面不在 Tauri 外壳里，无法调用后端。', 'bad'); return; }
     $('candidate').addEventListener('change', pickCandidate);
@@ -270,17 +302,17 @@
       var button = event.target.closest('[data-remove]');
       if (button) removeRule(button.getAttribute('data-remove'));
     });
-    $('close').addEventListener('click', function () { invoke('vov_adapt_close').catch(function () {}); });
+    $('close').addEventListener('click', closeAdaptWindow);
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && event.target.tagName !== 'TEXTAREA') {
-        invoke('vov_adapt_close').catch(function () {});
+        closeAdaptWindow();
       }
     });
     // The window is preloaded hidden by the Rust shell. Report "painted" only
     // after both lists have arrived so the first visible frame is the real page.
     function announceReady() {
       Promise.all([loadCandidates(), loadList()]).catch(function () {}).then(function () {
-        setTimeout(function () { invoke('vov_adapt_ready').catch(function () {}); }, 0);
+        if (window.parent === window) setTimeout(function () { invoke('vov_adapt_ready').catch(function () {}); }, 0);
       });
     }
     announceReady();

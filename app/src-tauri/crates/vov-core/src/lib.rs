@@ -7,6 +7,7 @@
 pub mod charge;
 pub mod curve;
 pub mod data;
+pub mod diag;
 pub mod error;
 pub mod i18n;
 pub mod model;

@@ -24,6 +24,7 @@ pub mod aula_by_io;
 pub mod aula_hfd_io;
 pub mod bt;
 pub mod compx_io;
+pub mod xiaomi_io;
 pub mod corsair_bragi_io;
 pub mod corsair_headset_io;
 pub mod corsair_legacy_nxp_io;

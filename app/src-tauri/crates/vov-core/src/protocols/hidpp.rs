@@ -88,6 +88,14 @@ const CENTPP_SOC_FEATURE: u16 = 0x0104;
 const DEVICE_INFO_FEATURE: u16 = 0x0003;
 const DEVICE_INFO_FN_READ: u8 = 0x00;
 
+/// 0x0005 deviceName: the paired device reports its own name and kind even when
+/// the USB receiver that relays it is only named "USB Receiver" in Windows.
+const DEVICE_NAME_FEATURE: u16 = 0x0005;
+const DEVICE_NAME_FN_LENGTH: u8 = 0x00;
+const DEVICE_NAME_FN_CHUNK: u8 = 0x01;
+const DEVICE_NAME_FN_KIND: u8 = 0x02;
+const DEVICE_NAME_MAX: usize = 64;
+
 const UNIFIED_FN_CAPABILITIES: u8 = 0x00;
 const UNIFIED_FN_INFO: u8 = 0x01;
 const STATUS_FN_LEVEL: u8 = 0x00;
@@ -227,6 +235,14 @@ enum Phase {
     IdentityFeature,
     /// 0x0003 function 0: read model ids for local curve selection.
     IdentityInfo { index: u8 },
+    /// Optional root query for 0x0005 deviceName after a reading succeeded.
+    NameFeature,
+    /// 0x0005 function 0: total name length in bytes.
+    NameLength { index: u8 },
+    /// 0x0005 function 1: name chunk starting at `offset`.
+    NameChunk { index: u8, offset: u8 },
+    /// 0x0005 function 2: device kind code.
+    NameKind { index: u8 },
     /// Already answered with Done or Fail.
     Finished,
 }
@@ -254,6 +270,13 @@ impl Phase {
                 function_byte(ROOT_FN_GET_FEATURE_INDEX),
             ),
             Phase::IdentityInfo { index } => (index, function_byte(DEVICE_INFO_FN_READ)),
+            Phase::NameFeature => (
+                ROOT_FEATURE_INDEX,
+                function_byte(ROOT_FN_GET_FEATURE_INDEX),
+            ),
+            Phase::NameLength { index } => (index, function_byte(DEVICE_NAME_FN_LENGTH)),
+            Phase::NameChunk { index, .. } => (index, function_byte(DEVICE_NAME_FN_CHUNK)),
+            Phase::NameKind { index } => (index, function_byte(DEVICE_NAME_FN_KIND)),
             Phase::Finished => return None,
         })
     }
@@ -293,6 +316,24 @@ pub struct Driver {
     model_ids: Vec<u16>,
     /// Whether the optional 0x0003 lookup already ran for the current slot.
     identity_checked: bool,
+    /// Whether to ask 0x0005 for the paired device's own name/kind after a reading.
+    want_name: bool,
+    /// Whether the optional 0x0005 lookup already ran for the current reading.
+    name_checked: bool,
+    /// Device index whose name is being read.
+    name_dev: u8,
+    /// Feature index of 0x0005 on `name_dev`.
+    name_index: u8,
+    /// Total name length reported by function 0.
+    name_total: usize,
+    /// Name bytes collected so far.
+    name_buf: Vec<u8>,
+    /// Reading kept aside while the optional name lookup runs.
+    pending: Option<Reading>,
+    /// The paired device's own name, when 0x0005 answered.
+    friendly_name: Option<String>,
+    /// The paired device's own kind ("mouse" / "keyboard"), when 0x0005 fn2 answered.
+    friendly_kind: Option<&'static str>,
 }
 
 impl Driver {
@@ -330,6 +371,15 @@ impl Driver {
             curves: None,
             model_ids: Vec::new(),
             identity_checked: false,
+            want_name: false,
+            name_checked: false,
+            name_dev: 0xFF,
+            name_index: 0,
+            name_total: 0,
+            name_buf: Vec::new(),
+            pending: None,
+            friendly_name: None,
+            friendly_kind: None,
         }
     }
 
@@ -355,6 +405,25 @@ impl Driver {
         self.curve_source = Some(path.into());
         self.curves = None;
         self
+    }
+
+    /// Also ask feature 0x0005 for the name and kind of the device that answered
+    /// (a receiver slot reports its paired mouse here instead of the dongle name).
+    /// The lookup is enrichment only: any refusal, timeout or malformed answer
+    /// returns the battery reading unchanged.
+    pub fn with_device_name(mut self) -> Self {
+        self.want_name = true;
+        self
+    }
+
+    /// The name reported by the paired device through 0x0005, when it answered.
+    pub fn device_name(&self) -> Option<&str> {
+        self.friendly_name.as_deref()
+    }
+
+    /// "mouse" or "keyboard" when 0x0005 function 2 named the device kind.
+    pub fn device_kind(&self) -> Option<&'static str> {
+        self.friendly_kind
     }
 
     /// Milliseconds the transport should wait before writing the next report.
@@ -434,6 +503,9 @@ impl Driver {
             ));
         };
         if report[1] != dev {
+            if self.pending.is_some() {
+                return self.finish_name();
+            }
             // Not the slot we asked: this candidate never answered, so move on
             // instead of reading somebody else's payload as a battery level.
             return self.advance_device();
@@ -455,6 +527,10 @@ impl Driver {
             Phase::LegacyRegister { register } => self.on_legacy_register(report, register),
             Phase::IdentityFeature => self.on_identity_feature_index(report, dev),
             Phase::IdentityInfo { index } => self.on_identity_info(report, index),
+            Phase::NameFeature => self.on_name_feature(report),
+            Phase::NameLength { index } => self.on_name_length(report, index),
+            Phase::NameChunk { index, offset } => self.on_name_chunk(report, index, offset),
+            Phase::NameKind { index } => self.on_name_kind(report, index),
             Phase::Finished => Step::Fail(Error::unexpected("driver already finished")),
         }
     }
@@ -467,6 +543,11 @@ impl Driver {
     /// Any other silence means this slot is not answering right now; skip its
     /// remaining sources and ping the next index instead of aborting the walk.
     pub fn on_timeout(&mut self) -> Step {
+        if self.pending.is_some() {
+            // The battery reading is already in hand; a silent name lookup
+            // must not throw it away or keep walking other slots.
+            return self.finish_name();
+        }
         if self.phase == Phase::Ping && self.silent_retries > 0 && !self.is_bluetooth() {
             self.silent_retries -= 1;
             self.delay_ms = 60;
@@ -489,6 +570,26 @@ impl Driver {
         self.phase = phase;
         self.wake_retries = 1;
         Step::Send(report)
+    }
+
+    /// Hand a successful reading back to the caller. With name enrichment on,
+    /// 0x0005 is looked up once on the device index that just answered; any
+    /// refusal or malformed answer falls back to the reading unchanged.
+    fn emit(&mut self, reading: Reading) -> Step {
+        if self.want_name && !self.name_checked {
+            self.name_checked = true;
+            self.name_dev = self.current_device_index();
+            self.name_buf.clear();
+            self.name_total = 0;
+            self.pending = Some(reading);
+            let dev = self.name_dev;
+            return self.issue(
+                Phase::NameFeature,
+                feature_index_query(dev, DEVICE_NAME_FEATURE),
+            );
+        }
+        self.phase = Phase::Finished;
+        Step::Done(reading)
     }
 
     /// Emit the ping for the current device index.
@@ -608,6 +709,14 @@ impl Driver {
             Phase::LegacyRegister { register } => legacy_register_query(dev, register),
             Phase::IdentityFeature => feature_index_query(dev, DEVICE_INFO_FEATURE),
             Phase::IdentityInfo { index } => feature_call(dev, index, DEVICE_INFO_FN_READ),
+            Phase::NameFeature => feature_index_query(dev, DEVICE_NAME_FEATURE),
+            Phase::NameLength { index } => feature_call(dev, index, DEVICE_NAME_FN_LENGTH),
+            Phase::NameChunk { index, offset } => {
+                let mut query = feature_call(dev, index, DEVICE_NAME_FN_CHUNK);
+                query[4] = offset;
+                query
+            }
+            Phase::NameKind { index } => feature_call(dev, index, DEVICE_NAME_FN_KIND),
             Phase::Finished => Vec::new(),
         }
     }
@@ -648,6 +757,10 @@ impl Driver {
             )));
         }
         let code = report[5];
+        if self.pending.is_some() {
+            // Enrichment failures never cost the reading already in hand.
+            return self.finish_name();
+        }
         if code == ERR_OLD_PROTOCOL && self.legacy && self.source < LEGACY_START {
             // "Invalid sub id" to a 2.0 request: this is a HID++ 1.0 device.
             // Skip the rest of the feature walk and read its registers.
@@ -818,8 +931,7 @@ impl Driver {
         // cross-checked against 公开协议资料's decipher_battery_unified), so this is a
         // documented charge state, not a guess.
         let charging = matches!(status, 1..=4);
-        self.phase = Phase::Finished;
-        Step::Done(Reading::new(
+        self.emit(Reading::new(
             value,
             Some(charging),
             format!(
@@ -883,8 +995,7 @@ impl Driver {
         if level > 100 {
             return self.reject(Error::OutOfRange(i64::from(level)));
         }
-        self.phase = Phase::Finished;
-        Step::Done(Reading::new(
+        self.emit(Reading::new(
             level,
             Some(charging),
             format!("HID++ 2.0 0x1000 level {level}% {status} (next {next}){extra}"),
@@ -913,8 +1024,7 @@ impl Driver {
         let charging = external_power && matches!(charge_state, 0 | 1);
         let critical = flags & 0x20 != 0;
         if external_power && charge_state == 1 {
-            self.phase = Phase::Finished;
-            return Step::Done(Reading::new(
+            return self.emit(Reading::new(
                 100,
                 Some(true),
                 format!("HID++ 2.0 0x1001 {millivolts} mV full (100% from full state; voltage not used)"),
@@ -929,8 +1039,7 @@ impl Driver {
         self.ensure_curves_loaded();
         let (percent, curve_pid) = self.estimate_voltage(millivolts);
         let basis = curve_basis_note(curve_pid);
-        self.phase = Phase::Finished;
-        Step::Done(Reading::new(
+        self.emit(Reading::new(
             percent,
             Some(false),
             format!(
@@ -962,8 +1071,7 @@ impl Driver {
         let charging = flags & 0x02 != 0;
         let full = flags & 0x04 != 0;
         if full {
-            self.phase = Phase::Finished;
-            return Step::Done(Reading::new(
+            return self.emit(Reading::new(
                 100,
                 Some(true),
                 format!("HID++ 2.0 0x1F20 ADC {millivolts} mV full (100% from full flag; voltage not used)"),
@@ -976,8 +1084,7 @@ impl Driver {
         self.ensure_curves_loaded();
         let (percent, curve_pid) = self.estimate_voltage(millivolts);
         let basis = curve_basis_note(curve_pid);
-        self.phase = Phase::Finished;
-        Step::Done(Reading::new(
+        self.emit(Reading::new(
             percent,
             Some(false),
             format!(
@@ -1005,8 +1112,7 @@ impl Driver {
         }
         let charging = flags & 0x80 != 0;
         let full = charging && percent >= 100;
-        self.phase = Phase::Finished;
-        Step::Done(Reading::new(
+        self.emit(Reading::new(
             percent,
             Some(charging),
             format!(
@@ -1038,11 +1144,102 @@ impl Driver {
         };
         match reading {
             Some(reading) => {
-                self.phase = Phase::Finished;
-                Step::Done(reading)
+                self.emit(reading)
             }
             None => self.advance_source(),
         }
+    }
+
+    fn finish_name(&mut self) -> Step {
+        if !self.name_buf.is_empty() {
+            let text = String::from_utf8_lossy(&self.name_buf);
+            let trimmed = text.trim_matches(|c: char| c.is_whitespace() || c.is_control());
+            if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) {
+                self.friendly_name = Some(trimmed.to_string());
+            }
+        }
+        self.phase = Phase::Finished;
+        match self.pending.take() {
+            Some(reading) => Step::Done(reading),
+            None => Step::Fail(Error::unexpected("deviceName lookup had no pending reading")),
+        }
+    }
+
+    /// 0x0005 getFeatureIndex: absent/refused simply ends the optional lookup.
+    fn on_name_feature(&mut self, report: &[u8]) -> Step {
+        if report[2] != ROOT_FEATURE_INDEX
+            || report[3] != function_byte(ROOT_FN_GET_FEATURE_INDEX)
+        {
+            return self.finish_name();
+        }
+        let index = report[4];
+        if index == 0 {
+            return self.finish_name();
+        }
+        self.name_index = index;
+        let dev = self.name_dev;
+        self.issue(
+            Phase::NameLength { index },
+            feature_call(dev, index, DEVICE_NAME_FN_LENGTH),
+        )
+    }
+
+    /// 0x0005 function 0 returns the total name length in bytes.
+    fn on_name_length(&mut self, report: &[u8], index: u8) -> Step {
+        if report[2] != index || report[3] != function_byte(DEVICE_NAME_FN_LENGTH) {
+            return self.finish_name();
+        }
+        let total = usize::from(report[4]);
+        if total == 0 {
+            return self.finish_name();
+        }
+        self.name_total = total.min(DEVICE_NAME_MAX);
+        let dev = self.name_dev;
+        let mut query = feature_call(dev, index, DEVICE_NAME_FN_CHUNK);
+        query[4] = 0;
+        self.issue(Phase::NameChunk { index, offset: 0 }, query)
+    }
+
+    /// 0x0005 function 1 streams the name in chunks starting at the offset in
+    /// parameter byte 0; each long report carries up to 16 bytes.
+    fn on_name_chunk(&mut self, report: &[u8], index: u8, offset: u8) -> Step {
+        if report[2] != index || report[3] != function_byte(DEVICE_NAME_FN_CHUNK) {
+            return self.finish_name();
+        }
+        let available = report.len().saturating_sub(4);
+        let want = self.name_total.saturating_sub(self.name_buf.len());
+        let take = want.min(available);
+        if take == 0 {
+            return self.finish_name();
+        }
+        self.name_buf.extend_from_slice(&report[4..4 + take]);
+        if self.name_buf.len() >= self.name_total {
+            let dev = self.name_dev;
+            return self.issue(
+                Phase::NameKind { index },
+                feature_call(dev, index, DEVICE_NAME_FN_KIND),
+            );
+        }
+        let next = self.name_buf.len().min(usize::from(u8::MAX)) as u8;
+        if next <= offset {
+            return self.finish_name();
+        }
+        let dev = self.name_dev;
+        let mut query = feature_call(dev, index, DEVICE_NAME_FN_CHUNK);
+        query[4] = next;
+        self.issue(Phase::NameChunk { index, offset: next }, query)
+    }
+
+    /// 0x0005 function 2 names the device family: 0/2 keyboard, 3..=5 mouse.
+    fn on_name_kind(&mut self, report: &[u8], index: u8) -> Step {
+        if report[2] == index && report[3] == function_byte(DEVICE_NAME_FN_KIND) {
+            self.friendly_kind = match report[4] {
+                0 | 2 => Some("keyboard"),
+                3..=5 => Some("mouse"),
+                _ => None,
+            };
+        }
+        self.finish_name()
     }
 }
 
@@ -1887,6 +2084,54 @@ mod tests {
         assert!(reading.note.contains("0x1004"), "note was {reading:?}");
         assert!(reading.note.contains("charging"), "note was {reading:?}");
         assert!(reading.note.contains("good"), "note was {reading:?}");
+    }
+
+    /// A receiver slot answers its own name and family through feature 0x0005
+    /// after the battery read, without changing the reading. This is what turns
+    /// a row called "USB Receiver" into the paired mouse (G502, G304, ...).
+    #[test]
+    fn device_name_and_kind_follow_a_successful_reading() {
+        let mut d = driver().with_device_name();
+        let _ = send(open_slot(&mut d));
+        let _ = send(d.feed(&found(DEV, 0x08)));
+        let _ = send(d.feed(&reply(DEV, 0x08, UNIFIED_FN_CAPABILITIES, [0x0F, 0x03, 0x00])));
+        let name_feature = send(d.feed(&reply(DEV, 0x08, UNIFIED_FN_INFO, [80, 0x04, 0x00])));
+        assert_eq!(
+            name_feature,
+            feature_index_query(DEV, DEVICE_NAME_FEATURE),
+            "the reading must be followed by a 0x0005 feature query"
+        );
+        let length_request = send(d.feed(&found(DEV, 0x09)));
+        assert_eq!(length_request, feature_call(DEV, 0x09, DEVICE_NAME_FN_LENGTH));
+        let chunk_request = send(d.feed(&reply(DEV, 0x09, DEVICE_NAME_FN_LENGTH, [11, 0, 0])));
+        let mut expected = feature_call(DEV, 0x09, DEVICE_NAME_FN_CHUNK);
+        expected[4] = 0;
+        assert_eq!(chunk_request, expected);
+        let mut chunk = vec![REPORT_LONG, DEV, 0x09, function_byte(DEVICE_NAME_FN_CHUNK)];
+        chunk.extend_from_slice(b"G502 X PLUS");
+        chunk.resize(LONG_LEN, 0);
+        let kind_request = send(d.feed(&chunk));
+        assert_eq!(kind_request, feature_call(DEV, 0x09, DEVICE_NAME_FN_KIND));
+        let reading = done(d.feed(&reply(DEV, 0x09, DEVICE_NAME_FN_KIND, [3, 0, 0])));
+        assert_eq!(reading.battery, 80);
+        assert_eq!(d.device_name(), Some("G502 X PLUS"));
+        assert_eq!(d.device_kind(), Some("mouse"));
+    }
+
+    /// A device without 0x0005 (or a refused lookup) still hands back its
+    /// battery reading; the USB product string remains the fallback name.
+    #[test]
+    fn missing_device_name_feature_keeps_the_battery_reading() {
+        let mut d = driver().with_device_name();
+        let _ = send(open_slot(&mut d));
+        let _ = send(d.feed(&found(DEV, 0x08)));
+        let _ = send(d.feed(&reply(DEV, 0x08, UNIFIED_FN_CAPABILITIES, [0x0F, 0x03, 0x00])));
+        let name_feature = send(d.feed(&reply(DEV, 0x08, UNIFIED_FN_INFO, [77, 0x04, 0x00])));
+        assert_eq!(name_feature, feature_index_query(DEV, DEVICE_NAME_FEATURE));
+        let reading = done(d.feed(&absent(DEV)));
+        assert_eq!(reading.battery, 77);
+        assert_eq!(d.device_name(), None);
+        assert_eq!(d.device_kind(), None);
     }
 
     #[test]

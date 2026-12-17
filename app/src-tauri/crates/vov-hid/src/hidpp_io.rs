@@ -363,6 +363,11 @@ pub fn driver_for(info: &hid::DeviceInfo, mode: Mode, has_legacy: bool) -> hidpp
     }
     match mode {
         Mode::Standard => {
+            let driver = if info.usage_page == 0xFF00 {
+                driver.with_device_name()
+            } else {
+                driver
+            };
             if has_legacy {
                 driver
             } else {
@@ -370,7 +375,9 @@ pub fn driver_for(info: &hid::DeviceInfo, mode: Mode, has_legacy: bool) -> hidpp
             }
         }
         Mode::Receiver => {
-            let driver = driver.use_indices(&RECEIVER_INDICES);
+            let driver = driver
+                .use_indices(&RECEIVER_INDICES)
+                .with_device_name();
             if has_legacy {
                 driver
             } else {
@@ -384,7 +391,8 @@ pub fn driver_for(info: &hid::DeviceInfo, mode: Mode, has_legacy: bool) -> hidpp
                 driver.use_indices(&WIRED_INDEX_ONE_INDICES)
             } else {
                 driver
-            };
+            }
+            .with_device_name();
             if has_legacy {
                 driver
             } else {
@@ -393,7 +401,8 @@ pub fn driver_for(info: &hid::DeviceInfo, mode: Mode, has_legacy: bool) -> hidpp
         }
         Mode::Bluetooth => driver
             .use_indices(&hidpp::BLUETOOTH_INDICES)
-            .without_legacy(),
+            .without_legacy()
+            .with_device_name(),
         Mode::PassthroughReceiver => driver
             .use_indices(&hidpp::PASSTHROUGH_RECEIVER_INDICES)
             .without_legacy(),
