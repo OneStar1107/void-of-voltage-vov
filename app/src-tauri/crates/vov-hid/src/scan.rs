@@ -1834,6 +1834,23 @@ pub fn probe_id(id: &str) -> Option<QuickReading> {
                     });
                 }
             }
+            if vov_core::protocols::yjx_mouse::is_candidate(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                info.input_len,
+                info.output_len,
+            ) {
+                return Some(match crate::yjx_io::query(&info) {
+                    Ok(reading) => QuickReading {
+                        battery: Some(reading.battery as i32),
+                        charge: reading.charging,
+                        connected: true,
+                    },
+                    Err(_) => QuickReading { battery: None, charge: None, connected: false },
+                });
+            }
             let is_compx = vov_core::protocols::compx::devices().iter().any(|entry| {
                 entry.vid.eq_ignore_ascii_case(parts[0])
                     && entry.pid.eq_ignore_ascii_case(parts[1])
@@ -3944,6 +3961,94 @@ pub fn scan() -> Scan {
             }
         }
         break;
+    }
+
+    // 3.54b YJX-CHIP platform mice (aigo 游龙 GM80 / GM80 Plus and siblings).
+    //       Read-only 0x30 battery query on FF01:0010; level at reply payload
+    //       byte 8, charge flag at byte 9, 0 = asleep/off. Documented evidence
+    //       only: `trust = documented`, never an invented level.
+    for info in &collections {
+        if consumed.contains(&info.path)
+            || !vov_core::protocols::yjx_mouse::is_candidate(
+                info.vid,
+                info.pid,
+                info.usage_page,
+                info.usage,
+                info.input_len,
+                info.output_len,
+            )
+        {
+            continue;
+        }
+        let vidpid = info.vidpid();
+        if devices
+            .iter()
+            .any(|device| device.vidpid.eq_ignore_ascii_case(&vidpid))
+        {
+            continue;
+        }
+        let wireless = vov_core::protocols::yjx_mouse::is_wireless(info.vid);
+        let (name_zh, name_en) = vov_core::protocols::yjx_mouse::names_for(&info.product, wireless);
+        let conn = if wireless { "rf" } else { "usb" };
+        let device_id = format!(
+            "hid-{:04x}-{:04x}-{:04x}-{}",
+            info.vid, info.pid, info.usage_page, info.usage
+        );
+        let product = if info.product.trim().is_empty() {
+            name_en.clone()
+        } else {
+            info.product.clone()
+        };
+        match crate::yjx_io::query(info) {
+            Ok(reading) => {
+                devices.push(Candidate {
+                    id: device_id,
+                    vidpid: vidpid.clone(),
+                    product,
+                    name_zh,
+                    name_en,
+                    instance: info.key.clone(),
+                    protocol: vov_core::protocols::yjx_mouse::ID.to_string(),
+                    kind: "mouse".to_string(),
+                    model_key: None,
+                    conn: conn.to_string(),
+                    battery: Some(reading.battery as i32),
+                    charge_flag: reading.charging,
+                    trust: "documented".to_string(),
+                    connected: true,
+                    sampled_at_ms: Some(vov_core::rules::now_millis().max(0) as u64),
+                    note: reading.note,
+                });
+                consumed.insert(info.path.clone());
+            }
+            Err(error) => {
+                errors.push(format!("yjx {}: {error}", info.label()));
+                if !devices
+                    .iter()
+                    .any(|device| device.vidpid.eq_ignore_ascii_case(&vidpid))
+                {
+                    devices.push(Candidate {
+                        id: device_id,
+                        vidpid: vidpid.clone(),
+                        product,
+                        name_zh,
+                        name_en,
+                        instance: info.key.clone(),
+                        protocol: vov_core::protocols::yjx_mouse::ID.to_string(),
+                        kind: "mouse".to_string(),
+                        model_key: None,
+                        conn: conn.to_string(),
+                        battery: None,
+                        charge_flag: None,
+                        trust: "documented".to_string(),
+                        connected: true,
+                        sampled_at_ms: None,
+                        note: format!("YJX mouse recognised; battery query did not answer: {error}"),
+                    });
+                    consumed.insert(info.path.clone());
+                }
+            }
+        }
     }
 
     // 3.55 CompX 17-byte protocol (exact VID:PID table in app/data/compx.json).

@@ -127,9 +127,9 @@ The brand mark sits on the left, the figure in the middle, and a 17% type outlin
 <details>
 <summary><b>Brand marks</b></summary>
 
-<img src="assets/readme/brand-marks-list.png" width="100%" alt="VOV brand marks: 76 brands in dark and light taskbar ink">
+<img src="assets/readme/brand-marks-list.png" width="100%" alt="VOV brand marks: 77 brands in dark and light taskbar ink">
 
-76 brands, each one 24×24 path, with separate ink for dark and light taskbars. Marks come from Simple Icons (CC0) simplified shapes, monochrome redraws from official references and VOV's own geometric wordmarks. They are trademarks of their owners, used only to identify a device's brand; see [TRADEMARK.md](TRADEMARK.md).
+77 brands, each one 24×24 path, with separate ink for dark and light taskbars. Marks come from Simple Icons (CC0) simplified shapes, monochrome redraws from official references and VOV's own geometric wordmarks. They are trademarks of their owners, used only to identify a device's brand; see [TRADEMARK.md](TRADEMARK.md).
 
 </details>
 

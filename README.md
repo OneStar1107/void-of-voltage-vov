@@ -127,9 +127,9 @@ VOV 会读取当前连接的显示器，按真实相对位置与逻辑尺寸画�
 <details>
 <summary><b>品牌标</b></summary>
 
-<img src="assets/readme/brand-marks-list.png" width="100%" alt="VOV 品牌标一览：76 个品牌在深色与浅色任务栏下的墨色">
+<img src="assets/readme/brand-marks-list.png" width="100%" alt="VOV 品牌标一览：77 个品牌在深色与浅色任务栏下的墨色">
 
-76 个品牌，每个品牌一条 24×24 路径，深色与浅色任务栏各一套墨色。品牌标来源包括 Simple Icons（CC0）的公开简化图形、按官方参考重画的单色剪影，以及 VOV 自绘的几何字标；它们都是各厂商商标，只用于标明设备属于哪个品牌，详见 [TRADEMARK.md](TRADEMARK.md)。
+77 个品牌，每个品牌一条 24×24 路径，深色与浅色任务栏各一套墨色。品牌标来源包括 Simple Icons（CC0）的公开简化图形、按官方参考重画的单色剪影，以及 VOV 自绘的几何字标；它们都是各厂商商标，只用于标明设备属于哪个品牌，详见 [TRADEMARK.md](TRADEMARK.md)。
 
 </details>
 

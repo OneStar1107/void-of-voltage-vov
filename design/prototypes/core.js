@@ -134,6 +134,7 @@
     audeze: { zh: 'Audeze', en: 'Audeze', abbr: 'AUD', color: '#8B1E3F' },
     lenovo: { zh: '联想', en: 'Lenovo', abbr: 'LEN', color: '#E2231A' },
     xiaomi: { zh: '小米', en: 'Xiaomi', abbr: 'MI', color: '#FF6900' },
+    aigo: { zh: '爱国者', en: 'aigo', abbr: 'AIG', color: '#E03F28' },
     lofree: { zh: '洛斐', en: 'Lofree', abbr: 'LOF', color: '#D98B8B' },
     akko: { zh: '艾酷', en: 'Akko', abbr: 'AKK', color: '#3A7AFE' },
     monsgeek: { zh: '魔极客', en: 'MonsGeek', abbr: 'MG', color: '#F2545B' },

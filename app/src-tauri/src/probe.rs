@@ -394,6 +394,8 @@ const BRAND_NAMES: &[(&str, &str)] = &[
     ("legion", "lenovo"),
     ("xiaomi", "xiaomi"),
     ("小米", "xiaomi"),
+    ("aigo", "aigo"),
+    ("爱国者", "aigo"),
     ("lofree", "lofree"),
     ("洛斐", "lofree"),
     ("akko", "akko"),
@@ -626,6 +628,7 @@ fn provider_label(protocol: &str) -> String {
         xiberia::ID => "XIBERIA T7 · 55 10 01 query".to_string(),
         crociris_x7::ID => "XIBERIA X7 · AA 12 battery query".to_string(),
         "compx" => "Compx · 17-byte 08 04 query".to_string(),
+        vov_core::protocols::yjx_mouse::ID => "YJX · 55 30 → AA 30 battery query".to_string(),
         "dareu-jm" => "Dareu Jm · 17-byte 08 03 → 08 04".to_string(),
         "hid-strength" => "HID · Battery Strength 0x0020".to_string(),
         "xinput" => "XInput 1.4 · 档位估算 5/30/65/100%（非实测百分比）".to_string(),
@@ -2574,6 +2577,10 @@ fn sony_controller_provider_label_and_brand_are_explicit() {
         assert_eq!(brand_for("3329:4B19", "test"), "audeze");
         assert_eq!(brand_for("17EF:61DA", "test"), "lenovo");
         assert_eq!(brand_for("2717:5110", "test"), "xiaomi");
+        // aigo 游龙 GM80 / GM80 Plus (YJX platform) and other aigo names.
+        assert_eq!(brand_for("A8A5:2255", "Aigo GM80 Plus"), "aigo");
+        assert_eq!(brand_for("A8A4:2255", "aigo GM80 游龙"), "aigo");
+        assert_eq!(brand_for("0000:0000", "爱国者 游龙 GM80"), "aigo");
         assert_eq!(brand_for("388D:0024", "test"), "lofree");
         assert_eq!(brand_for("37B0:0001", "test"), "lamzu");
         assert_eq!(brand_for("36A7:0001", "test"), "wlmouse");

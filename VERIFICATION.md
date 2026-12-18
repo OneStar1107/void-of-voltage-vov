@@ -127,3 +127,18 @@
 - MK84：商业名与 320F VID（EVision 通用控制器）来自官方 G-HUB 路由 `name:"Xiaomi MK84"`，无独立零售页交叉印证；Windows 报告长度、充电状态语义、离线 0% 行为未真机验证。
 - 本轮调研过、但无公开协议字节未接入（需真实设备抓包或 AI 适配助手诊断报告逐款适配）：小米无线鼠标 Lite 2/3（2717:503A）、小米键鼠套装 2/3（2717:5055 / 50D2）、小米机械键盘 MK71 Pro、Xiaomi Mouse X1、小米/Redmi Buds 系列（经典蓝牙 RFCOMM 0xFD2D + SAFER+ 或私有 BLE GATT / Fast Pair 广播，VOV 没有对应传输层）。
 - 标准 BLE Battery Service `0x180F/0x2A19` 在 VOV 已有通用读取路径，不重复新增；但 `bt.rs` 的 `keep_node` 要求有 PnP 电量 / HOGP 0x1812 / Xbox，且入口只枚举 `BTHLE\`，纯 BLE 音频设备（只有 0x180F）不会进入候选——本轮未改这条通用入口。
+
+## 2026-12-18 · aigo 品牌标 + YJX 平台鼠标电量协议（本地未发布）
+- 变更：`app/ui/brand-marks.js` 新增 aigo（24×24 单色路径，77 个品牌）；`brands.json` 134 项（core.js 同步）；`assets/brand-svg/{,light,dark}/aigo.svg`、`marks.rs`、`brand-marks.bin`、README 77 品牌总览图全部重建。
+- 新增协议 `yjx-mouse`（`vov-core/protocols/yjx_mouse.rs`、`vov-hid/yjx_io.rs`）：YJX-CHIP 平台 A8A4/A8A5 × PID 2255/2256、`FF01:0010`、64/65 字节报告；只读 0x30 电量查询（三条公开编码依次尝试），回复 `AA 30` 的 payload[8] 为电量、payload[9] 为充电位；0 电量按休眠/离线拒绝，绝不显示 0%。来源：YangMieh/DFM80-SimpleDriver PROTOCOL.md、legard20/Aigo-GM80-Plus-Control、hex-dump/perihub yjx-mice.md、mimuruu/EWEADN-GS02-Pro-Control（MIT）、myfinder-device-battery issue #8/#2336/#1713。
+- 自动检查：`cargo test --workspace` 通过（148+36+709+39+169+3+3+7 = 1114 项，0 失败）；`node tools/linkage-check.mjs` 26/26；`cargo build --release` 与 `cargo build --release -p vov-hidprobe` 成功；重建后的 `vov-hidprobe scan` 读回 ROG 战刃 3 AP 66%（本轮中间态）/ 西伯利亚 T7 GT 100% / 飞智 BS2 Pro 94%，errors=[]。
+- 安装：E:\Void Of Voltage\vov.exe 已替换为本次 release 构建并重启（旧版备份 `vov.exe.0.12.5-20261218.bak`）；未改版本号。
+- 未验证（重要）：本机 `vov-hidprobe list`、历史 PnP 与 VOV 状态均没有爱国者 M186 / A8A4 / A8A5 / 25A7 设备，无法对 M186 抓包或真机确认；YJX 电量解析只有单测（用公开真机回包 `aa 30 a5 0b 0a 01 01 01 2e 00 00 00` 与充电态回包）。aigo GM80 Plus 社区文章提到个别固件 0x30 可能返回静态 80%，本轮标 `trust=documented`，未在 aigo 硬件复测。aigo A100/A108 键盘的 25A7:FA70 接收器没有公开电量通道（反馈称官方软件也读不到），未新增电池读取。
+
+## 2026-12-18 · 0.12.6 发布验证
+
+- 版本：`0.12.6`（Cargo.toml version + release-version、vov-core/Cargo.toml、Cargo.lock、tauri.conf.json、RUN.txt 同步）；`node tools/version-guard.mjs` 5/5。
+- `cargo test --workspace`：1114 passed / 0 failed（vov-band 148、外壳 36、vov-core 709、vov-hid 169、验收 39、vov-band 其他 3+3、vov-hidprobe 7 等）；`node tools/linkage-check.mjs` 26/26。
+- `cargo build --release` 成功（3m31s）；`dist/VOV-0.12.6-win64/` 9 文件扁平包（含 SHA256SUMS.txt，CRLF），zip 6,312,993 B；`tools/build-installer.ps1` 生成 `dist/VOV0.12.6.exe` 4,818,874 B（FileVersion/ProductVersion 0.12.6）。
+- 安装版：`E:\Void Of Voltage\vov.exe` 替换为 0.12.6 并启动（pid 33752），状态文件正常写入；重建后的 `vov-hidprobe scan` 6 台设备、errors=[]（T7 GT 100%、飞智 BS2 Pro 94% 等）。
+- 仍未验证：本机未接入爱国者 M186 或任何 A8A4/A8A5 设备，YJX 协议仅单测级验证（真实回包样本 + 充电态样本）；M186 是否走 YJX 平台未知。

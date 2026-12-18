@@ -611,6 +611,12 @@
     "abbr": "MI",
     "color": "#FF6900"
   },
+  "aigo": {
+    "zh": "爱国者",
+    "en": "aigo",
+    "abbr": "AIG",
+    "color": "#E03F28"
+  },
   "lofree": {
     "zh": "洛斐",
     "en": "Lofree",

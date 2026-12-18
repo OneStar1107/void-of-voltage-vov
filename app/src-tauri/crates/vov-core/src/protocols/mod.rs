@@ -74,6 +74,7 @@ pub mod hyperx_haste;
 pub mod kzzi_kb;
 pub mod rose;
 pub mod xiberia;
+pub mod yjx_mouse;
 
 /// A battery reading that a protocol actually produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
